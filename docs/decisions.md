@@ -100,3 +100,99 @@ and stored after secret redaction. Binary results are saved as attachments.
 and the plugin saves none of them today. The cap keeps files and model context bounded.
 Redacting before storing means a secret that never reached the provider isn't kept on disk
 either.
+
+## D7 — Frontend framework: Svelte 5 with Vite (task 0.4, 2026-10-16)
+
+**Decision:** the desktop frontend uses Svelte 5 (`svelte` 5.57) with Vite 8 and TypeScript.
+Tauri uses `@tauri-apps/cli` and `@tauri-apps/api` 2.12.
+
+**Starting point:** the build plan prefers whatever the plugin uses, so UI pieces can be shared.
+The plugin uses **no** framework: it builds its UI with Obsidian's DOM helpers (`createEl`,
+`createDiv`) (`plugin-findings.md` §7). Those helpers are Obsidian-only, so there's no plugin UI
+code to reuse.
+
+**Options considered:**
+
+1. _Plain TypeScript DOM, like the plugin._ It has no runtime, and in theory anything could be
+   shared. But a chat app with streaming, branch switching, approval prompts and settings forms
+   would mean hand-written state handling everywhere, the opposite of "small, boring code".
+2. _React._ It has the biggest ecosystem, but the largest runtime, and putting React components
+   inside an Obsidian view is clumsy. The plugin would also have to ship React.
+3. _Svelte 5_ (chosen). It compiles to small plain-JS components with a tiny runtime. It's widely
+   used in Obsidian plugins, a compiled component can be mounted into any DOM element with
+   `mount()`, so a later shared `packages/ui` could be used in the plugin too. It's one of
+   Tauri's official templates, and runes keep state handling explicit.
+4. _Solid._ It's similar to Svelte, but used less in Obsidian plugins and in Tauri examples.
+
+**Rules that come with it:**
+
+- Components get colours, fonts, spacing, radii and shadows only from design tokens (Phase 2.2).
+- Logic that isn't about display lives in plain TypeScript modules, not in `.svelte` files, so it
+  can be tested without a DOM and reused.
+
+## D8 — Sharing packages with the plugin: git submodule plus `file:` dependency (task 0.4, 2026-10-16)
+
+**Decision:** while the projects are developed together, the plugin repo adds this repo as a git
+submodule (for example at `vendor/local-chat-app`, pinned to a commit). It then depends on the
+packages with npm `file:` dependencies:
+
+```json
+"@local-chat/chat-format": "file:vendor/local-chat-app/packages/chat-format",
+"@local-chat/providers": "file:vendor/local-chat-app/packages/providers"
+```
+
+The plugin build first runs `npm --prefix vendor/local-chat-app/packages/<pkg> run build`. Its
+esbuild then bundles the packages' `dist/` output into `main.js`, as with any other dependency.
+When the app is published, the packages go to the public npm registry under the same names. The
+plugin then swaps `file:` for a version range, and nothing else changes.
+
+**Options considered:**
+
+1. _A private registry_ (for example GitHub Packages). It needs auth tokens on every machine and
+   in CI, which is overhead for a single-author project and a place where secrets can leak.
+2. _Workspace link_ (`npm link` or `pnpm link`). It's fast for local work but not reproducible:
+   the plugin builds against whatever is checked out in another folder, and CI can't do that.
+3. _Git dependency on a subfolder._ npm (which the plugin uses, per its `package-lock.json`)
+   can't install a subfolder of a git repo.
+4. _Submodule plus `file:`_ (chosen). It's reproducible, because the submodule commit pins the
+   exact package version. It needs no registry and no tokens, works offline, and moving to npm
+   later is a one-line change.
+
+**Constraints on the packages, so they work in the plugin:**
+
+- **No Node or Tauri APIs.** No `node:fs`, `Buffer` or `process`. The plugin also runs on
+  Obsidian mobile, which has no Node. Use `TextEncoder`, `Uint8Array` and Web APIs.
+- **`providers` takes its HTTP function as an argument** (a `fetch`-compatible function). The
+  plugin can then pass a wrapper around Obsidian's `requestUrl` where CORS blocks `fetch`, and the
+  app can pass its own HTTP layer (`plugin-findings.md` §3: the plugin uses both).
+- **ESM output with type declarations, built with `tsc`.** The packages use no syntax newer than
+  ES2022, because the plugin targets older Electron and mobile WebViews.
+- **The packages don't use `vitest` or any test-only code at runtime.** They have no
+  dependencies other than small, pure ones.
+
+## D9 — Rust crates for keychain, file watching, process spawning and file access (task 0.4, 2026-10-16)
+
+| Need                                 | Crate (version at decision time)                           | Why                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Keychain API                         | `keyring-core` 1.0                                         | Since keyring 4, the API lives in `keyring-core` and each OS store is a separate crate. Its maintainers recommend depending on the core crate and only the stores you need.                                                                                                                                                                                                                      |
+| macOS Keychain                       | `apple-native-keyring-store` 1.0                           | Native Keychain store, the same code the `keyring` crate uses on macOS.                                                                                                                                                                                                                                                                                                                          |
+| Linux Secret Service                 | `zbus-secret-service-keyring-store` 1.0                    | Talks D-Bus through `zbus`, which is pure Rust. That means no `libdbus` development package at build time and an easier AppImage build. The `dbus-…` variant is the fallback if `zbus` causes problems.                                                                                                                                                                                          |
+| Fallback secret file                 | our own code (no crate)                                    | Used when there's no Secret Service: a file created with mode `0600` through `std::os::unix::fs::OpenOptionsExt`, plus a warning shown in the UI (Phase 2.4).                                                                                                                                                                                                                                    |
+| File watching                        | `notify` 8.2 + `notify-debouncer-full` 0.7                 | The standard Rust watcher, using FSEvents on macOS and inotify on Linux. The full debouncer joins rename pairs and handles the bursts of events editors produce on save (Obsidian writes files this way).                                                                                                                                                                                        |
+| Process spawning (shell tool)        | `tokio::process` from `tokio` 1.53 (already used by Tauri) | Async spawn with `kill_on_drop` for cancel, timeouts through `tokio::time::timeout`, and a size cap applied while reading stdout and stderr.                                                                                                                                                                                                                                                     |
+| Not used: `tauri-plugin-shell`       | —                                                          | It lets the **frontend** start processes. The build plan says the UI can never get around the Rust permission gate, so the shell is reachable only through a Rust command that goes through the gate (Phase 5.2).                                                                                                                                                                                |
+| Safe file access in approved folders | `cap-std` 4.0                                              | The path guard (Phase 2.5) does more than check strings. All file operations go through a `cap_std::fs::Dir` opened on each approved folder, which uses `openat`-style calls that refuse to resolve `..` or symlinks outside that folder. This also closes the check-then-use race that pure path checks leave. The `.obsidian/` rule and the list of approved folders are checked on top of it. |
+| Native folder picker                 | `tauri-plugin-dialog` 2.8                                  | Used to pick library and vault folders in settings. The chosen path is only _proposed_ to Rust, which adds it to the approved list after the user confirms.                                                                                                                                                                                                                                      |
+| Config file location                 | `dirs` 7.0                                                 | Finds the platform config directory (`~/Library/Application Support/…` or `$XDG_CONFIG_HOME/…`) without hard-coding user paths.                                                                                                                                                                                                                                                                  |
+
+Exact versions are pinned in `Cargo.lock` when Phase 2.1 creates the Rust project. **Rust isn't
+installed on the development machine yet** (PROGRESS, 0.1). Task 2.1 will stop with a
+`BLOCKED.md` entry asking for `rustup` if it's still missing.
+
+## D10 — Package names (task 0.4, 2026-10-16)
+
+**Decision:** use `@local-chat/chat-format` and `@local-chat/providers`. Both are MIT and private
+(`"private": true`) until publishing is decided.
+
+**Why:** a scope keeps the names from clashing with existing npm packages. The names are
+placeholders until the app has a final name, so renaming means changing only the scope.
