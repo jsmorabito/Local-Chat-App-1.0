@@ -1,0 +1,22 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "Hello from GPT4All.",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1760600000,
+  "id": "placeholder",
+  "model": "Llama 3 8B Instruct",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 14,
+    "total_tokens": 19
+  }
+}

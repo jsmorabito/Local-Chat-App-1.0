@@ -1,0 +1,6 @@
+data: {"candidates":[{"content":{"parts":[{"text":"Three stages: "}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":9,"totalTokenCount":9},"modelVersion":"gemini-2.5-flash","responseId":"r1"}
+
+data: {"candidates":[{"content":{"parts":[{"text":"S-IC, S-II and S-IVB 🚀"}],"role":"model"},"index":0}],"modelVersion":"gemini-2.5-flash","responseId":"r1"}
+
+data: {"candidates":[{"content":{"parts":[{"text":""}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":11,"thoughtsTokenCount":20,"cachedContentTokenCount":4,"totalTokenCount":40},"modelVersion":"gemini-2.5-flash","responseId":"r1"}
+

@@ -30,6 +30,8 @@ export interface OpenAICompatiblePreset {
   requestUsage?: boolean;
   /** Rewrite tool call ids into a form the service accepts (Mistral wants 9 alphanumerics). */
   toolCallId?: (id: string) => string;
+  /** The server can't stream (GPT4All): send `stream: false` and read one JSON response. */
+  noStreaming?: boolean;
 }
 
 export interface OpenAICompatibleOptions {
@@ -64,6 +66,33 @@ export function mistralToolCallId(id: string): string {
     h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0;
   }
   return (h1.toString(36) + h2.toString(36) + "000000000").slice(0, 9);
+}
+
+/**
+ * Local models known to call tools reliably, from the plugin's
+ * src/Plugin/ObsidianAgent/ToolSupportTier.ts (KNOWN_GOOD_LOCAL_MODELS). Others may emit the
+ * tool-call format but unreliably, so tools are off for them unless the user enables them.
+ */
+const KNOWN_TOOL_MODELS = [
+  "llama3.1",
+  "llama3.2",
+  "llama3.3",
+  "qwen2.5",
+  "qwen2.5-coder",
+  "qwen3",
+  "mistral",
+  "mixtral",
+  "hermes3",
+  "command-r",
+  "firefunction",
+  "functionary",
+  "nexusraven",
+  "granite3",
+];
+
+export function isKnownToolModel(model: string): boolean {
+  const lower = model.toLowerCase();
+  return KNOWN_TOOL_MODELS.some((name) => lower.includes(name));
 }
 
 export const OPENAI_COMPATIBLE_PRESETS = {
@@ -101,6 +130,23 @@ export const OPENAI_COMPATIBLE_PRESETS = {
     id: "lmstudio",
     baseUrl: "http://localhost:1234/v1",
     capabilities: () => caps(false, false),
+  },
+  ollama: {
+    id: "ollama",
+    baseUrl: "http://localhost:11434/v1",
+    capabilities: (m: string) =>
+      caps(
+        isKnownToolModel(m),
+        /llava|vision|bakllava|moondream|minicpm-v|gemma3|qwen2\.5vl|qwen2\.5-vl|mistral-small3\.[12]/i.test(
+          m,
+        ),
+      ),
+  },
+  gpt4all: {
+    id: "gpt4all",
+    baseUrl: "http://localhost:4891/v1",
+    noStreaming: true,
+    capabilities: () => ({ streaming: false, toolCalls: false, images: false }),
   },
   generic: {
     id: "openai-compatible",
@@ -207,14 +253,14 @@ export function buildRequestBody(
   const body: Record<string, unknown> = {
     model: request.model,
     messages: toOpenAIMessages(request, preset.toolCallId),
-    stream: true,
+    stream: !preset.noStreaming,
   };
   if (request.tools?.length) body.tools = toOpenAITools(request.tools);
   if (request.maxTokens !== undefined)
     body[preset.maxTokensField ?? "max_tokens"] = request.maxTokens;
   if (request.temperature !== undefined && !preset.omitTemperature?.(request.model))
     body.temperature = request.temperature;
-  if (preset.requestUsage) body.stream_options = { include_usage: true };
+  if (preset.requestUsage && !preset.noStreaming) body.stream_options = { include_usage: true };
   return body;
 }
 
@@ -329,6 +375,60 @@ export async function* parseChatCompletionStream(
   yield { type: "done", stopReason };
 }
 
+/** Turn a non-streaming Chat Completions response into the same events a stream gives. */
+export async function* parseChatCompletion(
+  provider: string,
+  text: string,
+): AsyncGenerator<StreamEvent> {
+  let json: {
+    model?: string;
+    choices?: {
+      message?: {
+        content?: string | null;
+        tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[];
+      };
+      finish_reason?: string | null;
+    }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  try {
+    json = JSON.parse(text) as typeof json;
+  } catch {
+    throw new ProviderError("bad_response", `${provider} returned a response that isn't JSON`, {
+      provider,
+    });
+  }
+  const choice = json.choices?.[0];
+  if (!choice)
+    throw new ProviderError("bad_response", `${provider} returned no choices`, { provider });
+  if (json.model) yield { type: "model", model: json.model };
+  const content = choice.message?.content;
+  if (content) yield { type: "text", text: content };
+  const calls = choice.message?.tool_calls ?? [];
+  for (const [i, call] of calls.entries()) {
+    yield {
+      type: "tool_call",
+      id: call.id || `call_${i}`,
+      name: call.function?.name ?? "",
+      ...parseToolInput(call.function?.arguments ?? ""),
+    };
+  }
+  if (json.usage && typeof json.usage.prompt_tokens === "number") {
+    yield {
+      type: "usage",
+      usage: {
+        inputTokens: json.usage.prompt_tokens,
+        outputTokens: json.usage.completion_tokens ?? 0,
+      },
+    };
+  }
+  const finish = choice.finish_reason;
+  yield {
+    type: "done",
+    stopReason: calls.length ? "tool_calls" : finish ? (STOP_REASONS[finish] ?? "other") : "end",
+  };
+}
+
 /** Parse streamed tool-call JSON; invalid input is reported, not thrown (see ToolCallBlock). */
 export function parseToolInput(raw: string): { input: unknown; invalidInput?: string } {
   if (raw.trim() === "") return { input: {} };
@@ -363,7 +463,7 @@ export class OpenAICompatibleProvider implements Provider {
   private headers(): Record<string, string> {
     return {
       "Content-Type": "application/json",
-      Accept: "text/event-stream",
+      Accept: this.preset.noStreaming ? "application/json" : "text/event-stream",
       ...(this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {}),
       ...this.options.headers,
     };
@@ -425,7 +525,8 @@ export class OpenAICompatibleProvider implements Provider {
           response.headers.get("retry-after"),
         );
       }
-      yield* parseChatCompletionStream(this.id, bodyText(response));
+      if (this.preset.noStreaming) yield* parseChatCompletion(this.id, await response.text());
+      else yield* parseChatCompletionStream(this.id, bodyText(response));
     }.call(this);
     return guardStream(run, request.signal);
   }

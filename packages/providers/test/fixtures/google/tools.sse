@@ -1,0 +1,4 @@
+data: {"candidates":[{"content":{"parts":[{"text":"**Planning the search**","thought":true}],"role":"model"},"index":0}],"modelVersion":"gemini-3-pro-preview"}
+
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"fc_1","name":"obsidian_search","args":{"query":"apollo"}},"thoughtSignature":"CiQB0e2Kb7sig=="},{"functionCall":{"name":"obsidian_list_notes","args":{}}}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":12,"totalTokenCount":62},"modelVersion":"gemini-3-pro-preview"}
+

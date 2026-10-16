@@ -34,6 +34,8 @@ export interface ToolCallBlock {
    * `input` is then `{}`. The tool loop should reply with an error result, not run the tool.
    */
   invalidInput?: string;
+  /** Opaque provider signature that must be sent back with the call (Gemini's thoughtSignature). */
+  signature?: string;
 }
 
 /**

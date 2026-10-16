@@ -63,3 +63,12 @@ export {
   type AnthropicOptions,
 } from "./anthropic.js";
 export { parseToolInput } from "./openai-compatible.js";
+export {
+  GOOGLE_PROVIDER_ID,
+  GoogleProvider,
+  buildGeminiBody,
+  parseGeminiStream,
+  toGeminiContents,
+  type GoogleOptions,
+} from "./google.js";
+export { isKnownToolModel, parseChatCompletion } from "./openai-compatible.js";

@@ -13,6 +13,8 @@ and in `docs/decisions.md`:
 | `deepinfra-quirks.sse` | Tool-call deltas without `index`, the id repeated on every chunk, `finish_reason: "stop"` with tool calls, an extra usage field, and no `[DONE]` or final blank line. |
 | `openrouter-comments-error.sse` | `: OPENROUTER PROCESSING` comment lines and an error object mid-stream. |
 | `lmstudio-crlf.sse` | CRLF line endings, no usage. |
+| `ollama-tools.sse` | Ollama's `/v1` stream: a whole tool call in one chunk, `system_fingerprint`. |
+| `gpt4all-completion.json` | GPT4All's non-streaming `/v1/chat/completions` response. |
 | `*-models.json` | `GET /models` responses, including an entry without an `id`. |
 
 Replace or add real captures when live tests run (`LIVE_TESTS=1`, task 1.4 follow-up), and
