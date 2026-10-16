@@ -44,7 +44,8 @@ for (const m of doc.matchAll(citation)) {
   const [, file, start, end, extra] = m;
   // Without a line number, only source-tree paths and lowercase root files count as
   // citations; names like `PROJECT.md` or setting values are just mentioned.
-  const isSourcePath = /^(src|test|scripts|\.claude)\//.test(file) || /^[a-z][\w.-]*$/.test(file);
+  const isSourcePath =
+    /^(src|test|\.claude)\//.test(file) || /^[a-z][\w.-]*\.(json|mjs|mts)$/.test(file);
   if (!start && !isSourcePath) continue;
   check(file, start && Number(start), end && Number(end));
   for (const e of extra.matchAll(/`:(\d+)(?:-(\d+))?`/g)) {

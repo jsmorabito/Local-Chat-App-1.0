@@ -107,8 +107,10 @@ answer text
 - Messages are delimited by the headings `## User` and `## Assistant`, followed by a blank line
   (`src/services/ChatHistory.ts:211`, `:228`).
 - The body is split with `/\n?## (User|Assistant)\n\n?/` (`src/services/ChatHistory.ts:286`).
-  **Message content is not escaped.** If content contains a line that is exactly `## User` or
-  `## Assistant`, the chat is split into extra messages when it is reloaded.
+  **Message content is not escaped, and the regex isn't anchored to the start of a line.**
+  If content contains `## User` or `## Assistant` followed by a newline anywhere, even mid-line
+  (for example `see ## User` or `### User`), the chat is split into extra messages when it is
+  reloaded. This was confirmed by `scripts/chat-format-spec.test.ts`.
 - System messages are never written (`src/services/ChatHistory.ts:209`).
 - Empty messages are dropped on load (`src/services/ChatHistory.ts:308`).
 - A leading `> [!quote]` callout holds the selected text (`src/services/ChatHistory.ts:199-206`,
@@ -328,7 +330,7 @@ These follow directly from the findings above:
    new syntax. The plugin's parser must ignore it, or at least not damage it, when it reads the
    file. Today, any extra callout or block inside an assistant section is kept as message text
    (`src/services/ChatHistory.ts:294-307`).
-4. Message content containing a bare `## User` or `## Assistant` line breaks parsing
+4. Message content containing `## User` or `## Assistant` at the end of any line breaks parsing
    (`src/services/ChatHistory.ts:286`). The spec needs an escaping rule.
 5. The plugin has no chat ID, no file watcher, and no conflict check on save. Two-way safety
    needs plugin changes as well (sections 1 and 4 above).

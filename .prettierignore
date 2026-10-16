@@ -5,3 +5,4 @@ pnpm-lock.yaml
 fixtures
 **/src-tauri/target
 BUILD_PLAN.md
+docs/chat-format.md
