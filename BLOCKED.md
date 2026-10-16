@@ -1,6 +1,23 @@
 # Blocked
 
-No unresolved entries.
+## UNRESOLVED — Task 2.1 needs Rust (2026-10-16)
+
+Phase 1 (shared packages) is done. Task 2.1 creates the Tauri app, which needs the Rust toolchain.
+`cargo`, `rustc` and `rustup` aren't installed on this machine.
+
+**To resolve:** install Rust with rustup (the official installer; it writes only to `~/.rustup`
+and `~/.cargo`):
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Then open a new terminal (or run `source "$HOME/.cargo/env"`) and check it with `cargo --version`.
+Tauri on macOS also needs the Xcode Command Line Tools (`xcode-select --install`), if you don't
+have them yet.
+
+When `cargo --version` works, replace this entry with `Resolved: <date> — Rust installed`, and the
+loop continues with 2.1.
 
 ## Resolved
 

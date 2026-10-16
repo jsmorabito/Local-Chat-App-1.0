@@ -25,3 +25,5 @@
   - Card numbers, which need a brand prefix, a valid Luhn checksum and consistent grouping.
 
   The same secret gets the same placeholder throughout a request (`[REDACTED:api_key#1]`). `redactRequest` covers the system prompt, text, tool inputs and tool results; images and signed thinking pass through untouched. `counts()` feeds the UI indicator (task 4.6). 43 tests (341 total), including 16 false-positive cases on prose, code, UUIDs, hashes, ISBNs, IBANs, timestamps, certificates and base64. Fake secrets are built at runtime, so nothing secret-shaped is committed. Surprise: my first fake-secret generator (a low-bit LCG) produced runs of `a` that the detectors rightly rejected as not random. Phase 1 is done; checkpoint B isn't needed because live tests are optional.
+
+- 2026-10-16 · 2.1 blocked · Rust isn't installed (`cargo`, `rustc`, `rustup` missing). Wrote the install steps to `BLOCKED.md` and stopped.
