@@ -97,7 +97,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 ### Phase 2: App skeleton
 
-- [ ] 2.1 Tauri app that launches on macOS and Linux with an empty window. Verify: `pnpm tauri dev` starts; a build script produces a Mac bundle and a Linux AppImage in CI config (no need to run both locally).
+- [x] 2.1 Tauri app that launches on macOS and Linux with an empty window. Verify: `pnpm tauri dev` starts; a build script produces a Mac bundle and a Linux AppImage in CI config (no need to run both locally).
 - [ ] 2.2 Design tokens (colors, type scale, spacing, radii, shadows, light and dark) in one file, and a tiny style guide page that renders them. No raw values elsewhere (add a lint rule).
 - [ ] 2.3 App layout shell: sidebar, main chat area, input box, settings route. Plain and functional.
 - [ ] 2.4 Settings storage (non-secret) in a config file, plus keychain-backed secret storage in Rust (macOS Keychain, Linux Secret Service). If no Secret Service on Linux, fall back to a 0600 file and show a visible warning. Tests for both paths.

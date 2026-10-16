@@ -17,14 +17,20 @@ format and provider package.
 
 ## Development
 
-Requires Node 20+ and pnpm 10.
+Requires Node 20+, pnpm 10 and Rust (install with [rustup](https://rustup.rs)). On Linux, also
+install Tauri's system packages (`libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`,
+`librsvg2-dev`, `libxdo-dev`, `libssl-dev`; see `.github/workflows/ci.yml`).
 
 ```bash
 pnpm install
-pnpm test
-pnpm lint
-pnpm build
+pnpm tauri dev   # run the desktop app
+pnpm test        # TypeScript and Rust tests
+pnpm lint        # ESLint, Prettier, rustfmt, clippy
+pnpm build       # build the packages and the frontend
 ```
+
+App bundles (macOS `.app`/`.dmg`, Linux AppImage) are built by `.github/workflows/build.yml`, or
+locally with `pnpm tauri build`.
 
 ## License
 

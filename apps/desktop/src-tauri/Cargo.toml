@@ -1,0 +1,26 @@
+[package]
+name = "local-chat"
+version = "0.0.0"
+description = "Local-first AI chat desktop app"
+license = "MIT"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+# The library name differs from the binary name so Cargo doesn't mix them up on Windows/Linux.
+name = "local_chat_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+tauri = { version = "2.12", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

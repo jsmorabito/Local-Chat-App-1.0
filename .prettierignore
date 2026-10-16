@@ -8,3 +8,6 @@ BUILD_PLAN.md
 docs/chat-format.md
 packages/chat-format/test/legacy
 packages/providers/test/fixtures
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/gen
+apps/desktop/src-tauri/icons
