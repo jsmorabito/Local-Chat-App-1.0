@@ -6,3 +6,4 @@ fixtures
 **/src-tauri/target
 BUILD_PLAN.md
 docs/chat-format.md
+packages/chat-format/test/legacy
