@@ -72,3 +72,13 @@ export {
   type GoogleOptions,
 } from "./google.js";
 export { isKnownToolModel, parseChatCompletion } from "./openai-compatible.js";
+export {
+  Redactor,
+  SECRET_CATEGORIES,
+  luhnValid,
+  redactRequest,
+  redactText,
+  type Finding,
+  type RedactionOptions,
+  type SecretCategory,
+} from "./redact.js";
