@@ -83,10 +83,10 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 ### Phase 1: Shared packages
 
-- [ ] 1.1 `chat-format`: parser and serializer that round-trip every example in the spec byte-for-byte where possible. Tests include malformed files, unknown fields, and very long chats.
+- [x] 1.1 `chat-format`: parser and serializer that round-trip every example in the spec byte-for-byte where possible. Tests include malformed files, unknown fields, and very long chats.
   - [x] 1.1a Package scaffold (`@local-chat/chat-format`, Node-free, built with `tsc`) plus the frontmatter parser and serializer: known keys in canonical order and quoting, unknown keys kept verbatim, clear errors for malformed frontmatter. Verify: frontmatter of every spec example round-trips byte for byte; tests for unknown keys, malformed YAML, duplicate keys and odd values.
   - [x] 1.1b Body parser and serializer: selected-text quote, `## User`/`## Assistant` messages, §3.1 escaping, `chat:msg` metadata comments, version 0 `[!note]`/`[!tip]`/`[!info]` callouts, and CRLF input. Verify: tests for each, including version 0 files from `fixtures/vault/`.
-  - [ ] 1.1c `[!tool]` and `[!attachment]` callouts, plus the top-level `parseChat`/`serializeChat`. Verify: all 3 spec examples round-trip byte for byte; tests for malformed files, unknown fields and a very long chat (10,000 messages).
+  - [x] 1.1c `[!tool]` and `[!attachment]` callouts, plus the top-level `parseChat`/`serializeChat`. Verify: all 3 spec examples round-trip byte for byte; tests for malformed files, unknown fields and a very long chat (10,000 messages).
 - [ ] 1.2 `chat-format`: compatibility tests using real chat files saved by the current plugin (copy samples into `packages/chat-format/test/legacy/`). Verify: all legacy samples load.
 - [ ] 1.3 `providers`: common interface (send messages, stream tokens, cancel, list models, tool-call support flag, error types). Include a mock provider for tests.
 - [ ] 1.4 `providers`: OpenAI-compatible adapter (covers OpenAI, Mistral, DeepInfra, OpenRouter, LM Studio). Tests use recorded fixtures, no real network.

@@ -25,3 +25,27 @@ export {
 } from "./body.js";
 export { escapeContent, unescapeContent } from "./escape.js";
 export { joinFile, splitFile, type SplitFile } from "./file.js";
+export {
+  CHAT_FORMAT_VERSION,
+  newChat,
+  parseChat,
+  serializeChat,
+  type Chat,
+  type ChatWarning,
+} from "./chat.js";
+export {
+  TOOL_RESULT_LIMIT,
+  capToolResult,
+  parseParts,
+  renderParts,
+  utf8Length,
+  type Attachment,
+  type AttachmentMeta,
+  type AttachmentsPart,
+  type Part,
+  type PartWarning,
+  type TextPart,
+  type ToolMeta,
+  type ToolPart,
+  type ToolStatus,
+} from "./parts.js";

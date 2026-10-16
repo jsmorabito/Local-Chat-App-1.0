@@ -1,5 +1,10 @@
 export type ChatFormatErrorCode =
-  "no-frontmatter" | "invalid-yaml" | "duplicate-key" | "not-a-mapping";
+  | "no-frontmatter"
+  | "invalid-yaml"
+  | "duplicate-key"
+  | "not-a-mapping"
+  | "not-a-chat"
+  | "read-only";
 
 /** Thrown when a file can't be read as a chat at all. Recoverable oddities are warnings instead. */
 export class ChatFormatError extends Error {

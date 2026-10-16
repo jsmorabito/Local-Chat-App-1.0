@@ -3,6 +3,7 @@
 // that wasn't changed is written back byte for byte; new or changed pieces are written in
 // canonical form.
 import { escapeContent, unescapeContent } from "./escape.js";
+import { parseParts, renderParts, type Part } from "./parts.js";
 
 export type Role = "user" | "assistant";
 
@@ -36,8 +37,13 @@ export interface Message {
   skill?: string;
   /** Assistant only: the version 0 tool summary (`> [!info]-`). */
   toolSummary?: ToolSummaryEntry[];
-  /** Message content after the callouts and metadata comment, unescaped. */
+  /**
+   * Message content after the callouts and metadata comment, unescaped. When writing, `parts`
+   * wins if it changed since reading (or is set on a new message); otherwise `text` is written.
+   */
   text: string;
+  /** `text` split into text, tool and attachment parts (§3.3). */
+  parts?: Part[];
   /** Raw pieces as read, used to write unchanged parts back verbatim. Absent on new messages. */
   source?: MessageSource;
 }
@@ -53,6 +59,7 @@ export interface MessageSource {
   meta?: Piece<MessageMeta>;
   /** Escaped text as read. */
   text: Piece<string>;
+  parts?: Part[];
 }
 
 interface Piece<T> {
@@ -71,7 +78,7 @@ export interface ChatBody {
 }
 
 export interface BodyWarning {
-  code: "malformed-metadata";
+  code: "malformed-metadata" | "malformed-tool" | "malformed-attachment";
   message: string;
   messageIndex: number;
 }
@@ -171,6 +178,16 @@ function parseSection(role: Role, raw: string, index: number, warnings: BodyWarn
 
   message.text = unescapeContent(rest);
   source.text = { raw: rest, value: message.text };
+  const parsed = parseParts(message.text);
+  message.parts = parsed.parts;
+  source.parts = clone(parsed.parts);
+  for (const w of parsed.warnings) {
+    warnings.push({
+      code: w.code,
+      message: `Message ${index + 1}: ${w.message}`,
+      messageIndex: index,
+    });
+  }
   return message;
 }
 
@@ -251,7 +268,7 @@ function reuse(raw: string, more: boolean): string {
 
 function serializeMessage(message: Message, last: boolean, finalNewline: boolean): string {
   const src = message.source;
-  const text = src && src.text.value === message.text ? src.text.raw : escapeContent(message.text);
+  const text = contentToWrite(message);
   const hasMeta = message.meta !== undefined;
   const hasInfo = message.toolSummary !== undefined && message.toolSummary.length > 0;
   const hasTip = message.skill !== undefined;
@@ -292,6 +309,16 @@ function serializeMessage(message: Message, last: boolean, finalNewline: boolean
   out += text;
   out += src?.trailing ?? (last ? (finalNewline ? "\n" : "") : "\n\n");
   return out;
+}
+
+/** The escaped content to write for a message: raw if unchanged, else from parts or text. */
+function contentToWrite(message: Message): string {
+  const src = message.source;
+  const partsChanged =
+    message.parts !== undefined && !(src?.parts && same(src.parts, message.parts));
+  if (partsChanged) return escapeContent(renderParts(message.parts!));
+  if (src && src.text.value === message.text) return src.text.raw;
+  return escapeContent(message.text);
 }
 
 function clone<T>(v: T): T {
