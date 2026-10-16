@@ -1,0 +1,8 @@
+data: {"id":"chatcmpl-lm","object":"chat.completion.chunk","created":1760600000,"model":"qwen2.5-7b-instruct","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-lm","object":"chat.completion.chunk","created":1760600000,"model":"qwen2.5-7b-instruct","choices":[{"index":0,"delta":{"content":" from LM Studio."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-lm","object":"chat.completion.chunk","created":1760600000,"model":"qwen2.5-7b-instruct","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+

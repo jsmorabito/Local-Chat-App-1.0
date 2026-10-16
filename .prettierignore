@@ -7,3 +7,4 @@ fixtures
 BUILD_PLAN.md
 docs/chat-format.md
 packages/chat-format/test/legacy
+packages/providers/test/fixtures

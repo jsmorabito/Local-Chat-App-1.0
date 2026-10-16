@@ -1,0 +1,8 @@
+data: {"id":"b6f1","object":"chat.completion.chunk","created":1760600000,"model":"mistral-large-latest","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"b6f1","object":"chat.completion.chunk","created":1760600000,"model":"mistral-large-latest","choices":[{"index":0,"delta":{"content":"Let me search."},"finish_reason":null}]}
+
+data: {"id":"b6f1","object":"chat.completion.chunk","created":1760600000,"model":"mistral-large-latest","choices":[{"index":0,"delta":{"tool_calls":[{"id":"D681PevKs","function":{"name":"obsidian_search","arguments":"{\"query\": \"apollo\"}"},"index":0}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":88,"total_tokens":110,"completion_tokens":22}}
+
+data: [DONE]
+

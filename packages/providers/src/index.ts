@@ -33,3 +33,22 @@ export {
   type MockScript,
   type MockStep,
 } from "./mock.js";
+export {
+  bodyText,
+  joinUrl,
+  type FetchLike,
+  type RequestInitLike,
+  type ResponseLike,
+} from "./http.js";
+export { parseSse, type SseEvent } from "./sse.js";
+export {
+  OPENAI_COMPATIBLE_PRESETS,
+  OpenAICompatibleProvider,
+  buildRequestBody,
+  mistralToolCallId,
+  parseChatCompletionStream,
+  toOpenAIMessages,
+  type OpenAICompatibleOptions,
+  type OpenAICompatiblePreset,
+  type OpenAICompatiblePresetName,
+} from "./openai-compatible.js";
