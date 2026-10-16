@@ -16,6 +16,19 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+          ignoreRestSiblings: true,
+        },
+      ],
+    },
+  },
+  {
     // Shared packages run in the Obsidian plugin too, including on mobile, so no Node or
     // Tauri APIs (docs/decisions.md D8).
     files: ["packages/*/src/**"],
