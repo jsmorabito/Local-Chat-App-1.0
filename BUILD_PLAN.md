@@ -88,7 +88,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
   - [x] 1.1b Body parser and serializer: selected-text quote, `## User`/`## Assistant` messages, §3.1 escaping, `chat:msg` metadata comments, version 0 `[!note]`/`[!tip]`/`[!info]` callouts, and CRLF input. Verify: tests for each, including version 0 files from `fixtures/vault/`.
   - [x] 1.1c `[!tool]` and `[!attachment]` callouts, plus the top-level `parseChat`/`serializeChat`. Verify: all 3 spec examples round-trip byte for byte; tests for malformed files, unknown fields and a very long chat (10,000 messages).
 - [x] 1.2 `chat-format`: compatibility tests using real chat files saved by the current plugin (copy samples into `packages/chat-format/test/legacy/`). Verify: all legacy samples load.
-- [ ] 1.3 `providers`: common interface (send messages, stream tokens, cancel, list models, tool-call support flag, error types). Include a mock provider for tests.
+- [x] 1.3 `providers`: common interface (send messages, stream tokens, cancel, list models, tool-call support flag, error types). Include a mock provider for tests.
 - [ ] 1.4 `providers`: OpenAI-compatible adapter (covers OpenAI, Mistral, DeepInfra, OpenRouter, LM Studio). Tests use recorded fixtures, no real network.
 - [ ] 1.5 `providers`: Anthropic adapter, including streaming and tool use.
 - [ ] 1.6 `providers`: Google, Ollama, and GPT4All adapters.

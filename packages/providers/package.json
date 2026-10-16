@@ -1,0 +1,22 @@
+{
+  "name": "@local-chat/providers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Provider adapters, streaming and tool-call translation shared by the app and the Obsidian plugin.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}
