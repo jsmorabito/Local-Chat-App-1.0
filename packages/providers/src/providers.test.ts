@@ -47,6 +47,7 @@ describe("streaming and collecting", () => {
     expect(await collect(p.stream(request()))).toEqual({
       text: "Three stages in total.",
       toolCalls: [],
+      content: [{ type: "text", text: "Three stages in total." }],
       stopReason: "end",
       usage: { inputTokens: 5, outputTokens: 4 },
     });
@@ -88,6 +89,37 @@ describe("streaming and collecting", () => {
     ]);
     expect(await events(guardStream(afterDone()))).toEqual([
       { type: "done", stopReason: "max_tokens" },
+    ]);
+  });
+});
+
+describe("collecting with fallbacks", () => {
+  it("drops thinking and tool calls from before a fallback but keeps text", async () => {
+    const p = new MockProvider({
+      scripts: [
+        [
+          { type: "model", model: "claude-opus-5-5" },
+          { type: "thinking", block: { type: "thinking", text: "", signature: "sig1" } },
+          { type: "text", text: "Partial. " },
+          { type: "tool_call", id: "t1", name: "run", input: {} },
+          { type: "fallback", from: "claude-opus-5-5", to: "claude-opus-4-8" },
+          { type: "thinking", block: { type: "thinking", text: "", signature: "sig2" } },
+          { type: "text", text: "Continued." },
+          { type: "tool_call", id: "t2", name: "read", input: { a: 1 } },
+          { type: "done", stopReason: "tool_calls" },
+        ],
+      ],
+    });
+    const res = await collect(p.stream(request()));
+    expect(res.model).toBe("claude-opus-4-8");
+    expect(res.fallbacks).toEqual([{ from: "claude-opus-5-5", to: "claude-opus-4-8" }]);
+    expect(res.text).toBe("Partial. Continued.");
+    expect(res.toolCalls.map((c) => c.id)).toEqual(["t2"]);
+    expect(res.content).toEqual([
+      { type: "text", text: "Partial. " },
+      { type: "thinking", text: "", signature: "sig2" },
+      { type: "text", text: "Continued." },
+      { type: "tool_call", id: "t2", name: "read", input: { a: 1 } },
     ]);
   });
 });

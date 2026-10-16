@@ -312,19 +312,12 @@ export async function* parseChatCompletionStream(
   }
 
   for (const [i, call] of calls.entries()) {
-    let input: unknown = {};
-    if (call.args.trim() !== "") {
-      try {
-        input = JSON.parse(call.args);
-      } catch {
-        throw new ProviderError(
-          "bad_response",
-          `${provider} sent tool call arguments that aren't valid JSON for "${call.name}"`,
-          { provider },
-        );
-      }
-    }
-    yield { type: "tool_call", id: call.id || `call_${i}`, name: call.name, input };
+    yield {
+      type: "tool_call",
+      id: call.id || `call_${i}`,
+      name: call.name,
+      ...parseToolInput(call.args),
+    };
   }
   if (usage) yield { type: "usage", usage };
   // Some servers say "stop" even when the reply is tool calls.
@@ -334,6 +327,16 @@ export async function* parseChatCompletionStream(
       ? (STOP_REASONS[finish] ?? "other")
       : "end";
   yield { type: "done", stopReason };
+}
+
+/** Parse streamed tool-call JSON; invalid input is reported, not thrown (see ToolCallBlock). */
+export function parseToolInput(raw: string): { input: unknown; invalidInput?: string } {
+  if (raw.trim() === "") return { input: {} };
+  try {
+    return { input: JSON.parse(raw) };
+  } catch {
+    return { input: {}, invalidInput: raw };
+  }
 }
 
 export class OpenAICompatibleProvider implements Provider {

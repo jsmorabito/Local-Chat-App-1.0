@@ -90,7 +90,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 - [x] 1.2 `chat-format`: compatibility tests using real chat files saved by the current plugin (copy samples into `packages/chat-format/test/legacy/`). Verify: all legacy samples load.
 - [x] 1.3 `providers`: common interface (send messages, stream tokens, cancel, list models, tool-call support flag, error types). Include a mock provider for tests.
 - [x] 1.4 `providers`: OpenAI-compatible adapter (covers OpenAI, Mistral, DeepInfra, OpenRouter, LM Studio). Tests use recorded fixtures, no real network.
-- [ ] 1.5 `providers`: Anthropic adapter, including streaming and tool use.
+- [x] 1.5 `providers`: Anthropic adapter, including streaming and tool use.
 - [ ] 1.6 `providers`: Google, Ollama, and GPT4All adapters.
 - [ ] 1.7 `providers`: secret redaction module (API keys, tokens, JWTs, private keys, card numbers) with tests for false positives on normal prose.
 - **Human checkpoint B:** none needed unless real API keys are required for live tests. Live tests are optional, run only when `LIVE_TESTS=1` and keys are present in the environment.

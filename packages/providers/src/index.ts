@@ -11,6 +11,7 @@ export type {
   StopReason,
   StreamEvent,
   TextBlock,
+  ThinkingBlock,
   ToolCallBlock,
   ToolDefinition,
   ToolResultBlock,
@@ -52,3 +53,13 @@ export {
   type OpenAICompatiblePreset,
   type OpenAICompatiblePresetName,
 } from "./openai-compatible.js";
+export {
+  ANTHROPIC_PROVIDER_ID,
+  AnthropicProvider,
+  buildAnthropicBody,
+  defaultMaxTokens,
+  toAnthropicMessages,
+  translateAnthropicStream,
+  type AnthropicOptions,
+} from "./anthropic.js";
+export { parseToolInput } from "./openai-compatible.js";

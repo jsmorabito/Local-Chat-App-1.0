@@ -196,3 +196,41 @@ installed on the development machine yet** (PROGRESS, 0.1). Task 2.1 will stop w
 
 **Why:** a scope keeps the names from clashing with existing npm packages. The names are
 placeholders until the app has a final name, so renaming means changing only the scope.
+
+## D11 — Anthropic adapter uses the official SDK; refusal fallbacks and prompt caching on by default (task 1.5, 2026-10-16)
+
+**Decision:**
+
+- The Anthropic adapter is built on `@anthropic-ai/sdk` (0.135). It isn't hand-written HTTP like
+  the OpenAI-compatible adapter.
+- The injected HTTP function is plugged in through the SDK's `fetch` option, so D8's transport rule
+  still holds.
+- By default, requests to `claude-fable-5-1`, `claude-opus-5-5`, `claude-opus-5` and
+  `claude-sonnet-5-5` opt into **server-side refusal fallbacks** (`fallbacks: "default"`,
+  beta `server-side-fallback-2026-07-01`). Every request also turns on **automatic prompt
+  caching** (top-level `cache_control`). Both can be turned off per provider (`refusalFallbacks`,
+  `promptCaching`). Fallbacks are never sent to a custom base URL.
+
+**Why:**
+
+- **The SDK.** It is Anthropic's supported client and runs in browsers and Electron with a custom
+  fetch. The plugin already depends on it (plugin `package.json`), and its streaming and error
+  types track API changes better than a hand-written parser would. This relaxes D8's "small
+  dependencies" rule for this one package. The SDK doesn't use Node APIs, so the plugin's mobile
+  build is unaffected.
+- **Refusal fallbacks.** The newest models' safety classifiers can decline benign requests. With
+  fallbacks, the request is re-run on Anthropic's recommended model instead of ending in a refusal.
+  The switch is never silent: the adapter emits a `fallback` event and the actual `model`, so the
+  chat file records which model answered (task 4.1). `collect()` drops thinking and tool calls from
+  before the switch, as the API requires when echoing a mid-output fallback.
+- **Prompt caching.** Chats resend the whole history every turn. Caching the prefix is the biggest
+  cost saving and changes no behaviour.
+
+Related neutral-interface additions:
+
+- `thinking` blocks (signed, echoed back only to Anthropic)
+- `model` and `fallback` stream events
+- a `refusal` stop reason
+- cache token counts in `usage`
+- `invalidInput` on tool calls whose JSON is invalid (eager tool streaming can cut them off).
+  The OpenAI-compatible adapter now reports these the same way instead of throwing.

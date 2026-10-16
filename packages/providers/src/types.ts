@@ -29,6 +29,27 @@ export interface ToolCallBlock {
   id: string;
   name: string;
   input: unknown;
+  /**
+   * Set when the model's tool input wasn't valid JSON (for example cut off by `max_tokens`);
+   * `input` is then `{}`. The tool loop should reply with an error result, not run the tool.
+   */
+  invalidInput?: string;
+}
+
+/**
+ * Model reasoning, kept so it can be sent back unchanged on the next request (Anthropic
+ * requires this during tool use). Other providers ignore these blocks.
+ */
+export interface ThinkingBlock {
+  type: "thinking";
+  /** Readable thinking or summary text; often empty, since providers may omit it. */
+  text: string;
+  /** Opaque signature that must be echoed with the block. */
+  signature?: string;
+  /** Opaque data of a redacted thinking block. */
+  redactedData?: string;
+  /** The provider that produced it; blocks are only sent back to the same provider. */
+  provider?: string;
 }
 
 /** The result of a tool call, sent back to the model (in a user message). */
@@ -39,7 +60,7 @@ export interface ToolResultBlock {
   isError?: boolean;
 }
 
-export type ContentBlock = TextBlock | ImageBlock | ToolCallBlock | ToolResultBlock;
+export type ContentBlock = TextBlock | ImageBlock | ToolCallBlock | ToolResultBlock | ThinkingBlock;
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -65,21 +86,32 @@ export interface ChatRequest {
   signal?: AbortSignalLike;
 }
 
-export type StopReason = "end" | "tool_calls" | "max_tokens" | "cancelled" | "other";
+/** `refusal`: the model or a safety classifier declined; partial text should not be treated as complete. */
+export type StopReason = "end" | "tool_calls" | "max_tokens" | "refusal" | "cancelled" | "other";
 
 export interface Usage {
+  /** All input tokens, including any read from or written to the prompt cache. */
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 /**
- * Events from a streaming response, in order: any number of `text` and `tool_call` events, at
- * most one `usage`, then exactly one `done`. Errors are thrown from the iterator as
- * `ProviderError`; cancelling is not an error.
+ * Events from a streaming response, in order: an optional `model`, then `text`, `thinking`,
+ * `tool_call` and `fallback` events as they happen, at most one `usage`, then exactly one
+ * `done`. Errors are thrown from the iterator as `ProviderError`; cancelling is not an error.
+ *
+ * A `fallback` event means a safety refusal moved the request to another model mid-response.
+ * Text before it stays, but `thinking` and `tool_call` events received before it must be
+ * dropped (they belong to the declined attempt); {@link collect} does this.
  */
 export type StreamEvent =
+  | { type: "model"; model: string }
   | { type: "text"; text: string }
-  | { type: "tool_call"; id: string; name: string; input: unknown }
+  | { type: "thinking"; block: ThinkingBlock }
+  | ({ type: "tool_call" } & Omit<ToolCallBlock, "type">)
+  | { type: "fallback"; from: string; to: string }
   | { type: "usage"; usage: Usage }
   | { type: "done"; stopReason: StopReason };
 
@@ -113,6 +145,12 @@ export interface Provider {
 export interface ChatResponse {
   text: string;
   toolCalls: ToolCallBlock[];
+  /** The assistant message content in order (text, thinking, tool calls), ready to send back. */
+  content: ContentBlock[];
   stopReason: StopReason;
   usage?: Usage;
+  /** The model that produced the response, when the provider reports it. */
+  model?: string;
+  /** Model switches caused by refusal fallbacks, in order. */
+  fallbacks?: { from: string; to: string }[];
 }

@@ -73,7 +73,7 @@ describe("streaming responses", () => {
   it("streams OpenAI text and usage, decoding a 4-byte emoji split across chunks", async () => {
     for (const chunkSize of [1, 5, 1_000_000]) {
       const { p } = provider("openai", { body: openaiText, chunkSize });
-      expect(await collect(p.stream(ask()))).toEqual({
+      expect(await collect(p.stream(ask()))).toMatchObject({
         text: "Three stages: S-IC, S-II and S-IVB 🚀",
         toolCalls: [],
         stopReason: "end",
@@ -112,7 +112,7 @@ describe("streaming responses", () => {
   it("copes with DeepInfra's missing index, repeated ids, 'stop' with tool calls and no [DONE]", async () => {
     const { p } = provider("deepinfra", { body: deepinfraQuirks, chunkSize: 9 });
     const res = await collect(p.stream(ask({ model: "meta-llama/Llama-3.3-70B-Instruct" })));
-    expect(res).toEqual({
+    expect(res).toMatchObject({
       text: "Checking.",
       toolCalls: [
         {
@@ -144,7 +144,7 @@ describe("streaming responses", () => {
 
   it("reads LM Studio's CRLF stream", async () => {
     const { p } = provider("lmstudio", { body: lmstudioCrlf, chunkSize: 4 });
-    expect(await collect(p.stream(ask({ model: "qwen2.5-7b-instruct" })))).toEqual({
+    expect(await collect(p.stream(ask({ model: "qwen2.5-7b-instruct" })))).toMatchObject({
       text: "Hello from LM Studio.",
       toolCalls: [],
       stopReason: "end",
@@ -156,16 +156,17 @@ describe("streaming responses", () => {
     expect((await collect(p.stream(ask()))).text).toBe("Three stages: S-IC, S-II and S-IVB 🚀");
   });
 
-  it("maps length to max_tokens and rejects invalid tool arguments", async () => {
+  it("maps length to max_tokens and reports invalid tool arguments without throwing", async () => {
     const length = 'data: {"choices":[{"delta":{"content":"cut"},"finish_reason":"length"}]}\n\n';
     expect((await collect(provider("openai", { body: length }).p.stream(ask()))).stopReason).toBe(
       "max_tokens",
     );
     const bad =
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"t","arguments":"{oops"}}]},"finish_reason":"tool_calls"}]}\n\n';
-    await expect(collect(provider("openai", { body: bad }).p.stream(ask()))).rejects.toMatchObject({
-      kind: "bad_response",
-    });
+    const res = await collect(provider("openai", { body: bad }).p.stream(ask()));
+    expect(res.toolCalls).toEqual([
+      { type: "tool_call", id: "c", name: "t", input: {}, invalidInput: "{oops" },
+    ]);
     await expect(
       collect(provider("openai", { body: "data: not json\n\n" }).p.stream(ask())),
     ).rejects.toMatchObject({ kind: "bad_response" });

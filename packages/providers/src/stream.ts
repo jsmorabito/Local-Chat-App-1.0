@@ -9,20 +9,47 @@ import type {
   ToolCallBlock,
 } from "./types.js";
 
-/** Read a whole stream into one response. Text events are joined; tool calls kept in order. */
+/**
+ * Read a whole stream into one response. Text is joined; content keeps text, thinking and tool
+ * calls in order; thinking and tool calls from before a refusal fallback are dropped.
+ */
 export async function collect(stream: AsyncIterable<StreamEvent>): Promise<ChatResponse> {
-  const response: ChatResponse = { text: "", toolCalls: [], stopReason: "other" };
+  const response: ChatResponse = { text: "", toolCalls: [], content: [], stopReason: "other" };
   for await (const event of stream) {
-    if (event.type === "text") response.text += event.text;
-    else if (event.type === "tool_call")
-      response.toolCalls.push({
-        type: "tool_call",
-        id: event.id,
-        name: event.name,
-        input: event.input,
-      });
-    else if (event.type === "usage") response.usage = event.usage;
-    else response.stopReason = event.stopReason;
+    switch (event.type) {
+      case "model":
+        response.model = event.model;
+        break;
+      case "text": {
+        response.text += event.text;
+        const last = response.content[response.content.length - 1];
+        if (last?.type === "text") last.text += event.text;
+        else response.content.push({ type: "text", text: event.text });
+        break;
+      }
+      case "thinking":
+        response.content.push(event.block);
+        break;
+      case "tool_call": {
+        const { type: _type, ...call } = event;
+        const block: ToolCallBlock = { type: "tool_call", ...call };
+        response.toolCalls.push(block);
+        response.content.push(block);
+        break;
+      }
+      case "fallback":
+        (response.fallbacks ??= []).push({ from: event.from, to: event.to });
+        response.toolCalls = [];
+        response.content = response.content.filter((b) => b.type === "text");
+        response.model = event.to;
+        break;
+      case "usage":
+        response.usage = event.usage;
+        break;
+      case "done":
+        response.stopReason = event.stopReason;
+        break;
+    }
   }
   return response;
 }
