@@ -1,0 +1,25 @@
+{
+  "name": "@local-chat/chat-format",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Parse and serialize the shared chat markdown format (docs/chat-format.md).",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

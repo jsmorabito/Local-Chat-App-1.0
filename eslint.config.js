@@ -16,6 +16,31 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // Shared packages run in the Obsidian plugin too, including on mobile, so no Node or
+    // Tauri APIs (docs/decisions.md D8).
+    files: ["packages/*/src/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["node:*"], message: "Shared packages must not use Node APIs (D8)." },
+            { group: ["@tauri-apps/*"], message: "Shared packages must not use Tauri APIs (D8)." },
+          ],
+          paths: ["fs", "path", "os", "crypto", "buffer", "process", "child_process", "url"].map(
+            (name) => ({ name, message: "Shared packages must not use Node APIs (D8)." }),
+          ),
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        { name: "Buffer", message: "Use Uint8Array (D8)." },
+        { name: "process", message: "Shared packages must not use Node APIs (D8)." },
+        { name: "require", message: "Use ESM imports." },
+      ],
+    },
+  },
+  {
     files: ["scripts/**", "*.config.{js,ts,mjs}"],
     languageOptions: { globals: globals.node },
   },
