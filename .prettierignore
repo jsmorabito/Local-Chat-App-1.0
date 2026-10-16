@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+fixtures
+**/src-tauri/target
+BUILD_PLAN.md

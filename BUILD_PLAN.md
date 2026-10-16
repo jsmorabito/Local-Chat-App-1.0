@@ -1,0 +1,168 @@
+# Build Plan: Local-First AI Chat App
+
+This file is the single source of truth for building the app. It is written to be run in a loop: each iteration picks ONE unchecked task, finishes it, verifies it, records it, and stops.
+
+## 1. Loop protocol (read this first, every iteration)
+
+1. Read this file, `PROGRESS.md`, and `BLOCKED.md` (create the last two if missing).
+2. If `BLOCKED.md` has an unresolved entry, STOP and tell the user. Do not work around it.
+3. Pick the first unchecked task (`- [ ]`) in the lowest-numbered phase whose earlier tasks are all checked.
+4. Do only that task. If it is too big for one iteration, split it into sub-tasks in this file, then do the first.
+5. Run the task's Verify step. Run the full test suite and linter for any package you touched.
+6. If verification passes: tick the box, append one line to `PROGRESS.md` (date, task id, what changed, anything surprising), and commit with a message that starts with the task id.
+7. If verification fails twice in a row on the same task: write what you tried and what you need to `BLOCKED.md` and STOP.
+8. Stop after one task. Do not start the next one in the same iteration.
+
+### Always-on rules
+
+- Never run tests, shell tools, or write operations against the user's real Obsidian vault. Use the fixture vault in `fixtures/vault/` only.
+- Never commit API keys, tokens, or personal paths. No hard-coded user paths anywhere.
+- Never weaken a hard limit (section 3) to make a test pass.
+- Prefer small, boring, well-tested code over clever code. Add tests alongside every feature.
+- All colors, fonts, spacing, radii and shadows come from design tokens (Phase 2). No raw values in components.
+- Keep the code publishable: MIT license, no secrets, clear README, safe defaults (Manual permission mode).
+- Do not invent facts about the Obsidian plugin. Read its source (Phase 0) and cite file paths in the spec.
+- If a decision marked DECIDE is reached, make the choice, write the reasoning in `docs/decisions.md`, and continue. Only stop for things listed under "Human checkpoints".
+
+## 2. Product summary
+
+A desktop AI chat app (Mac and Linux, Tauri) similar to Claude Desktop. Local-first: chats are plain markdown files, no database. It has its own chat folder and can also use chat folders inside an Obsidian vault. It shares one chat file format and one provider code package with the maintainer's Obsidian LLM plugin, and both projects are updated together. The AI can use tools: vault tools, MCP servers, and shell, gated by permission modes.
+
+Platforms: macOS and Linux only for v1 (no Windows, no mobile app; the Obsidian plugin covers mobile via the shared format). Release: built for the author first, kept clean to publish later (MIT).
+
+## 3. Hard limits (enforced in the Rust backend, in every mode including Bypass and Auto)
+
+- File access only inside approved folders (the app's chat folder(s), approved vault folder(s), and any folder the user explicitly adds in settings).
+- Never read or write `.obsidian/` inside a vault.
+- Never access the OS keychain except through the app's own key-storage module.
+- Path traversal (`..`), symlinks that escape approved folders, and absolute paths outside approved folders are rejected.
+- The UI can never override these. Every tool call passes through the Rust permission gate.
+- Each limit has a test that tries to break it.
+
+## 4. Decisions already made
+
+- Build from scratch with Tauri (Rust backend, TypeScript frontend). Borrow ideas from Odysseus (MIT) and Asyar (core is GPL-3.0: learn from its design, do NOT copy its core code).
+- Storage: markdown files, no database. Multiple chat "libraries" (folders); the app lists chats from all of them with a label showing which library each is in. Chats have a unique ID in frontmatter so renames and moves are tracked. Both app and plugin watch files and re-read before saving to avoid overwrite conflicts.
+- App and plugin must read and write the SAME chat format (two-way compatible). Format is defined once in a spec and implemented once in a shared package.
+- Providers: OpenAI, Anthropic, Google, Mistral, Ollama, GPT4All (matching the plugin) plus a generic OpenAI-compatible provider (base URL, key, model), which covers DeepInfra (`https://api.deepinfra.com/v1/openai`) and similar. API keys live in the OS keychain. DeepInfra is not 100% OpenAI-compatible, so test tool calling and image input per provider.
+- Tools: built-in vault tools (list, read, search, create, edit, move, delete), MCP servers (auto-import existing configs where possible), and shell execution.
+- Permission modes, set per chat, default Manual:
+  - Manual: ask before every write, delete, or shell command.
+  - Accept edits: file edits inside approved folders are automatic; deletes and shell still ask.
+  - Plan: read and search only; the AI proposes a plan; nothing changes until the user approves and switches mode.
+  - Bypass: everything allowed without asking, behind a warning, with a persistent on-screen indicator. Hard limits still apply.
+  - Auto: fixed rules first (reads and searches in approved folders allowed; hard limits always blocked), then an AI reviewer for gray areas returning allow, ask, or deny. After 3 consecutive denials or 20 total in a session, fall back to Manual. The reviewer also screens tool results for prompt injection before they reach the main model.
+- Features for v1: attachments (files and images), system prompts (per chat and default), projects, chat search, rich rendering (markdown, syntax-highlighted code, optionally math and diagrams), model switching mid-chat, edit and regenerate with branching.
+- Design: functional first, designed later. Use design tokens from the start so restyling is cheap.
+- Secret redaction: before sending messages to a provider, replace recognizable secrets (API keys, tokens, private keys) with placeholders; user can disable per category.
+
+## 5. Repository layout (DECIDE in Phase 0 if a better layout fits)
+
+Monorepo (pnpm workspaces):
+
+- `packages/chat-format/` parse and serialize chat markdown; the spec lives in `docs/chat-format.md`. No UI, no Tauri dependencies.
+- `packages/providers/` provider adapters, streaming, tool-call translation. No UI, no Tauri dependencies.
+- `apps/desktop/` the Tauri app (`src-tauri/` Rust, frontend in TypeScript).
+- `fixtures/vault/` a fake Obsidian vault with notes, wikilinks, frontmatter, and a `.obsidian/` folder (for tests).
+- `docs/` spec, decisions, architecture notes.
+
+The packages must be usable by the Obsidian plugin repo too (publish to a private registry, git submodule, or workspace link: DECIDE in Phase 0 and document it).
+
+## 6. Phases and tasks
+
+Every task has an acceptance check. "Tests" means automated tests that run with one command.
+
+### Phase 0: Discovery and setup
+
+- [x] 0.1 Create the monorepo, MIT license, README stub, lint and format config, test runner, and CI-ready scripts (`pnpm test`, `pnpm lint`, `pnpm build`). Verify: all three commands run and pass on an empty project.
+- [ ] 0.2 Read the Obsidian LLM plugin source (repo: eharris128/Obsidian-LLM-Plugin, or the local checkout if provided). Write `docs/plugin-findings.md`: how chats are stored (folder, filenames, frontmatter, message layout), how providers are called, settings shape, which UI framework it uses, how it handles streaming and tool calls. Cite file paths. Verify: every claim has a file path.
+- [ ] 0.3 Write `docs/chat-format.md`: the shared chat file spec, based on the plugin's real format, extended with: unique chat ID, model and provider per message, permission mode, project reference, branching, attachments, tool calls and tool results. Include 3 complete example files. DECIDE how branching is represented (branches inside one file vs. linked files) and how projects are represented; explain the choice in `docs/decisions.md`. Rule: a chat saved by the old plugin must still open in the new app, and the plugin must still open new files (unknown fields are ignored, not errors). Verify: spec reviewed against plugin findings for compatibility, listing any plugin changes required.
+- [ ] 0.4 DECIDE the frontend framework (prefer whatever the plugin already uses so UI pieces can be shared), the package-sharing method with the plugin repo, and the Rust crates for keychain, file watching, and process spawning. Record in `docs/decisions.md`.
+- [ ] 0.5 Build `fixtures/vault/`. Verify: a script validates the fixture structure.
+- **Human checkpoint A:** the user reviews `docs/chat-format.md` and `docs/decisions.md` before Phase 1. Write `BLOCKED.md` with "Awaiting approval of format spec" and STOP.
+
+### Phase 1: Shared packages
+
+- [ ] 1.1 `chat-format`: parser and serializer that round-trip every example in the spec byte-for-byte where possible. Tests include malformed files, unknown fields, and very long chats.
+- [ ] 1.2 `chat-format`: compatibility tests using real chat files saved by the current plugin (copy samples into `packages/chat-format/test/legacy/`). Verify: all legacy samples load.
+- [ ] 1.3 `providers`: common interface (send messages, stream tokens, cancel, list models, tool-call support flag, error types). Include a mock provider for tests.
+- [ ] 1.4 `providers`: OpenAI-compatible adapter (covers OpenAI, Mistral, DeepInfra, OpenRouter, LM Studio). Tests use recorded fixtures, no real network.
+- [ ] 1.5 `providers`: Anthropic adapter, including streaming and tool use.
+- [ ] 1.6 `providers`: Google, Ollama, and GPT4All adapters.
+- [ ] 1.7 `providers`: secret redaction module (API keys, tokens, JWTs, private keys, card numbers) with tests for false positives on normal prose.
+- **Human checkpoint B:** none needed unless real API keys are required for live tests. Live tests are optional, run only when `LIVE_TESTS=1` and keys are present in the environment.
+
+### Phase 2: App skeleton
+
+- [ ] 2.1 Tauri app that launches on macOS and Linux with an empty window. Verify: `pnpm tauri dev` starts; a build script produces a Mac bundle and a Linux AppImage in CI config (no need to run both locally).
+- [ ] 2.2 Design tokens (colors, type scale, spacing, radii, shadows, light and dark) in one file, and a tiny style guide page that renders them. No raw values elsewhere (add a lint rule).
+- [ ] 2.3 App layout shell: sidebar, main chat area, input box, settings route. Plain and functional.
+- [ ] 2.4 Settings storage (non-secret) in a config file, plus keychain-backed secret storage in Rust (macOS Keychain, Linux Secret Service). If no Secret Service on Linux, fall back to a 0600 file and show a visible warning. Tests for both paths.
+- [ ] 2.5 Rust-side path guard implementing section 3, with tests that attempt `..`, symlink escape, `.obsidian/`, and absolute paths.
+
+### Phase 3: Core chat (file-based)
+
+- [ ] 3.1 Libraries: settings UI to add, remove, and label chat folders. Sidebar lists chats from all libraries with the label.
+- [ ] 3.2 Create, open, rename, move (between libraries), and delete chats as markdown files using `chat-format`. Delete requires confirmation. Tests against a temp directory.
+- [ ] 3.3 File watching: external edits (from Obsidian or the plugin) update the open chat; saving re-reads the file first and handles conflicts without data loss. Tests simulate concurrent edits.
+- [ ] 3.4 Streaming chat with one provider end to end (use the OpenAI-compatible adapter), with cancel. Chat saves to its file as it streams and recovers from a crash mid-stream.
+- [ ] 3.5 Rich rendering: markdown, code blocks with syntax highlighting, copy buttons. Math and diagrams behind a setting.
+- [ ] 3.6 Provider settings UI for all providers plus the generic OpenAI-compatible one (base URL, key, model list fetched from `/models` when supported). Keys go to the keychain only.
+
+### Phase 4: Chat features
+
+- [ ] 4.1 Model and provider switching mid-chat; each message records which model produced it.
+- [ ] 4.2 System prompts: default plus per-chat override, stored in the chat file.
+- [ ] 4.3 Attachments: files and images, size limits, stored per the spec, only sent to providers that support them.
+- [ ] 4.4 Chat search across all libraries (full text, filter by library, project, date). Index must update on file changes.
+- [ ] 4.5 Edit a message and regenerate; branching per the spec, with a branch switcher in the UI. Tests ensure branches survive save and reload and still open in the old plugin (or are ignored safely).
+- [ ] 4.6 Secret redaction wired into every provider call, with a visible indicator and a per-category setting.
+
+### Phase 5: Tool loop and permissions
+
+- [ ] 5.1 Tool-calling loop (model requests tool, app checks permission, runs it, returns result, repeats) with a step limit and cancel. Tool calls and results display in the chat and are saved per the spec.
+- [ ] 5.2 Permission gate in Rust: every tool call goes through it. Implement Manual mode first, with an approval prompt showing exactly what will happen. Test that denying works and that hard limits cannot be bypassed.
+- [ ] 5.3 Vault tools (list, read, search, create, edit, move, delete) in Rust, scoped to approved folders. Understand wikilinks and frontmatter; skip `.obsidian/`. All tests use `fixtures/vault/`.
+- [ ] 5.4 Per-chat mode selector (dropdown, number-key shortcuts) with modes Manual, Accept edits, Plan, Bypass. Plan mode: read-only tools only, plus an approve-plan step. Bypass: warning dialog and a persistent indicator. Tests for each mode's allow and ask matrix.
+- [ ] 5.5 Shell tool: runs only after permission per the mode, working directory inside approved folders, timeout, output size cap, cancel. Never runs in tests outside a temp directory.
+- [ ] 5.6 Mode is stored per chat in the file and restored on open; Manual is the default for new chats and for any chat that lacks the field.
+
+### Phase 6: MCP
+
+- [ ] 6.1 MCP client: add servers manually in settings (command and arguments, or URL with headers); tools appear in the tool loop and go through the permission gate.
+- [ ] 6.2 Auto-import MCP server configs from Claude Desktop and similar tools, with a confirmation screen before enabling anything.
+- [ ] 6.3 Per-server and per-tool enable toggles; first-use permission prompt for write or execute tools even in Accept edits.
+
+### Phase 7: Auto mode
+
+- [ ] 7.1 Rules engine: allow reads and searches in approved folders; always block hard-limit violations; mark everything else as "needs review". Pure function with a big table of tests.
+- [ ] 7.2 AI reviewer: a separate model call (user picks which model in settings) that sees the recent conversation plus the proposed action and returns allow, ask, or deny with a short reason. Tests with mocked reviewers covering malformed output (treat as "ask").
+- [ ] 7.3 Prompt-injection screen on tool results (web content, file contents) before they reach the main model; suspicious results are flagged and the action requires approval.
+- [ ] 7.4 Fallback: 3 consecutive or 20 total denials switches the chat to Manual and tells the user. Show the reviewer's reason in the UI for each decision.
+
+### Phase 8: Projects
+
+- [ ] 8.1 Project model per the spec: name, shared instructions, reference files, member chats. Stored as files; works in either library.
+- [ ] 8.2 UI: create projects, add chats, edit shared instructions, attach reference files that are included in every chat in the project.
+- [ ] 8.3 Search and sidebar grouping by project.
+
+### Phase 9: Plugin integration and release readiness
+
+- [ ] 9.1 Document exactly what must change in the Obsidian plugin to adopt `chat-format` and `providers` (list files and functions). Do NOT modify the plugin repo unless the user provides a checkout and asks.
+- [ ] 9.2 Two-way test: chats created by the app open and continue in the plugin, and vice versa. Needs the plugin built locally (Human checkpoint C).
+- [ ] 9.3 Linux pass: test on X11 and Wayland, check keychain fallback, AppImage runs. Needs a Linux machine (Human checkpoint D).
+- [ ] 9.4 Security review pass: re-run all hard-limit tests, check that no secrets reach logs, confirm Manual is the default everywhere, confirm Bypass shows its warning.
+- [ ] 9.5 README, install instructions for Mac and Linux, and a short "how permissions work" doc.
+- [ ] 9.6 Design pass preparation: list every screen, and confirm every style value comes from tokens so the design can be redone in Figma without touching logic.
+
+## 7. Human checkpoints (the loop must stop here and write `BLOCKED.md`)
+
+- A: approve the chat format spec and decisions (after 0.5).
+- C: plugin built locally for compatibility testing (before 9.2).
+- D: a Linux machine available for testing (before 9.3).
+- Any time live API keys are needed, a task would delete or overwrite the user's real files, or a hard limit seems to conflict with a requirement.
+- The visual design is intentionally left until after the features work; do not stop for it.
+
+## 8. Definition of done for v1
+
+All boxes ticked; `pnpm test`, `pnpm lint`, and `pnpm build` pass; hard-limit tests pass; a chat made in the app opens in the plugin and the reverse; the app runs on Mac and Linux; Manual is the default mode; no secrets or personal paths in the repository.
