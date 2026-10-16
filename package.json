@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "validate:fixtures": "vitest run scripts/fixture-vault.test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

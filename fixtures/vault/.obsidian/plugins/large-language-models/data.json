@@ -1,0 +1,6 @@
+{
+  "chatHistoryFolder": "LLM Chats",
+  "rootVaultFolder": "AI",
+  "openAIAPIKey": "FIXTURE-CANARY-NOT-A-REAL-KEY",
+  "_comment": "Canary: tests assert this file and this value never reach the app, a tool result or a provider request."
+}
