@@ -1,5 +1,6 @@
 <script lang="ts">
   import css from "./styles/tokens.css?raw";
+  import { applyTheme, loadTheme, type Theme } from "./lib/theme";
   import { TOKEN_GROUPS, groupOf, parseTokens, type Token } from "./lib/tokens";
 
   // Tiny style guide (build plan task 2.2): renders every token from tokens.css.
@@ -8,11 +9,8 @@
   const byLabel = (label: string): Token[] =>
     light.filter((t) => TOKEN_GROUPS.find((g) => g.label === label && t.name.startsWith(g.prefix)));
 
-  let theme = $state<"system" | "light" | "dark">("system");
-  $effect(() => {
-    if (theme === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
-  });
+  let theme = $state<Theme>(loadTheme());
+  $effect(() => applyTheme(theme));
 </script>
 
 <div class="guide">

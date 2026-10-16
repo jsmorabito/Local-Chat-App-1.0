@@ -96,6 +96,7 @@
   --size-content-max: 760px;
   --size-icon: 16px;
   --size-control: 32px;
+  --size-composer-max: 240px;
 
   /* Motion */
   --duration-fast: 120ms;

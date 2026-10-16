@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "./App.svelte";
+
+function go(hash: string) {
+  window.location.hash = hash;
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+describe("app shell", () => {
+  beforeEach(() => {
+    window.location.hash = "";
+    localStorage.clear();
+    delete document.documentElement.dataset.theme;
+  });
+  afterEach(() => cleanup());
+
+  it("shows the sidebar, an empty chat and the message box", () => {
+    render(App);
+    expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
+    expect(screen.getByText("No chats yet.")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("sends with Enter, keeps Shift+Enter as a newline, and clears the box", async () => {
+    const user = userEvent.setup();
+    render(App);
+    const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    await user.type(box, "Hello{Shift>}{Enter}{/Shift}there");
+    expect(box.value).toBe("Hello\nthere");
+    await user.keyboard("{Enter}");
+    const log = screen.getByRole("log");
+    expect(log.textContent).toContain("Hello\nthere");
+    expect(box.value).toBe("");
+  });
+
+  it("doesn't send blank messages", async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "   {Enter}");
+    expect(screen.getByText("Messages appear here.")).toBeTruthy();
+  });
+
+  it("starts a fresh chat with New chat", async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "first{Enter}");
+    expect(screen.getByRole("log").textContent).toContain("first");
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await waitFor(() => expect(screen.getByText("Messages appear here.")).toBeTruthy());
+  });
+
+  it("routes to settings and back", async () => {
+    render(App);
+    go("#/settings");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "General" })).toBeTruthy());
+    go("#/settings/permissions");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Permissions" })).toBeTruthy());
+    expect(screen.getByText("Manual")).toBeTruthy();
+    go("#/");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy());
+  });
+
+  it("applies and remembers the theme choice", async () => {
+    const user = userEvent.setup();
+    render(App);
+    go("#/settings");
+    await user.click(await screen.findByRole("radio", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("local-chat.theme")).toBe("dark");
+    await user.click(screen.getByRole("radio", { name: "Match system" }));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+
+  it("shows a not-found page for unknown routes", async () => {
+    render(App);
+    go("#/nowhere/at/all");
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy(),
+    );
+  });
+});

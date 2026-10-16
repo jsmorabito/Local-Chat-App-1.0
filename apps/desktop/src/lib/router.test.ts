@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { href, parseRoute, type Route } from "./router";
+
+describe("router", () => {
+  it.each([
+    ["", { name: "chat" }],
+    ["#", { name: "chat" }],
+    ["#/", { name: "chat" }],
+    ["#/chat", { name: "chat" }],
+    [
+      "#/chat/3f6c2a1e-9b7d-4c1a-8e2f-5d4b3a291c07",
+      { name: "chat", chatId: "3f6c2a1e-9b7d-4c1a-8e2f-5d4b3a291c07" },
+    ],
+    ["#/settings", { name: "settings" }],
+    ["#/settings/providers/", { name: "settings", section: "providers" }],
+    ["#/styleguide", { name: "styleguide" }],
+    ["#/nope/x/y", { name: "not-found", hash: "#/nope/x/y" }],
+  ] as [string, Route][])("parses %j", (hash, route) => {
+    expect(parseRoute(hash)).toEqual(route);
+  });
+
+  it("round-trips routes through href, including ids that need encoding", () => {
+    const routes: Route[] = [
+      { name: "chat" },
+      { name: "chat", chatId: "a b/c" },
+      { name: "settings", section: "libraries" },
+      { name: "styleguide" },
+    ];
+    for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
+  });
+});
