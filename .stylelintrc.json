@@ -1,0 +1,73 @@
+{
+  "plugins": ["stylelint-declaration-strict-value"],
+  "rules": {
+    "color-no-hex": true,
+    "color-named": "never",
+    "function-disallowed-list": [
+      "rgb",
+      "rgba",
+      "hsl",
+      "hsla",
+      "hwb",
+      "lab",
+      "lch",
+      "oklab",
+      "oklch",
+      "color",
+      "color-mix"
+    ],
+    "scale-unlimited/declaration-strict-value": [
+      [
+        "/color$/",
+        "background",
+        "fill",
+        "stroke",
+        "font-family",
+        "font-size",
+        "font-weight",
+        "line-height",
+        "letter-spacing",
+        "/^margin/",
+        "/^padding/",
+        "/gap$/",
+        "/radius$/",
+        "/^border(-(top|right|bottom|left))?-width$/",
+        "outline-width",
+        "outline-offset",
+        "box-shadow",
+        "text-shadow"
+      ],
+      {
+        "ignoreValues": [
+          "0",
+          "auto",
+          "inherit",
+          "initial",
+          "unset",
+          "revert",
+          "none",
+          "transparent",
+          "currentColor",
+          "normal",
+          "100%"
+        ],
+        "expandShorthand": true,
+        "recurseLonghand": true,
+        "disableFix": true,
+        "message": "Use a design token (var(--…) from apps/desktop/src/styles/tokens.css) for \"${property}\", not \"${value}\"."
+      }
+    ]
+  },
+  "overrides": [
+    { "files": ["**/*.svelte", "**/*.html"], "customSyntax": "postcss-html" },
+    {
+      "files": ["apps/desktop/src/styles/tokens.css"],
+      "rules": {
+        "color-no-hex": null,
+        "color-named": null,
+        "function-disallowed-list": null,
+        "scale-unlimited/declaration-strict-value": null
+      }
+    }
+  ]
+}

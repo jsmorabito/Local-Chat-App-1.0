@@ -13,12 +13,13 @@
     "build": "pnpm -r --if-present run build",
     "test": "vitest run --passWithNoTests && pnpm --filter @local-chat/desktop run test:rust",
     "test:watch": "vitest",
-    "lint": "eslint . && prettier --check . && pnpm --filter @local-chat/desktop run lint:rust",
+    "lint": "eslint . && prettier --check . && stylelint \"apps/**/*.{css,svelte,html}\" && pnpm --filter @local-chat/desktop run lint:rust",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --if-present run typecheck",
     "validate:fixtures": "vitest run scripts/fixture-vault.test.ts",
     "test:ts": "vitest run --passWithNoTests",
-    "tauri": "pnpm --filter @local-chat/desktop tauri"
+    "tauri": "pnpm --filter @local-chat/desktop tauri",
+    "lint:styles": "stylelint \"apps/**/*.{css,svelte,html}\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -26,8 +27,12 @@
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.13.0",
+    "postcss": "^8.5.30",
+    "postcss-html": "2.0.0",
     "prettier": "^3.9.10",
     "prettier-plugin-svelte": "4.1.1",
+    "stylelint": "17.16.0",
+    "stylelint-declaration-strict-value": "1.12.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.2",
     "vitest": "^5.0.5",

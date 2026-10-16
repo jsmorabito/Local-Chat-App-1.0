@@ -1,8 +1,33 @@
 <script lang="ts">
-  // Empty shell (build plan task 2.1). Layout comes in 2.3; styling only through design tokens (2.2).
-  const name = "Local Chat";
+  import StyleGuide from "./StyleGuide.svelte";
+
+  // Hash routes until the layout shell (task 2.3) adds real navigation.
+  let route = $state(location.hash);
+  $effect(() => {
+    const update = () => (route = location.hash);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  });
 </script>
 
-<main>
-  <h1>{name}</h1>
-</main>
+{#if route === "#/styleguide"}
+  <StyleGuide />
+{:else}
+  <main>
+    <h1>Local Chat</h1>
+    <p><a href="#/styleguide">Design tokens</a></p>
+  </main>
+{/if}
+
+<style>
+  main {
+    padding: var(--space-8);
+  }
+  h1 {
+    font-size: var(--font-size-2xl);
+    font-weight: var(--font-weight-semibold);
+  }
+  a {
+    color: var(--color-accent);
+  }
+</style>
