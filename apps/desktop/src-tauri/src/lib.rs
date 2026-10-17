@@ -13,6 +13,7 @@ pub mod providers;
 pub mod search;
 pub mod secrets;
 pub mod settings;
+pub mod vault_tools;
 pub mod watcher;
 
 use libraries::{ChatList, LibraryProblem};
@@ -516,9 +517,23 @@ async fn tool_call(
     state: tauri::State<'_, AppState>,
     request: gate::CallRequest,
 ) -> Result<gate::Outcome, String> {
+    let env = {
+        let store = lock(&state.settings)?;
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        gate::ToolEnv {
+            libraries: settings
+                .libraries
+                .iter()
+                .map(|l| gate::LibraryRef {
+                    id: l.id.clone(),
+                    label: l.label.clone(),
+                })
+                .collect(),
+        }
+    };
     Ok(state
         .gate
-        .call(&state.guard, request, |approval| {
+        .call(&state.guard, &env, request, |approval| {
             let _ = app.emit(TOOL_APPROVAL_REQUESTED, approval);
         })
         .await)
@@ -582,7 +597,13 @@ pub fn run() {
                 http: provider_http::client(),
                 requests: Mutex::new(HashMap::new()),
                 search: Mutex::new(search::SearchIndex::default()),
-                gate: gate::Gate::default(),
+                gate: {
+                    let mut gate = gate::Gate::default();
+                    for tool in vault_tools::read_tools() {
+                        gate.register(tool);
+                    }
+                    gate
+                },
             });
             let state = app.state::<AppState>();
             if let Err(e) = restart_watcher(app.handle(), &state) {

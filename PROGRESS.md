@@ -175,3 +175,18 @@
   555 JS and 92 Rust tests, with the app suite run 3 times. The real app starts.
 
 - 2026-10-17 · 5.2 · Done (5.2a–5.2b).
+- 2026-10-17 · 5.3 split · Split 5.3 into 5.3a (read tools) and 5.3b (write tools).
+- 2026-10-17 · 5.3a · Added `vault_tools.rs` with three read tools, registered with the gate at startup, so replies now offer them to the model:
+  - **`list_notes`:** the notes in a library or folder, capped at 500. With several libraries and none named, it lists the libraries.
+  - **`read_note`:** reads by path or by name as a wikilink resolves (`[[Saturn V#Stages|the rocket]]` → `Notes/Saturn V.md`, by case-insensitive file name, shortest path wins). It lists each `[[link]]` with where it resolves (or "no such note yet"), and the tags from frontmatter (list, inline array or single value) and from `#tags` in the text (not headings, numbers or code blocks). Then it gives the full text with CRLF normalized, capped at 256 KB with a note.
+  - **`search_notes`:** all words must appear (case-insensitive, file name included), plus "exact phrases" and `#tags` (including nested `#a/b`). It searches every library unless one is named and returns ranked notes with up to 3 matching lines each (default 20 results, at most 100).
+
+  Every listing and search skips dot folders (`.obsidian`, `.trash`, `.git`), and all access goes through the path guard. Libraries are resolved by label or id, or default to the only one; the gate now gives tools the library list (`ToolEnv`), resolved from settings for each call. **Fix while testing:** a leading `/` was stripped from note names, so `/etc/passwd` was quietly looked up inside the library. That was safe, but it should be refused, so absolute paths now reach the guard and are `blocked`. Tests: 6 Rust tests on a fresh copy of `fixtures/vault/`, run through the gate (reads never ask):
+  - listing without dot folders;
+  - reads by wikilink, name, Unicode name and CRLF file, with links and tags resolved;
+  - `.obsidian`, `..` and absolute paths blocked, and name lookups never finding notes in dot folders;
+  - words, phrases, tags and limits in search;
+  - several libraries;
+  - link and tag parsing.
+
+  No result ever contains the `.obsidian` canary. 555 JS and 98 Rust tests; clippy wanted `sort_by_key`. The real app starts, and the fixture vault is unchanged.

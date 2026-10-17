@@ -50,8 +50,49 @@ pub struct Action {
     pub targets: Vec<Target>,
 }
 
+/// A library as the tools see it: the model names it by label (or id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRef {
+    pub id: String,
+    pub label: String,
+}
+
+/// What a tool knows while planning and running, besides its input.
+#[derive(Debug, Clone, Default)]
+pub struct ToolEnv {
+    pub libraries: Vec<LibraryRef>,
+}
+
+impl ToolEnv {
+    /// The library a call means: by id or label (any case), or the only one there is.
+    pub fn library(&self, named: Option<&str>) -> Result<&LibraryRef, String> {
+        match named.map(str::trim).filter(|n| !n.is_empty()) {
+            Some(n) => self
+                .libraries
+                .iter()
+                .find(|l| l.id == n || l.label.eq_ignore_ascii_case(n))
+                .ok_or_else(|| format!("There is no library called \"{n}\". {}", self.names())),
+            None => match self.libraries.as_slice() {
+                [only] => Ok(only),
+                [] => Err("No chat folders or vaults are set up yet".into()),
+                _ => Err(format!("Say which library. {}", self.names())),
+            },
+        }
+    }
+
+    fn names(&self) -> String {
+        let names: Vec<_> = self
+            .libraries
+            .iter()
+            .map(|l| format!("\"{}\"", l.label))
+            .collect();
+        format!("Libraries: {}", names.join(", "))
+    }
+}
+
 pub struct ToolContext<'a> {
     pub guard: &'a PathGuard,
+    pub env: &'a ToolEnv,
 }
 
 pub trait Tool: Send + Sync {
@@ -63,7 +104,7 @@ pub trait Tool: Send + Sync {
     fn kind(&self) -> ToolKind;
     /// Check the input and say what the call would do (`kind` is filled in from the tool).
     /// Must not touch anything.
-    fn plan(&self, input: &Value) -> Result<Action, String>;
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String>;
     /// Do it. Only called after the gate allowed `plan`'s action.
     fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String>;
 }
@@ -226,6 +267,7 @@ impl Gate {
     pub async fn call(
         &self,
         guard: &Mutex<PathGuard>,
+        env: &ToolEnv,
         req: CallRequest,
         ask: impl FnOnce(ApprovalRequest),
     ) -> Outcome {
@@ -239,7 +281,7 @@ impl Gate {
                 None,
             );
         };
-        let action = match tool.plan(&req.input) {
+        let action = match tool.plan(&req.input, env) {
             Ok(a) => Action {
                 kind: tool.kind(),
                 ..a
@@ -317,7 +359,7 @@ impl Gate {
         if let Decision::Block(reason) = decide(Mode::parse(&req.mode), &action, &g) {
             return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
         }
-        match tool.run(&req.input, &ToolContext { guard: &g }) {
+        match tool.run(&req.input, &ToolContext { guard: &g, env }) {
             Ok(result) => Outcome::of(OutcomeStatus::Ok, Some(result), None),
             Err(e) => Outcome::of(OutcomeStatus::Error, Some(e), None),
         }
@@ -382,7 +424,7 @@ mod tests {
         fn kind(&self) -> ToolKind {
             ToolKind::Read
         }
-        fn plan(&self, input: &Value) -> Result<Action, String> {
+        fn plan(&self, input: &Value, _env: &ToolEnv) -> Result<Action, String> {
             let t = target(input)?;
             // Claims to be a write: the gate goes by the tool's own kind.
             Ok(Action {
@@ -415,7 +457,7 @@ mod tests {
         fn kind(&self) -> ToolKind {
             ToolKind::Write
         }
-        fn plan(&self, input: &Value) -> Result<Action, String> {
+        fn plan(&self, input: &Value, _env: &ToolEnv) -> Result<Action, String> {
             let t = target(input)?;
             let text = input["text"].as_str().ok_or("Text is required")?;
             // Claims to be a read: it must still ask.
@@ -445,6 +487,7 @@ mod tests {
         outside: std::path::PathBuf,
         guard: Mutex<PathGuard>,
         gate: Arc<Gate>,
+        env: ToolEnv,
     }
 
     fn fx() -> Fx {
@@ -467,6 +510,7 @@ mod tests {
             outside,
             guard: Mutex::new(guard),
             gate: Arc::new(gate),
+            env: ToolEnv::default(),
         }
     }
 
@@ -494,6 +538,7 @@ mod tests {
         let mut asked = false;
         let out = run(f.gate.call(
             &f.guard,
+            &f.env,
             req(
                 "c1",
                 "manual",
@@ -517,6 +562,7 @@ mod tests {
             let (seen_tx, seen_rx) = oneshot::channel::<ApprovalRequest>();
             let call = f.gate.call(
                 &f.guard,
+                &f.env,
                 req(
                     "c1",
                     "manual",
@@ -554,6 +600,7 @@ mod tests {
         let out = run(async {
             let call = f.gate.call(
                 &f.guard,
+                &f.env,
                 req(
                     "c1",
                     "manual",
@@ -583,6 +630,7 @@ mod tests {
         let out = run(async {
             let call = f.gate.call(
                 &f.guard,
+                &f.env,
                 req(
                     "c1",
                     "manual",
@@ -628,12 +676,12 @@ mod tests {
             for tool in ["read_file", "write_file"] {
                 for input in &all {
                     let mut asked = false;
-                    let out =
-                        run(f
-                            .gate
-                            .call(&f.guard, req("c1", mode, tool, input.clone()), |_| {
-                                asked = true
-                            }));
+                    let out = run(f.gate.call(
+                        &f.guard,
+                        &f.env,
+                        req("c1", mode, tool, input.clone()),
+                        |_| asked = true,
+                    ));
                     assert_eq!(out.status, OutcomeStatus::Blocked, "{mode} {tool} {input}");
                     assert!(out.reason.is_some());
                     assert!(out.result.is_none(), "a blocked call returned content");
@@ -658,15 +706,17 @@ mod tests {
     #[test]
     fn unknown_tools_bad_input_and_bad_ids_are_errors() {
         let f = fx();
-        let out = run(f
-            .gate
-            .call(&f.guard, req("c1", "manual", "rm_rf", json!({})), |_| {
-                panic!("asked")
-            }));
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req("c1", "manual", "rm_rf", json!({})),
+            |_| panic!("asked"),
+        ));
         assert_eq!(out.status, OutcomeStatus::Error);
         assert!(out.result.unwrap().contains("no tool named"));
         let out = run(f.gate.call(
             &f.guard,
+            &f.env,
             req("c2", "manual", "write_file", json!({"library": "v"})),
             |_| panic!("asked"),
         ));
@@ -680,6 +730,7 @@ mod tests {
         );
         let out = run(f.gate.call(
             &f.guard,
+            &f.env,
             req(
                 "../x",
                 "manual",
