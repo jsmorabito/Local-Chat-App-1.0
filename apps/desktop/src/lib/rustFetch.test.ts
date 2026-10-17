@@ -134,9 +134,9 @@ describe("rust fetch", () => {
     expect(result.content).toEqual([{ type: "text", text: "Hello" }]);
   });
 
-  it("refuses presets that aren't wired up yet", () => {
-    expect(() => createProvider({ id: "a", label: "Claude", preset: "anthropic" })).toThrow(
-      /aren't available yet/,
+  it("refuses provider types it doesn't know", () => {
+    expect(() => createProvider({ id: "a", label: "Odd", preset: "nope" })).toThrow(
+      /isn't a provider type/,
     );
   });
 });

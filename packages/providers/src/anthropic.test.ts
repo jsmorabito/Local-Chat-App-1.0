@@ -300,6 +300,10 @@ describe("requests", () => {
     expect(
       buildAnthropicBody(conversation, { baseUrl: "https://proxy.invalid" }),
     ).not.toHaveProperty("fallbacks");
+    // A local hop that forwards to the default API (the app's Rust transport) keeps them.
+    expect(
+      buildAnthropicBody(conversation, { baseUrl: "rust://p-1", defaultApi: true }),
+    ).toHaveProperty("fallbacks", "default");
     expect(buildAnthropicBody(conversation, { promptCaching: false })).not.toHaveProperty(
       "cache_control",
     );

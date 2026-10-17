@@ -219,13 +219,4 @@ describe("providers screen", () => {
     await user.click(screen.getByRole("button", { name: "Fetch models" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't fetch models/);
   });
-
-  it("offers no model list for presets that can't list them yet", async () => {
-    const user = userEvent.setup();
-    settings.providers = [{ id: "p-9", label: "Claude", preset: "anthropic" }];
-    mount();
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    expect(screen.queryByRole("button", { name: "Fetch models" })).toBeNull();
-    expect(screen.getByLabelText("Default model")).toBeTruthy();
-  });
 });

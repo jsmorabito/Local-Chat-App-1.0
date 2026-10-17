@@ -118,10 +118,10 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 - [x] 3.5 Rich rendering: markdown, code blocks with syntax highlighting, copy buttons. Math and diagrams behind a setting.
   - [x] 3.5a Markdown for assistant messages (no raw HTML, sanitized output, no remote images, links never navigate the app window), code blocks with syntax highlighting coloured from design tokens, and copy buttons. Verify: render tests including hostile input (script tags, `javascript:` links, event attributes, remote images), and the streaming view still updates.
   - [x] 3.5b Math (KaTeX) and diagrams (Mermaid), each behind a setting and off by default, loaded only when on. Verify: render tests with the setting on and off; a broken diagram shows its source and an error instead of breaking the message.
-- [ ] 3.6 Provider settings UI for all providers plus the generic OpenAI-compatible one (base URL, key, model list fetched from `/models` when supported). Keys go to the keychain only.
+- [x] 3.6 Provider settings UI for all providers plus the generic OpenAI-compatible one (base URL, key, model list fetched from `/models` when supported). Keys go to the keychain only.
   - [x] 3.6a Rust: commands to add, edit and remove providers (preset, label, base URL, default model), validated in Rust (known preset, https except localhost, no credentials in the URL). A provider's key is deleted when the provider is removed or when its effective base URL changes, so a key never goes to a host it wasn't entered for. TS wrappers with an in-memory fallback. Verify: Rust tests (validation, key cleared on a host change and kept otherwise, removal) and wrapper tests.
   - [x] 3.6b Settings › Providers screen: list, add, edit and remove providers; enter, replace or remove a key (shown only as set or not set); fetch the model list from `/models` through Rust for OpenAI-compatible presets, otherwise type a model id; pick the default model. Verify: component tests with mocked IPC (add with key, edit that clears the key, remove, model list, errors).
-  - [ ] 3.6c Anthropic and Gemini adapters through Rust (with D11's refusal fallbacks working on the `rust://` base), including their model lists. Verify: an adapter round trip per preset family with the mocked channel.
+  - [x] 3.6c Anthropic and Gemini adapters through Rust (with D11's refusal fallbacks working on the `rust://` base), including their model lists. Verify: an adapter round trip per preset family with the mocked channel.
 
 ### Phase 4: Chat features
 

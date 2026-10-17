@@ -1,6 +1,8 @@
 // Builds a provider adapter for a configured provider. Requests go through Rust (rustFetch),
 // which knows the real base URL and holds the key, so adapters never see either.
 import {
+  AnthropicProvider,
+  GoogleProvider,
   OpenAICompatibleProvider,
   type OpenAICompatiblePresetName,
   type Provider,
@@ -20,18 +22,35 @@ const OPENAI_COMPATIBLE: OpenAICompatiblePresetName[] = [
 ];
 
 export function isSupportedPreset(preset: string): boolean {
-  return (OPENAI_COMPATIBLE as string[]).includes(preset);
+  return (
+    (OPENAI_COMPATIBLE as string[]).includes(preset) ||
+    preset === "anthropic" ||
+    preset === "google"
+  );
 }
 
 export function createProvider(config: ProviderConfig, deps?: RustFetchDeps): Provider {
+  const fetch = rustFetch(config.id, deps);
+  const baseUrl = rustBaseUrl(config.id);
+  if (config.preset === "anthropic") {
+    return new AnthropicProvider({
+      fetch,
+      baseUrl,
+      // Without a custom base URL, Rust sends requests to api.anthropic.com itself, so the
+      // default API's refusal fallbacks (D11) stay on.
+      defaultApi: !config.baseUrl,
+      // Rust's own transport errors are final; the SDK's retries would only repeat them slowly.
+      maxRetries: 1,
+    });
+  }
+  if (config.preset === "google") return new GoogleProvider({ fetch, baseUrl });
   if (!isSupportedPreset(config.preset)) {
-    // Anthropic and Gemini are wired up with provider settings (task 3.6).
-    throw new Error(`${config.label}: ${config.preset} replies aren't available yet`);
+    throw new Error(`${config.label}: "${config.preset}" isn't a provider type this app knows`);
   }
   return new OpenAICompatibleProvider({
     preset: config.preset as OpenAICompatiblePresetName,
-    fetch: rustFetch(config.id, deps),
-    baseUrl: rustBaseUrl(config.id),
+    fetch,
+    baseUrl,
     // The user chose this provider and model; let the request through and let the provider
     // answer if the model can't take something.
     capabilities: { toolCalls: true, images: true },

@@ -19,7 +19,8 @@ import type {
 export const GOOGLE_PROVIDER_ID = "google";
 
 export interface GoogleOptions {
-  apiKey: string;
+  /** Omit when the transport adds the key itself (the desktop app's Rust side, D12). */
+  apiKey?: string;
   fetch: FetchLike;
   /** Defaults to https://generativelanguage.googleapis.com/v1beta. */
   baseUrl?: string;
@@ -220,7 +221,10 @@ export class GoogleProvider implements Provider {
 
   private headers(): Record<string, string> {
     // The key goes in a header, never in the URL, so it can't leak into logs of URLs.
-    return { "Content-Type": "application/json", "x-goog-api-key": this.options.apiKey };
+    return {
+      "Content-Type": "application/json",
+      ...(this.options.apiKey ? { "x-goog-api-key": this.options.apiKey } : {}),
+    };
   }
 
   async listModels(options: { signal?: ChatRequest["signal"] } = {}): Promise<ModelInfo[]> {

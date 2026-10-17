@@ -53,7 +53,7 @@ export function presetInfo(id: string): PresetInfo {
   return PRESETS.find((p) => p.id === id) ?? { id, label: id, baseUrl: "", local: false };
 }
 
-/** Whether the app can list this preset's models yet (OpenAI-compatible ones for now). */
+/** Whether the app can fetch this preset's model list (every preset it can talk to). */
 export function canListModels(preset: string): boolean {
   return isSupportedPreset(preset);
 }

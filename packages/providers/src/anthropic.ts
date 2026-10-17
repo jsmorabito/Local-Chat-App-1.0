@@ -25,11 +25,21 @@ import type {
 } from "./types.js";
 
 export interface AnthropicOptions {
-  apiKey: string;
+  /**
+   * Omit when the transport adds the key itself (the desktop app's Rust side, D12); a stand-in
+   * value is then sent, which that transport drops.
+   */
+  apiKey?: string;
   /** HTTP function; defaults to the global fetch. */
   fetch?: FetchLike;
   /** For a proxy or Claude Platform on AWS. Server-side refusal fallbacks are only sent to the default API. */
   baseUrl?: string;
+  /**
+   * Set when `baseUrl` is only a local hop that forwards to Anthropic's own API (the app's
+   * `rust://` transport), so features reserved for the default API, such as refusal fallbacks,
+   * still apply.
+   */
+  defaultApi?: boolean;
   /**
    * Opt into server-side refusal fallbacks (`fallbacks: "default"`) on the models that support
    * them. On by default: a safety decline is re-run on Anthropic's recommended model instead of
@@ -124,7 +134,10 @@ export interface AnthropicRequestBody extends MessageCreateParamsStreaming {
 /** The request sent to `POST /v1/messages`. Exported for tests. */
 export function buildAnthropicBody(
   request: ChatRequest,
-  options: Pick<AnthropicOptions, "refusalFallbacks" | "promptCaching" | "baseUrl"> = {},
+  options: Pick<
+    AnthropicOptions,
+    "refusalFallbacks" | "promptCaching" | "baseUrl" | "defaultApi"
+  > = {},
 ): AnthropicRequestBody {
   const body: AnthropicRequestBody = {
     model: request.model,
@@ -147,7 +160,7 @@ export function buildAnthropicBody(
   if (options.promptCaching !== false) body.cache_control = { type: "ephemeral" };
   if (
     options.refusalFallbacks !== false &&
-    !options.baseUrl &&
+    (!options.baseUrl || options.defaultApi === true) &&
     FALLBACK_MODELS.has(request.model)
   ) {
     body.fallbacks = "default";
@@ -441,7 +454,7 @@ export class AnthropicProvider implements Provider {
 
   constructor(private readonly options: AnthropicOptions) {
     this.client = new Anthropic({
-      apiKey: options.apiKey,
+      apiKey: options.apiKey ?? "added-by-transport",
       ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
       ...(options.fetch ? { fetch: sdkFetch(options.fetch) as never } : {}),
       maxRetries: options.maxRetries ?? 2,
