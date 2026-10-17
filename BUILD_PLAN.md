@@ -125,7 +125,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 ### Phase 4: Chat features
 
-- [ ] 4.1 Model and provider switching mid-chat; each message records which model produced it.
+- [x] 4.1 Model and provider switching mid-chat; each message records which model produced it.
 - [ ] 4.2 System prompts: default plus per-chat override, stored in the chat file.
 - [ ] 4.3 Attachments: files and images, size limits, stored per the spec, only sent to providers that support them.
 - [ ] 4.4 Chat search across all libraries (full text, filter by library, project, date). Index must update on file changes.

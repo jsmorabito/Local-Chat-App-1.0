@@ -21,6 +21,7 @@
     type OpenChat,
   } from "../lib/chats";
   import { createProvider } from "../lib/providerFactory";
+  import { initialPick, replyLabel, suggestedModels, type Pick } from "../lib/replyTarget";
   import { href } from "../lib/router";
   import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
@@ -44,6 +45,33 @@
   let saving = false;
   /** A reply is streaming into this chat. */
   let streaming = $state(false);
+  /** Provider and model for the next reply; starts from the chat's own, can be switched. */
+  let pick = $state<Pick | null>(null);
+  /** The chat the pick was made for, so opening another chat starts from that chat's own. */
+  let pickedFor: string | null = null;
+  const providers = $derived(settings?.providers ?? []);
+  const pickedProvider = $derived(providers.find((p) => p.id === pick?.providerId));
+  const modelOptions = $derived(suggestedModels(pickedProvider, open?.chat ?? null));
+
+  $effect(() => {
+    const list = providers;
+    const key = open ? keyOf(open.ref) : "";
+    const valid = pick && list.some((p) => p.id === pick!.providerId);
+    // A new chat that just got its file keeps what was picked before the first send.
+    const carryOver = pickedFor === "" && !open?.chat.frontmatter.fields.provider;
+    if (valid && (pickedFor === key || carryOver)) {
+      pickedFor = key;
+      return;
+    }
+    pick = initialPick(list, open?.chat ?? null);
+    pickedFor = key;
+  });
+
+  function chooseProvider(id: string) {
+    const config = providers.find((p) => p.id === id);
+    if (config) pick = { providerId: id, model: config.defaultModel ?? "" };
+  }
+
   /** Bumped when a reply starts, so the view follows it. */
   let streamStarts = $state(0);
 
@@ -163,13 +191,17 @@
 
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
   function reply(o: OpenChat) {
-    const config = settings?.providers[0];
+    const config = providers.find((p) => p.id === pick?.providerId);
     if (!config) {
       setNotice("Add a provider in Settings › Providers to get replies.", "providers");
       return;
     }
-    if (!config.defaultModel) {
-      setNotice(`Choose a model for ${config.label} in Settings › Providers.`, "providers");
+    const model = pick?.model.trim() ?? "";
+    if (!model) {
+      setNotice(
+        `Choose a model for ${config.label} below, or set a default in Settings › Providers.`,
+        "providers",
+      );
       return;
     }
     let provider;
@@ -182,7 +214,7 @@
     startStream(
       keyOf(o.ref),
       o,
-      { provider, providerId: config.id, model: config.defaultModel },
+      { provider, providerId: config.id, model },
       {
         defaultSystemPrompt: settings?.defaultSystemPrompt ?? null,
         redaction: { categories: settings?.redaction ?? {} },
@@ -355,6 +387,12 @@
           {:else}
             <p class="plain">{message.text}</p>
           {/if}
+          {#if message.role === "assistant"}
+            {@const who = replyLabel(message.meta, message.modelLabel, providers)}
+            {#if who}
+              <p class="model">{who}</p>
+            {/if}
+          {/if}
           {#if label}
             <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
           {/if}
@@ -363,6 +401,35 @@
     {/if}
   </div>
   <div class="input">
+    {#if providers.length > 0 && pick}
+      <div class="model-bar">
+        <select
+          aria-label="Provider"
+          value={pick.providerId}
+          disabled={streaming}
+          onchange={(e) => chooseProvider(e.currentTarget.value)}
+        >
+          {#each providers as p (p.id)}
+            <option value={p.id}>{p.label}</option>
+          {/each}
+        </select>
+        <input
+          aria-label="Model"
+          list="chat-models"
+          value={pick.model}
+          disabled={streaming}
+          placeholder="Model id"
+          autocomplete="off"
+          spellcheck="false"
+          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+        />
+        <datalist id="chat-models">
+          {#each modelOptions as m (m)}
+            <option value={m}></option>
+          {/each}
+        </datalist>
+      </div>
+    {/if}
     <Composer onSend={send} disabled={readOnly || loading} busy={streaming} onStop={stop} />
   </div>
 </section>
@@ -459,6 +526,27 @@
   .message .plain {
     margin: var(--space-0);
     white-space: pre-wrap;
+  }
+  .message .model {
+    margin: var(--space-2) var(--space-0) var(--space-0);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
+  .model-bar {
+    display: flex;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .model-bar input {
+    flex: 1;
+    min-width: var(--space-0);
+    padding: var(--space-1) var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
   }
   .message .status {
     margin: var(--space-2) var(--space-0) var(--space-0);

@@ -1,0 +1,85 @@
+import { parseChat } from "@local-chat/chat-format";
+import { describe, expect, it } from "vitest";
+import type { ProviderConfig } from "./backend";
+import { initialPick, replyLabel, suggestedModels } from "./replyTarget";
+
+const WORK: ProviderConfig = {
+  id: "p-1",
+  label: "Work",
+  preset: "openai",
+  defaultModel: "gpt-4.1",
+};
+const CLAUDE: ProviderConfig = {
+  id: "p-2",
+  label: "Claude",
+  preset: "anthropic",
+  defaultModel: "claude-opus-5-5",
+};
+
+const chat = (provider: string, model: string, body = "") =>
+  parseChat(`---\ntype: Chat\nmodel: "${model}"\nprovider: "${provider}"\n---\n${body}`).chat;
+
+describe("choosing the provider and model for a reply", () => {
+  it("starts from the chat's own provider and model", () => {
+    expect(initialPick([WORK, CLAUDE], chat("p-2", "claude-sonnet-5-5"))).toEqual({
+      providerId: "p-2",
+      model: "claude-sonnet-5-5",
+    });
+  });
+
+  it("matches a plugin file's preset name to a configured provider", () => {
+    expect(initialPick([CLAUDE, WORK], chat("openai", "gpt-4o"))).toEqual({
+      providerId: "p-1",
+      model: "gpt-4o",
+    });
+  });
+
+  it("falls back to the first provider when the chat's isn't configured", () => {
+    expect(initialPick([WORK, CLAUDE], chat("p-gone", "x"))).toEqual({
+      providerId: "p-1",
+      model: "gpt-4.1",
+    });
+    expect(initialPick([WORK], null)).toEqual({ providerId: "p-1", model: "gpt-4.1" });
+    expect(initialPick([], null)).toBeNull();
+  });
+
+  it("uses the provider's default model when the chat has none", () => {
+    expect(initialPick([WORK, CLAUDE], chat("p-2", ""))).toEqual({
+      providerId: "p-2",
+      model: "claude-opus-5-5",
+    });
+  });
+
+  it("suggests the default and the models this chat used with the provider", () => {
+    const c = chat(
+      "p-1",
+      "gpt-5",
+      [
+        "",
+        "## Assistant",
+        "",
+        '<!-- chat:msg {"id":"m_00000001","model":"gpt-5","provider":"p-1"} -->',
+        "One",
+        "",
+        "## Assistant",
+        "",
+        '<!-- chat:msg {"id":"m_00000002","model":"claude-opus-5-5","provider":"p-2"} -->',
+        "Two",
+        "",
+        "## Assistant",
+        "",
+        '<!-- chat:msg {"id":"m_00000003","model":"gpt-4o","provider":"openai"} -->',
+        "Three",
+      ].join("\n"),
+    );
+    expect(suggestedModels(WORK, c)).toEqual(["gpt-4.1", "gpt-5", "gpt-4o"]);
+    expect(suggestedModels(undefined, c)).toEqual([]);
+  });
+
+  it("labels replies with model and provider", () => {
+    expect(replyLabel({ model: "gpt-5", provider: "p-1" }, undefined, [WORK])).toBe("gpt-5 · Work");
+    expect(replyLabel({ model: "gpt-5", provider: "p-gone" }, undefined, [WORK])).toBe("gpt-5");
+    expect(replyLabel(undefined, "Claude Sonnet 4.6", [WORK])).toBe("Claude Sonnet 4.6");
+    expect(replyLabel(undefined, undefined, [WORK])).toBeNull();
+  });
+});
