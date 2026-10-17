@@ -555,6 +555,51 @@ fn answer_tool_approval(
     state.gate.answer(&invocation_id, answer)
 }
 
+/// Turn Bypass on for one chat, for this session, after the user confirms in a native dialog
+/// (D5). The webview can ask for it but can't answer the dialog, so it can't turn Bypass on alone.
+#[tauri::command]
+async fn enable_bypass(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    chat_key: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    let dialog = app.clone();
+    let confirmed = tauri::async_runtime::spawn_blocking(move || {
+        dialog
+            .dialog()
+            .message(
+                "In Bypass mode the assistant creates, edits, moves and deletes notes, and runs \
+                 commands, without asking you first.\n\nThe hard limits still apply: nothing \
+                 outside your approved folders, never .obsidian. Bypass lasts until you turn it \
+                 off or quit the app.",
+            )
+            .title("Turn on Bypass for this chat?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Turn on Bypass".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if confirmed {
+        state.gate.confirm_bypass(&chat_key);
+    }
+    Ok(confirmed)
+}
+
+#[tauri::command]
+fn disable_bypass(state: tauri::State<'_, AppState>, chat_key: String) {
+    state.gate.revoke_bypass(&chat_key);
+}
+
+#[tauri::command]
+fn bypass_enabled(state: tauri::State<'_, AppState>, chat_key: String) -> bool {
+    state.gate.bypass_confirmed(&chat_key)
+}
+
 /// Stop a call that is waiting for approval; it ends as cancelled.
 #[tauri::command]
 fn cancel_tool_call(state: tauri::State<'_, AppState>, invocation_id: String) {
@@ -643,7 +688,10 @@ pub fn run() {
             list_tools,
             tool_call,
             answer_tool_approval,
-            cancel_tool_call
+            cancel_tool_call,
+            enable_bypass,
+            disable_bypass,
+            bypass_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

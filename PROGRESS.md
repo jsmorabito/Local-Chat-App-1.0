@@ -210,3 +210,18 @@
   555 JS and 106 Rust tests. The real app starts, and the fixture vault is unchanged.
 
 - 2026-10-17 · 5.3 · Done (5.3a–5.3b).
+- 2026-10-17 · 5.4 split · Split 5.4 into 5.4a (Rust mode matrix and Bypass confirmation) and 5.4b (mode selector, approve-plan step, Bypass indicator).
+- 2026-10-17 · 5.4a · The gate now decides by mode, after the hard limits (`mode_decision`; the table is in the code):
+  - **Manual:** reads run; writes and executes ask.
+  - **Accept edits:** writes run too; executes still ask.
+  - **Plan:** writes and executes are denied with "Plan mode only reads. Approve the plan to let the assistant make changes."
+  - **Bypass:** everything runs.
+  - **Auto:** behaves as Manual until its reviewer exists (Phase 7).
+
+  **Bypass needs confirming (D5):** it applies only to a chat the user confirmed in a native warning dialog this session, through the new commands `enable_bypass` / `disable_bypass` / `bypass_enabled`. The dialog says what Bypass does and that the hard limits still apply. The confirmation is kept in Rust's memory only, so a chat file asking for `bypass`, the webview alone, or a restart can't turn it on. Unconfirmed, a Bypass request runs as Manual. Confirmed Bypass applies only to that chat, only while the chat asks for it, and ends when revoked. Tests: 4 new Rust tests:
+  - the full mode × tool-kind matrix;
+  - Accept edits writing without asking, Plan denying without asking, Manual asking;
+  - Bypass unconfirmed (asks), confirmed (runs unasked), another chat (asks), confirmed but the chat asking for Manual (asks), revoked (asks);
+  - confirmed Bypass still blocked by the hard limits.
+
+  The existing hard-limit test already covers all modes: 555 JS and 110 Rust tests. The real app starts. The native dialog itself isn't clicked in tests (it needs the window).

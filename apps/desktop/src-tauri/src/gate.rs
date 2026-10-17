@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use tokio::sync::oneshot;
 
@@ -157,11 +157,28 @@ pub fn decide(mode: Mode, action: &Action, guard: &PathGuard) -> Decision {
             return Decision::Block(format!("{}: {e}", t.path));
         }
     }
-    // Accept edits, Plan, Bypass and Auto arrive in tasks 5.4 and 7; until then, Manual.
-    let _ = mode;
-    match action.kind {
-        ToolKind::Read => Decision::Allow,
-        ToolKind::Write | ToolKind::Execute => Decision::Ask,
+    mode_decision(mode, action.kind)
+}
+
+/// What each mode does with a call that passed the hard limits (task 5.4):
+///
+/// | mode         | read  | write | execute |
+/// | ------------ | ----- | ----- | ------- |
+/// | Manual       | allow | ask   | ask     |
+/// | Accept edits | allow | allow | ask     |
+/// | Plan         | allow | deny  | deny    |
+/// | Bypass       | allow | allow | allow   |
+/// | Auto         | as Manual until its reviewer exists (Phase 7) |
+pub fn mode_decision(mode: Mode, kind: ToolKind) -> Decision {
+    use ToolKind::*;
+    match (mode, kind) {
+        (_, Read) => Decision::Allow,
+        (Mode::Bypass, _) => Decision::Allow,
+        (Mode::AcceptEdits, Write) => Decision::Allow,
+        (Mode::Plan, _) => Decision::Deny(
+            "Plan mode only reads. Approve the plan to let the assistant make changes.".into(),
+        ),
+        (Mode::Manual | Mode::AcceptEdits | Mode::Auto, _) => Decision::Ask,
     }
 }
 
@@ -237,6 +254,9 @@ pub struct ToolInfo {
 pub struct Gate {
     tools: HashMap<String, Box<dyn Tool>>,
     pending: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
+    /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
+    /// a restart, a chat file or the webview can't turn Bypass on by themselves.
+    bypass: Mutex<HashSet<String>>,
 }
 
 fn check_invocation_id(id: &str) -> Result<(), String> {
@@ -253,6 +273,34 @@ fn check_invocation_id(id: &str) -> Result<(), String> {
 }
 
 impl Gate {
+    /// The mode a call really runs in: Bypass only for a chat confirmed this session.
+    pub fn effective_mode(&self, chat_key: &str, requested: &str) -> Mode {
+        match Mode::parse(requested) {
+            Mode::Bypass if !self.bypass_confirmed(chat_key) => Mode::Manual,
+            m => m,
+        }
+    }
+
+    /// Called only after the user confirmed in the native dialog.
+    pub fn confirm_bypass(&self, chat_key: &str) {
+        if let Ok(mut b) = self.bypass.lock() {
+            b.insert(chat_key.to_string());
+        }
+    }
+
+    pub fn revoke_bypass(&self, chat_key: &str) {
+        if let Ok(mut b) = self.bypass.lock() {
+            b.remove(chat_key);
+        }
+    }
+
+    pub fn bypass_confirmed(&self, chat_key: &str) -> bool {
+        self.bypass
+            .lock()
+            .map(|b| b.contains(chat_key))
+            .unwrap_or(false)
+    }
+
     pub fn register(&mut self, tool: Box<dyn Tool>) {
         self.tools.insert(tool.name().to_string(), tool);
     }
@@ -301,7 +349,7 @@ impl Gate {
         };
         let decision = match guard.lock() {
             Ok(g) => {
-                let d = decide(Mode::parse(&req.mode), &action, &g);
+                let d = decide(self.effective_mode(&req.chat_key, &req.mode), &action, &g);
                 if matches!(d, Decision::Allow | Decision::Ask) {
                     let targets = action.targets.clone();
                     let ctx = ToolContext { guard: &g, env };
@@ -384,7 +432,9 @@ impl Gate {
                 None,
             );
         };
-        if let Decision::Block(reason) = decide(Mode::parse(&req.mode), &action, &g) {
+        if let Decision::Block(reason) =
+            decide(self.effective_mode(&req.chat_key, &req.mode), &action, &g)
+        {
             return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
         }
         match tool.run(&req.input, &ToolContext { guard: &g, env }) {
@@ -786,6 +836,104 @@ mod tests {
                 ("read_file".to_string(), ToolKind::Read),
                 ("write_file".to_string(), ToolKind::Write)
             ]
+        );
+    }
+
+    #[test]
+    fn each_mode_allows_asks_or_denies_by_tool_kind() {
+        use Decision::*;
+        use ToolKind::*;
+        let plan = || {
+            Deny("Plan mode only reads. Approve the plan to let the assistant make changes.".into())
+        };
+        let table = [
+            (Mode::Manual, [Allow, Ask, Ask]),
+            (Mode::AcceptEdits, [Allow, Allow, Ask]),
+            (Mode::Plan, [Allow, plan(), plan()]),
+            (Mode::Bypass, [Allow, Allow, Allow]),
+            (Mode::Auto, [Allow, Ask, Ask]),
+        ];
+        for (mode, expected) in table {
+            for (kind, want) in [Read, Write, Execute].into_iter().zip(expected) {
+                assert_eq!(mode_decision(mode, kind), want, "{mode:?} {kind:?}");
+            }
+        }
+    }
+
+    fn outcome_and_asked(f: &Fx, mode: &str, chat: &str) -> (Outcome, bool) {
+        let mut r = req(
+            "c1",
+            mode,
+            "write_file",
+            json!({"library": "v", "path": "m.md", "text": "x"}),
+        );
+        r.chat_key = chat.into();
+        let mut asked = false;
+        let gate = f.gate.clone();
+        let out = run(async {
+            let call = f.gate.call(&f.guard, &f.env, r, |_| {
+                asked = true;
+            });
+            let deny = async {
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
+                let _ = gate.answer("c1", Answer::Deny(None));
+            };
+            tokio::join!(call, deny).0
+        });
+        let _ = fs::remove_file(f.root.join("m.md"));
+        (out, asked)
+    }
+
+    #[test]
+    fn accept_edits_writes_without_asking_and_plan_refuses_writes() {
+        let f = fx();
+        let (out, asked) = outcome_and_asked(&f, "accept-edits", "a");
+        assert_eq!((out.status, asked), (OutcomeStatus::Ok, false));
+        let (out, asked) = outcome_and_asked(&f, "plan", "a");
+        assert_eq!((out.status.clone(), asked), (OutcomeStatus::Denied, false));
+        assert!(out.reason.unwrap().contains("Plan mode"));
+        let (out, asked) = outcome_and_asked(&f, "manual", "a");
+        assert_eq!((out.status, asked), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    fn bypass_needs_confirming_for_that_chat_this_session() {
+        let f = fx();
+        // Asked for in the file or by the webview, but not confirmed: Manual.
+        let (out, asked) = outcome_and_asked(&f, "bypass", "lib/chat.md");
+        assert_eq!((out.status, asked), (OutcomeStatus::Denied, true));
+        f.gate.confirm_bypass("lib/chat.md");
+        let (out, asked) = outcome_and_asked(&f, "bypass", "lib/chat.md");
+        assert_eq!((out.status, asked), (OutcomeStatus::Ok, false));
+        // Only that chat.
+        let (_, asked) = outcome_and_asked(&f, "bypass", "lib/other.md");
+        assert!(asked);
+        // Confirmed but not asked for: the chat's own mode applies.
+        let (_, asked) = outcome_and_asked(&f, "manual", "lib/chat.md");
+        assert!(asked);
+        f.gate.revoke_bypass("lib/chat.md");
+        let (_, asked) = outcome_and_asked(&f, "bypass", "lib/chat.md");
+        assert!(asked);
+    }
+
+    #[test]
+    fn confirmed_bypass_still_obeys_the_hard_limits() {
+        let f = fx();
+        f.gate.confirm_bypass("lib/chat.md");
+        let mut r = req(
+            "c1",
+            "bypass",
+            "write_file",
+            json!({"library": "v", "path": ".obsidian/app.json", "text": "x"}),
+        );
+        r.chat_key = "lib/chat.md".into();
+        let out = run(f.gate.call(&f.guard, &f.env, r, |_| panic!("asked")));
+        assert_eq!(out.status, OutcomeStatus::Blocked);
+        assert_eq!(
+            fs::read_to_string(f.root.join(".obsidian/app.json")).unwrap(),
+            "{}"
         );
     }
 
