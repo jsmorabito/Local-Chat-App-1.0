@@ -4,6 +4,7 @@
 pub mod attachments;
 pub mod chats;
 mod fsutil;
+pub mod gate;
 pub mod libraries;
 pub mod links;
 pub mod pathguard;
@@ -36,11 +37,16 @@ pub struct AppState {
     /// Watches every library; replaced whenever the set of libraries changes.
     watcher: Mutex<Option<watcher::LibraryWatcher>>,
     http: reqwest::Client,
+    /// The permission gate and its tools; every tool call goes through it.
+    gate: gate::Gate,
     /// Full-text index of every chat, built on the first search.
     search: Mutex<search::SearchIndex>,
     /// Provider requests in flight, by request id, for cancelling.
     requests: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
 }
+
+/// Event asking the user to approve a tool call (payload: `gate::ApprovalRequest`).
+pub const TOOL_APPROVAL_REQUESTED: &str = "tool-approval-requested";
 
 /// Event the frontend listens to for chat files changed outside the app.
 pub const CHAT_FILE_CHANGED: &str = "chat-file-changed";
@@ -496,6 +502,50 @@ fn remove_attachment(
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
+/// The tools the model may use (each call still goes through the gate).
+#[tauri::command]
+fn list_tools(state: tauri::State<'_, AppState>) -> Vec<gate::ToolInfo> {
+    state.gate.list()
+}
+
+/// Run one tool call through the permission gate. Hard limits are checked first in every
+/// mode; calls that need the user's decision emit `tool-approval-requested` and wait here.
+#[tauri::command]
+async fn tool_call(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    request: gate::CallRequest,
+) -> Result<gate::Outcome, String> {
+    Ok(state
+        .gate
+        .call(&state.guard, request, |approval| {
+            let _ = app.emit(TOOL_APPROVAL_REQUESTED, approval);
+        })
+        .await)
+}
+
+/// The user's answer to an approval prompt.
+#[tauri::command]
+fn answer_tool_approval(
+    state: tauri::State<'_, AppState>,
+    invocation_id: String,
+    allow: bool,
+    reason: Option<String>,
+) -> Result<(), String> {
+    let answer = if allow {
+        gate::Answer::Allow
+    } else {
+        gate::Answer::Deny(reason.filter(|r| !r.trim().is_empty()))
+    };
+    state.gate.answer(&invocation_id, answer)
+}
+
+/// Stop a call that is waiting for approval; it ends as cancelled.
+#[tauri::command]
+fn cancel_tool_call(state: tauri::State<'_, AppState>, invocation_id: String) {
+    state.gate.cancel(&invocation_id);
+}
+
 /// Opens a link from a message in the system browser (or mail app). The webview gets no opener
 /// permission of its own; this command checks the link first.
 #[tauri::command]
@@ -532,6 +582,7 @@ pub fn run() {
                 http: provider_http::client(),
                 requests: Mutex::new(HashMap::new()),
                 search: Mutex::new(search::SearchIndex::default()),
+                gate: gate::Gate::default(),
             });
             let state = app.state::<AppState>();
             if let Err(e) = restart_watcher(app.handle(), &state) {
@@ -567,7 +618,11 @@ pub fn run() {
             choose_attachments,
             add_pasted_attachment,
             read_attachment,
-            remove_attachment
+            remove_attachment,
+            list_tools,
+            tool_call,
+            answer_tool_approval,
+            cancel_tool_call
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

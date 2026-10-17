@@ -254,3 +254,20 @@ Related neutral-interface additions:
 - The app's CSP already blocks the webview from calling provider hosts (`connect-src`, task 2.1).
 - This matches the build plan's hard limit that only the app's key-storage module touches the
   keychain.
+
+## D13 — What Manual mode asks about (task 5.2, 2026-10-17)
+
+**Decision:** in Manual mode, tools that only **read** inside approved folders (list, read,
+search) run without asking. Every tool that **writes** (create, edit, move, delete) or
+**executes** (shell, and MCP tools unless they are known to be read-only) asks first, every time,
+with a prompt that shows exactly what will happen: the tool, each path it touches and, for
+changes, what the change is. Hard limits (BUILD_PLAN §3) are checked before the mode and block a
+call outright in every mode, including Bypass and Auto; a blocked call is never offered for
+approval, so no click can override it.
+
+**Why:** asking before every read makes a research question into a dozen clicks, which trains
+people to approve without reading; that is worse for safety than not asking. A read can't change
+anything and can't leave the approved folders (the path guard enforces that, not the mode), so
+the prompts are kept for actions with consequences. Claude Code's default mode makes the same
+split. Until Accept edits, Plan, Bypass and Auto are implemented (5.4, Phase 7), the gate treats
+every mode as Manual, so asking for a mode it doesn't support yet can only make it stricter.
