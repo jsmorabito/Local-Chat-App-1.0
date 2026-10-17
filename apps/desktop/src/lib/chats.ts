@@ -70,7 +70,7 @@ const nowIso = () => new Date().toISOString();
 /** Create a chat file in a library. With `firstMessage`, the chat starts with that user message. */
 export async function createChatFile(
   libraryId: string,
-  options: { title?: string; firstMessage?: string; folder?: string } = {},
+  options: { title?: string; firstMessage?: string; folder?: string; systemPrompt?: string } = {},
 ): Promise<OpenChat> {
   const title =
     options.title ?? (options.firstMessage ? titleFromMessage(options.firstMessage) : "New chat");
@@ -85,6 +85,7 @@ export async function createChatFile(
     id: crypto.randomUUID(),
     permissionMode: "manual",
   });
+  if (options.systemPrompt) chat.frontmatter.fields.systemPrompt = options.systemPrompt;
   if (options.firstMessage !== undefined) {
     chat.body.messages.push({
       role: "user",

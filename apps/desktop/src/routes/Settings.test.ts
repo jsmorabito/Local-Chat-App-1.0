@@ -69,6 +69,19 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(saved.at(-1)?.rendering).toEqual({ math: true, diagrams: true });
   });
 
+  it("saves the default system prompt, and clearing it removes it", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    const field = screen.getByLabelText("Default system prompt");
+    await user.type(field, "Answer briefly.");
+    await user.tab();
+    expect(saved.at(-1)?.defaultSystemPrompt).toBe("Answer briefly.");
+    await user.clear(field);
+    await user.tab();
+    expect(saved.at(-1)?.defaultSystemPrompt).toBeNull();
+  });
+
   it("says where keys are stored, and warns about the file fallback", async () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/stored in macOS Keychain/)).toBeTruthy();

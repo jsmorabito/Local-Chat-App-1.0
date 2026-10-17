@@ -18,6 +18,7 @@
     openChatFile,
     refFromKey,
     renameChatFile,
+    saveChatFile,
     type OpenChat,
   } from "../lib/chats";
   import { createProvider } from "../lib/providerFactory";
@@ -27,6 +28,7 @@
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
   import Markdown from "./Markdown.svelte";
+  import SystemPrompt from "./SystemPrompt.svelte";
 
   interface Props {
     /** Route key "<library id>/<path>"; absent for a new, unsaved chat. */
@@ -223,6 +225,33 @@
     streamStarts++;
   }
 
+  /** A system prompt chosen before a new chat has a file; written when the file is created. */
+  let pendingPrompt = $state<string | null>(null);
+  const chatPrompt = $derived(
+    open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
+  );
+
+  async function saveSystemPrompt(prompt: string | null) {
+    if (!open) {
+      pendingPrompt = prompt;
+      return;
+    }
+    error = null;
+    saving = true;
+    try {
+      const next = $state.snapshot(open) as OpenChat;
+      if (prompt === null) delete next.chat.frontmatter.fields.systemPrompt;
+      else next.chat.frontmatter.fields.systemPrompt = prompt;
+      const saved = await saveChatFile(next);
+      open = saved;
+      setNotice(saved.notice ?? null);
+    } catch (e) {
+      error = `Couldn't save the system prompt: ${String(e)}`;
+    } finally {
+      saving = false;
+    }
+  }
+
   function stop() {
     if (open) stopStream(keyOf(open.ref));
   }
@@ -254,7 +283,11 @@
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
-      const created = await createChatFile(library.id, { firstMessage: text });
+      const created = await createChatFile(library.id, {
+        firstMessage: text,
+        ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
+      });
+      pendingPrompt = null;
       chatsChanged();
       reply(created);
       go(keyOf(created.ref));
@@ -342,6 +375,13 @@
       {/if}
     </header>
   {/if}
+
+  <SystemPrompt
+    value={chatPrompt}
+    fallback={settings?.defaultSystemPrompt ?? null}
+    disabled={readOnly || streaming || loading}
+    onSave={saveSystemPrompt}
+  />
 
   {#if readOnly}
     <p class="notice warning" role="status">

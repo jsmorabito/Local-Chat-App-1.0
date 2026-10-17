@@ -126,7 +126,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 ### Phase 4: Chat features
 
 - [x] 4.1 Model and provider switching mid-chat; each message records which model produced it.
-- [ ] 4.2 System prompts: default plus per-chat override, stored in the chat file.
+- [x] 4.2 System prompts: default plus per-chat override, stored in the chat file.
 - [ ] 4.3 Attachments: files and images, size limits, stored per the spec, only sent to providers that support them.
 - [ ] 4.4 Chat search across all libraries (full text, filter by library, project, date). Index must update on file changes.
 - [ ] 4.5 Edit a message and regenerate; branching per the spec, with a branch switcher in the UI. Tests ensure branches survive save and reload and still open in the old plugin (or are ignored safely).

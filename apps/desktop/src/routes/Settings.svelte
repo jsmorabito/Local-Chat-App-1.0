@@ -94,6 +94,19 @@
     }
   }
 
+  async function setDefaultPrompt(text: string) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.defaultSystemPrompt = text.trim() ? text : null;
+    if (next.defaultSystemPrompt === settings.defaultSystemPrompt) return;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function setRendering(key: "math" | "diagrams", on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -175,6 +188,20 @@
           Draw Mermaid diagrams
         </label>
       </fieldset>
+      <label class="prompt-field">
+        <span>Default system prompt</span>
+        <textarea
+          rows="5"
+          maxlength="100000"
+          value={settings?.defaultSystemPrompt ?? ""}
+          disabled={!settings}
+          placeholder="For example: Answer briefly. Use British spelling."
+          aria-describedby="default-prompt-hint"
+          onchange={(e) => setDefaultPrompt(e.currentTarget.value)}></textarea>
+      </label>
+      <p class="hint prompt-hint" id="default-prompt-hint">
+        Sent with every chat that doesn't set its own. Saved when you leave the field.
+      </p>
       <p class="hint"><a href={href({ name: "styleguide" })}>View design tokens</a></p>
     {:else if section === "libraries"}
       <h1>Libraries</h1>
@@ -291,6 +318,26 @@
     padding: var(--space-0) var(--space-1);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
+  }
+  .prompt-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    font-weight: var(--font-weight-medium);
+  }
+  .prompt-hint {
+    margin-bottom: var(--space-4);
+  }
+  .prompt-field textarea {
+    resize: vertical;
+    padding: var(--space-2);
+    font: inherit;
+    font-weight: var(--font-weight-regular);
+    line-height: var(--line-height-normal);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
   }
   .hint {
     color: var(--color-text-muted);
