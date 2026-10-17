@@ -115,9 +115,9 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 - [x] 3.4 Streaming chat with one provider end to end (use the OpenAI-compatible adapter), with cancel. Chat saves to its file as it streams and recovers from a crash mid-stream.
   - [x] 3.4a Rust: a provider registry in settings (id, preset, base URL; key in the secret store) and a streaming HTTP command over a Tauri channel, with cancel. Rust attaches the key, only for requests to that provider's base URL (the webview supplies a path, never a host). Verify: tests against a fake local HTTP server (streaming, key injection, refused paths, cancel, errors).
   - [x] 3.4b Frontend: a fetch that goes through the Rust command; streaming an assistant reply into the chat file with periodic merge-safe saves (`status: streaming`, then complete, cancelled or error); a stop button; chats that crashed mid-stream show the reply as interrupted and don't send it again. Verify: tests with a mocked channel and the mock provider.
-- [ ] 3.5 Rich rendering: markdown, code blocks with syntax highlighting, copy buttons. Math and diagrams behind a setting.
+- [x] 3.5 Rich rendering: markdown, code blocks with syntax highlighting, copy buttons. Math and diagrams behind a setting.
   - [x] 3.5a Markdown for assistant messages (no raw HTML, sanitized output, no remote images, links never navigate the app window), code blocks with syntax highlighting coloured from design tokens, and copy buttons. Verify: render tests including hostile input (script tags, `javascript:` links, event attributes, remote images), and the streaming view still updates.
-  - [ ] 3.5b Math (KaTeX) and diagrams (Mermaid), each behind a setting and off by default, loaded only when on. Verify: render tests with the setting on and off; a broken diagram shows its source and an error instead of breaking the message.
+  - [x] 3.5b Math (KaTeX) and diagrams (Mermaid), each behind a setting and off by default, loaded only when on. Verify: render tests with the setting on and off; a broken diagram shows its source and an error instead of breaking the message.
 - [ ] 3.6 Provider settings UI for all providers plus the generic OpenAI-compatible one (base URL, key, model list fetched from `/models` when supported). Keys go to the keychain only.
 
 ### Phase 4: Chat features

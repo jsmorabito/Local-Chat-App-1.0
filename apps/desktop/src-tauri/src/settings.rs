@@ -81,6 +81,14 @@ impl Default for Redaction {
     }
 }
 
+/// Optional message rendering (task 3.5b); both off by default, since each loads a large library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rendering {
+    pub math: bool,
+    pub diagrams: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -91,6 +99,8 @@ pub struct Settings {
     pub libraries: Vec<Library>,
     pub providers: Vec<ProviderConfig>,
     pub redaction: Redaction,
+    #[serde(default)]
+    pub rendering: Rendering,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -106,12 +116,13 @@ impl Default for Settings {
             libraries: Vec::new(),
             providers: Vec::new(),
             redaction: Redaction::default(),
+            rendering: Rendering::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 7] = [
+const KNOWN_KEYS: [&str; 8] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -119,6 +130,7 @@ const KNOWN_KEYS: [&str; 7] = [
     "libraries",
     "providers",
     "redaction",
+    "rendering",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -167,6 +179,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "redaction", &mut warnings) {
         settings.redaction = v;
+    }
+    if let Some(v) = take(&mut map, "rendering", &mut warnings) {
+        settings.rendering = v;
     }
     for key in KNOWN_KEYS {
         map.remove(key);
@@ -299,6 +314,19 @@ mod tests {
             DefaultPermissionMode::Manual
         );
         assert!(loaded.settings.redaction.api_keys);
+    }
+
+    #[test]
+    fn rich_rendering_is_off_by_default_and_read_leniently() {
+        assert_eq!(Settings::default().rendering, Rendering::default());
+        assert!(!Settings::default().rendering.math);
+        let (s, w) = from_value_lenient(serde_json::json!({ "rendering": { "math": true } }));
+        assert!(s.rendering.math && !s.rendering.diagrams);
+        assert!(w.is_empty());
+        let (s, w) = from_value_lenient(serde_json::json!({ "rendering": "yes" }));
+        assert_eq!(s.rendering, Rendering::default());
+        assert_eq!(w.len(), 1);
+        assert!(!s.extra.contains_key("rendering"));
     }
 
     #[test]

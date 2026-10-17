@@ -93,6 +93,17 @@
     }
   }
 
+  async function setRendering(key: "math" | "diagrams", on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.rendering = { ...next.rendering, [key]: on };
+    try {
+      settings = await saveSettings(next);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   const storageLabel: Record<StorageStatus["backend"], string> = {
     keychain: "macOS Keychain",
     "secret-service": "the system keyring (Secret Service)",
@@ -141,6 +152,27 @@
             {option === "system" ? "Match system" : option === "light" ? "Light" : "Dark"}
           </label>
         {/each}
+      </fieldset>
+      <fieldset>
+        <legend>Messages</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.rendering?.math ?? false}
+            disabled={!settings}
+            onchange={(e) => setRendering("math", e.currentTarget.checked)}
+          />
+          Show math (TeX between $ signs) as formulas
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.rendering?.diagrams ?? false}
+            disabled={!settings}
+            onchange={(e) => setRendering("diagrams", e.currentTarget.checked)}
+          />
+          Draw Mermaid diagrams
+        </label>
       </fieldset>
       <p class="hint"><a href={href({ name: "styleguide" })}>View design tokens</a></p>
     {:else if section === "libraries"}
@@ -246,6 +278,7 @@
   }
   fieldset {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-4);
     padding: var(--space-3) var(--space-4);
     border: var(--border-width) solid var(--color-border);

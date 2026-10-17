@@ -1,13 +1,28 @@
 <script lang="ts">
   import { openLink } from "../lib/backend";
   import { renderMarkdown } from "../lib/markdown";
+  import { renderDiagrams, renderMath } from "../lib/richRender";
 
   interface Props {
     text: string;
+    /** Math and diagrams, from settings (both off by default). */
+    rendering?: { math: boolean; diagrams: boolean };
+    /** The text is still arriving: diagrams wait until it is complete. */
+    streaming?: boolean;
   }
-  let { text }: Props = $props();
+  let { text, rendering, streaming = false }: Props = $props();
 
-  const html = $derived(renderMarkdown(text));
+  const math = $derived(rendering?.math ?? false);
+  const diagrams = $derived(rendering?.diagrams ?? false);
+  const html = $derived(renderMarkdown(text, { math, diagrams }));
+  let root: HTMLDivElement | undefined = $state();
+
+  $effect(() => {
+    void html;
+    if (!root) return;
+    if (math) void renderMath(root).catch(() => {});
+    if (diagrams && !streaming) void renderDiagrams(root).catch(() => {});
+  });
 
   async function copy(button: HTMLElement) {
     const code = button.closest(".code-block")?.querySelector("code")?.textContent ?? "";
@@ -39,7 +54,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="markdown" {onclick}>
+<div class="markdown" bind:this={root} {onclick}>
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in renderMarkdown -->
   {@html html}
 </div>
@@ -146,6 +161,26 @@
     font-size: var(--font-size-sm);
     line-height: var(--line-height-normal);
     color: var(--color-code-text);
+  }
+  .markdown :global(.math-display) {
+    margin: var(--space-0) var(--space-0) var(--space-3);
+    overflow-x: auto;
+  }
+  .markdown :global(.diagram) {
+    margin: var(--space-0) var(--space-0) var(--space-3);
+  }
+  .markdown :global(.diagram-figure) {
+    overflow-x: auto;
+  }
+  .markdown :global(.diagram-source) {
+    padding: var(--space-3);
+    background: var(--color-code-bg);
+    border-radius: var(--radius-md);
+  }
+  .markdown :global(.diagram-error) {
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-danger);
   }
   .markdown :global(.hljs-keyword),
   .markdown :global(.hljs-built_in),

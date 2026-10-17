@@ -347,7 +347,11 @@
           aria-busy={label === null && message.meta?.status === "streaming"}
         >
           {#if message.role === "assistant"}
-            <Markdown text={message.text} />
+            <Markdown
+              text={message.text}
+              rendering={settings?.rendering}
+              streaming={streaming && i === messages.length - 1}
+            />
           {:else}
             <p class="plain">{message.text}</p>
           {/if}

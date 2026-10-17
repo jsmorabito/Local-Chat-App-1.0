@@ -6,6 +6,7 @@
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import MarkdownIt from "markdown-it";
+import { mathSyntax } from "./mathSyntax";
 
 const LANGUAGE_NAME = /^[\w+#.-]{1,32}$/;
 
@@ -31,7 +32,12 @@ export function highlight(code: string, lang: string): string {
   return escapeHtml(code);
 }
 
-const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+export interface RenderOptions {
+  /** Mark TeX for KaTeX (rendered by the view). */
+  math?: boolean;
+  /** Mark ```mermaid blocks as diagrams (rendered by the view). */
+  diagrams?: boolean;
+}
 
 // Code blocks: a header with the language and a copy button above the highlighted code.
 function codeBlock(code: string, info: string): string {
@@ -45,16 +51,39 @@ function codeBlock(code: string, info: string): string {
     `<pre><code class="${cls}">${highlight(code, lang)}</code></pre></div>`
   );
 }
-md.renderer.rules.fence = (tokens, idx) => codeBlock(tokens[idx]!.content, tokens[idx]!.info);
-md.renderer.rules.code_block = (tokens, idx) => codeBlock(tokens[idx]!.content, "");
 
-// Images: show the alt text (and the address) instead of loading anything.
-md.renderer.rules.image = (tokens, idx) => {
-  const token = tokens[idx]!;
-  const alt = token.children?.map((c) => c.content).join("") || "image";
-  const src = token.attrGet("src") ?? "";
-  return `<span class="image-placeholder" title="${escapeHtml(src)}">[${escapeHtml(alt)}]</span>`;
-};
+// A diagram's source; the view swaps in the drawing, or keeps the source with an error.
+function diagramBlock(code: string): string {
+  return `<div class="diagram" data-diagram=""><pre class="diagram-source"><code>${escapeHtml(code)}</code></pre></div>`;
+}
+
+function build(options: RenderOptions): MarkdownIt {
+  const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+  md.renderer.rules.fence = (tokens, idx) => {
+    const t = tokens[idx]!;
+    if (options.diagrams && t.info.trim().split(/\s+/)[0]?.toLowerCase() === "mermaid")
+      return diagramBlock(t.content);
+    return codeBlock(t.content, t.info);
+  };
+  md.renderer.rules.code_block = (tokens, idx) => codeBlock(tokens[idx]!.content, "");
+  // Images: show the alt text (and the address) instead of loading anything.
+  md.renderer.rules.image = (tokens, idx) => {
+    const token = tokens[idx]!;
+    const alt = token.children?.map((c) => c.content).join("") || "image";
+    const src = token.attrGet("src") ?? "";
+    return `<span class="image-placeholder" title="${escapeHtml(src)}">[${escapeHtml(alt)}]</span>`;
+  };
+  if (options.math) mathSyntax(md, escapeHtml);
+  return md;
+}
+
+const instances = new Map<string, MarkdownIt>();
+function parser(options: RenderOptions): MarkdownIt {
+  const key = `${options.math ? 1 : 0}${options.diagrams ? 1 : 0}`;
+  let md = instances.get(key);
+  if (!md) instances.set(key, (md = build(options)));
+  return md;
+}
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 
@@ -110,8 +139,8 @@ const ALLOWED_TAGS = [
 ];
 
 /** Markdown to sanitized HTML. */
-export function renderMarkdown(text: string): string {
-  const html = md.render(text);
+export function renderMarkdown(text: string, options: RenderOptions = {}): string {
+  const html = parser(options).render(text);
   return purifier().sanitize(html, {
     ALLOWED_TAGS,
     ALLOWED_ATTR: [
@@ -120,6 +149,8 @@ export function renderMarkdown(text: string): string {
       "class",
       "type",
       "data-copy-code",
+      "data-math",
+      "data-diagram",
       "data-external",
       "rel",
       "start",

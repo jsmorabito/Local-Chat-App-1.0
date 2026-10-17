@@ -91,3 +91,42 @@ describe("markdown rendering", () => {
     expect(d.querySelector("code")?.textContent).toContain("print('hi'");
   });
 });
+
+describe("math and diagram markup (task 3.5b)", () => {
+  const math = (text: string) => dom(renderMarkdown(text, { math: true }));
+
+  it("leaves TeX alone when math is off", () => {
+    const d = dom(renderMarkdown("Euler: $e^{i\\pi}+1=0$"));
+    expect(d.querySelector("[data-math]")).toBeNull();
+    expect(d.textContent).toContain("$e^{i\\pi}+1=0$");
+  });
+
+  it("marks inline and display TeX when math is on", () => {
+    const d = math("Inline $a^2+b^2$ and \\(x_1\\).\n\n$$\n\\int_0^1 x\\,dx\n$$\n\n\\[ y = mx \\]");
+    const inline = [...d.querySelectorAll('[data-math="inline"]')].map((e) => e.textContent);
+    expect(inline).toEqual(["a^2+b^2", "x_1"]);
+    const display = [...d.querySelectorAll('[data-math="display"]')].map((e) => e.textContent);
+    expect(display).toEqual(["\\int_0^1 x\\,dx", "y = mx"]);
+  });
+
+  it("doesn't take prices or half-written blocks for math", () => {
+    expect(math("It costs $5 and $10.").querySelector("[data-math]")).toBeNull();
+    expect(math("$ x $").querySelector("[data-math]")).toBeNull();
+    expect(math("$$\n\\frac{1}{2").querySelector("[data-math]")).toBeNull();
+    expect(math("`$x$` in code").querySelector("[data-math]")).toBeNull();
+  });
+
+  it("keeps TeX as escaped text", () => {
+    const d = math("$<img src=x onerror=alert(1)>$");
+    expect(d.querySelector("img")).toBeNull();
+    expect(d.querySelector("[data-math]")?.textContent).toBe("<img src=x onerror=alert(1)>");
+  });
+
+  it("marks mermaid blocks as diagrams only when diagrams are on", () => {
+    const src = "```mermaid\ngraph TD; A-->B\n```";
+    expect(dom(renderMarkdown(src)).querySelector("[data-diagram]")).toBeNull();
+    expect(dom(renderMarkdown(src)).querySelector(".code-lang")?.textContent).toBe("mermaid");
+    const d = dom(renderMarkdown(src, { diagrams: true }));
+    expect(d.querySelector("[data-diagram] code")?.textContent).toBe("graph TD; A-->B\n");
+  });
+});

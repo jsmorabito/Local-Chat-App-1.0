@@ -36,6 +36,8 @@ export interface Settings {
     privateKeys: boolean;
     cardNumbers: boolean;
   };
+  /** Math (KaTeX) and diagrams (Mermaid) in messages; off by default. */
+  rendering: { math: boolean; diagrams: boolean };
   [unknownKey: string]: unknown;
 }
 
@@ -52,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   libraries: [],
   providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
+  rendering: { math: false, diagrams: false },
 };
 
 export function inTauri(): boolean {

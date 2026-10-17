@@ -56,6 +56,19 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
+  it("turns math and diagrams on separately, both off by default", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    const math = screen.getByRole("checkbox", { name: /Show math/ }) as HTMLInputElement;
+    const diagrams = screen.getByRole("checkbox", { name: /Mermaid diagrams/ }) as HTMLInputElement;
+    expect([math.checked, diagrams.checked]).toEqual([false, false]);
+    await user.click(math);
+    expect(saved.at(-1)?.rendering).toEqual({ math: true, diagrams: false });
+    await user.click(diagrams);
+    expect(saved.at(-1)?.rendering).toEqual({ math: true, diagrams: true });
+  });
+
   it("says where keys are stored, and warns about the file fallback", async () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/stored in macOS Keychain/)).toBeTruthy();
