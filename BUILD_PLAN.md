@@ -151,7 +151,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
   - [x] 5.4a Rust: the allow / ask / deny matrix for Manual, Accept edits, Plan and Bypass (hard limits still first), and Bypass only for a chat the user confirmed in a native dialog this session (D5), so a chat file or the webview alone can't turn it on. Verify: a matrix test over every mode and tool kind, plus Bypass unconfirmed, confirmed and revoked.
   - [x] 5.4b UI: the mode dropdown with Alt+1…4 shortcuts, Plan's "Approve plan" step, the Bypass warning (Rust's native dialog) and a persistent indicator while Bypass is on. Verify: component tests with mocked IPC.
 - [x] 5.5 Shell tool: runs only after permission per the mode, working directory inside approved folders, timeout, output size cap, cancel. Never runs in tests outside a temp directory.
-- [ ] 5.6 Mode is stored per chat in the file and restored on open; Manual is the default for new chats and for any chat that lacks the field.
+- [x] 5.6 Mode is stored per chat in the file and restored on open; Manual is the default for new chats and for any chat that lacks the field.
 
 ### Phase 6: MCP
 

@@ -262,3 +262,20 @@
   - off until turned on.
 
   Plus 1 settings test in Rust and 1 Settings page test: 561 JS and 118 Rust tests. The real app starts.
+
+- 2026-10-17 · 5.6 · The permission mode is kept in the chat file. Changing it saves `permission-mode` with a merge-safe save (not for read-only chats, and not when it's already that value), and opening a chat restores it. A chat without the field opens in Manual, and opening alone never rewrites the file.
+  - **New chats:** they start in the default mode from Settings (`defaultPermissionMode`, Manual unless changed; it can't be Bypass), and the mode chosen before the first message is written into the new file. `createChatFile` takes `permissionMode` and turns Bypass or Auto into Manual.
+  - **Bypass:** it is stored as a request only (D5). A later session opens such a chat in Manual with a notice until Bypass is confirmed again in Rust's dialog.
+  - **Branches:** they keep their parent's mode.
+
+  Tests: 6 view tests:
+  - save, then restore on reopen;
+  - no field means Manual, with no write on open;
+  - Bypass saved as a request and opened as Manual after a restart;
+  - a new chat taking the Settings default (Plan) into its file;
+  - Manual by default;
+  - branches keeping the mode.
+
+  567 JS and 118 Rust tests, with the app suite run 3 times. The real app starts.
+
+- 2026-10-17 · Phase 5 · Done (5.1–5.6).

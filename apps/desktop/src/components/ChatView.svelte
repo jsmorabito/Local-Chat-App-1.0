@@ -343,7 +343,30 @@
     }
     if (next === "plan") beforePlan = mode === "bypass" ? "manual" : mode;
     mode = next;
+    await saveMode(next);
   }
+
+  /** The chat file keeps its mode (task 5.6); it's a request, re-checked by Rust each call. */
+  async function saveMode(next: PermissionMode) {
+    if (!open || readOnly || open.chat.frontmatter.fields.permissionMode === next) return;
+    try {
+      const snapshot = $state.snapshot(open) as OpenChat;
+      snapshot.chat.frontmatter.fields.permissionMode = next;
+      const saved = await saveChatFile(snapshot);
+      open = saved;
+      if (saved.notice) setNotice(saved.notice);
+    } catch (e) {
+      error = `Couldn't save the mode: ${String(e)}`;
+    }
+  }
+
+  // A new chat starts in the default mode from Settings (Manual unless changed there).
+  let defaultApplied = false;
+  $effect(() => {
+    if (defaultApplied || chatId || !settings) return;
+    defaultApplied = true;
+    mode = modeFromFile(settings.defaultPermissionMode);
+  });
 
   async function approvePlan() {
     await chooseMode(beforePlan);
@@ -455,6 +478,7 @@
       return null;
     }
     const created = await createChatFile(library.id, {
+      permissionMode: mode,
       ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
     });
     pendingPrompt = null;
@@ -577,6 +601,7 @@
       }
       clearDraft(draftKey);
       const created = await createChatFile(library.id, {
+        permissionMode: mode,
         firstMessage: text,
         ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
       });

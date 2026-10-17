@@ -79,7 +79,14 @@ const nowIso = () => new Date().toISOString();
 /** Create a chat file in a library. With `firstMessage`, the chat starts with that user message. */
 export async function createChatFile(
   libraryId: string,
-  options: { title?: string; firstMessage?: string; folder?: string; systemPrompt?: string } = {},
+  options: {
+    title?: string;
+    firstMessage?: string;
+    folder?: string;
+    systemPrompt?: string;
+    /** The chat's permission mode; Manual unless given (never Bypass or Auto, D5). */
+    permissionMode?: string;
+  } = {},
 ): Promise<OpenChat> {
   const title =
     options.title ?? (options.firstMessage ? titleFromMessage(options.firstMessage) : "New chat");
@@ -92,7 +99,10 @@ export async function createChatFile(
     provider: "",
     tags: ["llm-chats"],
     id: crypto.randomUUID(),
-    permissionMode: "manual",
+    permissionMode:
+      options.permissionMode && !["bypass", "auto"].includes(options.permissionMode)
+        ? options.permissionMode
+        : "manual",
   });
   if (options.systemPrompt) chat.frontmatter.fields.systemPrompt = options.systemPrompt;
   if (options.firstMessage !== undefined) {
