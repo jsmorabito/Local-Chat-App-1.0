@@ -95,6 +95,12 @@ export function resetMemoryBackend(): void {
 
 /** Fired on window when libraries change, so the sidebar reloads its list. */
 export const LIBRARIES_CHANGED = "local-chat:libraries-changed";
+/** Fired on window when a chat file is created, renamed, moved or deleted. */
+export const CHATS_CHANGED = "local-chat:chats-changed";
+
+export function chatsChanged(): void {
+  window.dispatchEvent(new Event(CHATS_CHANGED));
+}
 
 function librariesChanged(): void {
   window.dispatchEvent(new Event(LIBRARIES_CHANGED));

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LIBRARIES_CHANGED, listChats } from "../lib/backend";
+  import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats } from "../lib/backend";
   import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
   import { href, type Route } from "../lib/router";
 
@@ -32,9 +32,11 @@
     // File watching arrives in task 3.3; until then, reload when libraries change or the
     // window regains focus.
     window.addEventListener(LIBRARIES_CHANGED, refresh);
+    window.addEventListener(CHATS_CHANGED, refresh);
     window.addEventListener("focus", refresh);
     return () => {
       window.removeEventListener(LIBRARIES_CHANGED, refresh);
+      window.removeEventListener(CHATS_CHANGED, refresh);
       window.removeEventListener("focus", refresh);
     };
   });

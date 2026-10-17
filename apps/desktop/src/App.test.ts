@@ -26,16 +26,15 @@ describe("app shell", () => {
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("sends with Enter, keeps Shift+Enter as a newline, and clears the box", async () => {
+  it("keeps Shift+Enter as a newline, and explains it can't save without a library", async () => {
     const user = userEvent.setup();
     render(App);
     const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
     await user.type(box, "Hello{Shift>}{Enter}{/Shift}there");
     expect(box.value).toBe("Hello\nthere");
     await user.keyboard("{Enter}");
-    const log = screen.getByRole("log");
-    expect(log.textContent).toContain("Hello\nthere");
-    expect(box.value).toBe("");
+    expect(await screen.findByText(/Add a chat folder in Settings/)).toBeTruthy();
+    expect(box.value).toBe("Hello\nthere");
   });
 
   it("doesn't send blank messages", async () => {
@@ -45,13 +44,15 @@ describe("app shell", () => {
     expect(screen.getByText("Messages appear here.")).toBeTruthy();
   });
 
-  it("starts a fresh chat with New chat", async () => {
+  it("goes back to an empty chat with New chat", async () => {
     const user = userEvent.setup();
     render(App);
-    await user.type(screen.getByRole("textbox", { name: "Message" }), "first{Enter}");
-    expect(screen.getByRole("log").textContent).toContain("first");
-    await user.click(screen.getByRole("button", { name: "New chat" }));
+    go("#/settings");
+    await screen.findByRole("heading", { name: "General" });
+    go("#/");
+    await user.click(await screen.findByRole("button", { name: "New chat" }));
     await waitFor(() => expect(screen.getByText("Messages appear here.")).toBeTruthy());
+    expect(window.location.hash === "" || window.location.hash === "#/").toBe(true);
   });
 
   it("routes to settings and back", async () => {

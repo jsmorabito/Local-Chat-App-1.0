@@ -2,19 +2,26 @@
   import { sendableText, shouldSend } from "../lib/composer";
 
   interface Props {
-    onSend: (text: string) => void;
+    /** Return false (or a promise of false) to keep the text, for example when saving failed. */
+    onSend: (text: string) => boolean | void | Promise<boolean | void>;
     disabled?: boolean;
   }
   let { onSend, disabled = false }: Props = $props();
 
   let text = $state("");
-  let canSend = $derived(!disabled && sendableText(text) !== null);
+  let sending = $state(false);
+  let canSend = $derived(!disabled && !sending && sendableText(text) !== null);
 
-  function send() {
+  async function send() {
     const value = sendableText(text);
-    if (value === null || disabled) return;
-    onSend(value);
-    text = "";
+    if (value === null || disabled || sending) return;
+    sending = true;
+    try {
+      const ok = await onSend(value);
+      if (ok !== false) text = "";
+    } finally {
+      sending = false;
+    }
   }
 
   function onkeydown(event: KeyboardEvent) {
