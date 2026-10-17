@@ -104,6 +104,10 @@ pub trait Tool: Send + Sync {
     fn input_schema(&self) -> Value;
     /// Whether the tool reads, writes or executes. Decides what the modes ask about.
     fn kind(&self) -> ToolKind;
+    /// The MCP server a tool belongs to, if it comes from one.
+    fn server_id(&self) -> Option<&str> {
+        None
+    }
     /// Check the input and say what the call would do (`kind` is filled in from the tool).
     /// Must not touch anything.
     fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String>;
@@ -126,6 +130,15 @@ pub trait Tool: Send + Sync {
         _input: &Value,
         _ctx: &ToolContext,
     ) -> Option<Result<crate::process::ProcessJob, String>> {
+        None
+    }
+    /// For tools that wait on something outside the app (an MCP server): an async job the gate
+    /// runs without the guard's lock, with cancel. `Err` text becomes an `error` result.
+    fn prepare_async(
+        &self,
+        _input: &Value,
+        _ctx: &ToolContext,
+    ) -> Option<Result<AsyncJob, String>> {
         None
     }
     /// Do it. Only called after the gate allowed `plan`'s action.
@@ -262,9 +275,20 @@ pub struct ToolInfo {
     pub kind: ToolKind,
 }
 
+/// An async tool job (see `Tool::prepare_async`).
+pub type AsyncJob =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>>;
+
+/// Tools that come and go while the app runs (MCP servers connecting and disconnecting).
+pub trait ToolSource: Send + Sync {
+    fn tool(&self, name: &str) -> Option<std::sync::Arc<dyn Tool>>;
+    fn tools(&self) -> Vec<std::sync::Arc<dyn Tool>>;
+}
+
 #[derive(Default)]
 pub struct Gate {
-    tools: HashMap<String, Box<dyn Tool>>,
+    tools: HashMap<String, std::sync::Arc<dyn Tool>>,
+    dynamic: Option<std::sync::Arc<dyn ToolSource>>,
     pending: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
     /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
     /// a restart, a chat file or the webview can't turn Bypass on by themselves.
@@ -357,13 +381,29 @@ impl Gate {
     }
 
     pub fn register(&mut self, tool: Box<dyn Tool>) {
-        self.tools.insert(tool.name().to_string(), tool);
+        self.tools
+            .insert(tool.name().to_string(), std::sync::Arc::from(tool));
+    }
+
+    /// Where tools that come and go are found (the MCP servers).
+    pub fn set_dynamic(&mut self, source: std::sync::Arc<dyn ToolSource>) {
+        self.dynamic = Some(source);
+    }
+
+    fn find(&self, name: &str) -> Option<std::sync::Arc<dyn Tool>> {
+        self.tools
+            .get(name)
+            .cloned()
+            .or_else(|| self.dynamic.as_ref().and_then(|d| d.tool(name)))
     }
 
     pub fn list(&self) -> Vec<ToolInfo> {
-        let mut out: Vec<_> = self
-            .tools
-            .values()
+        let mut all: Vec<std::sync::Arc<dyn Tool>> = self.tools.values().cloned().collect();
+        if let Some(d) = &self.dynamic {
+            all.extend(d.tools());
+        }
+        let mut out: Vec<_> = all
+            .iter()
             .map(|t| ToolInfo {
                 name: t.name().to_string(),
                 description: t.description().to_string(),
@@ -388,7 +428,7 @@ impl Gate {
         if let Err(e) = check_invocation_id(&req.invocation_id) {
             return Outcome::of(OutcomeStatus::Error, Some(e), None);
         }
-        let Some(tool) = self.tools.get(&req.name) else {
+        let Some(tool) = self.find(&req.name) else {
             return Outcome::of(
                 OutcomeStatus::Error,
                 Some(format!("There is no tool named \"{}\"", req.name)),
@@ -494,16 +534,25 @@ impl Gate {
                 return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
             }
             let ctx = ToolContext { guard: &g, env };
-            match tool.prepare_process(&req.input, &ctx) {
-                None => {
-                    return match tool.run(&req.input, &ctx) {
-                        Ok(result) => Outcome::of(OutcomeStatus::Ok, Some(result), None),
-                        Err(e) => Outcome::of(OutcomeStatus::Error, Some(e), None),
+            if let Some(job) = tool.prepare_async(&req.input, &ctx) {
+                Err(job)
+            } else {
+                match tool.prepare_process(&req.input, &ctx) {
+                    None => {
+                        return match tool.run(&req.input, &ctx) {
+                            Ok(result) => Outcome::of(OutcomeStatus::Ok, Some(result), None),
+                            Err(e) => Outcome::of(OutcomeStatus::Error, Some(e), None),
+                        }
                     }
+                    Some(Err(e)) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
+                    Some(Ok(job)) => Ok(job),
                 }
-                Some(Err(e)) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
-                Some(Ok(job)) => job,
             }
+        };
+        let job = match job {
+            Ok(job) => job,
+            Err(Err(e)) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
+            Err(Ok(future)) => return self.run_async(&req.invocation_id, future).await,
         };
         // A program runs without the guard's lock, so the rest of the app isn't held up.
         let cancel = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -517,6 +566,26 @@ impl Gate {
         match result {
             Ok(r) => process_outcome(&r, &job),
             Err(e) => Outcome::of(OutcomeStatus::Error, Some(e), None),
+        }
+    }
+
+    /// Run an async job without any lock; cancel drops it.
+    async fn run_async(&self, invocation_id: &str, job: AsyncJob) -> Outcome {
+        let cancel = std::sync::Arc::new(tokio::sync::Notify::new());
+        if let Ok(mut running) = self.running.lock() {
+            running.insert(invocation_id.to_string(), cancel.clone());
+        }
+        let result = tokio::select! {
+            r = job => Some(r),
+            _ = cancel.notified() => None,
+        };
+        if let Ok(mut running) = self.running.lock() {
+            running.remove(invocation_id);
+        }
+        match result {
+            None => Outcome::of(OutcomeStatus::Cancelled, None, None),
+            Some(Ok(text)) => Outcome::of(OutcomeStatus::Ok, Some(text), None),
+            Some(Err(text)) => Outcome::of(OutcomeStatus::Error, Some(text), None),
         }
     }
 

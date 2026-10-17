@@ -89,6 +89,26 @@ pub struct Rendering {
     pub diagrams: bool,
 }
 
+/// An MCP server the user added (task 6.1). Its environment values are secrets, kept in the
+/// secret store under `mcp.<id>`; only their names are here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServerConfig {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env_names: Vec<String>,
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+}
+
+fn enabled_by_default() -> bool {
+    true
+}
+
 /// Optional tools (task 5.5). The shell is off until the user turns it on, like the plugin's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -110,6 +130,8 @@ pub struct Settings {
     pub rendering: Rendering,
     #[serde(default)]
     pub tools: ToolSettings,
+    #[serde(default)]
+    pub mcp_servers: Vec<McpServerConfig>,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -127,12 +149,13 @@ impl Default for Settings {
             redaction: Redaction::default(),
             rendering: Rendering::default(),
             tools: ToolSettings::default(),
+            mcp_servers: Vec::new(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 9] = [
+const KNOWN_KEYS: [&str; 10] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -142,6 +165,7 @@ const KNOWN_KEYS: [&str; 9] = [
     "redaction",
     "rendering",
     "tools",
+    "mcpServers",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -197,6 +221,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     if let Some(v) = take(&mut map, "tools", &mut warnings) {
         settings.tools = v;
     }
+    if let Some(v) = take(&mut map, "mcpServers", &mut warnings) {
+        settings.mcp_servers = v;
+    }
     for key in KNOWN_KEYS {
         map.remove(key);
     }
@@ -238,6 +265,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     // Providers decide where API keys are sent, so they also change only through their own
     // commands (task 3.6), never through a plain settings update.
     incoming.providers = stored.providers.clone();
+    // MCP servers are programs the app starts: they change only through their own commands.
+    incoming.mcp_servers = stored.mcp_servers.clone();
     incoming
 }
 

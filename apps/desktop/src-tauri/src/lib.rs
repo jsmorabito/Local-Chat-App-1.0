@@ -7,6 +7,7 @@ mod fsutil;
 pub mod gate;
 pub mod libraries;
 pub mod links;
+pub mod mcp;
 pub mod pathguard;
 pub mod process;
 pub mod provider_http;
@@ -42,6 +43,8 @@ pub struct AppState {
     http: reqwest::Client,
     /// The permission gate and its tools; every tool call goes through it.
     gate: gate::Gate,
+    /// Running MCP servers; their tools reach the model only through the gate.
+    mcp: Arc<mcp::McpManager>,
     /// Full-text index of every chat, built on the first search.
     search: Mutex<search::SearchIndex>,
     /// Provider requests in flight, by request id, for cancelling.
@@ -615,6 +618,156 @@ fn bypass_enabled(state: tauri::State<'_, AppState>, chat_key: String) -> bool {
     state.gate.bypass_confirmed(&chat_key)
 }
 
+// ── MCP servers (task 6.1) ───────────────────────────────────────────────────────────────
+
+/// A server's environment values, from the secret store.
+fn mcp_env(secrets: &SecretStore, id: &str) -> std::collections::BTreeMap<String, String> {
+    secrets
+        .get(&mcp::env_key(id))
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default()
+}
+
+fn store_mcp_env(
+    secrets: &SecretStore,
+    id: &str,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    if env.is_empty() {
+        secrets.delete(&mcp::env_key(id))
+    } else {
+        let json = serde_json::to_string(env).map_err(|e| e.to_string())?;
+        secrets.set(&mcp::env_key(id), &json)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpServerView {
+    #[serde(flatten)]
+    config: settings::McpServerConfig,
+    status: Option<mcp::ServerStatus>,
+}
+
+fn mcp_view(state: &AppState) -> Result<Vec<McpServerView>, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    let status = state.mcp.status();
+    Ok(settings
+        .mcp_servers
+        .into_iter()
+        .map(|config| {
+            let status = status.iter().find(|s| s.id == config.id).cloned();
+            McpServerView { config, status }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn list_mcp_servers(state: tauri::State<'_, AppState>) -> Result<Vec<McpServerView>, String> {
+    mcp_view(&state)
+}
+
+/// Add a server. Its environment values go to the secret store; then it is started.
+#[tauri::command]
+async fn add_mcp_server(
+    state: tauri::State<'_, AppState>,
+    input: mcp::ServerInput,
+) -> Result<Vec<McpServerView>, String> {
+    let env = input.env.clone().unwrap_or_default();
+    let id = mcp::new_server_id();
+    let config = mcp::build_config(&id, &input, env.keys().cloned().collect())?;
+    store_mcp_env(&state.secrets, &id, &env)?;
+    {
+        let store = lock(&state.settings)?;
+        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        settings.mcp_servers.push(config.clone());
+        if let Err(e) = store.save(&settings) {
+            let _ = state.secrets.delete(&mcp::env_key(&id));
+            return Err(e);
+        }
+    }
+    state.mcp.connect(&config, &env).await;
+    mcp_view(&state)
+}
+
+/// Edit a server; without `env`, its stored environment values stay. Then it is restarted.
+#[tauri::command]
+async fn update_mcp_server(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    input: mcp::ServerInput,
+) -> Result<Vec<McpServerView>, String> {
+    let (config, env) = {
+        let store = lock(&state.settings)?;
+        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        let slot = settings
+            .mcp_servers
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
+        let env = match &input.env {
+            Some(env) => env.clone(),
+            None => mcp_env(&state.secrets, &id),
+        };
+        let names = match &input.env {
+            Some(env) => env.keys().cloned().collect(),
+            None => slot.env_names.clone(),
+        };
+        let config = mcp::build_config(&id, &input, names)?;
+        if input.env.is_some() {
+            store_mcp_env(&state.secrets, &id, &env)?;
+        }
+        *slot = config.clone();
+        store.save(&settings)?;
+        (config, env)
+    };
+    state.mcp.connect(&config, &env).await;
+    mcp_view(&state)
+}
+
+#[tauri::command]
+fn remove_mcp_server(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<McpServerView>, String> {
+    {
+        let store = lock(&state.settings)?;
+        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        let before = settings.mcp_servers.len();
+        settings.mcp_servers.retain(|s| s.id != id);
+        if settings.mcp_servers.len() == before {
+            return Err(format!("There is no MCP server \"{id}\""));
+        }
+        store.save(&settings)?;
+    }
+    state.mcp.forget(&id);
+    state.secrets.delete(&mcp::env_key(&id))?;
+    mcp_view(&state)
+}
+
+#[tauri::command]
+async fn reconnect_mcp_server(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<McpServerView>, String> {
+    let config = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
+    let env = mcp_env(&state.secrets, &id);
+    state.mcp.connect(&config, &env).await;
+    mcp_view(&state)
+}
+
 /// Stop a call that is waiting for approval; it ends as cancelled.
 #[tauri::command]
 fn cancel_tool_call(state: tauri::State<'_, AppState>, invocation_id: String) {
@@ -647,6 +800,7 @@ pub fn run() {
             };
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
+            let mcp_manager = mcp::McpManager::new();
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 settings_warnings: Mutex::new(warnings),
@@ -657,8 +811,10 @@ pub fn run() {
                 http: provider_http::client(),
                 requests: Mutex::new(HashMap::new()),
                 search: Mutex::new(search::SearchIndex::default()),
+                mcp: mcp_manager.clone(),
                 gate: {
                     let mut gate = gate::Gate::default();
+                    gate.set_dynamic(mcp_manager.clone());
                     for tool in vault_tools::vault_tools() {
                         gate.register(tool);
                     }
@@ -670,6 +826,21 @@ pub fn run() {
             if let Err(e) = restart_watcher(app.handle(), &state) {
                 eprintln!("{e}");
             }
+            // Start the MCP servers in the background; their status shows in Settings.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = handle.state::<AppState>();
+                let Ok(settings) =
+                    lock(&state.settings).and_then(|s| s.load().map_err(|e| e.to_string()))
+                else {
+                    return;
+                };
+                let settings = settings.settings;
+                state
+                    .mcp
+                    .connect_all(&settings, |id| mcp_env(&state.secrets, id))
+                    .await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -707,10 +878,23 @@ pub fn run() {
             cancel_tool_call,
             enable_bypass,
             disable_bypass,
-            bypass_enabled
+            bypass_enabled,
+            list_mcp_servers,
+            add_mcp_server,
+            update_mcp_server,
+            remove_mcp_server,
+            reconnect_mcp_server
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building the Tauri application")
+        .run(|app, event| {
+            // Quitting stops the MCP servers the app started.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.mcp.shutdown_all();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

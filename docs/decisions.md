@@ -288,3 +288,19 @@ an arbitrary program short of an OS sandbox. So the protection for commands is t
 approval shows the exact command, and the tool is off unless they want it, like the plugin's
 shell tool. An OS sandbox (`sandbox-exec` on macOS, Landlock or bubblewrap on Linux) that limits a
 command's file access to the approved folders is a possible later step.
+
+## D15 — MCP client uses the official Rust SDK, rmcp (task 6.1, 2026-10-17)
+
+**Decision:** the MCP client is built on `rmcp` 3.5 (the official Rust SDK, Apache-2.0), with
+only the `client` and transport features it needs. MCP servers are configured through checked
+commands, like providers: settings.json holds the server's name, command, arguments and the
+names of its environment variables, while the values (often tokens) go to the secret store.
+Every MCP tool is an **execute** tool for the gate: it asks in Manual and Accept edits, is refused
+in Plan, and runs unasked only in a confirmed Bypass. Tool annotations such as `readOnlyHint`
+are ignored, because the MCP spec itself calls them untrusted hints; per-tool choices are the
+user's (6.3).
+
+**Why:** the protocol keeps moving (versions, pagination, multi-round results); the SDK tracks it,
+so the app doesn't. A server is a program the user chose to run with their account's access,
+like a shell command (D14), so the protection is the same: the user adds it on purpose, it gets a
+clean environment plus only the variables they set, and every call is approved.

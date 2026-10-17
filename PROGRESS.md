@@ -279,3 +279,21 @@
   567 JS and 118 Rust tests, with the app suite run 3 times. The real app starts.
 
 - 2026-10-17 · Phase 5 · Done (5.1–5.6).
+- 2026-10-17 · 6.1 split · Split 6.1 into 6.1a (Rust, stdio servers), 6.1b (streamable HTTP servers) and 6.1c (Settings › MCP).
+- 2026-10-17 · 6.1a · Added the MCP client (`mcp.rs`) on the official Rust SDK, `rmcp` 3.5.1 (Apache-2.0; only the `client` and `transport-child-process` features, decision D15).
+  - **Servers:** they are added, edited, removed and reconnected only through new commands (`list_mcp_servers`, `add_mcp_server`, `update_mcp_server`, `remove_mcp_server`, `reconnect_mcp_server`). A plain settings save can't change them (`merge_ui_update`). settings.json keeps `mcpServers` (name, command, arguments, enabled, and the names of environment variables); the values go to the secret store under `mcp.<id>`. Input is checked: a 1–60 character name, a command, at most 100 arguments, and `A-Z0-9_` variable names.
+  - **Running:** servers are connected at startup in the background and on every change, with a 30 s limit and the status kept per server (connecting, connected with its tools, failed with the reason, disabled). Each server gets a clean environment (`PATH`, `HOME`, `LANG`, `USER`) plus only its declared variables, starts in the home folder, and runs in its own process group. That group is killed when the server is removed, reconnected or fails to start, and when the app quits (`RunEvent::Exit`), so `npx`-style children don't linger.
+  - **Tools:** each tool is offered as `mcp__<server>__<tool>` (at most 64 characters) and is an **execute** tool for the gate. Manual and Accept edits ask, Plan refuses, and only a confirmed Bypass runs it unasked; annotations are ignored as untrusted hints. Calls have a 120 s limit and cancel. Text results are kept, images are noted, and `isError` becomes an `error`.
+  - **Gate changes:** a `ToolSource` for tools that come and go, and async jobs (`prepare_async`) run without the guard's lock and dropped on cancel.
+  - **Found while testing:** the SDK only kills a server on drop while its runtime still runs, so stopped servers outlived the tests. The app now kills the process group itself.
+
+  Tests: 8 Rust tests against `examples/fake_mcp_server.rs` (a small newline-JSON-RPC server that cargo builds for the full test run):
+  - connect, list and call through the gate (Manual asks and gets the result, Plan refuses);
+  - a tool error, cancelling a call the server never answers, and a crashing server erroring instead of hanging;
+  - only the declared variables reach the server;
+  - a bad command and a disabled server show in status with no tools;
+  - removing a server drops its tools and ends its process;
+  - shutdown kills every server;
+  - input checks and tool names.
+
+  Run 3 times with no fake server left running: 567 JS and 126 Rust tests. The real app starts. No real MCP server (for example an npx one) was tried.
