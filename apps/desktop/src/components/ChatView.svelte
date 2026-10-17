@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     chatsChanged,
     getSettings,
     listChats,
     onChatFileChanged,
     readChat,
+    CHATS_CHANGED,
     addPastedAttachment,
     chooseAttachments,
     removeAttachment,
@@ -25,6 +27,8 @@
     saveChatFile,
     type OpenChat,
   } from "../lib/chats";
+  import { branchPoints, createBranchFile, ensureIds, type BranchPoint } from "../lib/branches";
+  import { loadThread } from "../lib/thread";
   import { NEW_CHAT, clearDraft, getDraft, moveDraft, setDraft } from "../lib/drafts";
   import {
     attachmentsFolderId,
@@ -266,6 +270,75 @@
 
   function stop() {
     if (open) stopStream(keyOf(open.ref));
+  }
+
+  // ── Branches (task 4.5) ─────────────────────────────────────────────────────────────────
+  let points = $state<BranchPoint[]>([]);
+  let libraryPaths: string[] = [];
+  let threadTick = $state(0);
+  let editingIndex = $state<number | null>(null);
+  let editText = $state("");
+  let branching = $state(false);
+  const openKey = $derived(open ? keyOf(open.ref) : null);
+  const canBranch = $derived(!!open && !readOnly && !streaming && !loading && !branching);
+  const pointAt = $derived(new Map(points.map((p) => [p.index, p])));
+
+  // Where this chat's thread splits, for the switcher. Reloaded when chats change.
+  $effect(() => {
+    void threadTick;
+    void messages.length;
+    const key = openKey;
+    if (!key || streaming) {
+      if (!key) points = [];
+      return;
+    }
+    const snapshot = untrack(() => $state.snapshot(open)) as OpenChat | null;
+    if (!snapshot) return;
+    let stale = false;
+    loadThread(snapshot)
+      .then((t) => {
+        if (stale) return;
+        points = branchPoints(t.current, t.others);
+        libraryPaths = t.libraryPaths;
+      })
+      .catch(() => {
+        if (!stale) points = [];
+      });
+    return () => (stale = true);
+  });
+
+  $effect(() => {
+    const bump = () => threadTick++;
+    window.addEventListener(CHATS_CHANGED, bump);
+    return () => window.removeEventListener(CHATS_CHANGED, bump);
+  });
+
+  function startEdit(i: number) {
+    editingIndex = i;
+    editText = messages[i] ? messageText(messages[i]!) : "";
+  }
+
+  /** Make the branch, start its reply, then open it. */
+  async function branchFrom(i: number, kind: "edit" | "regenerate") {
+    if (!open) return;
+    error = null;
+    branching = true;
+    try {
+      // A version 0 chat gets its ids first; the message is then found by position.
+      const parent = await ensureIds($state.snapshot(open) as OpenChat);
+      const messageId = parent.chat.body.messages[i]?.meta?.id;
+      if (!messageId) throw new Error("That message isn't in this chat any more");
+      const op = kind === "edit" ? { kind, messageId, text: editText } : { kind, messageId };
+      const { branch } = await createBranchFile(parent, op, libraryPaths);
+      editingIndex = null;
+      chatsChanged();
+      reply(branch);
+      go(keyOf(branch.ref));
+    } catch (e) {
+      error = `Couldn't branch: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      branching = false;
+    }
   }
 
   // ── Attachments (task 4.3) ─────────────────────────────────────────────────────────────
@@ -545,6 +618,28 @@
     {:else}
       {#each messages as message, i (message.meta?.id ?? i)}
         {@const label = statusLabel(message, i === messages.length - 1)}
+        {@const point = pointAt.get(i)}
+        {#if point}
+          <nav class="branch-switch" aria-label="Versions of this message">
+            {#if point.current > 0}
+              <a
+                href={href({ name: "chat", chatId: point.options[point.current - 1]! })}
+                aria-label="Previous version">‹</a
+              >
+            {:else}
+              <span class="end" aria-hidden="true">‹</span>
+            {/if}
+            <span>{point.current + 1} / {point.options.length}</span>
+            {#if point.current < point.options.length - 1}
+              <a
+                href={href({ name: "chat", chatId: point.options[point.current + 1]! })}
+                aria-label="Next version">›</a
+              >
+            {:else}
+              <span class="end" aria-hidden="true">›</span>
+            {/if}
+          </nav>
+        {/if}
         <article
           class="message {message.role}"
           aria-busy={label === null && message.meta?.status === "streaming"}
@@ -555,6 +650,23 @@
               rendering={settings?.rendering}
               streaming={streaming && i === messages.length - 1}
             />
+          {:else if editingIndex === i}
+            <form
+              class="edit"
+              onsubmit={(e) => {
+                e.preventDefault();
+                void branchFrom(i, "edit");
+              }}
+            >
+              <textarea aria-label="Edit message" bind:value={editText} rows="3"></textarea>
+              <p class="hint">Sending the edit starts a new branch; this version stays as it is.</p>
+              <div class="edit-actions">
+                <button type="submit" class="primary" disabled={branching || !editText.trim()}
+                  >Send edit</button
+                >
+                <button type="button" onclick={() => (editingIndex = null)}>Cancel</button>
+              </div>
+            </form>
           {:else}
             <p class="plain">{messageText(message)}</p>
             {@const files = messageAttachments(message)}
@@ -579,6 +691,16 @@
           {/if}
           {#if label}
             <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
+          {/if}
+          {#if canBranch && editingIndex !== i && message.meta?.status !== "streaming"}
+            <div class="actions">
+              {#if message.role === "user"}
+                <button type="button" onclick={() => startEdit(i)}>Edit</button>
+              {:else}
+                <button type="button" onclick={() => branchFrom(i, "regenerate")}>Regenerate</button
+                >
+              {/if}
+            </div>
           {/if}
         </article>
       {/each}
@@ -742,6 +864,71 @@
   }
   .attachments .size {
     color: var(--color-text-muted);
+  }
+  .branch-switch {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    max-width: var(--size-content-max);
+    margin: var(--space-0) auto var(--space-1);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .branch-switch a {
+    padding: var(--space-0) var(--space-2);
+    color: var(--color-text);
+    text-decoration: none;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+  .branch-switch .end {
+    padding: var(--space-0) var(--space-2);
+    color: var(--color-text-faint);
+  }
+  .actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+  .actions button,
+  .edit-actions button {
+    padding: var(--space-0) var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .edit-actions button.primary {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+  .edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .edit textarea {
+    resize: vertical;
+    padding: var(--space-2);
+    font: inherit;
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+  .edit .hint {
+    margin: var(--space-0);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .edit-actions {
+    display: flex;
+    gap: var(--space-2);
   }
   .message .model {
     margin: var(--space-2) var(--space-0) var(--space-0);

@@ -83,8 +83,31 @@ export function fakeFs(
           files.set(k(a.library, `${a.slug}.md`), text);
           return `${a.slug}.md`;
         }
-        case "list_chats":
-          return { chats: [], problems: [] };
+        case "list_chats": {
+          // Every stored file whose frontmatter says `type: Chat`, like the Rust listing.
+          const chats = [];
+          for (const [key, text] of files) {
+            const slash = key.indexOf("/");
+            const libraryId = key.slice(0, slash);
+            const path = key.slice(slash + 1);
+            const m = /^---\n([\s\S]*?)\n---/.exec(text);
+            if (
+              !m ||
+              !/^type: "?Chat"?$/m.test(m[1]!) ||
+              path.split("/").some((p) => p.startsWith("."))
+            )
+              continue;
+            const library = libraries.find((l) => l.id === libraryId);
+            chats.push({
+              libraryId,
+              libraryLabel: library?.label ?? libraryId,
+              path,
+              frontmatter: m[1]! + "\n",
+              modifiedMs: 1,
+            });
+          }
+          return { chats, problems: [] };
+        }
         default:
           if (options.extra) return options.extra(cmd, a);
           throw new Error(`unexpected ${cmd}`);
