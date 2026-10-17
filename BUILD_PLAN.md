@@ -101,7 +101,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 - [x] 2.2 Design tokens (colors, type scale, spacing, radii, shadows, light and dark) in one file, and a tiny style guide page that renders them. No raw values elsewhere (add a lint rule).
 - [x] 2.3 App layout shell: sidebar, main chat area, input box, settings route. Plain and functional.
 - [x] 2.4 Settings storage (non-secret) in a config file, plus keychain-backed secret storage in Rust (macOS Keychain, Linux Secret Service). If no Secret Service on Linux, fall back to a 0600 file and show a visible warning. Tests for both paths.
-- [ ] 2.5 Rust-side path guard implementing section 3, with tests that attempt `..`, symlink escape, `.obsidian/`, and absolute paths.
+- [x] 2.5 Rust-side path guard implementing section 3, with tests that attempt `..`, symlink escape, `.obsidian/`, and absolute paths.
 
 ### Phase 3: Core chat (file-based)
 

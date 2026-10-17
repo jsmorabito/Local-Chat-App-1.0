@@ -2,6 +2,7 @@
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 mod fsutil;
+pub mod pathguard;
 pub mod secrets;
 pub mod settings;
 
