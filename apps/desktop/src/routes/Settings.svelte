@@ -1,6 +1,9 @@
 <script lang="ts">
   import {
+    chooseLibraryFolder,
     getSettings,
+    relabelLibrary,
+    removeLibrary,
     saveSettings,
     secretStorageStatus,
     type Settings,
@@ -40,6 +43,43 @@
       .then((s) => (storage = s))
       .catch((e: unknown) => (error = String(e)));
   });
+
+  let adding = $state(false);
+
+  async function addLibrary() {
+    adding = true;
+    error = null;
+    try {
+      const updated = await chooseLibraryFolder();
+      if (updated) settings = updated;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      adding = false;
+    }
+  }
+
+  async function renameLibrary(id: string, label: string) {
+    const current = settings?.libraries.find((l) => l.id === id);
+    if (!current || current.label === label.trim()) return;
+    try {
+      settings = await relabelLibrary(id, label);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function forgetLibrary(id: string, label: string) {
+    if (!confirm(`Remove “${label}” from Local Chat? The folder and its chats stay on disk.`))
+      return;
+    try {
+      settings = await removeLibrary(id);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   async function chooseTheme(next: Theme) {
     theme = next;
@@ -105,7 +145,37 @@
       <p class="hint"><a href={href({ name: "styleguide" })}>View design tokens</a></p>
     {:else if section === "libraries"}
       <h1>Libraries</h1>
-      <p class="hint">Chat folders are added here in task 3.1.</p>
+      <p class="hint">
+        Chat folders. Local Chat lists chats from all of them, and can only read and write inside
+        them.
+      </p>
+      {#if settings && settings.libraries.length > 0}
+        <ul class="libraries" aria-label="Chat folders">
+          {#each settings.libraries as lib (lib.id)}
+            <li>
+              <label class="label-field">
+                <span class="visually-hidden">Label for {lib.path}</span>
+                <input
+                  type="text"
+                  value={lib.label}
+                  maxlength="80"
+                  aria-label="Label"
+                  onchange={(e) => renameLibrary(lib.id, e.currentTarget.value)}
+                />
+              </label>
+              <code class="path">{lib.path}</code>
+              <button
+                type="button"
+                class="secondary"
+                onclick={() => forgetLibrary(lib.id, lib.label)}>Remove</button
+              >
+            </li>
+          {/each}
+        </ul>
+      {:else if settings}
+        <p class="hint">No chat folders yet.</p>
+      {/if}
+      <button type="button" onclick={addLibrary} disabled={adding}>Add folder…</button>
     {:else if section === "providers"}
       <h1>Providers</h1>
       {#if storage}
@@ -188,6 +258,64 @@
   }
   .hint {
     color: var(--color-text-muted);
+  }
+  .libraries {
+    display: grid;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+  }
+  .libraries li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .label-field input {
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    font: inherit;
+    color: var(--color-text);
+    background: var(--color-bg);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+  .path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  button {
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  button:disabled {
+    background: var(--color-border-strong);
+    cursor: default;
+  }
+  button.secondary {
+    color: var(--color-text);
+    background: transparent;
+    border: var(--border-width) solid var(--color-border);
+  }
+  .visually-hidden {
+    position: absolute;
+    width: var(--border-width);
+    height: var(--border-width);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .notice {
     padding: var(--space-2) var(--space-3);

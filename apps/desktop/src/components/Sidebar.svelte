@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { LIBRARIES_CHANGED, listChats } from "../lib/backend";
+  import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
   import { href, type Route } from "../lib/router";
 
   interface Props {
@@ -6,6 +8,38 @@
     onNewChat: () => void;
   }
   let { route, onNewChat }: Props = $props();
+
+  let items = $state<SidebarItem[]>([]);
+  let problems = $state<LibraryProblem[]>([]);
+  let loaded = $state(false);
+  let error = $state<string | null>(null);
+
+  async function refresh() {
+    try {
+      const list = await listChats();
+      items = sidebarItems(list);
+      problems = list.problems;
+      error = null;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      loaded = true;
+    }
+  }
+
+  $effect(() => {
+    void refresh();
+    // File watching arrives in task 3.3; until then, reload when libraries change or the
+    // window regains focus.
+    window.addEventListener(LIBRARIES_CHANGED, refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener(LIBRARIES_CHANGED, refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  });
+
+  const activeKey = $derived(route.name === "chat" ? route.chatId : undefined);
 </script>
 
 <nav class="sidebar" aria-label="Chats">
@@ -15,8 +49,33 @@
   </div>
 
   <div class="chats">
-    <!-- Chats from all libraries are listed here in task 3.1. -->
-    <p class="empty">No chats yet.</p>
+    {#each problems as problem (problem.libraryId)}
+      <p class="problem" role="status">{problem.message}</p>
+    {/each}
+    {#if error}
+      <p class="problem" role="alert">{error}</p>
+    {/if}
+    {#if loaded && items.length === 0}
+      <p class="empty">No chats yet.</p>
+    {/if}
+    <ul aria-label="Chat list">
+      {#each items as item (item.key)}
+        <li>
+          <a
+            href={href({ name: "chat", chatId: item.key })}
+            aria-current={activeKey === item.key ? "page" : undefined}
+            title={item.path}
+          >
+            <span class="title" class:unreadable={item.unreadable}>{item.title}</span>
+            <span class="meta">
+              <span class="library">{item.libraryLabel}</span>
+              {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span
+                >{/if}
+            </span>
+          </a>
+        </li>
+      {/each}
+    </ul>
   </div>
 
   <div class="bottom">
@@ -62,6 +121,55 @@
     flex: 1;
     overflow-y: auto;
     padding: var(--space-2) var(--space-4);
+  }
+  .chats ul {
+    list-style: none;
+    margin: var(--space-0);
+    padding: var(--space-0);
+  }
+  .chats a {
+    display: block;
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+    color: var(--color-text);
+    text-decoration: none;
+  }
+  .chats a:hover {
+    background: var(--color-surface);
+  }
+  .chats a[aria-current="page"] {
+    background: var(--color-accent-subtle);
+  }
+  .title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-sm);
+  }
+  .title.unreadable {
+    color: var(--color-text-faint);
+    font-style: italic;
+  }
+  .meta {
+    display: flex;
+    gap: var(--space-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
+  .library {
+    padding: var(--space-0) var(--space-1);
+    background: var(--color-bg);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+  .problem {
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    padding: var(--space-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-warning);
+    background: var(--color-warning-subtle);
+    border-radius: var(--radius-sm);
   }
   .empty {
     margin: var(--space-0);

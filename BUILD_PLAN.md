@@ -105,7 +105,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 ### Phase 3: Core chat (file-based)
 
-- [ ] 3.1 Libraries: settings UI to add, remove, and label chat folders. Sidebar lists chats from all libraries with the label.
+- [x] 3.1 Libraries: settings UI to add, remove, and label chat folders. Sidebar lists chats from all libraries with the label.
 - [ ] 3.2 Create, open, rename, move (between libraries), and delete chats as markdown files using `chat-format`. Delete requires confirmation. Tests against a temp directory.
 - [ ] 3.3 File watching: external edits (from Obsidian or the plugin) update the open chat; saving re-reads the file first and handles conflicts without data loss. Tests simulate concurrent edits.
 - [ ] 3.4 Streaming chat with one provider end to end (use the OpenAI-compatible adapter), with cancel. Chat saves to its file as it streams and recovers from a crash mid-stream.

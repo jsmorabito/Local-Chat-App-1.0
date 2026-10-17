@@ -181,6 +181,13 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// Apply a settings update from the webview. Libraries are approved folders, so they can only
+/// change through the library commands (native folder picker), never through a plain update.
+pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
+    incoming.libraries = stored.libraries.clone();
+    incoming
+}
+
 pub struct LoadResult {
     pub settings: Settings,
     pub warnings: Vec<String>,
@@ -355,6 +362,26 @@ mod tests {
         settings.libraries.push(settings.libraries[0].clone());
         assert!(s.save(&settings).unwrap_err().contains("unique id"));
         assert!(!s.path().exists());
+    }
+
+    #[test]
+    fn ui_updates_cannot_change_libraries() {
+        let mut stored = Settings::default();
+        stored.libraries.push(Library {
+            id: "lib-1".into(),
+            label: "Chats".into(),
+            path: "/approved".into(),
+        });
+        let mut incoming = stored.clone();
+        incoming.theme = Theme::Dark;
+        incoming.libraries = vec![Library {
+            id: "evil".into(),
+            label: "Everything".into(),
+            path: "/".into(),
+        }];
+        let merged = merge_ui_update(&stored, incoming);
+        assert_eq!(merged.theme, Theme::Dark);
+        assert_eq!(merged.libraries, stored.libraries);
     }
 
     #[cfg(unix)]

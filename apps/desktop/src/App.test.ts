@@ -17,11 +17,11 @@ describe("app shell", () => {
   });
   afterEach(() => cleanup());
 
-  it("shows the sidebar, an empty chat and the message box", () => {
+  it("shows the sidebar, an empty chat and the message box", async () => {
     render(App);
     expect(screen.getByRole("navigation", { name: "Chats" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
-    expect(screen.getByText("No chats yet.")).toBeTruthy();
+    expect(await screen.findByText("No chats yet.")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });

@@ -2,21 +2,28 @@
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 mod fsutil;
+pub mod libraries;
 pub mod pathguard;
 pub mod secrets;
 pub mod settings;
 
+use libraries::{ChatList, LibraryProblem};
+use pathguard::PathGuard;
 use secrets::{SecretStore, StorageStatus};
 use serde::Serialize;
 use settings::{Settings, SettingsStore};
 use std::sync::Mutex;
 use tauri::Manager;
+use tauri_plugin_dialog::DialogExt;
 
 pub struct AppState {
     settings: Mutex<SettingsStore>,
     /// Warnings from loading settings at startup, shown once in the UI.
     settings_warnings: Mutex<Vec<String>>,
     secrets: SecretStore,
+    /// Approved folders. Lock order: `settings`, then `guard`.
+    guard: Mutex<PathGuard>,
+    library_problems: Mutex<Vec<LibraryProblem>>,
 }
 
 #[derive(Serialize)]
@@ -24,6 +31,10 @@ pub struct AppState {
 struct SettingsResponse {
     settings: Settings,
     warnings: Vec<String>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
+    m.lock().map_err(|_| "internal lock poisoned".to_string())
 }
 
 /// The app's version, a first harmless command.
@@ -34,19 +45,11 @@ fn app_version() -> &'static str {
 
 #[tauri::command]
 fn get_settings(state: tauri::State<'_, AppState>) -> Result<SettingsResponse, String> {
-    let store = state
-        .settings
-        .lock()
-        .map_err(|_| "settings lock poisoned")?;
+    let store = lock(&state.settings)?;
     let loaded = store
         .load()
         .map_err(|e| format!("Couldn't read settings: {e}"))?;
-    let mut warnings = std::mem::take(
-        &mut *state
-            .settings_warnings
-            .lock()
-            .map_err(|_| "lock poisoned")?,
-    );
+    let mut warnings = std::mem::take(&mut *lock(&state.settings_warnings)?);
     warnings.extend(loaded.warnings);
     Ok(SettingsResponse {
         settings: loaded.settings,
@@ -59,12 +62,11 @@ fn save_settings(
     state: tauri::State<'_, AppState>,
     settings: Settings,
 ) -> Result<Settings, String> {
-    let store = state
-        .settings
-        .lock()
-        .map_err(|_| "settings lock poisoned")?;
-    store.save(&settings)?;
-    Ok(settings)
+    let store = lock(&state.settings)?;
+    let stored = store.load().map_err(|e| e.to_string())?.settings;
+    let merged = settings::merge_ui_update(&stored, settings);
+    store.save(&merged)?;
+    Ok(merged)
 }
 
 #[tauri::command]
@@ -91,21 +93,95 @@ fn delete_api_key(state: tauri::State<'_, AppState>, name: String) -> Result<(),
     state.secrets.delete(&name)
 }
 
+/// Opens the native folder picker and approves the chosen folder as a library. The webview
+/// never supplies the path, so it can't approve a folder the user didn't pick.
+#[tauri::command]
+async fn choose_library_folder(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<Settings>, String> {
+    let picker = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        picker
+            .dialog()
+            .file()
+            .set_title("Choose a folder for chats")
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    let mut guard = lock(&state.guard)?;
+    let library = libraries::add_library(&mut settings, &mut guard, &path, None)?;
+    if let Err(e) = store.save(&settings) {
+        guard.remove_root(&library.id);
+        return Err(e);
+    }
+    Ok(Some(settings))
+}
+
+#[tauri::command]
+fn remove_library(state: tauri::State<'_, AppState>, id: String) -> Result<Settings, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    let mut guard = lock(&state.guard)?;
+    libraries::remove_library(&mut settings, &mut guard, &id)?;
+    store.save(&settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn relabel_library(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    label: String,
+) -> Result<Settings, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    libraries::relabel_library(&mut settings, &id, &label)?;
+    store.save(&settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn list_chats(state: tauri::State<'_, AppState>) -> Result<ChatList, String> {
+    let store = lock(&state.settings)?;
+    let settings = store.load().map_err(|e| e.to_string())?.settings;
+    let mut guard = lock(&state.guard)?;
+    guard.reopen_all();
+    let mut list = libraries::list_chats(&settings, &guard);
+    let mut startup = lock(&state.library_problems)?.clone();
+    startup.retain(|p| !list.problems.iter().any(|q| q.library_id == p.library_id));
+    list.problems.extend(startup);
+    Ok(list)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let settings = SettingsStore::new(&config_dir);
             // Load once at startup so a corrupt file is moved aside before anything saves.
-            let warnings = settings
-                .load()
-                .map(|l| l.warnings)
-                .unwrap_or_else(|e| vec![e.to_string()]);
+            let loaded = settings.load();
+            let (warnings, current) = match loaded {
+                Ok(l) => (l.warnings, l.settings),
+                Err(e) => (vec![e.to_string()], Settings::default()),
+            };
+            let mut guard = PathGuard::new(vec![config_dir.clone()]);
+            let problems = libraries::register_all(&current, &mut guard);
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 settings_warnings: Mutex::new(warnings),
                 secrets: SecretStore::open_default(&config_dir),
+                guard: Mutex::new(guard),
+                library_problems: Mutex::new(problems),
             });
             Ok(())
         })
@@ -116,7 +192,11 @@ pub fn run() {
             secret_storage_status,
             set_api_key,
             has_api_key,
-            delete_api_key
+            delete_api_key,
+            choose_library_folder,
+            remove_library,
+            relabel_library,
+            list_chats
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

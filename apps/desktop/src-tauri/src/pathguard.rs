@@ -36,6 +36,8 @@ pub enum GuardError {
     UnknownRoot(String),
     CrossRoot,
     BadRoot(String),
+    /// The approved folder was deleted, or replaced by a different folder at the same path.
+    RootMissing(String),
     Io(String),
 }
 
@@ -56,6 +58,7 @@ impl fmt::Display for GuardError {
             Self::UnknownRoot(id) => write!(f, "There is no approved folder with id \"{id}\""),
             Self::CrossRoot => write!(f, "Files can only be moved within one approved folder"),
             Self::BadRoot(why) => write!(f, "Can't approve this folder: {why}"),
+            Self::RootMissing(path) => write!(f, "The approved folder {path} no longer exists"),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -158,10 +161,34 @@ impl PathGuard {
     }
 
     fn root(&self, id: &str) -> Result<&Root, GuardError> {
-        self.roots
+        let root = self
+            .roots
             .iter()
             .find(|r| r.id == id)
-            .ok_or_else(|| GuardError::UnknownRoot(id.to_string()))
+            .ok_or_else(|| GuardError::UnknownRoot(id.to_string()))?;
+        check_root(root)?;
+        Ok(root)
+    }
+
+    /// Re-open approved folders that were deleted and created again at the same path, so file
+    /// operations reach the folder that is there now. Returns the ids that are still missing.
+    pub fn reopen_all(&mut self) -> Vec<String> {
+        let mut missing = Vec::new();
+        for root in &mut self.roots {
+            if check_root(root).is_ok() {
+                continue;
+            }
+            match Dir::open_ambient_dir(&root.canonical, ambient_authority()) {
+                Ok(dir)
+                    if std::fs::canonicalize(&root.canonical).ok().as_ref()
+                        == Some(&root.canonical) =>
+                {
+                    root.dir = dir;
+                }
+                _ => missing.push(root.id.clone()),
+            }
+        }
+        missing
     }
 
     /// Check a path from a tool or the UI. Relative paths are relative to `root_id`; absolute
@@ -215,6 +242,7 @@ impl PathGuard {
             (root, relative)
         };
 
+        check_root(root)?;
         let absolute = root.canonical.join(&relative);
         // Symlink checks: resolve whatever part exists and make sure it stays inside the root,
         // out of `.obsidian`, and out of forbidden folders.
@@ -251,6 +279,27 @@ impl PathGuard {
     pub fn read_to_string(&self, p: &GuardedPath) -> Result<String, GuardError> {
         let (dir, rel) = self.dir_and_rel(p)?;
         Ok(dir.read_to_string(rel)?)
+    }
+
+    /// Read at most `max` bytes from the start of a file (for listing chats cheaply).
+    pub fn read_prefix(&self, p: &GuardedPath, max: usize) -> Result<Vec<u8>, GuardError> {
+        use std::io::Read;
+        let (dir, rel) = self.dir_and_rel(p)?;
+        let file = dir.open(rel)?;
+        let mut buf = Vec::with_capacity(max.min(64 * 1024));
+        file.take(max as u64).read_to_end(&mut buf)?;
+        Ok(buf)
+    }
+
+    /// Modification time in milliseconds since the Unix epoch, when the file system reports one.
+    pub fn modified_ms(&self, p: &GuardedPath) -> Result<Option<u64>, GuardError> {
+        let (dir, rel) = self.dir_and_rel(p)?;
+        let meta = dir.metadata(Self::rel_or_dot(rel))?;
+        Ok(meta
+            .modified()
+            .ok()
+            .and_then(|t| t.into_std().duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64))
     }
 
     pub fn write(&self, p: &GuardedPath, contents: &[u8]) -> Result<(), GuardError> {
@@ -300,6 +349,26 @@ impl PathGuard {
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
+}
+
+/// The root folder must still exist at its path, and (on Unix) be the same folder the handle was
+/// opened on, not a new one created in its place.
+fn check_root(root: &Root) -> Result<(), GuardError> {
+    let missing = || GuardError::RootMissing(root.canonical.display().to_string());
+    let on_disk = std::fs::metadata(&root.canonical).map_err(|_| missing())?;
+    if !on_disk.is_dir() {
+        return Err(missing());
+    }
+    #[cfg(unix)]
+    {
+        use cap_std::fs::MetadataExt as _;
+        use std::os::unix::fs::MetadataExt;
+        let handle = root.dir.dir_metadata().map_err(|_| missing())?;
+        if handle.dev() != on_disk.dev() || handle.ino() != on_disk.ino() {
+            return Err(missing());
+        }
+    }
+    Ok(())
 }
 
 /// Canonicalize the longest existing prefix of `path` and append the rest unchanged. The part
@@ -617,6 +686,30 @@ mod tests {
             w.guard.add_root("x", &w.root.join("note.md")),
             Err(GuardError::BadRoot(_))
         ));
+    }
+
+    #[test]
+    fn a_deleted_or_replaced_folder_is_detected_and_can_be_reopened() {
+        let mut w = world();
+        let p = w.guard.resolve(Some("lib"), "note.md").unwrap();
+        fs::remove_dir_all(&w.root).unwrap();
+        assert!(matches!(
+            w.guard.resolve(Some("lib"), "note.md"),
+            Err(GuardError::RootMissing(_))
+        ));
+        assert!(w.guard.read_to_string(&p).is_err());
+        assert_eq!(w.guard.reopen_all(), vec!["lib".to_string()]);
+
+        // Recreated at the same path: operations must reach the new folder, not the deleted one.
+        fs::create_dir_all(&w.root).unwrap();
+        fs::write(w.root.join("note.md"), "new folder").unwrap();
+        assert!(matches!(
+            w.guard.resolve(Some("lib"), "note.md"),
+            Err(GuardError::RootMissing(_))
+        ));
+        assert!(w.guard.reopen_all().is_empty());
+        let p = w.guard.resolve(Some("lib"), "note.md").unwrap();
+        assert_eq!(w.guard.read_to_string(&p).unwrap(), "new folder");
     }
 
     #[test]

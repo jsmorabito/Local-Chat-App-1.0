@@ -1,10 +1,18 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   // Compiles .svelte files for component tests (those files opt into jsdom with a comment).
   plugins: [svelte()],
-  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
+  resolve: {
+    ...(process.env.VITEST ? { conditions: ["browser"] } : {}),
+    alias: {
+      "@local-chat/chat-format": fileURLToPath(
+        new URL("./packages/chat-format/src/index.ts", import.meta.url),
+      ),
+    },
+  },
   test: {
     include: [
       "packages/*/src/**/*.test.ts",

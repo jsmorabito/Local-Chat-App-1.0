@@ -50,3 +50,11 @@
   - renames across roots are refused
 
   File operations (read, write, mkdir, remove, rename, list) go through `cap-std` `Dir` handles, so even a forged or raced path can't leave the root; a test bypasses the checks to prove it. 14 attack tests, including one against a temp copy of `fixtures/vault` and its canaries (27 Rust tests total). Surprise: `cap-std` refuses symlinks with absolute targets even when they point inside the root. Links with relative targets work. Both are covered by tests and documented in the module.
+
+- 2026-10-17 · 3.1 · Added chat libraries.
+  - **Rust** (`libraries.rs`): add, relabel and remove libraries. Adding registers the folder with the path guard first; removing revokes access and leaves files alone. `list_chats` scans every library through the guard (depth 8, a 20k cap, 16 KiB prefix reads), skipping dot folders, `attachments/` and links that leave the library, and returns raw frontmatter.
+  - **Commands:** `choose_library_folder` opens the native picker in Rust (`tauri-plugin-dialog`, no webview permission), so the webview never supplies a path. `save_settings` now ignores incoming `libraries` (`merge_ui_update`), so an approved folder can't be injected through a plain settings update.
+  - **Path guard fix:** it detects an approved folder that was deleted or replaced at the same path (dev and inode compared with the open handle) and returns `RootMissing`; `reopen_all` reattaches recreated folders.
+  - **Frontend:** `@local-chat/chat-format` is used from source (Vite and Vitest aliases plus a TS path), and `lib/chatList.ts` parses frontmatter with it (filename fallback, newest first, one item per branch thread). Settings › Libraries: add folder…, inline relabel, remove with a confirm saying files stay on disk. The sidebar lists chats with library labels, branch counts and library problems, and reloads on change or focus.
+  - **Tests:** 8 new Rust tests (35 total; fixture vault: finds the 6 chats and skips `.obsidian`, `.trash`, attachments and non-chats), 4 list tests and 6 component tests with mocked IPC. The real app started cleanly.
+  - **Surprise:** an open `cap-std` handle on a deleted folder still lists as empty, which would have hidden the problem, or written into a deleted directory if the folder was recreated.
