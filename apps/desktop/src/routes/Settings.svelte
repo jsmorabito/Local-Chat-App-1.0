@@ -9,6 +9,7 @@
     type Settings,
     type StorageStatus,
   } from "../lib/backend";
+  import ProviderSettings from "../components/ProviderSettings.svelte";
   import { href } from "../lib/router";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
@@ -219,7 +220,9 @@
           <p class="notice warning" role="status">{storage.warning}</p>
         {/if}
       {/if}
-      <p class="hint">Provider accounts are set up here in task 3.6.</p>
+      {#if settings}
+        <ProviderSettings {settings} onChange={(next) => (settings = next)} />
+      {/if}
     {:else if section === "permissions"}
       <h1>Permissions</h1>
       <p class="hint">
