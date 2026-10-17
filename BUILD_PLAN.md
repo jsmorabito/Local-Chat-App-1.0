@@ -155,10 +155,10 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 ### Phase 6: MCP
 
-- [ ] 6.1 MCP client: add servers manually in settings (command and arguments, or URL with headers); tools appear in the tool loop and go through the permission gate.
+- [x] 6.1 MCP client: add servers manually in settings (command and arguments, or URL with headers); tools appear in the tool loop and go through the permission gate.
   - [x] 6.1a Rust, stdio servers: add, edit, remove and enable servers by command and arguments (environment values kept in the secret store, never in settings.json; servers change only through these commands), connect at startup and on change, list their tools, and expose each as an execute tool (`mcp__<server>__<tool>`) through the gate, with a time limit and cancel. Verify: Rust tests against a fake MCP server built from `examples/` (listing, calling, a tool error, cancel, a crashed server, env kept out of settings).
   - [x] 6.1b Streamable HTTP servers: URL and headers (header values in the secret store), https except localhost, same gate path. Verify: Rust tests against a local fake HTTP MCP server.
-  - [ ] 6.1c Settings › MCP: list servers with status and tools, add and edit (command, arguments, environment, or URL and headers), enable, remove, reconnect. Verify: component tests with mocked IPC.
+  - [x] 6.1c Settings › MCP: list servers with status and tools, add and edit (command, arguments, environment, or URL and headers), enable, remove, reconnect. Verify: component tests with mocked IPC.
 - [ ] 6.2 Auto-import MCP server configs from Claude Desktop and similar tools, with a confirmation screen before enabling anything.
 - [ ] 6.3 Per-server and per-tool enable toggles; first-use permission prompt for write or execute tools even in Accept edits.
 

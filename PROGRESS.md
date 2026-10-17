@@ -312,3 +312,21 @@
   - a new URL not inheriting old headers.
 
   Run 3 times: 567 JS and 130 Rust tests. The real app starts. No real remote MCP server tried.
+
+- 2026-10-17 · 6.1c · Added Settings › MCP servers (`components/McpSettings.svelte`, with text parsing in `lib/mcpForm.ts` and wrappers in `backend.ts`).
+  - **The list:** each server shows its command and arguments or its URL, the names of its saved environment variables and headers (never their values), and its state (Connected with its tool count and a Tools list, Starting… while it starts, re-checked every 2 s, Not working with the reason, or Off).
+  - **Actions:** Edit, Turn on/off, Reconnect, and Remove (confirmed, deleting the saved values).
+  - **The form:** a name, then "Start a program" (command, arguments one per line, `NAME=value` environment lines) or "Connect to a URL" (URL, `Name: value` header lines).
+  - **Saved values:** when editing, an empty environment or headers box keeps the saved values (the placeholder says which are saved), and typing replaces them. Switching between program and URL drops the other kind's values. The form says that changing the URL deletes the saved headers.
+  - **Errors:** errors from Rust show in place.
+
+  Tests: 5 component tests on a fake Rust side:
+  - adding a stdio server, with the env value kept out of the page;
+  - adding a URL server with headers;
+  - editing with an empty box keeps the saved values, and turning a server off and on;
+  - reconnect, remove after confirming, the failure reason shown, and Rust's refusal shown;
+  - the text parsers.
+
+  572 JS and 130 Rust tests, with the app suite run 3 times. Found by a test: the component passed Svelte state proxies to IPC, which is fine for JSON but not for structured cloning, and it now snapshots them first. The real app starts. Not tried with a real MCP server or checked by eye.
+
+- 2026-10-17 · 6.1 · Done (6.1a–6.1c).

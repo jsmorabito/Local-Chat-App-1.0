@@ -550,3 +550,64 @@ export async function bypassEnabled(chatKey: string): Promise<boolean> {
   if (!inTauri()) return false;
   return invoke("bypass_enabled", { chatKey });
 }
+
+// ── MCP servers (task 6.1) ───────────────────────────────────────────────────────────────
+
+export interface McpServerStatus {
+  id: string;
+  name: string;
+  state: "disabled" | "connecting" | "connected" | "failed";
+  error?: string;
+  /** Tool names as the model sees them (`mcp__server__tool`). */
+  tools: string[];
+}
+
+export interface McpServer {
+  id: string;
+  name: string;
+  /** Empty for a server reached by URL. */
+  command: string;
+  args: string[];
+  /** Names only; the values stay in the secret store. */
+  envNames: string[];
+  url?: string;
+  headerNames?: string[];
+  enabled: boolean;
+  status: McpServerStatus | null;
+}
+
+export interface McpServerInput {
+  name: string;
+  command?: string;
+  args?: string[];
+  /** Omit to keep the stored values when editing. */
+  env?: Record<string, string> | null;
+  url?: string | null;
+  headers?: Record<string, string> | null;
+  enabled?: boolean;
+}
+
+export async function listMcpServers(): Promise<McpServer[]> {
+  if (!inTauri()) return [];
+  return invoke("list_mcp_servers");
+}
+
+export async function addMcpServer(input: McpServerInput): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
+  return invoke("add_mcp_server", { input });
+}
+
+export async function updateMcpServer(id: string, input: McpServerInput): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  return invoke("update_mcp_server", { id, input });
+}
+
+export async function removeMcpServer(id: string): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  return invoke("remove_mcp_server", { id });
+}
+
+export async function reconnectMcpServer(id: string): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  return invoke("reconnect_mcp_server", { id });
+}

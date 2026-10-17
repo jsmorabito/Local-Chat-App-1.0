@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+// Settings › MCP servers (task 6.1c), against a fake Rust side.
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { McpServer } from "../lib/backend";
+import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
+import McpSettings from "./McpSettings.svelte";
+
+describe("MCP servers screen", () => {
+  let servers: McpServer[];
+  let calls: { cmd: string; args: Record<string, unknown> }[];
+  let secrets: Record<string, { env: Record<string, string>; headers: Record<string, string> }>;
+  let next: number;
+
+  const view = () => structuredClone(servers);
+
+  beforeEach(() => {
+    servers = [];
+    calls = [];
+    secrets = {};
+    next = 1;
+    mockIPC((cmd, raw) => {
+      const a = (raw ?? {}) as Record<string, unknown>;
+      calls.push({ cmd, args: a });
+      const input = a.input as {
+        name: string;
+        command: string;
+        args: string[];
+        env: Record<string, string> | null;
+        url: string | null;
+        headers: Record<string, string> | null;
+        enabled: boolean;
+      };
+      const toServer = (id: string, old?: McpServer): McpServer => {
+        const s = secrets[id] ?? { env: {}, headers: {} };
+        if (input.env) s.env = input.env;
+        if (input.headers) s.headers = input.headers;
+        secrets[id] = s;
+        return {
+          id,
+          name: input.name,
+          command: input.command,
+          args: input.args,
+          envNames: input.env ? Object.keys(input.env) : (old?.envNames ?? []),
+          ...(input.url ? { url: input.url } : {}),
+          headerNames: Object.keys(s.headers),
+          enabled: input.enabled,
+          status: input.enabled
+            ? { id, name: input.name, state: "connected", tools: [`mcp__${input.name}__search`] }
+            : { id, name: input.name, state: "disabled", tools: [] },
+        };
+      };
+      switch (cmd) {
+        case "list_mcp_servers":
+          return view();
+        case "add_mcp_server": {
+          if (!input.command && !input.url)
+            throw "Give the command that starts the server (for example npx), or its URL";
+          servers.push(toServer(`m-${next++}`));
+          return view();
+        }
+        case "update_mcp_server": {
+          const i = servers.findIndex((s) => s.id === a.id);
+          servers[i] = toServer(a.id as string, servers[i]);
+          return view();
+        }
+        case "remove_mcp_server":
+          servers = servers.filter((s) => s.id !== a.id);
+          delete secrets[a.id as string];
+          return view();
+        case "reconnect_mcp_server":
+          return view();
+        default:
+          throw new Error(`unexpected ${cmd}`);
+      }
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    clearMocks();
+    vi.restoreAllMocks();
+  });
+
+  it("adds a stdio server with arguments and env values kept out of the list", async () => {
+    const user = userEvent.setup();
+    render(McpSettings);
+    expect(await screen.findByText("No MCP servers yet.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add MCP server" }));
+    await user.type(screen.getByLabelText("Name"), "GitHub");
+    await user.type(screen.getByLabelText("Command"), "npx");
+    await user.type(
+      screen.getByLabelText("Arguments, one per line"),
+      "-y{Enter}@modelcontextprotocol/server-github",
+    );
+    await user.type(screen.getByLabelText(/Environment variables/), "GITHUB_TOKEN=test-not-real");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const list = await screen.findByRole("list", { name: "MCP servers" });
+    await waitFor(() => expect(within(list).getByText("GitHub")).toBeTruthy());
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      name: "GitHub",
+      command: "npx",
+      args: ["-y", "@modelcontextprotocol/server-github"],
+      env: { GITHUB_TOKEN: "test-not-real" },
+      url: null,
+    });
+    expect(list.textContent).toContain("Connected · 1 tool");
+    expect(list.textContent).toContain("env: GITHUB_TOKEN");
+    expect(document.body.innerHTML).not.toContain("test-not-real");
+  });
+
+  it("adds a URL server with headers", async () => {
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("button", { name: "Add MCP server" }));
+    await user.type(screen.getByLabelText("Name"), "Remote");
+    await user.click(screen.getByLabelText(/Connect to a URL/));
+    await user.type(screen.getByLabelText("URL"), "https://mcp.example.com/mcp");
+    await user.type(screen.getByLabelText(/Headers/), "Authorization: Bearer test-not-real");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "add_mcp_server")).toBe(true));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      command: "",
+      url: "https://mcp.example.com/mcp",
+      headers: { Authorization: "Bearer test-not-real" },
+    });
+    expect((await screen.findByRole("list", { name: "MCP servers" })).textContent).toContain(
+      "headers: Authorization",
+    );
+  });
+
+  it("keeps saved values when editing with the box left empty, and turns servers off and on", async () => {
+    const user = userEvent.setup();
+    servers = [
+      {
+        id: "m-9",
+        name: "GitHub",
+        command: "npx",
+        args: ["-y", "server-github"],
+        envNames: ["GITHUB_TOKEN"],
+        enabled: true,
+        status: { id: "m-9", name: "GitHub", state: "connected", tools: ["mcp__GitHub__search"] },
+      },
+    ];
+    secrets["m-9"] = { env: { GITHUB_TOKEN: "kept" }, headers: {} };
+    render(McpSettings);
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const env = screen.getByLabelText(/Environment variables/) as HTMLTextAreaElement;
+    expect(env.value).toBe("");
+    expect(env.placeholder).toContain("Saved: GITHUB_TOKEN");
+    const nameBox = screen.getByLabelText("Name");
+    await user.clear(nameBox);
+    await user.type(nameBox, "GH");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "update_mcp_server")).toBe(true));
+    expect(calls.find((c) => c.cmd === "update_mcp_server")!.args.input).toMatchObject({
+      name: "GH",
+      env: null,
+    });
+    expect(secrets["m-9"]!.env.GITHUB_TOKEN).toBe("kept");
+
+    await user.click(await screen.findByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(screen.getByText(/Off/)).toBeTruthy());
+    expect(calls.at(-1)!.args.input).toMatchObject({ enabled: false, env: null, headers: null });
+    await user.click(screen.getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(screen.getByText(/Connected/)).toBeTruthy());
+  });
+
+  it("reconnects, removes after confirming, and shows errors", async () => {
+    const user = userEvent.setup();
+    servers = [
+      {
+        id: "m-9",
+        name: "Broken",
+        command: "nope",
+        args: [],
+        envNames: [],
+        enabled: true,
+        status: {
+          id: "m-9",
+          name: "Broken",
+          state: "failed",
+          error: "Couldn't start nope: not found",
+          tools: [],
+        },
+      },
+    ];
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    render(McpSettings);
+    expect(await screen.findByText("Couldn't start nope: not found")).toBeTruthy();
+    expect(screen.getByText(/Not working/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "reconnect_mcp_server")).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(calls.some((c) => c.cmd === "remove_mcp_server")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.getByText("No MCP servers yet.")).toBeTruthy());
+    expect(confirm).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole("button", { name: "Add MCP server" }));
+    await user.type(screen.getByLabelText("Name"), "Empty");
+    (screen.getByLabelText("Command") as HTMLInputElement).required = false;
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Give the command");
+  });
+
+  it("parses the form's text boxes", () => {
+    expect(parseArgs(" -y \n\n@x/y ")).toEqual(["-y", "@x/y"]);
+    expect(parseEnv("A=1\nB = two=2\n")).toEqual({ values: { A: "1", B: "two=2" }, error: null });
+    expect(parseEnv("nope").error).toBe("Line 1: use NAME=value");
+    expect(parseHeaders("Authorization: Bearer x: y")).toEqual({
+      values: { Authorization: "Bearer x: y" },
+      error: null,
+    });
+    expect(parseHeaders("\nbad").error).toBe("Line 2: use Name: value");
+  });
+});

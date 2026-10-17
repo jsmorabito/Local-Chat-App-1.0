@@ -9,6 +9,7 @@
     type Settings,
     type StorageStatus,
   } from "../lib/backend";
+  import McpSettings from "../components/McpSettings.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
   import { href } from "../lib/router";
@@ -23,6 +24,7 @@
     { id: "general", label: "General" },
     { id: "libraries", label: "Libraries" },
     { id: "providers", label: "Providers" },
+    { id: "mcp", label: "MCP servers" },
     { id: "permissions", label: "Permissions" },
   ];
 
@@ -293,6 +295,9 @@
       {#if settings}
         <ProviderSettings {settings} onChange={(next) => (settings = next)} />
       {/if}
+    {:else if section === "mcp"}
+      <h1>MCP servers</h1>
+      <McpSettings />
     {:else if section === "permissions"}
       <h1>Permissions</h1>
       <p class="hint">
