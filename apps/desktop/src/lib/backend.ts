@@ -367,3 +367,53 @@ export async function openLink(url: string): Promise<void> {
   }
   await invoke("open_link", { url });
 }
+
+// ── Attachments (task 4.3) ───────────────────────────────────────────────────────────────
+
+/** A stored attachment, as its `[!attachment]` callout records it (chat-format.md §5). */
+export interface AttachmentInfo {
+  name: string;
+  type: string;
+  size: number;
+  /** Relative to the chat's folder, URL-encoded: `attachments/<chat id>/<name>`. */
+  link: string;
+}
+
+export interface AttachmentData {
+  type: string;
+  size: number;
+  base64: string;
+}
+
+/** Pick files in the native dialog and copy them into the chat's attachments folder. */
+export async function chooseAttachments(
+  library: string,
+  chatPath: string,
+  chatId: string,
+): Promise<AttachmentInfo[]> {
+  if (!inTauri()) throw new Error("Files can only be attached in the desktop app");
+  return invoke("choose_attachments", { library, chatPath, chatId });
+}
+
+/** Store a pasted or dropped file (its bytes base64-encoded). */
+export async function addPastedAttachment(
+  library: string,
+  chatPath: string,
+  chatId: string,
+  name: string,
+  base64: string,
+): Promise<AttachmentInfo> {
+  if (!inTauri()) throw new Error("Files can only be attached in the desktop app");
+  return invoke("add_pasted_attachment", { library, chatPath, chatId, name, base64 });
+}
+
+/** Read one of the chat's attachments back for sending. */
+export async function readAttachment(
+  library: string,
+  chatPath: string,
+  chatId: string,
+  link: string,
+): Promise<AttachmentData> {
+  if (!inTauri()) throw new Error("Attachments can only be read in the desktop app");
+  return invoke("read_attachment", { library, chatPath, chatId, link });
+}

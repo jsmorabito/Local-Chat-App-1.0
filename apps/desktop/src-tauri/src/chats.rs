@@ -52,12 +52,12 @@ pub fn version_of(bytes: &[u8]) -> String {
     format!("{h:016x}-{:x}", bytes.len())
 }
 
-fn err(e: GuardError) -> String {
+pub(crate) fn err(e: GuardError) -> String {
     e.to_string()
 }
 
 /// A chat path: relative, a `.md` file, not hidden.
-fn check_chat_path(path: &str) -> Result<(), String> {
+pub(crate) fn check_chat_path(path: &str) -> Result<(), String> {
     let name = Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -86,7 +86,7 @@ fn check_slug(slug: &str) -> Result<(), String> {
 }
 
 /// Chat ids name attachment folders, so they must be plain.
-fn check_chat_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_chat_id(id: &str) -> Result<(), String> {
     let ok = !id.is_empty()
         && id.len() <= 64
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
@@ -97,13 +97,13 @@ fn check_chat_id(id: &str) -> Result<(), String> {
     }
 }
 
-fn join(folder: &Path, name: &str) -> String {
+pub(crate) fn join(folder: &Path, name: &str) -> String {
     let p = folder.join(name);
     p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 /// `folder/slug.md`, or `folder/slug-2.md`, … — the first that doesn't exist.
-fn unique_path(
+pub(crate) fn unique_path(
     guard: &PathGuard,
     library: &str,
     folder: &Path,
@@ -126,13 +126,13 @@ fn unique_path(
     Err("Couldn't find a free file name".into())
 }
 
-fn rel_string(p: &GuardedPath) -> String {
+pub(crate) fn rel_string(p: &GuardedPath) -> String {
     p.relative
         .to_string_lossy()
         .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-fn folder_of(path: &str) -> PathBuf {
+pub(crate) fn folder_of(path: &str) -> PathBuf {
     Path::new(path)
         .parent()
         .map(Path::to_path_buf)
@@ -222,7 +222,7 @@ pub fn rename_chat(
     Ok(rel_string(&to))
 }
 
-fn attachments_dir(
+pub(crate) fn attachments_dir(
     guard: &PathGuard,
     library: &str,
     chat_path: &str,

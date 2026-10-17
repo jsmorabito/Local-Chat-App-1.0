@@ -1,6 +1,7 @@
 //! Tauri backend for Local Chat. Every file access and tool call will go through the Rust
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
+pub mod attachments;
 pub mod chats;
 mod fsutil;
 pub mod libraries;
@@ -385,6 +386,70 @@ fn provider_cancel(state: tauri::State<'_, AppState>, request_id: String) -> Res
     Ok(())
 }
 
+/// Opens the native file picker and copies the chosen files into the chat's attachments
+/// folder. The webview never supplies a source path, so it can't read files the user didn't pick.
+#[tauri::command]
+async fn choose_attachments(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    library: String,
+    chat_path: String,
+    chat_id: String,
+) -> Result<Vec<attachments::AttachmentInfo>, String> {
+    let picker = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        picker
+            .dialog()
+            .file()
+            .set_title("Attach files")
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(Vec::new());
+    };
+    let mut files = Vec::new();
+    for p in picked {
+        let path = p.into_path().map_err(|e| e.to_string())?;
+        files.push(attachments::read_picked(&path)?);
+    }
+    attachments::store(&*lock(&state.guard)?, &library, &chat_path, &chat_id, files)
+}
+
+/// Stores a file the user pasted or dropped into the composer (sent as base64).
+#[tauri::command]
+fn add_pasted_attachment(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    chat_path: String,
+    chat_id: String,
+    name: String,
+    base64: String,
+) -> Result<attachments::AttachmentInfo, String> {
+    let file = attachments::decode_pasted(&name, &base64)?;
+    let mut stored = attachments::store(
+        &*lock(&state.guard)?,
+        &library,
+        &chat_path,
+        &chat_id,
+        vec![file],
+    )?;
+    stored.pop().ok_or_else(|| "Nothing was stored".to_string())
+}
+
+/// Reads an attachment of this chat back, base64-encoded, for sending to a provider.
+#[tauri::command]
+fn read_attachment(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    chat_path: String,
+    chat_id: String,
+    link: String,
+) -> Result<attachments::AttachmentData, String> {
+    attachments::read(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
+}
+
 /// Opens a link from a message in the system browser (or mail app). The webview gets no opener
 /// permission of its own; this command checks the link first.
 #[tauri::command]
@@ -450,7 +515,10 @@ pub fn run() {
             add_provider,
             update_provider,
             remove_provider,
-            open_link
+            open_link,
+            choose_attachments,
+            add_pasted_attachment,
+            read_attachment
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

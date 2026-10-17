@@ -28,6 +28,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 futures-util = "0.3"
 tokio = { version = "1", features = ["sync", "macros", "rt", "time", "net", "io-util"] }
 tauri-plugin-opener = "2"
+base64 = "0.22"
 
 [profile.release]
 lto = true

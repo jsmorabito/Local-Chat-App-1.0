@@ -128,6 +128,8 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 - [x] 4.1 Model and provider switching mid-chat; each message records which model produced it.
 - [x] 4.2 System prompts: default plus per-chat override, stored in the chat file.
 - [ ] 4.3 Attachments: files and images, size limits, stored per the spec, only sent to providers that support them.
+  - [x] 4.3a Rust: add attachments to a chat from the native file picker (the webview never names a source path) or from pasted bytes, copied into `attachments/<chat id>/` next to the chat with `-2` on clashes; safe file names; MIME type from the extension, checked against the file's first bytes for images; size limits per file and per message; read an attachment back (base64) for sending, only from that chat's attachments folder. Verify: Rust tests (copy and naming, clashes, limits, MIME sniffing, refused paths such as `..`, other chats' folders and `.obsidian`, read-back).
+  - [ ] 4.3b Frontend: attach button and paste in the composer, attachment chips before sending, the `[!attachment]` callout written per the spec, attachments shown in messages, images sent only to models that take images and text files sent as text, with a clear notice otherwise. Verify: component and request tests with the mock provider.
 - [ ] 4.4 Chat search across all libraries (full text, filter by library, project, date). Index must update on file changes.
 - [ ] 4.5 Edit a message and regenerate; branching per the spec, with a branch switcher in the UI. Tests ensure branches survive save and reload and still open in the old plugin (or are ignored safely).
 - [ ] 4.6 Secret redaction wired into every provider call, with a visible indicator and a per-category setting.
