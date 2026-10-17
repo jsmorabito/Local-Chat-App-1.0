@@ -108,6 +108,18 @@
     }
   }
 
+  async function setShell(on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.tools = { ...next.tools, shell: on };
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function setRedaction(category: keyof Settings["redaction"], on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -287,6 +299,24 @@
         New chats start in <strong>Manual</strong> mode: the app asks before every write, delete or shell
         command.
       </p>
+      <fieldset class="stacked">
+        <legend>Commands</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.tools?.shell ?? false}
+            disabled={!settings}
+            onchange={(e) => setShell(e.currentTarget.checked)}
+          />
+          Let the assistant run shell commands
+        </label>
+        <p class="hint">
+          Each command is shown to you and runs only after you allow it (except in Bypass). It runs
+          in a folder of one of your libraries, with a time limit and without your API keys, but a
+          shell command can reach anything your user account can, so read each one before allowing
+          it.
+        </p>
+      </fieldset>
     {:else}
       <h1>Not found</h1>
       <p class="hint">There is no settings section called “{section}”.</p>

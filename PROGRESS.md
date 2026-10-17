@@ -242,3 +242,23 @@
   560 JS and 110 Rust tests, with the app suite run 3 times. One test first used the dropdown while it was still disabled at the end of a reply, and now waits. The real app starts. The native dialog isn't clicked by hand.
 
 - 2026-10-17 · 5.4 · Done (5.4a–5.4b).
+- 2026-10-17 · 5.5 · Added the shell tool `run_command` (`shell_tool.rs`), which runs `/bin/sh -c` in a folder of a library.
+  - **Permission:** it's an execute tool, so Manual and Accept edits ask every time, Plan refuses it, and only a Bypass confirmed this session runs it unasked. The approval shows the exact command and the time limit.
+  - **Off by default (decision D14):** Settings › Permissions › "Let the assistant run shell commands" (`tools.shell` in settings.json, read leniently). Until it's on, the tool isn't offered to the model and calls are refused.
+  - **Working directory:** the library root or a folder in it, checked by the path guard like any path, so `..`, `.obsidian` and absolute paths are blocked before anything runs.
+  - **Running:** a clean environment (`PATH`, `HOME`, `LANG`, `USER`, `TERM=dumb`; no API keys), stdin closed, its own process group, a time limit of 60 s by default (at most 600 s), and stdout and stderr kept up to 64 KiB with a note giving the total.
+  - **Ending:** the result is "Exit code N" plus output. A non-zero exit or the time limit is an `error`, and cancel is `cancelled`. Cancel and the time limit kill the whole process group, and so does a normal exit, so background processes it started don't survive.
+  - **Gate change:** tools can now return a process job (`prepare_process`, `process.rs`), built while the guard is held and then run without the lock, so a long command doesn't hold up the app. `cancel_tool_call` now also stops a running program.
+  - New crates and features: tokio `process`, and `libc` for killing the process group.
+  - D14 notes that a shell isn't confined by its working directory. Approval is the protection, and an OS sandbox is a possible later step.
+
+  Tests: 7 Rust tests, every command in a fresh temp folder, run 3 times:
+  - runs in the right folder only after approval, without the parent's environment variables;
+  - a non-zero exit code;
+  - the time limit, also killing a background child that would otherwise have written a file;
+  - the 64 KiB cap;
+  - cancel of a running `sleep 30`;
+  - Plan denies, confirmed Bypass runs, and blocked working directories create nothing;
+  - off until turned on.
+
+  Plus 1 settings test in Rust and 1 Settings page test: 561 JS and 118 Rust tests. The real app starts.

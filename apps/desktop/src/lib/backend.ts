@@ -38,6 +38,8 @@ export interface Settings {
   };
   /** Math (KaTeX) and diagrams (Mermaid) in messages; off by default. */
   rendering: { math: boolean; diagrams: boolean };
+  /** Optional tools; the shell is off until the user turns it on. */
+  tools: { shell: boolean };
   [unknownKey: string]: unknown;
 }
 
@@ -55,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
+  tools: { shell: false },
 };
 
 export function inTauri(): boolean {

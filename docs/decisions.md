@@ -271,3 +271,20 @@ anything and can't leave the approved folders (the path guard enforces that, not
 the prompts are kept for actions with consequences. Claude Code's default mode makes the same
 split. Until Accept edits, Plan, Bypass and Auto are implemented (5.4, Phase 7), the gate treats
 every mode as Manual, so asking for a mode it doesn't support yet can only make it stricter.
+
+## D14 — The shell tool is off by default and always asks outside Bypass (task 5.5, 2026-10-17)
+
+**Decision:** `run_command` is registered but not offered to the model until the user turns on
+Settings › Permissions › "Let the assistant run shell commands". It is an execute tool: Manual
+and Accept edits ask every time, Plan refuses it, and only a Bypass the user confirmed this
+session runs it unasked. Its working directory must be inside an approved library (checked by
+the path guard, `.obsidian` and anything outside refused), it gets a clean environment (`PATH`,
+`HOME`, `LANG`, `USER` and `TERM=dumb` only, so no API keys), a time limit (60 s by default, 600 s
+at most), a 64 KiB output cap and cancel, and its whole process group is killed when it ends.
+
+**Why:** a shell is not confined by its working directory: `cat ~/.ssh/id_rsa` works from any
+folder. The hard limits (BUILD_PLAN §3) confine the app's own file access, and they can't confine
+an arbitrary program short of an OS sandbox. So the protection for commands is the person: the
+approval shows the exact command, and the tool is off unless they want it, like the plugin's
+shell tool. An OS sandbox (`sandbox-exec` on macOS, Landlock or bubblewrap on Linux) that limits a
+command's file access to the approved folders is a possible later step.

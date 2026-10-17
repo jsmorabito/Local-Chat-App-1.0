@@ -1045,6 +1045,7 @@ mod tests {
                 id: "v".into(),
                 label: "Dev Vault".into(),
             }],
+            ..Default::default()
         };
         Fx {
             _tmp: tmp,
@@ -1193,6 +1194,7 @@ mod tests {
                     label: "App Chats".into(),
                 },
             ],
+            ..Default::default()
         };
         let libs = call(&f, &env, "list_notes", json!({}));
         assert_eq!(libs.result.unwrap(), "Libraries:\n- Dev Vault\n- App Chats");
@@ -1271,6 +1273,7 @@ mod write_tests {
                 id: "v".into(),
                 label: "Dev Vault".into(),
             }],
+            ..Default::default()
         };
         Fx {
             _tmp: tmp,

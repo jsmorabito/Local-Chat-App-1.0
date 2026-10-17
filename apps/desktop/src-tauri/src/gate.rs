@@ -61,6 +61,8 @@ pub struct LibraryRef {
 #[derive(Debug, Clone, Default)]
 pub struct ToolEnv {
     pub libraries: Vec<LibraryRef>,
+    /// Settings › Permissions › "Let the assistant run commands" (off by default).
+    pub shell_enabled: bool,
 }
 
 impl ToolEnv {
@@ -115,6 +117,16 @@ pub trait Tool: Send + Sync {
         _action: &mut Action,
     ) -> Result<(), String> {
         Ok(())
+    }
+    /// For tools that run a program (the shell): build the job while the guard is held; the
+    /// gate then runs it without the lock, with its timeout and cancel. Other tools return None
+    /// and use `run`.
+    fn prepare_process(
+        &self,
+        _input: &Value,
+        _ctx: &ToolContext,
+    ) -> Option<Result<crate::process::ProcessJob, String>> {
+        None
     }
     /// Do it. Only called after the gate allowed `plan`'s action.
     fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String>;
@@ -257,6 +269,49 @@ pub struct Gate {
     /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
     /// a restart, a chat file or the webview can't turn Bypass on by themselves.
     bypass: Mutex<HashSet<String>>,
+    /// Programs running for a call, by invocation id, so cancel can stop them.
+    running: Mutex<HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
+}
+
+/// What a finished program becomes in the chat (§4 statuses).
+fn process_outcome(r: &crate::process::ProcessResult, job: &crate::process::ProcessJob) -> Outcome {
+    let mut text = r.output.clone();
+    if r.total_bytes > job.max_output {
+        text.push_str(&format!(
+            "\n[output cut: {} of {} bytes kept]",
+            job.max_output, r.total_bytes
+        ));
+    }
+    if r.cancelled {
+        return Outcome::of(OutcomeStatus::Cancelled, None, None);
+    }
+    if r.timed_out {
+        return Outcome::of(
+            OutcomeStatus::Error,
+            Some(format!(
+                "Stopped after {} s (the time limit).\n\n{text}",
+                job.timeout.as_secs()
+            )),
+            None,
+        );
+    }
+    match r.exit_code {
+        Some(0) => Outcome::of(
+            OutcomeStatus::Ok,
+            Some(format!("Exit code 0\n\n{text}")),
+            None,
+        ),
+        Some(n) => Outcome::of(
+            OutcomeStatus::Error,
+            Some(format!("Exit code {n}\n\n{text}")),
+            None,
+        ),
+        None => Outcome::of(
+            OutcomeStatus::Error,
+            Some(format!("Ended by a signal\n\n{text}")),
+            None,
+        ),
+    }
 }
 
 fn check_invocation_id(id: &str) -> Result<(), String> {
@@ -425,20 +480,42 @@ impl Gate {
             }
         }
         // Decide again right before running: the folders may have changed while waiting.
-        let Ok(g) = guard.lock() else {
-            return Outcome::of(
-                OutcomeStatus::Error,
-                Some("internal lock poisoned".into()),
-                None,
-            );
+        let job = {
+            let Ok(g) = guard.lock() else {
+                return Outcome::of(
+                    OutcomeStatus::Error,
+                    Some("internal lock poisoned".into()),
+                    None,
+                );
+            };
+            if let Decision::Block(reason) =
+                decide(self.effective_mode(&req.chat_key, &req.mode), &action, &g)
+            {
+                return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
+            }
+            let ctx = ToolContext { guard: &g, env };
+            match tool.prepare_process(&req.input, &ctx) {
+                None => {
+                    return match tool.run(&req.input, &ctx) {
+                        Ok(result) => Outcome::of(OutcomeStatus::Ok, Some(result), None),
+                        Err(e) => Outcome::of(OutcomeStatus::Error, Some(e), None),
+                    }
+                }
+                Some(Err(e)) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
+                Some(Ok(job)) => job,
+            }
         };
-        if let Decision::Block(reason) =
-            decide(self.effective_mode(&req.chat_key, &req.mode), &action, &g)
-        {
-            return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
+        // A program runs without the guard's lock, so the rest of the app isn't held up.
+        let cancel = std::sync::Arc::new(tokio::sync::Notify::new());
+        if let Ok(mut running) = self.running.lock() {
+            running.insert(req.invocation_id.clone(), cancel.clone());
         }
-        match tool.run(&req.input, &ToolContext { guard: &g, env }) {
-            Ok(result) => Outcome::of(OutcomeStatus::Ok, Some(result), None),
+        let result = crate::process::run(&job, cancel).await;
+        if let Ok(mut running) = self.running.lock() {
+            running.remove(&req.invocation_id);
+        }
+        match result {
+            Ok(r) => process_outcome(&r, &job),
             Err(e) => Outcome::of(OutcomeStatus::Error, Some(e), None),
         }
     }
@@ -460,6 +537,12 @@ impl Gate {
     pub fn cancel(&self, invocation_id: &str) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(invocation_id);
+        }
+        // A program already running is stopped (its whole process group).
+        if let Ok(running) = self.running.lock() {
+            if let Some(stop) = running.get(invocation_id) {
+                stop.notify_one();
+            }
         }
     }
 

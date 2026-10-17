@@ -8,11 +8,13 @@ pub mod gate;
 pub mod libraries;
 pub mod links;
 pub mod pathguard;
+pub mod process;
 pub mod provider_http;
 pub mod providers;
 pub mod search;
 pub mod secrets;
 pub mod settings;
+pub mod shell_tool;
 pub mod vault_tools;
 pub mod watcher;
 
@@ -505,8 +507,20 @@ fn remove_attachment(
 
 /// The tools the model may use (each call still goes through the gate).
 #[tauri::command]
-fn list_tools(state: tauri::State<'_, AppState>) -> Vec<gate::ToolInfo> {
-    state.gate.list()
+fn list_tools(state: tauri::State<'_, AppState>) -> Result<Vec<gate::ToolInfo>, String> {
+    let shell = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .tools
+        .shell;
+    // The shell isn't offered to the model until the user turns it on.
+    Ok(state
+        .gate
+        .list()
+        .into_iter()
+        .filter(|t| shell || t.name != "run_command")
+        .collect())
 }
 
 /// Run one tool call through the permission gate. Hard limits are checked first in every
@@ -529,6 +543,7 @@ async fn tool_call(
                     label: l.label.clone(),
                 })
                 .collect(),
+            shell_enabled: settings.tools.shell,
         }
     };
     Ok(state
@@ -647,6 +662,7 @@ pub fn run() {
                     for tool in vault_tools::vault_tools() {
                         gate.register(tool);
                     }
+                    gate.register(Box::new(shell_tool::RunCommand));
                     gate
                 },
             });

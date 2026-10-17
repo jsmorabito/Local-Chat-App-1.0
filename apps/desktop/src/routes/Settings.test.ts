@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, resetMemoryBackend, type Settings } from "../lib/backend";
@@ -103,6 +103,18 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
       privateKeys: true,
       cardNumbers: false,
     });
+  });
+
+  it("keeps shell commands off until turned on", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "permissions" });
+    const box = (await screen.findByRole("checkbox", {
+      name: "Let the assistant run shell commands",
+    })) as HTMLInputElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(false);
+    await user.click(box);
+    expect(saved.at(-1)?.tools).toEqual({ shell: true });
   });
 
   it("says where keys are stored, and warns about the file fallback", async () => {

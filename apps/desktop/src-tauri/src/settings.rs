@@ -89,6 +89,13 @@ pub struct Rendering {
     pub diagrams: bool,
 }
 
+/// Optional tools (task 5.5). The shell is off until the user turns it on, like the plugin's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ToolSettings {
+    pub shell: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -101,6 +108,8 @@ pub struct Settings {
     pub redaction: Redaction,
     #[serde(default)]
     pub rendering: Rendering,
+    #[serde(default)]
+    pub tools: ToolSettings,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -117,12 +126,13 @@ impl Default for Settings {
             providers: Vec::new(),
             redaction: Redaction::default(),
             rendering: Rendering::default(),
+            tools: ToolSettings::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 8] = [
+const KNOWN_KEYS: [&str; 9] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -131,6 +141,7 @@ const KNOWN_KEYS: [&str; 8] = [
     "providers",
     "redaction",
     "rendering",
+    "tools",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -182,6 +193,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "rendering", &mut warnings) {
         settings.rendering = v;
+    }
+    if let Some(v) = take(&mut map, "tools", &mut warnings) {
+        settings.tools = v;
     }
     for key in KNOWN_KEYS {
         map.remove(key);
@@ -314,6 +328,16 @@ mod tests {
             DefaultPermissionMode::Manual
         );
         assert!(loaded.settings.redaction.api_keys);
+    }
+
+    #[test]
+    fn the_shell_is_off_by_default_and_read_leniently() {
+        assert!(!Settings::default().tools.shell);
+        let (s, w) = from_value_lenient(serde_json::json!({ "tools": { "shell": true } }));
+        assert!(s.tools.shell && w.is_empty());
+        let (s, w) = from_value_lenient(serde_json::json!({ "tools": { "shell": "yes" } }));
+        assert!(!s.tools.shell);
+        assert_eq!(w.len(), 1);
     }
 
     #[test]
