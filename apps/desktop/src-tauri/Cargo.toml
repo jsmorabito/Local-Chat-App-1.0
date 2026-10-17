@@ -24,6 +24,9 @@ cap-std = "4"
 tauri-plugin-dialog = "2.8"
 notify = "8"
 notify-debouncer-full = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["sync", "macros", "rt", "time", "net", "io-util"] }
 
 [profile.release]
 lto = true

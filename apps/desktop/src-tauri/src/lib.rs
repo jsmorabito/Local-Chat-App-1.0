@@ -5,6 +5,7 @@ pub mod chats;
 mod fsutil;
 pub mod libraries;
 pub mod pathguard;
+pub mod provider_http;
 pub mod secrets;
 pub mod settings;
 pub mod watcher;
@@ -14,7 +15,8 @@ use pathguard::PathGuard;
 use secrets::{SecretStore, StorageStatus};
 use serde::Serialize;
 use settings::{Settings, SettingsStore};
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -28,6 +30,9 @@ pub struct AppState {
     library_problems: Mutex<Vec<LibraryProblem>>,
     /// Watches every library; replaced whenever the set of libraries changes.
     watcher: Mutex<Option<watcher::LibraryWatcher>>,
+    http: reqwest::Client,
+    /// Provider requests in flight, by request id, for cancelling.
+    requests: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
 }
 
 /// Event the frontend listens to for chat files changed outside the app.
@@ -276,6 +281,57 @@ fn trash_chat(
     )
 }
 
+/// Send a request to a configured provider and stream the response back over `on_event`.
+/// The webview names the provider and a relative path; Rust picks the host and attaches the
+/// key (D12).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn provider_request(
+    state: tauri::State<'_, AppState>,
+    provider_id: String,
+    request_id: String,
+    path: String,
+    method: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    on_event: tauri::ipc::Channel<provider_http::HttpEvent>,
+) -> Result<(), String> {
+    let config = {
+        let store = lock(&state.settings)?;
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        settings
+            .providers
+            .into_iter()
+            .find(|p| p.id == provider_id)
+            .ok_or_else(|| format!("There is no provider \"{provider_id}\""))?
+    };
+    let key = state.secrets.get(&provider_http::key_name(&config.id))?;
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    lock(&state.requests)?.insert(request_id.clone(), cancel.clone());
+    let request = provider_http::ProviderRequest {
+        config,
+        key,
+        path,
+        method,
+        headers,
+        body,
+    };
+    provider_http::stream(&state.http, request, cancel, |event| {
+        let _ = on_event.send(event);
+    })
+    .await;
+    lock(&state.requests)?.remove(&request_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn provider_cancel(state: tauri::State<'_, AppState>, request_id: String) -> Result<(), String> {
+    if let Some(cancel) = lock(&state.requests)?.remove(&request_id) {
+        cancel.notify_one();
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -298,6 +354,8 @@ pub fn run() {
                 guard: Mutex::new(guard),
                 library_problems: Mutex::new(problems),
                 watcher: Mutex::new(None),
+                http: provider_http::client(),
+                requests: Mutex::new(HashMap::new()),
             });
             let state = app.state::<AppState>();
             if let Err(e) = restart_watcher(app.handle(), &state) {
@@ -322,7 +380,9 @@ pub fn run() {
             create_chat,
             rename_chat,
             move_chat,
-            trash_chat
+            trash_chat,
+            provider_request,
+            provider_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

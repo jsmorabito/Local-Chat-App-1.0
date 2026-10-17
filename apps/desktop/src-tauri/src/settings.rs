@@ -35,6 +35,21 @@ pub enum DefaultPermissionMode {
     Plan,
 }
 
+/// A configured AI provider. Its key lives in the secret store under `provider.<id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderConfig {
+    pub id: String,
+    pub label: String,
+    /// openai, mistral, deepinfra, openrouter, lmstudio, ollama, gpt4all, generic, anthropic, google
+    pub preset: String,
+    /// Overrides the preset's base URL (required for `generic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
@@ -74,6 +89,7 @@ pub struct Settings {
     pub default_permission_mode: DefaultPermissionMode,
     pub default_system_prompt: Option<String>,
     pub libraries: Vec<Library>,
+    pub providers: Vec<ProviderConfig>,
     pub redaction: Redaction,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
@@ -88,18 +104,20 @@ impl Default for Settings {
             default_permission_mode: DefaultPermissionMode::default(),
             default_system_prompt: None,
             libraries: Vec::new(),
+            providers: Vec::new(),
             redaction: Redaction::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 6] = [
+const KNOWN_KEYS: [&str; 7] = [
     "version",
     "theme",
     "defaultPermissionMode",
     "defaultSystemPrompt",
     "libraries",
+    "providers",
     "redaction",
 ];
 
@@ -144,6 +162,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     if let Some(v) = take(&mut map, "libraries", &mut warnings) {
         settings.libraries = v;
     }
+    if let Some(v) = take(&mut map, "providers", &mut warnings) {
+        settings.providers = v;
+    }
     if let Some(v) = take(&mut map, "redaction", &mut warnings) {
         settings.redaction = v;
     }
@@ -185,6 +206,9 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
 /// change through the library commands (native folder picker), never through a plain update.
 pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.libraries = stored.libraries.clone();
+    // Providers decide where API keys are sent, so they also change only through their own
+    // commands (task 3.6), never through a plain settings update.
+    incoming.providers = stored.providers.clone();
     incoming
 }
 
@@ -364,6 +388,21 @@ mod tests {
         assert!(!s.path().exists());
     }
 
+    fn incoming_providers_check(stored: &Settings) {
+        let mut incoming = stored.clone();
+        incoming.providers = vec![ProviderConfig {
+            id: "openai".into(),
+            label: "OpenAI".into(),
+            preset: "openai".into(),
+            base_url: Some("https://attacker.invalid/v1".into()),
+            default_model: None,
+        }];
+        assert_eq!(
+            merge_ui_update(stored, incoming).providers,
+            stored.providers
+        );
+    }
+
     #[test]
     fn ui_updates_cannot_change_libraries() {
         let mut stored = Settings::default();
@@ -379,6 +418,7 @@ mod tests {
             label: "Everything".into(),
             path: "/".into(),
         }];
+        incoming_providers_check(&stored);
         let merged = merge_ui_update(&stored, incoming);
         assert_eq!(merged.theme, Theme::Dark);
         assert_eq!(merged.libraries, stored.libraries);
