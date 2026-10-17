@@ -1,6 +1,7 @@
 //! Tauri backend for Local Chat. Every file access and tool call will go through the Rust
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
+pub mod chats;
 mod fsutil;
 pub mod libraries;
 pub mod pathguard;
@@ -161,6 +162,82 @@ fn list_chats(state: tauri::State<'_, AppState>) -> Result<ChatList, String> {
     Ok(list)
 }
 
+#[tauri::command]
+fn read_chat(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<chats::ChatFile, String> {
+    chats::read_chat(&*lock(&state.guard)?, &library, &path)
+}
+
+#[tauri::command]
+fn write_chat(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+    text: String,
+) -> Result<Option<u64>, String> {
+    chats::write_chat(&*lock(&state.guard)?, &library, &path, &text)
+}
+
+#[tauri::command]
+fn create_chat(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    folder: String,
+    slug: String,
+    text: String,
+) -> Result<String, String> {
+    chats::create_chat(&*lock(&state.guard)?, &library, &folder, &slug, &text)
+}
+
+#[tauri::command]
+fn rename_chat(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+    slug: String,
+) -> Result<String, String> {
+    chats::rename_chat(&*lock(&state.guard)?, &library, &path, &slug)
+}
+
+#[tauri::command]
+fn move_chat(
+    state: tauri::State<'_, AppState>,
+    from_library: String,
+    path: String,
+    to_library: String,
+    to_folder: String,
+    chat_id: Option<String>,
+) -> Result<String, String> {
+    chats::move_chat(
+        &*lock(&state.guard)?,
+        &from_library,
+        &path,
+        &to_library,
+        &to_folder,
+        chat_id.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn trash_chat(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+    chat_id: Option<String>,
+    include_attachments: bool,
+) -> Result<String, String> {
+    chats::trash_chat(
+        &*lock(&state.guard)?,
+        &library,
+        &path,
+        chat_id.as_deref(),
+        include_attachments,
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -196,7 +273,13 @@ pub fn run() {
             choose_library_folder,
             remove_library,
             relabel_library,
-            list_chats
+            list_chats,
+            read_chat,
+            write_chat,
+            create_chat,
+            rename_chat,
+            move_chat,
+            trash_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

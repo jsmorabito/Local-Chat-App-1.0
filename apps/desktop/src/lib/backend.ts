@@ -140,3 +140,90 @@ export async function listChats(): Promise<ChatList> {
   if (!inTauri()) return { chats: [], problems: [] };
   return invoke("list_chats");
 }
+
+// ── Chat files (task 3.2) ───────────────────────────────────────────────────────────────
+
+export interface ChatFileData {
+  text: string;
+  modifiedMs: number | null;
+}
+
+/** In-memory stand-in for chat files outside Tauri (browser preview). Keyed "library/path". */
+const memoryFiles = new Map<string, string>();
+const memKey = (library: string, path: string) => `${library}/${path}`;
+
+export async function readChat(library: string, path: string): Promise<ChatFileData> {
+  if (!inTauri()) {
+    const text = memoryFiles.get(memKey(library, path));
+    if (text === undefined) throw new Error("No such chat");
+    return { text, modifiedMs: null };
+  }
+  return invoke("read_chat", { library, path });
+}
+
+export async function writeChat(
+  library: string,
+  path: string,
+  text: string,
+): Promise<number | null> {
+  if (!inTauri()) {
+    memoryFiles.set(memKey(library, path), text);
+    return null;
+  }
+  return invoke("write_chat", { library, path, text });
+}
+
+export async function createChat(
+  library: string,
+  folder: string,
+  slug: string,
+  text: string,
+): Promise<string> {
+  if (!inTauri()) {
+    let n = 1;
+    const name = () => `${folder ? folder + "/" : ""}${slug}${n === 1 ? "" : `-${n}`}.md`;
+    while (memoryFiles.has(memKey(library, name()))) n++;
+    memoryFiles.set(memKey(library, name()), text);
+    return name();
+  }
+  return invoke("create_chat", { library, folder, slug, text });
+}
+
+export async function renameChat(library: string, path: string, slug: string): Promise<string> {
+  if (!inTauri()) {
+    const text = memoryFiles.get(memKey(library, path)) ?? "";
+    const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    memoryFiles.delete(memKey(library, path));
+    return createChat(library, folder, slug, text);
+  }
+  return invoke("rename_chat", { library, path, slug });
+}
+
+export async function moveChat(
+  fromLibrary: string,
+  path: string,
+  toLibrary: string,
+  toFolder: string,
+  chatId: string | null,
+): Promise<string> {
+  if (!inTauri()) {
+    const text = memoryFiles.get(memKey(fromLibrary, path)) ?? "";
+    memoryFiles.delete(memKey(fromLibrary, path));
+    const stem = (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+    return createChat(toLibrary, toFolder, stem, text);
+  }
+  return invoke("move_chat", { fromLibrary, path, toLibrary, toFolder, chatId });
+}
+
+export async function trashChat(
+  library: string,
+  path: string,
+  chatId: string | null,
+  includeAttachments: boolean,
+): Promise<string> {
+  if (!inTauri()) {
+    memoryFiles.delete(memKey(library, path));
+    return `.trash/${path.split("/").pop()}`;
+  }
+  return invoke("trash_chat", { library, path, chatId, includeAttachments });
+}

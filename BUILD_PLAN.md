@@ -107,6 +107,8 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 - [x] 3.1 Libraries: settings UI to add, remove, and label chat folders. Sidebar lists chats from all libraries with the label.
 - [ ] 3.2 Create, open, rename, move (between libraries), and delete chats as markdown files using `chat-format`. Delete requires confirmation. Tests against a temp directory.
+  - [x] 3.2a Rust chat file commands (read, write, create with a unique name, rename, move between libraries with attachments, delete into the library's `.trash` folder), all through the path guard, plus a TypeScript chat service that reads and writes with `chat-format`. Verify: Rust tests against temp folders; TS tests with mocked IPC.
+  - [ ] 3.2b UI: open and show a chat from the sidebar; create the file on the first message; rename (title and file name), move to another library, and delete with a confirmation. Verify: component tests and a check in the running app.
 - [ ] 3.3 File watching: external edits (from Obsidian or the plugin) update the open chat; saving re-reads the file first and handles conflicts without data loss. Tests simulate concurrent edits.
 - [ ] 3.4 Streaming chat with one provider end to end (use the OpenAI-compatible adapter), with cancel. Chat saves to its file as it streams and recovers from a crash mid-stream.
 - [ ] 3.5 Rich rendering: markdown, code blocks with syntax highlighting, copy buttons. Math and diagrams behind a setting.

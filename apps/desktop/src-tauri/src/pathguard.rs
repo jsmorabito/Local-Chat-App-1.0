@@ -310,6 +310,71 @@ impl PathGuard {
         Ok(dir.write(rel, contents)?)
     }
 
+    pub fn read_bytes(&self, p: &GuardedPath) -> Result<Vec<u8>, GuardError> {
+        let (dir, rel) = self.dir_and_rel(p)?;
+        Ok(dir.read(rel)?)
+    }
+
+    /// Whether something exists at the path (a link counts, whatever it points to).
+    pub fn exists(&self, p: &GuardedPath) -> Result<bool, GuardError> {
+        let (dir, rel) = self.dir_and_rel(p)?;
+        match dir.symlink_metadata(Self::rel_or_dot(rel)) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Create a new file; fails with `AlreadyExists` instead of overwriting.
+    pub fn write_new(&self, p: &GuardedPath, contents: &[u8]) -> Result<(), GuardError> {
+        use std::io::Write;
+        let (dir, rel) = self.dir_and_rel(p)?;
+        if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+            dir.create_dir_all(parent)?;
+        }
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = dir.open_with(rel, &options)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        Ok(())
+    }
+
+    /// Replace a file atomically: write a temporary file next to it, then rename it over.
+    pub fn write_atomic(&self, p: &GuardedPath, contents: &[u8]) -> Result<(), GuardError> {
+        let (dir, rel) = self.dir_and_rel(p)?;
+        let name = rel
+            .file_name()
+            .ok_or_else(|| GuardError::Io("not a file path".into()))?
+            .to_string_lossy()
+            .into_owned();
+        let tmp_rel = rel.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+        let tmp = GuardedPath {
+            root_id: p.root_id.clone(),
+            absolute: p
+                .absolute
+                .with_file_name(tmp_rel.file_name().unwrap_or_default()),
+            relative: tmp_rel.clone(),
+        };
+        let _ = dir.remove_file(&tmp_rel);
+        self.write_new(&tmp, contents)?;
+        dir.rename(&tmp_rel, dir, rel).inspect_err(|_| {
+            let _ = dir.remove_file(&tmp_rel);
+        })?;
+        Ok(())
+    }
+
+    /// Remove a folder and everything in it (used only for a moved chat's attachments).
+    pub fn remove_dir_all(&self, p: &GuardedPath) -> Result<(), GuardError> {
+        let (dir, rel) = self.dir_and_rel(p)?;
+        if rel.as_os_str().is_empty() {
+            return Err(GuardError::Io(
+                "refusing to remove an approved folder itself".into(),
+            ));
+        }
+        Ok(dir.remove_dir_all(rel)?)
+    }
+
     pub fn create_dir_all(&self, p: &GuardedPath) -> Result<(), GuardError> {
         let (dir, rel) = self.dir_and_rel(p)?;
         Ok(dir.create_dir_all(Self::rel_or_dot(rel))?)
