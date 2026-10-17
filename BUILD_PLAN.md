@@ -140,7 +140,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 ### Phase 5: Tool loop and permissions
 
-- [ ] 5.1 Tool-calling loop (model requests tool, app checks permission, runs it, returns result, repeats) with a step limit and cancel. Tool calls and results display in the chat and are saved per the spec.
+- [x] 5.1 Tool-calling loop (model requests tool, app checks permission, runs it, returns result, repeats) with a step limit and cancel. Tool calls and results display in the chat and are saved per the spec.
 - [ ] 5.2 Permission gate in Rust: every tool call goes through it. Implement Manual mode first, with an approval prompt showing exactly what will happen. Test that denying works and that hard limits cannot be bypassed.
 - [ ] 5.3 Vault tools (list, read, search, create, edit, move, delete) in Rust, scoped to approved folders. Understand wikilinks and frontmatter; skip `.obsidian/`. All tests use `fixtures/vault/`.
 - [ ] 5.4 Per-chat mode selector (dropdown, number-key shortcuts) with modes Manual, Accept edits, Plan, Bypass. Plan mode: read-only tools only, plus an approve-plan step. Bypass: warning dialog and a persistent indicator. Tests for each mode's allow and ask matrix.

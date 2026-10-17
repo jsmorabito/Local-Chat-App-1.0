@@ -1,10 +1,11 @@
 // Turns a chat into the messages sent to a provider, attachments included (task 4.3b). Images go
 // only to models that take images; text files are sent as text; anything else is left out, and
 // each case the model won't see is reported so the chat can say so.
-import type { Chat } from "@local-chat/chat-format";
+import type { Chat, Part } from "@local-chat/chat-format";
 import type { ChatMessage, ContentBlock } from "@local-chat/providers";
 import type { AttachmentData } from "./backend";
 import { attachmentsFolderId, messageAttachments, messageText } from "./messageParts";
+import { resultForModel } from "./tools";
 
 /** Largest image sent (the strictest common provider limit is 5 MB). */
 export const MAX_IMAGE_SEND_BYTES = 5 * 1024 * 1024;
@@ -47,6 +48,10 @@ export async function buildProviderMessages(
   for (const m of chat.body.messages) {
     const status = m.meta?.status ?? "complete";
     if (m.role === "assistant" && status !== "complete") continue;
+    if (m.role === "assistant" && m.parts?.some((p) => p.type === "tool")) {
+      messages.push(...expandToolTurn(m.parts));
+      continue;
+    }
     const content: ContentBlock[] = [];
     const text = messageText(m);
     if (text.trim()) content.push({ type: "text", text });
@@ -96,4 +101,48 @@ export async function buildProviderMessages(
     if (content.length > 0) messages.push({ role: m.role, content });
   }
   return { messages, notices: [...new Set(notices)] };
+}
+
+/**
+ * An assistant message with `[!tool]` parts is one whole turn of the tool loop: text, calls,
+ * their results, more text. Sent back, it becomes the provider's native sequence (§3.3):
+ * assistant (text + calls), user (results), assistant (text + calls), …
+ */
+export function expandToolTurn(parts: Part[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  let assistant: ContentBlock[] = [];
+  let results: ContentBlock[] = [];
+  const flush = () => {
+    if (assistant.length > 0) out.push({ role: "assistant", content: assistant });
+    if (results.length > 0) out.push({ role: "user", content: results });
+    assistant = [];
+    results = [];
+  };
+  for (const p of parts) {
+    if (p.type === "text") {
+      if (!p.text.trim()) continue;
+      // Text after results starts the model's next step.
+      if (results.length > 0) flush();
+      assistant.push({ type: "text", text: p.text });
+    } else if (p.type === "tool") {
+      const id = p.meta.id ?? `call_${out.length}_${assistant.length}`;
+      const signature = typeof p.meta.signature === "string" ? p.meta.signature : undefined;
+      assistant.push({
+        type: "tool_call",
+        id,
+        name: p.name,
+        input: p.input ?? {},
+        ...(signature ? { signature } : {}),
+      });
+      const r = resultForModel(p);
+      results.push({
+        type: "tool_result",
+        callId: id,
+        content: r.content,
+        ...(r.isError ? { isError: true } : {}),
+      });
+    }
+  }
+  flush();
+  return out;
 }

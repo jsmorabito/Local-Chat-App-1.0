@@ -2,10 +2,13 @@
 // it arrives (merge-safe saves, so outside edits survive), marked `status: streaming` until it
 // ends; if the app crashes mid-reply, the file keeps the partial text with that status and the
 // chat shows it as interrupted (chat-format.md §3.2).
-import type { Chat } from "@local-chat/chat-format";
+import { capToolResult, type Chat, type Part, type ToolPart } from "@local-chat/chat-format";
 import {
   ProviderError,
   redactRequest,
+  redactText,
+  type ToolCallBlock,
+  type ToolResultBlock,
   type ChatMessage,
   type Provider,
   type RedactionOptions,
@@ -15,6 +18,7 @@ import { buildProviderMessages, type AttachmentLoader } from "./attachmentConten
 import { readAttachment } from "./backend";
 import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
+import { DEFAULT_MAX_TOOL_STEPS, resultForModel, type ToolHost, type ToolOutcome } from "./tools";
 
 export interface ReplyTarget {
   provider: Provider;
@@ -35,6 +39,10 @@ export interface StreamOptions {
   loadAttachment?: AttachmentLoader;
   /** Secrets hidden from the model in this request, per category, with the reply's id. */
   onRedacted?: (counts: Partial<Record<SecretCategory, number>>, replyId: string) => void;
+  /** Tools offered to the model; without a host, none are. */
+  tools?: ToolHost;
+  /** Most model ↔ tool round trips in one reply (default 25). */
+  maxToolSteps?: number;
   /** Attachments the model won't see (no image support, too large, unreadable). */
   onNotice?: (notices: string[]) => void;
 }
@@ -100,50 +108,173 @@ export async function streamReply(
   options.onUpdate?.(open);
 
   const reply = (o: OpenChat) => o.chat.body.messages.find((m) => m.meta?.id === id);
-  let text = "";
-  let status: "complete" | "cancelled" | "error" = "complete";
-  let error: string | undefined;
+  // The reply as it grows: text and, once the model uses tools, `[!tool]` parts in order.
+  const segments: Part[] = [];
+  const replyText = () =>
+    segments
+      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .map((p) => p.text)
+      .join("\n\n");
+  const toolParts = () => segments.filter((p): p is ToolPart => p.type === "tool");
+  const appendText = (t: string) => {
+    const last = segments.at(-1);
+    if (last?.type === "text") last.text += t;
+    else segments.push({ type: "text", text: t });
+  };
+  /** Copy the reply onto the message (saves re-parse the chat, so this runs after each). */
+  const apply = (o: OpenChat) => {
+    const m = reply(o);
+    if (!m) return;
+    m.text = replyText();
+    if (toolParts().length > 0) {
+      m.parts = structuredClone(segments);
+      // The version 0 summary, so the old plugin can still show which tools ran (§3.3).
+      m.toolSummary = toolParts().map((t) => ({
+        name: t.name,
+        input: t.input && typeof t.input === "object" ? (t.input as Record<string, unknown>) : {},
+      }));
+    }
+  };
   let lastSave = Date.now();
   const every = options.saveEveryMs ?? 750;
+  const save = async () => {
+    apply(open);
+    open = await saveChatFile(open);
+    apply(open);
+    lastSave = Date.now();
+  };
+
+  let status: "complete" | "cancelled" | "error" = "complete";
+  let error: string | undefined;
+  const host = options.tools;
+  const tools = host?.definitions() ?? [];
+  const maxSteps = options.maxToolSteps ?? DEFAULT_MAX_TOOL_STEPS;
+  const conversation = [...request.messages];
+  const aborted = () => options.signal?.aborted === true;
 
   try {
-    for await (const event of target.provider.stream({
-      ...request,
-      ...(options.signal ? { signal: options.signal } : {}),
-    })) {
-      if (event.type === "text") {
-        text += event.text;
-        const m = reply(open);
-        if (m) m.text = text;
+    for (let step = 0; ; step++) {
+      let stepText = "";
+      const calls: ToolCallBlock[] = [];
+      let stopReason: string | undefined;
+      for await (const event of target.provider.stream({
+        ...request,
+        messages: conversation,
+        ...(tools.length > 0 ? { tools } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      })) {
+        if (event.type === "text") {
+          stepText += event.text;
+          appendText(event.text);
+          apply(open);
+          options.onUpdate?.(open);
+          if (Date.now() - lastSave >= every) await save();
+        } else if (event.type === "tool_call") {
+          calls.push({ ...event, type: "tool_call" });
+        } else if (event.type === "done") {
+          stopReason = event.stopReason;
+        }
+      }
+      if (stopReason === "cancelled") {
+        status = "cancelled";
+        break;
+      }
+      if (stopReason === "refusal") {
+        status = "error";
+        error = "The model declined to answer.";
+        break;
+      }
+      if (stopReason !== "tool_calls" || calls.length === 0 || !host) break;
+
+      conversation.push({
+        role: "assistant",
+        content: [...(stepText ? [{ type: "text" as const, text: stepText }] : []), ...calls],
+      });
+      const results: ToolResultBlock[] = [];
+      for (const call of calls) {
+        const part: ToolPart = {
+          type: "tool",
+          name: call.name,
+          meta: {
+            id: call.id,
+            status: "pending",
+            time: nowIso(),
+            ...(call.signature ? { signature: call.signature } : {}),
+          },
+          input: call.input,
+        };
+        segments.push(part);
         options.onUpdate?.(open);
-        if (Date.now() - lastSave >= every) {
-          open = await saveChatFile(open);
-          const saved = reply(open);
-          if (saved) saved.text = text;
-          lastSave = Date.now();
+        await save();
+        let outcome: ToolOutcome;
+        if (aborted()) outcome = { status: "cancelled" };
+        else if (call.invalidInput !== undefined)
+          outcome = {
+            status: "error",
+            result: `The tool input wasn't valid JSON, so the tool wasn't run: ${call.invalidInput}`,
+          };
+        else {
+          try {
+            outcome = await host.execute(
+              { id: call.id, name: call.name, input: call.input },
+              options.signal,
+            );
+          } catch (e) {
+            outcome = { status: "error", result: String(e) };
+          }
+          if (aborted()) outcome = { status: "cancelled" };
         }
-      } else if (event.type === "done") {
-        if (event.stopReason === "cancelled") status = "cancelled";
-        else if (event.stopReason === "refusal") {
-          status = "error";
-          error = "The model declined to answer.";
-        }
+        // Results are stored and sent after redaction (chat-format.md §4).
+        const done: ToolPart = capToolResult({
+          ...part,
+          meta: {
+            ...part.meta,
+            status: outcome.status,
+            ...(outcome.reason ? { reason: outcome.reason } : {}),
+            ...(outcome.server ? { server: outcome.server } : {}),
+          },
+          ...(outcome.result !== undefined &&
+          (outcome.status === "ok" || outcome.status === "error")
+            ? { result: redactText(outcome.result, options.redaction).text }
+            : {}),
+        });
+        segments[segments.indexOf(part)] = done;
+        const forModel = resultForModel(done);
+        results.push({ type: "tool_result", callId: call.id, ...forModel });
+        options.onUpdate?.(open);
+        await save();
+      }
+      conversation.push({ role: "user", content: results });
+      if (aborted()) {
+        status = "cancelled";
+        break;
+      }
+      if (step + 1 >= maxSteps) {
+        options.onNotice?.([
+          `The reply stopped after ${maxSteps} tool steps. Send a message to let it continue.`,
+        ]);
+        break;
       }
     }
   } catch (e) {
-    if (options.signal?.aborted) status = "cancelled";
+    if (aborted()) status = "cancelled";
     else {
       status = "error";
       error = e instanceof ProviderError ? e.message : String(e);
     }
   }
 
-  const m = reply(open);
-  if (m) {
-    m.text = text;
-    m.meta = { ...m.meta, status, ...(error ? { error } : {}) };
+  // Calls still waiting when the reply ended never ran.
+  for (let i = 0; i < segments.length; i++) {
+    const p = segments[i]!;
+    if (p.type === "tool" && p.meta.status === "pending")
+      segments[i] = { ...p, meta: { ...p.meta, status: "cancelled" } };
   }
+  apply(open);
+  const m = reply(open);
+  if (m) m.meta = { ...m.meta, status, ...(error ? { error } : {}) };
   open = await saveChatFile(open);
+  apply(open);
   options.onUpdate?.(open);
   return open;
 }

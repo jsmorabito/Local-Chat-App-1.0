@@ -45,6 +45,7 @@
   import Composer from "./Composer.svelte";
   import Markdown from "./Markdown.svelte";
   import SystemPrompt from "./SystemPrompt.svelte";
+  import ToolCall from "./ToolCall.svelte";
 
   interface Props {
     /** Route key "<library id>/<path>"; absent for a new, unsaved chat. */
@@ -646,7 +647,21 @@
           class="message {message.role}"
           aria-busy={label === null && message.meta?.status === "streaming"}
         >
-          {#if message.role === "assistant"}
+          {#if message.role === "assistant" && message.parts?.some((p) => p.type === "tool")}
+            {#each message.parts as part, j (j)}
+              {#if part.type === "text"}
+                {#if part.text.trim()}
+                  <Markdown
+                    text={part.text}
+                    rendering={settings?.rendering}
+                    streaming={streaming && i === messages.length - 1}
+                  />
+                {/if}
+              {:else if part.type === "tool"}
+                <ToolCall {part} />
+              {/if}
+            {/each}
+          {:else if message.role === "assistant"}
             <Markdown
               text={messageText(message)}
               rendering={settings?.rendering}
