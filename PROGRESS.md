@@ -225,3 +225,20 @@
   - confirmed Bypass still blocked by the hard limits.
 
   The existing hard-limit test already covers all modes: 555 JS and 110 Rust tests. The real app starts. The native dialog itself isn't clicked in tests (it needs the window).
+
+- 2026-10-17 · 5.4b · The chat has a "Permission mode" dropdown (Manual, Accept edits, Plan, Bypass, each with its Alt+number shortcut, and a hint for each mode) next to the provider and model, and Alt+1…4 selects a mode by physical key (`event.code`), since Alt changes the character on macOS. Names and shortcuts are in `lib/modes.ts`; what each mode allows stays in Rust.
+  - **Plan:** after a complete reply in Plan mode, an "Approve plan" bar returns to the mode the chat had before Plan and sends "The plan is approved. Go ahead and carry it out."
+  - **Bypass:** choosing it calls `enable_bypass`, which shows Rust's native warning. If cancelled, the chat stays in its mode. While on, a red banner says "Bypass is on…" with Turn off (`disable_bypass`), and the dropdown is outlined red. A new chat can't turn Bypass on before it has a file.
+  - **File modes:** the chat starts in the mode its file asks for, except Bypass. A file asking for Bypass opens as Manual with a notice, unless Bypass was already confirmed for that chat this session (`bypass_enabled`). Unknown values and `auto` are Manual. Tool calls now send the selected mode to the gate.
+  - Saving the mode to the file is 5.6.
+
+  Tests: 5 view tests with mocked IPC:
+  - starting mode, and Alt+2 and the dropdown switching, with the gate receiving `accept-edits`;
+  - Approve plan restoring the earlier mode and sending the approval message;
+  - Bypass refused in the dialog (stays Manual, no banner), then confirmed by shortcut (banner, the gate receiving `bypass`), then turned off (`disable_bypass`, banner gone);
+  - a file asking for Bypass not trusted;
+  - mapping of file values and shortcuts.
+
+  560 JS and 110 Rust tests, with the app suite run 3 times. One test first used the dropdown while it was still disabled at the end of a reply, and now waits. The real app starts. The native dialog isn't clicked by hand.
+
+- 2026-10-17 · 5.4 · Done (5.4a–5.4b).

@@ -8,6 +8,9 @@
     readChat,
     CHATS_CHANGED,
     addPastedAttachment,
+    bypassEnabled,
+    disableBypass,
+    enableBypass,
     chooseAttachments,
     removeAttachment,
     type ApprovalRequest,
@@ -50,6 +53,13 @@
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
   import { gateHost } from "../lib/gateHost";
+  import {
+    APPROVE_PLAN_MESSAGE,
+    MODES,
+    modeForShortcut,
+    modeFromFile,
+    type PermissionMode,
+  } from "../lib/modes";
 
   interface Props {
     /** Route key "<library id>/<path>"; absent for a new, unsaved chat. */
@@ -243,7 +253,7 @@
         redaction: { categories: settings?.redaction ?? {} },
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
-        tools: gateHost(keyOf(o.ref), modeFor(o)),
+        tools: gateHost(keyOf(o.ref), mode),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
@@ -292,10 +302,64 @@
   });
 
   /** The mode the gate decides by. A file can't grant itself Bypass or Auto (D5). */
-  function modeFor(o: OpenChat): string {
-    const mode = o.chat.frontmatter.fields.permissionMode ?? "manual";
-    return mode === "bypass" || mode === "auto" ? "manual" : mode;
+  // ── Permission mode (task 5.4) ──────────────────────────────────────────────────────
+  // The chat file's mode is only a request (D5): Bypass applies after the user confirms it in
+  // Rust's native dialog this session, and Rust checks that again for every call.
+  let mode = $state<PermissionMode>("manual");
+  /** The mode before Plan, restored when the plan is approved. */
+  let beforePlan: PermissionMode = "manual";
+  let modeFor: string | null = null;
+
+  $effect(() => {
+    const key = openKey;
+    if (!key || modeFor === key) return;
+    modeFor = key;
+    const wanted = modeFromFile(untrack(() => open?.chat.frontmatter.fields.permissionMode));
+    if (wanted !== "bypass") {
+      mode = wanted;
+      return;
+    }
+    mode = "manual";
+    void bypassEnabled(key).then((on) => {
+      if (on) mode = "bypass";
+      else
+        setNotice(
+          "This chat was set to Bypass. Choose Bypass again to turn it on for this session.",
+        );
+    });
+  });
+
+  async function chooseMode(next: PermissionMode) {
+    if (next === mode) return;
+    const key = openKey;
+    if (next === "bypass") {
+      if (!key) {
+        setNotice("Send a first message before turning on Bypass.");
+        return;
+      }
+      if (!(await enableBypass(key))) return;
+    } else if (mode === "bypass" && key) {
+      await disableBypass(key);
+    }
+    if (next === "plan") beforePlan = mode === "bypass" ? "manual" : mode;
+    mode = next;
   }
+
+  async function approvePlan() {
+    await chooseMode(beforePlan);
+    await send(APPROVE_PLAN_MESSAGE);
+  }
+
+  $effect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const next = modeForShortcut(e);
+      if (!next || streaming) return;
+      e.preventDefault();
+      void chooseMode(next);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // ── Branches (task 4.5) ─────────────────────────────────────────────────────────────────
   let points = $state<BranchPoint[]>([]);
@@ -755,6 +819,19 @@
     {/if}
   </div>
   <div class="input">
+    {#if mode === "bypass"}
+      <p class="bypass-banner" role="status">
+        <strong>Bypass is on.</strong> The assistant changes notes and runs commands without asking.
+        The hard limits still apply.
+        <button type="button" onclick={() => chooseMode("manual")}>Turn off</button>
+      </p>
+    {/if}
+    {#if mode === "plan" && !streaming && messages.at(-1)?.role === "assistant" && messages.at(-1)?.meta?.status === "complete"}
+      <div class="plan-bar">
+        <span>Plan mode: the assistant has only read so far.</span>
+        <button type="button" class="primary" onclick={approvePlan}>Approve plan</button>
+      </div>
+    {/if}
     {#each approvals as request (request.invocationId)}
       <ApprovalPrompt
         {request}
@@ -763,6 +840,23 @@
     {/each}
     {#if providers.length > 0 && pick}
       <div class="model-bar">
+        <select
+          aria-label="Permission mode"
+          class="mode"
+          class:bypass={mode === "bypass"}
+          value={mode}
+          disabled={streaming}
+          title={MODES.find((m) => m.id === mode)?.hint}
+          onchange={(e) => {
+            const next = e.currentTarget.value as PermissionMode;
+            e.currentTarget.value = mode;
+            void chooseMode(next);
+          }}
+        >
+          {#each MODES as m (m.id)}
+            <option value={m.id}>{m.label} (Alt+{m.key})</option>
+          {/each}
+        </select>
         <select
           aria-label="Provider"
           value={pick.providerId}
@@ -994,6 +1088,49 @@
     margin: var(--space-2) var(--space-0) var(--space-0);
     font-size: var(--font-size-xs);
     color: var(--color-text-faint);
+  }
+  .bypass-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-danger);
+    background: var(--color-danger-subtle);
+    border-radius: var(--radius-md);
+  }
+  .bypass-banner button,
+  .plan-bar button {
+    margin-left: auto;
+    padding: var(--space-0) var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    color: inherit;
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .plan-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: var(--color-accent-subtle);
+    border-radius: var(--radius-md);
+  }
+  .plan-bar button.primary {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+  select.mode.bypass {
+    color: var(--color-danger);
+    border-color: var(--color-danger);
   }
   .model-bar {
     display: flex;

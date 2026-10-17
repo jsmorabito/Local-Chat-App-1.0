@@ -531,3 +531,19 @@ export async function onToolApproval(
   if (!inTauri()) return () => {};
   return listen<ApprovalRequest>(TOOL_APPROVAL_REQUESTED, (e) => handler(e.payload));
 }
+
+/** Ask Rust to turn Bypass on for one chat; Rust shows its own warning dialog (D5). */
+export async function enableBypass(chatKey: string): Promise<boolean> {
+  if (!inTauri()) return false;
+  return invoke("enable_bypass", { chatKey });
+}
+
+export async function disableBypass(chatKey: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("disable_bypass", { chatKey });
+}
+
+export async function bypassEnabled(chatKey: string): Promise<boolean> {
+  if (!inTauri()) return false;
+  return invoke("bypass_enabled", { chatKey });
+}
