@@ -1,0 +1,282 @@
+//! Adding, editing and removing providers (build plan task 3.6). A provider's base URL decides
+//! where its API key is sent, so providers only change through these checked operations, never
+//! through a plain settings save (`settings::merge_ui_update`).
+
+use serde::Deserialize;
+
+use crate::provider_http;
+use crate::secrets::SecretStore;
+use crate::settings::{ProviderConfig, Settings};
+
+pub const PRESETS: [&str; 10] = [
+    "openai",
+    "anthropic",
+    "google",
+    "mistral",
+    "deepinfra",
+    "openrouter",
+    "lmstudio",
+    "ollama",
+    "gpt4all",
+    "generic",
+];
+
+/// What the settings screen sends for a new or edited provider.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderInput {
+    pub label: String,
+    pub preset: String,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub default_model: Option<String>,
+}
+
+pub fn new_provider_id() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("p-{:x}{:04x}", nanos, std::process::id() & 0xffff)
+}
+
+fn clean(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Checks the input and builds the stored config for provider `id`.
+fn build(id: &str, input: ProviderInput) -> Result<ProviderConfig, String> {
+    let preset = input.preset.trim().to_string();
+    if !PRESETS.contains(&preset.as_str()) {
+        return Err(format!("\"{preset}\" isn't a known provider type"));
+    }
+    let label = input.label.trim().to_string();
+    if label.is_empty() || label.chars().count() > 80 {
+        return Err("A provider name must be 1 to 80 characters".into());
+    }
+    let base_url = clean(input.base_url);
+    if preset == "generic" && base_url.is_none() {
+        return Err("An OpenAI-compatible provider needs a base URL".into());
+    }
+    let default_model = clean(input.default_model);
+    if let Some(m) = &default_model {
+        if m.chars().count() > 200 || m.chars().any(char::is_control) {
+            return Err("A model id must be at most 200 characters, on one line".into());
+        }
+    }
+    let config = ProviderConfig {
+        id: id.to_string(),
+        label,
+        preset,
+        base_url,
+        default_model,
+    };
+    // The same check every request makes: https (or http to this machine), no credentials.
+    provider_http::base_url(&config)?;
+    Ok(config)
+}
+
+pub fn add_provider(
+    settings: &mut Settings,
+    input: ProviderInput,
+) -> Result<ProviderConfig, String> {
+    let config = build(&new_provider_id(), input)?;
+    settings.providers.push(config.clone());
+    Ok(config)
+}
+
+/// Result of an edit: whether the stored key must be deleted (the requests' host changed).
+pub struct Updated {
+    pub config: ProviderConfig,
+    pub host_changed: bool,
+}
+
+pub fn update_provider(
+    settings: &mut Settings,
+    id: &str,
+    input: ProviderInput,
+) -> Result<Updated, String> {
+    let slot = settings
+        .providers
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or_else(|| format!("There is no provider \"{id}\""))?;
+    let config = build(id, input)?;
+    // A stored config that no longer passes the checks counts as a change.
+    let before = provider_http::base_url(slot).ok();
+    let after = provider_http::base_url(&config)?;
+    let host_changed = before.as_ref() != Some(&after);
+    *slot = config.clone();
+    Ok(Updated {
+        config,
+        host_changed,
+    })
+}
+
+/// Edit a provider, deleting its key first when the host changes. Returns whether a key was
+/// deleted. On an error nothing changed, so the old host and its key stay together.
+pub fn update_provider_and_key(
+    settings: &mut Settings,
+    secrets: &SecretStore,
+    id: &str,
+    input: ProviderInput,
+) -> Result<bool, String> {
+    let mut edited = settings.clone();
+    let updated = update_provider(&mut edited, id, input)?;
+    let mut cleared = false;
+    if updated.host_changed {
+        let name = provider_http::key_name(id);
+        cleared = secrets.has(&name)?;
+        secrets.delete(&name)?;
+    }
+    *settings = edited;
+    Ok(cleared)
+}
+
+pub fn remove_provider(settings: &mut Settings, id: &str) -> Result<(), String> {
+    let before = settings.providers.len();
+    settings.providers.retain(|p| p.id != id);
+    if settings.providers.len() == before {
+        return Err(format!("There is no provider \"{id}\""));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(preset: &str, base_url: Option<&str>) -> ProviderInput {
+        ProviderInput {
+            label: "Mine".into(),
+            preset: preset.into(),
+            base_url: base_url.map(str::to_string),
+            default_model: Some(" gpt-4.1 ".into()),
+        }
+    }
+
+    #[test]
+    fn adds_checked_providers_with_key_safe_ids() {
+        let mut s = Settings::default();
+        let p = add_provider(&mut s, input("openai", None)).unwrap();
+        assert_eq!(p.default_model.as_deref(), Some("gpt-4.1"));
+        assert!(crate::secrets::validate_name(&provider_http::key_name(&p.id)).is_ok());
+        let local =
+            add_provider(&mut s, input("generic", Some("http://localhost:8080/v1"))).unwrap();
+        assert_ne!(local.id, p.id);
+        assert_eq!(s.providers.len(), 2);
+    }
+
+    #[test]
+    fn refuses_bad_input() {
+        let mut s = Settings::default();
+        for (preset, url) in [
+            ("nope", None),
+            ("generic", None),
+            ("generic", Some("http://example.com/v1")),
+            ("generic", Some("https://user:pw@example.com/v1")),
+            ("generic", Some("ftp://example.com")),
+            ("openai", Some("not a url")),
+        ] {
+            assert!(
+                add_provider(&mut s, input(preset, url)).is_err(),
+                "{preset} {url:?}"
+            );
+        }
+        let mut long = input("openai", None);
+        long.label = "x".repeat(81);
+        assert!(add_provider(&mut s, long).is_err());
+        let mut model = input("openai", None);
+        model.default_model = Some("a\nb".into());
+        assert!(add_provider(&mut s, model).is_err());
+        assert!(s.providers.is_empty());
+    }
+
+    #[test]
+    fn reports_a_host_change_so_the_key_can_be_cleared() {
+        let mut s = Settings::default();
+        let p = add_provider(&mut s, input("openai", None)).unwrap();
+        // Renaming or picking another model keeps the key.
+        let mut same = input("openai", None);
+        same.label = "Work".into();
+        same.default_model = Some("gpt-5".into());
+        assert!(!update_provider(&mut s, &p.id, same).unwrap().host_changed);
+        // Writing the preset's own URL out explicitly is the same host.
+        let explicit = input("openai", Some("https://api.openai.com/v1"));
+        assert!(
+            !update_provider(&mut s, &p.id, explicit)
+                .unwrap()
+                .host_changed
+        );
+        // Pointing it somewhere else doesn't keep the key.
+        let moved = input("openai", Some("https://proxy.example.com/v1"));
+        let u = update_provider(&mut s, &p.id, moved).unwrap();
+        assert!(u.host_changed);
+        assert_eq!(
+            s.providers[0].base_url.as_deref(),
+            Some("https://proxy.example.com/v1")
+        );
+        // So does switching to a preset with another host.
+        assert!(
+            update_provider(&mut s, &p.id, input("mistral", None))
+                .unwrap()
+                .host_changed
+        );
+    }
+
+    #[test]
+    fn a_failed_edit_changes_nothing() {
+        let mut s = Settings::default();
+        let p = add_provider(&mut s, input("openai", None)).unwrap();
+        let before = s.providers.clone();
+        assert!(
+            update_provider(&mut s, &p.id, input("generic", Some("http://evil.example"))).is_err()
+        );
+        assert!(update_provider(&mut s, "missing", input("openai", None)).is_err());
+        assert_eq!(s.providers, before);
+    }
+
+    #[test]
+    fn the_key_is_deleted_only_when_the_host_changes() {
+        use crate::secrets::MemoryBackend;
+        let secrets = SecretStore::with_backend(Box::new(MemoryBackend::default()), None);
+        let mut s = Settings::default();
+        let p = add_provider(&mut s, input("openai", None)).unwrap();
+        let name = provider_http::key_name(&p.id);
+        secrets.set(&name, "sk-test-not-real").unwrap();
+
+        let mut renamed = input("openai", None);
+        renamed.label = "Renamed".into();
+        assert!(!update_provider_and_key(&mut s, &secrets, &p.id, renamed).unwrap());
+        assert!(secrets.has(&name).unwrap());
+
+        let moved = input("openai", Some("https://other.example.com/v1"));
+        assert!(update_provider_and_key(&mut s, &secrets, &p.id, moved).unwrap());
+        assert!(!secrets.has(&name).unwrap());
+        assert_eq!(
+            s.providers[0].base_url.as_deref(),
+            Some("https://other.example.com/v1")
+        );
+
+        // A refused edit leaves both the settings and the key alone.
+        secrets.set(&name, "sk-test-not-real").unwrap();
+        let before = s.clone();
+        let bad = input("generic", Some("http://evil.example"));
+        assert!(update_provider_and_key(&mut s, &secrets, &p.id, bad).is_err());
+        assert_eq!(s, before);
+        assert!(secrets.has(&name).unwrap());
+    }
+
+    #[test]
+    fn removes_providers() {
+        let mut s = Settings::default();
+        let p = add_provider(&mut s, input("openai", None)).unwrap();
+        assert!(remove_provider(&mut s, "missing").is_err());
+        remove_provider(&mut s, &p.id).unwrap();
+        assert!(s.providers.is_empty());
+    }
+}

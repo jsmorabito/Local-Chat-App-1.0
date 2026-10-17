@@ -7,6 +7,7 @@ pub mod libraries;
 pub mod links;
 pub mod pathguard;
 pub mod provider_http;
+pub mod providers;
 pub mod secrets;
 pub mod settings;
 pub mod watcher;
@@ -283,6 +284,56 @@ fn trash_chat(
     )
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProviderUpdate {
+    settings: Settings,
+    /// The provider now sends requests to another host, so its stored key was deleted.
+    key_cleared: bool,
+}
+
+#[tauri::command]
+fn add_provider(
+    state: tauri::State<'_, AppState>,
+    input: providers::ProviderInput,
+) -> Result<Settings, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    let added = providers::add_provider(&mut settings, input)?;
+    // A key left over under this id (there shouldn't be one) must not carry over.
+    state.secrets.delete(&provider_http::key_name(&added.id))?;
+    store.save(&settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn update_provider(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    input: providers::ProviderInput,
+) -> Result<ProviderUpdate, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    let key_cleared =
+        providers::update_provider_and_key(&mut settings, &state.secrets, &id, input)?;
+    store.save(&settings)?;
+    Ok(ProviderUpdate {
+        settings,
+        key_cleared,
+    })
+}
+
+#[tauri::command]
+fn remove_provider(state: tauri::State<'_, AppState>, id: String) -> Result<Settings, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    providers::remove_provider(&mut settings, &id)?;
+    store.save(&settings)?;
+    // After saving, so a failure here leaves at worst an unused key, never a provider without one.
+    state.secrets.delete(&provider_http::key_name(&id))?;
+    Ok(settings)
+}
+
 /// Send a request to a configured provider and stream the response back over `on_event`.
 /// The webview names the provider and a relative path; Rust picks the host and attaches the
 /// key (D12).
@@ -396,6 +447,9 @@ pub fn run() {
             trash_chat,
             provider_request,
             provider_cancel,
+            add_provider,
+            update_provider,
+            remove_provider,
             open_link
         ])
         .run(tauri::generate_context!())

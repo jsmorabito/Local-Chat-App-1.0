@@ -157,6 +157,70 @@ export async function relabelLibrary(id: string, label: string): Promise<Setting
   return settings;
 }
 
+/** What the settings screen sends for a new or edited provider; Rust checks it. */
+export interface ProviderInput {
+  label: string;
+  preset: string;
+  baseUrl?: string | null;
+  defaultModel?: string | null;
+}
+
+/** The secret-store name of a provider's API key. */
+export function providerKeyName(providerId: string): string {
+  return `provider.${providerId}`;
+}
+
+function memoryProvider(id: string, input: ProviderInput): ProviderConfig {
+  const config: ProviderConfig = { id, label: input.label.trim(), preset: input.preset };
+  if (input.baseUrl?.trim()) config.baseUrl = input.baseUrl.trim();
+  if (input.defaultModel?.trim()) config.defaultModel = input.defaultModel.trim();
+  return config;
+}
+
+export async function addProvider(input: ProviderInput): Promise<Settings> {
+  if (!inTauri()) {
+    const id = `p-${Date.now().toString(16)}${memorySettings.providers.length}`;
+    memorySettings = {
+      ...memorySettings,
+      providers: [...memorySettings.providers, memoryProvider(id, input)],
+    };
+    return structuredClone(memorySettings);
+  }
+  return invoke("add_provider", { input });
+}
+
+/**
+ * Edit a provider. If its requests now go to another host, Rust deletes the stored key
+ * (`keyCleared`), so it has to be entered again.
+ */
+export async function updateProvider(
+  id: string,
+  input: ProviderInput,
+): Promise<{ settings: Settings; keyCleared: boolean }> {
+  if (!inTauri()) {
+    if (!memorySettings.providers.some((p) => p.id === id))
+      throw new Error(`There is no provider "${id}"`);
+    memorySettings = {
+      ...memorySettings,
+      providers: memorySettings.providers.map((p) => (p.id === id ? memoryProvider(id, input) : p)),
+    };
+    return { settings: structuredClone(memorySettings), keyCleared: false };
+  }
+  return invoke("update_provider", { id, input });
+}
+
+/** Remove a provider and its stored key. */
+export async function removeProvider(id: string): Promise<Settings> {
+  if (!inTauri()) {
+    memorySettings = {
+      ...memorySettings,
+      providers: memorySettings.providers.filter((p) => p.id !== id),
+    };
+    return structuredClone(memorySettings);
+  }
+  return invoke("remove_provider", { id });
+}
+
 export async function listChats(): Promise<ChatList> {
   if (!inTauri()) return { chats: [], problems: [] };
   return invoke("list_chats");
