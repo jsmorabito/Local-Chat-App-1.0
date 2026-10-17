@@ -25,6 +25,7 @@
   import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
+  import Markdown from "./Markdown.svelte";
 
   interface Props {
     /** Route key "<library id>/<path>"; absent for a new, unsaved chat. */
@@ -345,7 +346,11 @@
           class="message {message.role}"
           aria-busy={label === null && message.meta?.status === "streaming"}
         >
-          <p>{message.text}</p>
+          {#if message.role === "assistant"}
+            <Markdown text={message.text} />
+          {:else}
+            <p class="plain">{message.text}</p>
+          {/if}
           {#if label}
             <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
           {/if}
@@ -447,12 +452,12 @@
   .message.assistant {
     background: var(--color-message-assistant);
   }
-  .message p {
+  .message .plain {
     margin: var(--space-0);
     white-space: pre-wrap;
   }
   .message .status {
-    margin-top: var(--space-2);
+    margin: var(--space-2) var(--space-0) var(--space-0);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }

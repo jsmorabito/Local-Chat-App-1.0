@@ -291,3 +291,12 @@ export async function onChatFileChanged(
   if (!inTauri()) return () => {};
   return listen<ChatFileChange>("chat-file-changed", (event) => handler(event.payload));
 }
+
+/** Open a link from a message in the system browser (Rust checks it first). */
+export async function openLink(url: string): Promise<void> {
+  if (!inTauri()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke("open_link", { url });
+}

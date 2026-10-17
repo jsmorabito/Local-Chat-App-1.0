@@ -4,6 +4,7 @@
 pub mod chats;
 mod fsutil;
 pub mod libraries;
+pub mod links;
 pub mod pathguard;
 pub mod provider_http;
 pub mod secrets;
@@ -19,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 pub struct AppState {
     settings: Mutex<SettingsStore>,
@@ -332,10 +334,21 @@ fn provider_cancel(state: tauri::State<'_, AppState>, request_id: String) -> Res
     Ok(())
 }
 
+/// Opens a link from a message in the system browser (or mail app). The webview gets no opener
+/// permission of its own; this command checks the link first.
+#[tauri::command]
+fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let url = links::checked_link(&url)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| format!("Couldn't open the link: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let settings = SettingsStore::new(&config_dir);
@@ -382,7 +395,8 @@ pub fn run() {
             move_chat,
             trash_chat,
             provider_request,
-            provider_cancel
+            provider_cancel,
+            open_link
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

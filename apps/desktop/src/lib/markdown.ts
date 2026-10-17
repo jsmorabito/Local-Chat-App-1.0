@@ -1,0 +1,130 @@
+// Markdown for assistant messages (build plan task 3.5). Message text comes from a model or from
+// a file anyone could have edited, so it is treated as hostile: raw HTML is not rendered, the
+// output is sanitized again with DOMPurify, images aren't loaded (a remote image would tell a
+// server the chat was opened), and links are kept to http(s) and mailto. Links are opened by the
+// view, never by navigating the app window.
+import DOMPurify from "dompurify";
+import hljs from "highlight.js/lib/common";
+import MarkdownIt from "markdown-it";
+
+const LANGUAGE_NAME = /^[\w+#.-]{1,32}$/;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Syntax-highlighted HTML for a code block (escaped plain text for unknown languages). */
+export function highlight(code: string, lang: string): string {
+  const name = lang.toLowerCase();
+  if (name && hljs.getLanguage(name)) {
+    try {
+      return hljs.highlight(code, { language: name, ignoreIllegals: true }).value;
+    } catch {
+      // fall through to plain text
+    }
+  }
+  return escapeHtml(code);
+}
+
+const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+
+// Code blocks: a header with the language and a copy button above the highlighted code.
+function codeBlock(code: string, info: string): string {
+  const first = info.trim().split(/\s+/)[0] ?? "";
+  const lang = LANGUAGE_NAME.test(first) ? first : "";
+  const label = lang ? `<span class="code-lang">${escapeHtml(lang)}</span>` : "<span></span>";
+  const cls = lang ? `hljs language-${escapeHtml(lang)}` : "hljs";
+  return (
+    `<div class="code-block"><div class="code-head">${label}` +
+    `<button type="button" class="code-copy" data-copy-code="">Copy</button></div>` +
+    `<pre><code class="${cls}">${highlight(code, lang)}</code></pre></div>`
+  );
+}
+md.renderer.rules.fence = (tokens, idx) => codeBlock(tokens[idx]!.content, tokens[idx]!.info);
+md.renderer.rules.code_block = (tokens, idx) => codeBlock(tokens[idx]!.content, "");
+
+// Images: show the alt text (and the address) instead of loading anything.
+md.renderer.rules.image = (tokens, idx) => {
+  const token = tokens[idx]!;
+  const alt = token.children?.map((c) => c.content).join("") || "image";
+  const src = token.attrGet("src") ?? "";
+  return `<span class="image-placeholder" title="${escapeHtml(src)}">[${escapeHtml(alt)}]</span>`;
+};
+
+const SAFE_LINK = /^(https?:|mailto:)/i;
+
+let hooked = false;
+function purifier() {
+  if (!hooked) {
+    DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+      if (node.tagName === "A") {
+        const href = node.getAttribute("href") ?? "";
+        if (!SAFE_LINK.test(href)) node.removeAttribute("href");
+        else {
+          node.setAttribute("rel", "noopener noreferrer");
+          node.setAttribute("data-external", "");
+        }
+        node.removeAttribute("target");
+      }
+    });
+    hooked = true;
+  }
+  return DOMPurify;
+}
+
+const ALLOWED_TAGS = [
+  "p",
+  "br",
+  "hr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "strong",
+  "em",
+  "s",
+  "del",
+  "code",
+  "pre",
+  "blockquote",
+  "ul",
+  "ol",
+  "li",
+  "a",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "th",
+  "td",
+  "span",
+  "div",
+  "button",
+];
+
+/** Markdown to sanitized HTML. */
+export function renderMarkdown(text: string): string {
+  const html = md.render(text);
+  return purifier().sanitize(html, {
+    ALLOWED_TAGS,
+    ALLOWED_ATTR: [
+      "href",
+      "title",
+      "class",
+      "type",
+      "data-copy-code",
+      "data-external",
+      "rel",
+      "start",
+      "align",
+    ],
+    ALLOW_DATA_ATTR: false,
+  });
+}
