@@ -47,18 +47,87 @@ pub fn new_server_id() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct ServerInput {
     pub name: String,
+    /// A program to start (stdio)…
+    #[serde(default)]
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
     /// Name → value. `None` when editing means "keep the stored values".
     #[serde(default)]
     pub env: Option<BTreeMap<String, String>>,
+    /// …or a streamable HTTP endpoint.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Header → value, sent with every request. `None` when editing keeps the stored values.
+    #[serde(default)]
+    pub headers: Option<BTreeMap<String, String>>,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// A server's secrets, stored together in the secret store under `mcp.<id>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpSecrets {
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+}
+
+impl McpSecrets {
+    pub fn from_json(json: &str) -> McpSecrets {
+        serde_json::from_str(json).unwrap_or_default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.env.is_empty() && self.headers.is_empty()
+    }
+}
+
+/// Headers the transport sets itself, or that would let a server confuse the request.
+const RESERVED_HEADERS: [&str; 8] = [
+    "host",
+    "content-length",
+    "content-type",
+    "accept",
+    "connection",
+    "transfer-encoding",
+    "mcp-session-id",
+    "mcp-protocol-version",
+];
+
+fn valid_header_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 100
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && !RESERVED_HEADERS.contains(&n.to_ascii_lowercase().as_str())
+}
+
+/// An MCP endpoint: https, or http only to this machine; no user name or password in it.
+pub fn check_url(raw: &str) -> Result<String, String> {
+    let url = reqwest::Url::parse(raw.trim()).map_err(|_| "That isn't a valid URL".to_string())?;
+    let host = url.host_str().unwrap_or("");
+    let local = matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1");
+    match url.scheme() {
+        "https" => {}
+        "http" if local => {}
+        "http" => {
+            return Err("An MCP server URL must use https (plain http only for localhost)".into())
+        }
+        _ => return Err("An MCP server URL must start with https://".into()),
+    }
+    if host.is_empty() {
+        return Err("That URL has no host".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Put credentials in a header, not in the URL".into());
+    }
+    Ok(url.to_string())
 }
 
 fn valid_env_name(n: &str) -> bool {
@@ -76,14 +145,38 @@ pub fn build_config(
     id: &str,
     input: &ServerInput,
     env_names: Vec<String>,
+    header_names: Vec<String>,
 ) -> Result<McpServerConfig, String> {
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err("A server name must be 1 to 60 characters".into());
     }
     let command = input.command.trim();
-    if command.is_empty() || command.len() > 1000 || command.contains('\0') {
-        return Err("Give the command that starts the server, for example npx".into());
+    let url = input
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty());
+    let url = match (command.is_empty(), url) {
+        (false, Some(_)) => return Err("Give either a command or a URL, not both".into()),
+        (true, None) => {
+            return Err(
+                "Give the command that starts the server (for example npx), or its URL".into(),
+            )
+        }
+        (true, Some(u)) => Some(check_url(u)?),
+        (false, None) => None,
+    };
+    if command.len() > 1000 || command.contains('\0') {
+        return Err("That command is too long".into());
+    }
+    for h in &header_names {
+        if !valid_header_name(h) {
+            return Err(format!("\"{h}\" can't be used as a header name"));
+        }
+    }
+    if url.is_none() && !header_names.is_empty() {
+        return Err("Headers are only for servers reached by URL".into());
     }
     if input.args.len() > 100
         || input
@@ -106,8 +199,37 @@ pub fn build_config(
         command: command.to_string(),
         args: input.args.clone(),
         env_names,
+        url,
+        header_names,
         enabled: input.enabled,
     })
+}
+
+/// An edit to a stored server: the new config and the secrets to store. Values not given are
+/// kept, except headers when the URL changes: they may hold a token meant for the old host.
+pub fn apply_update(
+    stored: &McpServerConfig,
+    input: &ServerInput,
+    secrets: McpSecrets,
+) -> Result<(McpServerConfig, McpSecrets), String> {
+    let mut values = McpSecrets {
+        env: input.env.clone().unwrap_or(secrets.env),
+        headers: input.headers.clone().unwrap_or(secrets.headers),
+    };
+    let env_names = match &input.env {
+        Some(env) => env.keys().cloned().collect(),
+        None => stored.env_names.clone(),
+    };
+    let header_names = match &input.headers {
+        Some(h) => h.keys().cloned().collect(),
+        None => stored.header_names.clone(),
+    };
+    let mut config = build_config(&stored.id, input, env_names, header_names)?;
+    if input.headers.is_none() && config.url != stored.url {
+        values.headers.clear();
+        config.header_names.clear();
+    }
+    Ok((config, values))
 }
 
 /// `mcp__<server>__<tool>`: letters, digits, `_` and `-` only, at most 64 characters.
@@ -263,7 +385,7 @@ impl McpManager {
     }
 
     /// Start (or restart) a server and load its tools. Never fails: problems end up in its status.
-    pub async fn connect(&self, cfg: &McpServerConfig, env: &BTreeMap<String, String>) {
+    pub async fn connect(&self, cfg: &McpServerConfig, env: &McpSecrets) {
         self.disconnect(&cfg.id);
         if !cfg.enabled {
             self.set_status(cfg, ServerState::Disabled, None, vec![]);
@@ -285,11 +407,10 @@ impl McpManager {
         }
     }
 
-    async fn start(
-        &self,
-        cfg: &McpServerConfig,
-        env: &BTreeMap<String, String>,
-    ) -> Result<Vec<String>, String> {
+    async fn start(&self, cfg: &McpServerConfig, env: &McpSecrets) -> Result<Vec<String>, String> {
+        if let Some(url) = &cfg.url {
+            return self.start_http(cfg, url, env).await;
+        }
         let mut cmd = tokio::process::Command::new(&cfg.command);
         cmd.args(&cfg.args).env_clear().process_group(0);
         for key in KEPT_ENV {
@@ -297,7 +418,7 @@ impl McpManager {
                 cmd.env(key, v);
             }
         }
-        for (k, v) in env {
+        for (k, v) in &env.env {
             if cfg.env_names.contains(k) {
                 cmd.env(k, v);
             }
@@ -319,10 +440,51 @@ impl McpManager {
                 return Err(format!("It started but didn't speak MCP: {e}"));
             }
         };
-        let listed = service
-            .list_all_tools()
-            .await
-            .map_err(|e| format!("Couldn't list its tools: {e}"))?;
+        self.register(cfg, service, pid).await
+    }
+
+    async fn start_http(
+        &self,
+        cfg: &McpServerConfig,
+        url: &str,
+        secrets: &McpSecrets,
+    ) -> Result<Vec<String>, String> {
+        use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+        use rmcp::transport::StreamableHttpClientTransport;
+        let mut headers = std::collections::HashMap::new();
+        for (k, v) in &secrets.headers {
+            if !cfg.header_names.contains(k) {
+                continue;
+            }
+            let name = http::HeaderName::from_bytes(k.as_bytes())
+                .map_err(|_| format!("\"{k}\" isn't a valid header name"))?;
+            let value = http::HeaderValue::from_str(v)
+                .map_err(|_| format!("The value of {k} isn't a valid header value"))?;
+            headers.insert(name, value);
+        }
+        let mut config = StreamableHttpClientTransportConfig::with_uri(url.to_string());
+        config.custom_headers = headers;
+        // rmcp's client never follows redirects, so these headers only go to this URL.
+        let transport = StreamableHttpClientTransport::from_config(config);
+        let service = ().serve(transport).await.map_err(|e| format!("Couldn't reach {url}: {e}"))?;
+        self.register(cfg, service, None).await
+    }
+
+    async fn register(
+        &self,
+        cfg: &McpServerConfig,
+        service: RunningService<RoleClient, ()>,
+        pid: Option<u32>,
+    ) -> Result<Vec<String>, String> {
+        let listed = match service.list_all_tools().await {
+            Ok(l) => l,
+            Err(e) => {
+                if let Some(pid) = pid {
+                    kill_group(pid);
+                }
+                return Err(format!("Couldn't list its tools: {e}"));
+            }
+        };
         let service = Arc::new(service);
         let me = self.me.lock().map(|m| m.clone()).unwrap_or_default();
         let mut names = Vec::new();
@@ -400,11 +562,7 @@ impl McpManager {
     }
 
     /// Connect every server in settings (at startup).
-    pub async fn connect_all(
-        &self,
-        settings: &Settings,
-        env_for: impl Fn(&str) -> BTreeMap<String, String>,
-    ) {
+    pub async fn connect_all(&self, settings: &Settings, env_for: impl Fn(&str) -> McpSecrets) {
         for cfg in &settings.mcp_servers {
             self.connect(cfg, &env_for(&cfg.id)).await;
         }
@@ -505,6 +663,8 @@ mod tests {
             command: command.into(),
             args: vec![],
             env_names: env_names.iter().map(|s| s.to_string()).collect(),
+            url: None,
+            header_names: vec![],
             enabled: true,
         }
     }
@@ -558,7 +718,10 @@ mod tests {
         let f = fx();
         rt().block_on(async {
             f.manager
-                .connect(&cfg("Fake Server", &fake_server(), &[]), &BTreeMap::new())
+                .connect(
+                    &cfg("Fake Server", &fake_server(), &[]),
+                    &McpSecrets::default(),
+                )
                 .await;
             let status = f.manager.status();
             assert_eq!(status[0].state, ServerState::Connected, "{status:?}");
@@ -622,7 +785,7 @@ mod tests {
         f.gate.confirm_bypass("c");
         rt().block_on(async {
             f.manager
-                .connect(&cfg("fake", &fake_server(), &[]), &BTreeMap::new())
+                .connect(&cfg("fake", &fake_server(), &[]), &McpSecrets::default())
                 .await;
             let mut asked = false;
             let out = call(&f, "bypass", "mcp__fake__fail", json!({}), &mut asked).await;
@@ -643,7 +806,7 @@ mod tests {
 
             // A server that dies mid-call gives an error, not a hang.
             f.manager
-                .connect(&cfg("fake", &fake_server(), &[]), &BTreeMap::new())
+                .connect(&cfg("fake", &fake_server(), &[]), &McpSecrets::default())
                 .await;
             let out = tokio::time::timeout(
                 Duration::from_secs(20),
@@ -661,9 +824,10 @@ mod tests {
         std::env::set_var("LOCAL_CHAT_PARENT_SECRET", "leaked");
         f.gate.confirm_bypass("c");
         rt().block_on(async {
-            let mut env = BTreeMap::new();
-            env.insert("FAKE_TOKEN".to_string(), "abc123".to_string());
-            env.insert("NOT_DECLARED".to_string(), "x".to_string());
+            let mut env = McpSecrets::default();
+            env.env
+                .insert("FAKE_TOKEN".to_string(), "abc123".to_string());
+            env.env.insert("NOT_DECLARED".to_string(), "x".to_string());
             f.manager
                 .connect(&cfg("fake", &fake_server(), &["FAKE_TOKEN"]), &env)
                 .await;
@@ -683,7 +847,7 @@ mod tests {
             f.manager
                 .connect(
                     &cfg("nope", "/definitely/not/a/program", &[]),
-                    &BTreeMap::new(),
+                    &McpSecrets::default(),
                 )
                 .await;
             let s = &f.manager.status()[0];
@@ -691,7 +855,7 @@ mod tests {
             assert!(s.error.as_deref().unwrap().contains("Couldn't start"));
             let mut off = cfg("off", &fake_server(), &[]);
             off.enabled = false;
-            f.manager.connect(&off, &BTreeMap::new()).await;
+            f.manager.connect(&off, &McpSecrets::default()).await;
             assert!(f
                 .manager
                 .status()
@@ -706,7 +870,7 @@ mod tests {
         let f = fx();
         rt().block_on(async {
             f.manager
-                .connect(&cfg("fake", &fake_server(), &[]), &BTreeMap::new())
+                .connect(&cfg("fake", &fake_server(), &[]), &McpSecrets::default())
                 .await;
             assert!(!f.gate.list().is_empty());
             f.manager.forget("m-fake");
@@ -745,7 +909,7 @@ mod tests {
         let rt = rt();
         rt.block_on(async {
             f.manager
-                .connect(&cfg("fake", &fake_server(), &[]), &BTreeMap::new())
+                .connect(&cfg("fake", &fake_server(), &[]), &McpSecrets::default())
                 .await;
             let pid = pid_of(&f, "m-fake");
             assert!(running(pid));
@@ -761,7 +925,7 @@ mod tests {
         let rt = rt();
         rt.block_on(async {
             f.manager
-                .connect(&cfg("fake", &fake_server(), &[]), &BTreeMap::new())
+                .connect(&cfg("fake", &fake_server(), &[]), &McpSecrets::default())
                 .await;
             let pid = pid_of(&f, "m-fake");
             assert!(running(pid));
@@ -778,24 +942,351 @@ mod tests {
             command: command.into(),
             args: vec!["-y".into(), "@modelcontextprotocol/server-github".into()],
             env: None,
+            url: None,
+            headers: None,
             enabled: true,
         };
         let ok = build_config(
             "m-1",
             &input(" GitHub ", "npx"),
             vec!["GITHUB_TOKEN".into()],
+            vec![],
         )
         .unwrap();
         assert_eq!((ok.name.as_str(), ok.command.as_str()), ("GitHub", "npx"));
-        assert!(build_config("m-1", &input("", "npx"), vec![]).is_err());
-        assert!(build_config("m-1", &input("x", " "), vec![]).is_err());
-        assert!(build_config("m-1", &input("x", "npx"), vec!["lower".into()]).is_err());
-        assert!(build_config("m-1", &input("x", "npx"), vec!["A-B".into()]).is_err());
+        assert!(build_config("m-1", &input("", "npx"), vec![], vec![]).is_err());
+        assert!(build_config("m-1", &input("x", " "), vec![], vec![]).is_err());
+        assert!(build_config("m-1", &input("x", "npx"), vec!["lower".into()], vec![]).is_err());
+        assert!(build_config("m-1", &input("x", "npx"), vec!["A-B".into()], vec![]).is_err());
         assert_eq!(
             qualified_name("My GitHub!", "search.repos"),
             "mcp__My_GitHub__search_repos"
         );
         assert_eq!(qualified_name(&"s".repeat(50), &"t".repeat(50)).len(), 64);
         assert!(crate::secrets::validate_name(&env_key(&new_server_id())).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    //! Streamable HTTP servers (task 6.1b), against a fake server on 127.0.0.1.
+    use super::*;
+    use crate::gate::{CallRequest, Gate, OutcomeStatus};
+    use crate::pathguard::PathGuard;
+    use std::sync::Mutex as StdMutex;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    type Seen = Arc<StdMutex<Vec<BTreeMap<String, String>>>>;
+
+    fn answer(msg: &Value) -> Option<Value> {
+        let id = msg.get("id")?.clone();
+        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        let result = match msg["method"].as_str().unwrap_or("") {
+            "initialize" => json!({
+                "protocolVersion": params["protocolVersion"],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "fake-http", "version": "1.0.0"}
+            }),
+            "tools/list" => json!({"tools": [
+                {"name": "echo", "description": "Say it back", "inputSchema": {"type": "object"}}
+            ]}),
+            "tools/call" => {
+                json!({"content": [{"type": "text", "text": params["arguments"]["text"]}]})
+            }
+            _ => json!({}),
+        };
+        Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+    }
+
+    /// A minimal streamable HTTP MCP server: JSON responses, no SSE. Records request headers.
+    async fn fake_http_server() -> (String, Seen) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "http://127.0.0.1:{}/mcp",
+            listener.local_addr().unwrap().port()
+        );
+        let seen: Seen = Arc::default();
+        let record = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let record = record.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    loop {
+                        // Read one request: headers, then Content-Length bytes of body.
+                        let head_end = loop {
+                            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                break i;
+                            }
+                            let mut chunk = [0u8; 4096];
+                            match sock.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                            }
+                        };
+                        let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+                        let mut lines = head.split("\r\n");
+                        let method = lines
+                            .next()
+                            .unwrap_or("")
+                            .split(' ')
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
+                        let headers: BTreeMap<String, String> = lines
+                            .filter_map(|l| l.split_once(':'))
+                            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+                            .collect();
+                        let len: usize = headers
+                            .get("content-length")
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(0);
+                        while buf.len() < head_end + 4 + len {
+                            let mut chunk = [0u8; 4096];
+                            match sock.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                            }
+                        }
+                        let body = buf[head_end + 4..head_end + 4 + len].to_vec();
+                        buf.drain(..head_end + 4 + len);
+                        record.lock().unwrap().push(headers);
+                        let response = match method.as_str() {
+                            "POST" => {
+                                let msg: Value =
+                                    serde_json::from_slice(&body).unwrap_or(Value::Null);
+                                match answer(&msg) {
+                                    Some(reply) => {
+                                        let text = reply.to_string();
+                                        format!(
+                                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: sess-1\r\nContent-Length: {}\r\n\r\n{text}",
+                                            text.len()
+                                        )
+                                    }
+                                    None => "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n"
+                                        .to_string(),
+                                }
+                            }
+                            "DELETE" => "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_string(),
+                            _ => "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n"
+                                .to_string(),
+                        };
+                        if sock.write_all(response.as_bytes()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (url, seen)
+    }
+
+    fn http_cfg(url: &str, headers: &[&str]) -> McpServerConfig {
+        McpServerConfig {
+            id: "m-web".into(),
+            name: "Web".into(),
+            command: String::new(),
+            args: vec![],
+            env_names: vec![],
+            url: Some(url.into()),
+            header_names: headers.iter().map(|s| s.to_string()).collect(),
+            enabled: true,
+        }
+    }
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn reaches_a_url_server_with_its_headers_and_calls_tools_through_the_gate() {
+        rt().block_on(async {
+            let (url, seen) = fake_http_server().await;
+            let manager = McpManager::new();
+            let mut secrets = McpSecrets::default();
+            secrets
+                .headers
+                .insert("Authorization".into(), "Bearer test-token".into());
+            secrets
+                .headers
+                .insert("X-Not-Declared".into(), "nope".into());
+            manager
+                .connect(&http_cfg(&url, &["Authorization"]), &secrets)
+                .await;
+            let status = manager.status();
+            assert_eq!(status[0].state, ServerState::Connected, "{status:?}");
+            assert_eq!(status[0].tools, ["mcp__Web__echo"]);
+
+            let mut gate = Gate::default();
+            gate.set_dynamic(manager.clone());
+            gate.confirm_bypass("c");
+            let req = CallRequest {
+                invocation_id: "h1".into(),
+                chat_key: "c".into(),
+                mode: "bypass".into(),
+                name: "mcp__Web__echo".into(),
+                input: json!({"text": "over http"}),
+            };
+            let out = gate
+                .call(
+                    &StdMutex::new(PathGuard::new(vec![])),
+                    &ToolEnv::default(),
+                    req,
+                    |_| {},
+                )
+                .await;
+            assert_eq!(
+                (out.status, out.result.as_deref()),
+                (OutcomeStatus::Ok, Some("over http"))
+            );
+
+            let seen = seen.lock().unwrap();
+            let posts: Vec<_> = seen
+                .iter()
+                .filter(|h| h.contains_key("content-length"))
+                .collect();
+            assert!(!posts.is_empty());
+            assert!(posts
+                .iter()
+                .all(|h| h.get("authorization").map(String::as_str) == Some("Bearer test-token")));
+            assert!(seen.iter().all(|h| !h.contains_key("x-not-declared")));
+            manager.shutdown_all();
+        });
+    }
+
+    #[test]
+    fn an_unreachable_url_fails_with_a_reason() {
+        rt().block_on(async {
+            // Bind and drop, so nothing listens on the port.
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let manager = McpManager::new();
+            let started = std::time::Instant::now();
+            manager
+                .connect(
+                    &http_cfg(&format!("http://127.0.0.1:{port}/mcp"), &[]),
+                    &McpSecrets::default(),
+                )
+                .await;
+            let s = &manager.status()[0];
+            assert_eq!(s.state, ServerState::Failed, "{s:?}");
+            assert!(s.error.is_some());
+            assert!(started.elapsed() < CONNECT_TIMEOUT);
+        });
+    }
+
+    #[test]
+    fn a_new_url_doesnt_take_the_old_headers_along() {
+        let stored = http_cfg("https://a.example/mcp", &["Authorization"]);
+        let mut secrets = McpSecrets::default();
+        secrets
+            .headers
+            .insert("Authorization".into(), "Bearer for-a".into());
+        let edit = |url: &str| ServerInput {
+            name: "Web".into(),
+            command: String::new(),
+            args: vec![],
+            env: None,
+            url: Some(url.into()),
+            headers: None,
+            enabled: true,
+        };
+        // Same URL, renamed: the header stays.
+        let (cfg, values) =
+            apply_update(&stored, &edit("https://a.example/mcp"), secrets.clone()).unwrap();
+        assert_eq!(cfg.header_names, ["Authorization"]);
+        assert_eq!(
+            values.headers.get("Authorization").map(String::as_str),
+            Some("Bearer for-a")
+        );
+        // Another host: dropped, unless the edit gives new headers.
+        let (cfg, values) =
+            apply_update(&stored, &edit("https://b.example/mcp"), secrets.clone()).unwrap();
+        assert!(cfg.header_names.is_empty() && values.headers.is_empty());
+        let mut with_new = edit("https://b.example/mcp");
+        with_new.headers = Some(BTreeMap::from([(
+            "Authorization".into(),
+            "Bearer for-b".into(),
+        )]));
+        let (cfg, values) = apply_update(&stored, &with_new, secrets).unwrap();
+        assert_eq!(cfg.header_names, ["Authorization"]);
+        assert_eq!(
+            values.headers.get("Authorization").map(String::as_str),
+            Some("Bearer for-b")
+        );
+    }
+
+    #[test]
+    fn checks_urls_and_headers() {
+        assert!(check_url("https://mcp.example.com/mcp").is_ok());
+        assert!(check_url("http://localhost:8080/mcp").is_ok());
+        assert!(check_url("http://127.0.0.1:9/mcp").is_ok());
+        for bad in [
+            "http://example.com/mcp",
+            "ftp://example.com",
+            "https://user:pw@example.com/",
+            "not a url",
+            "file:///etc/passwd",
+        ] {
+            assert!(check_url(bad).is_err(), "{bad}");
+        }
+        let input = |command: &str, url: Option<&str>| ServerInput {
+            name: "S".into(),
+            command: command.into(),
+            args: vec![],
+            env: None,
+            url: url.map(str::to_string),
+            headers: None,
+            enabled: true,
+        };
+        let ok = build_config(
+            "m-1",
+            &input("", Some("https://x.example/mcp")),
+            vec![],
+            vec!["Authorization".into()],
+        )
+        .unwrap();
+        assert_eq!(ok.url.as_deref(), Some("https://x.example/mcp"));
+        assert!(build_config(
+            "m-1",
+            &input("npx", Some("https://x.example/mcp")),
+            vec![],
+            vec![]
+        )
+        .is_err());
+        assert!(build_config("m-1", &input("", None), vec![], vec![]).is_err());
+        assert!(build_config(
+            "m-1",
+            &input("npx", None),
+            vec![],
+            vec!["Authorization".into()]
+        )
+        .is_err());
+        for name in ["Host", "content-length", "Mcp-Session-Id", "Bad Header", ""] {
+            assert!(
+                build_config(
+                    "m-1",
+                    &input("", Some("https://x.example/mcp")),
+                    vec![],
+                    vec![name.into()]
+                )
+                .is_err(),
+                "{name}"
+            );
+        }
+        // Secrets read back from the store, including a bundle with only env.
+        let s = McpSecrets::from_json(r#"{"env":{"A":"1"}}"#);
+        assert_eq!((s.env.len(), s.headers.len()), (1, 0));
+        assert!(McpSecrets::from_json("garbage").is_empty());
     }
 }

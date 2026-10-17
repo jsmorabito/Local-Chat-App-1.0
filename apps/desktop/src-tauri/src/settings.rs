@@ -96,11 +96,19 @@ pub struct Rendering {
 pub struct McpServerConfig {
     pub id: String,
     pub name: String,
+    /// The program to start (stdio servers); empty for a server reached by `url`.
+    #[serde(default)]
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
     pub env_names: Vec<String>,
+    /// Streamable HTTP servers (task 6.1b): the endpoint, and the names of the headers sent
+    /// (values in the secret store).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_names: Vec<String>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
 }

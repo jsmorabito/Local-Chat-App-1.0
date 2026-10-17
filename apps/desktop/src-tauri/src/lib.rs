@@ -620,25 +620,25 @@ fn bypass_enabled(state: tauri::State<'_, AppState>, chat_key: String) -> bool {
 
 // ── MCP servers (task 6.1) ───────────────────────────────────────────────────────────────
 
-/// A server's environment values, from the secret store.
-fn mcp_env(secrets: &SecretStore, id: &str) -> std::collections::BTreeMap<String, String> {
+/// A server's environment values and headers, from the secret store.
+fn mcp_secrets(secrets: &SecretStore, id: &str) -> mcp::McpSecrets {
     secrets
         .get(&mcp::env_key(id))
         .ok()
         .flatten()
-        .and_then(|json| serde_json::from_str(&json).ok())
+        .map(|json| mcp::McpSecrets::from_json(&json))
         .unwrap_or_default()
 }
 
-fn store_mcp_env(
+fn store_mcp_secrets(
     secrets: &SecretStore,
     id: &str,
-    env: &std::collections::BTreeMap<String, String>,
+    values: &mcp::McpSecrets,
 ) -> Result<(), String> {
-    if env.is_empty() {
+    if values.is_empty() {
         secrets.delete(&mcp::env_key(id))
     } else {
-        let json = serde_json::to_string(env).map_err(|e| e.to_string())?;
+        let json = serde_json::to_string(values).map_err(|e| e.to_string())?;
         secrets.set(&mcp::env_key(id), &json)
     }
 }
@@ -672,16 +672,25 @@ fn list_mcp_servers(state: tauri::State<'_, AppState>) -> Result<Vec<McpServerVi
     mcp_view(&state)
 }
 
-/// Add a server. Its environment values go to the secret store; then it is started.
+/// Add a server. Its environment values and header values go to the secret store; then it is
+/// started (or reached, for a URL).
 #[tauri::command]
 async fn add_mcp_server(
     state: tauri::State<'_, AppState>,
     input: mcp::ServerInput,
 ) -> Result<Vec<McpServerView>, String> {
-    let env = input.env.clone().unwrap_or_default();
+    let values = mcp::McpSecrets {
+        env: input.env.clone().unwrap_or_default(),
+        headers: input.headers.clone().unwrap_or_default(),
+    };
     let id = mcp::new_server_id();
-    let config = mcp::build_config(&id, &input, env.keys().cloned().collect())?;
-    store_mcp_env(&state.secrets, &id, &env)?;
+    let config = mcp::build_config(
+        &id,
+        &input,
+        values.env.keys().cloned().collect(),
+        values.headers.keys().cloned().collect(),
+    )?;
+    store_mcp_secrets(&state.secrets, &id, &values)?;
     {
         let store = lock(&state.settings)?;
         let mut settings = store.load().map_err(|e| e.to_string())?.settings;
@@ -691,18 +700,18 @@ async fn add_mcp_server(
             return Err(e);
         }
     }
-    state.mcp.connect(&config, &env).await;
+    state.mcp.connect(&config, &values).await;
     mcp_view(&state)
 }
 
-/// Edit a server; without `env`, its stored environment values stay. Then it is restarted.
+/// Edit a server; without `env` or `headers`, the stored values stay. Then it is restarted.
 #[tauri::command]
 async fn update_mcp_server(
     state: tauri::State<'_, AppState>,
     id: String,
     input: mcp::ServerInput,
 ) -> Result<Vec<McpServerView>, String> {
-    let (config, env) = {
+    let (config, values) = {
         let store = lock(&state.settings)?;
         let mut settings = store.load().map_err(|e| e.to_string())?.settings;
         let slot = settings
@@ -710,23 +719,14 @@ async fn update_mcp_server(
             .iter_mut()
             .find(|s| s.id == id)
             .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
-        let env = match &input.env {
-            Some(env) => env.clone(),
-            None => mcp_env(&state.secrets, &id),
-        };
-        let names = match &input.env {
-            Some(env) => env.keys().cloned().collect(),
-            None => slot.env_names.clone(),
-        };
-        let config = mcp::build_config(&id, &input, names)?;
-        if input.env.is_some() {
-            store_mcp_env(&state.secrets, &id, &env)?;
-        }
+        let stored = mcp_secrets(&state.secrets, &id);
+        let (config, values) = mcp::apply_update(slot, &input, stored)?;
+        store_mcp_secrets(&state.secrets, &id, &values)?;
         *slot = config.clone();
         store.save(&settings)?;
-        (config, env)
+        (config, values)
     };
-    state.mcp.connect(&config, &env).await;
+    state.mcp.connect(&config, &values).await;
     mcp_view(&state)
 }
 
@@ -763,8 +763,8 @@ async fn reconnect_mcp_server(
         .into_iter()
         .find(|s| s.id == id)
         .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
-    let env = mcp_env(&state.secrets, &id);
-    state.mcp.connect(&config, &env).await;
+    let values = mcp_secrets(&state.secrets, &id);
+    state.mcp.connect(&config, &values).await;
     mcp_view(&state)
 }
 
@@ -838,7 +838,7 @@ pub fn run() {
                 let settings = settings.settings;
                 state
                     .mcp
-                    .connect_all(&settings, |id| mcp_env(&state.secrets, id))
+                    .connect_all(&settings, |id| mcp_secrets(&state.secrets, id))
                     .await;
             });
             Ok(())

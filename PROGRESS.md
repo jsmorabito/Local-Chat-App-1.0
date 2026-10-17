@@ -297,3 +297,18 @@
   - input checks and tool names.
 
   Run 3 times with no fake server left running: 567 JS and 126 Rust tests. The real app starts. No real MCP server (for example an npx one) was tried.
+
+- 2026-10-17 · 6.1b · MCP servers can now be reached by URL (streamable HTTP, rmcp's reqwest client with rustls; this brings reqwest 0.13 in alongside the app's own 0.12).
+  - **Config:** a server has either a command or a `url`, never both. The URL must be https, or http to localhost only, with no credentials in it (`check_url`).
+  - **Headers:** headers such as `Authorization` are sent with every request. Their names are kept in settings (`headerNames`), and the values in the same secret-store entry as environment values (`mcp.<id>` now holds `{env, headers}`). Names are checked, and transport headers (`Host`, `Content-Length`, `Content-Type`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, `Mcp-Protocol-Version`) are refused.
+  - **Safe sending:** only declared headers are sent, and rmcp's client never follows redirects, so they go to this URL only.
+  - **Editing:** `apply_update` keeps values that weren't given, but drops the stored headers when the URL changes, since they may hold a token for the old host, unless new ones were given.
+  - **Same path:** the tools go through the gate exactly like stdio servers.
+
+  Tests: 4 new Rust tests against a fake streamable HTTP MCP server on 127.0.0.1 (JSON responses, a session id, 202 for notifications, 405 for GET):
+  - connect, list and call through the gate, with the declared Authorization header on every request and an undeclared one never sent;
+  - an unreachable URL fails quickly with a reason;
+  - URL and header checks, including command-or-URL and reading the secret bundle;
+  - a new URL not inheriting old headers.
+
+  Run 3 times: 567 JS and 130 Rust tests. The real app starts. No real remote MCP server tried.
