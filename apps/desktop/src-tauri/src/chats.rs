@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::pathguard::{GuardError, GuardedPath, PathGuard};
 
-const TRASH: &str = ".trash";
+pub(crate) const TRASH: &str = ".trash";
 const MAX_UNIQUE_TRIES: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

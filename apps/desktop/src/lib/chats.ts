@@ -7,8 +7,17 @@ import {
   type Chat,
   type ChatWarning,
 } from "@local-chat/chat-format";
-import { createChat, moveChat, readChat, renameChat, trashChat, writeChat } from "./backend";
+import {
+  createChat,
+  moveChat,
+  readChat,
+  renameChat,
+  trashChat,
+  writeChat,
+  type AttachmentInfo,
+} from "./backend";
 import { mergeChats } from "./merge";
+import { userMessageParts } from "./messageParts";
 
 export interface ChatRef {
   libraryId: string;
@@ -195,11 +204,16 @@ export async function saveChatFile(open: OpenChat): Promise<OpenChat> {
   throw new Error("The chat kept changing on disk while saving; try again in a moment");
 }
 
-export async function appendUserMessage(open: OpenChat, text: string): Promise<OpenChat> {
+export async function appendUserMessage(
+  open: OpenChat,
+  text: string,
+  attachments: AttachmentInfo[] = [],
+): Promise<OpenChat> {
   open.chat.body.messages.push({
     role: "user",
     meta: { id: newMessageId(), time: nowIso() },
     text,
+    ...(attachments.length > 0 ? { parts: userMessageParts(text, attachments) } : {}),
   });
   return saveChatFile(open);
 }

@@ -417,3 +417,14 @@ export async function readAttachment(
   if (!inTauri()) throw new Error("Attachments can only be read in the desktop app");
   return invoke("read_attachment", { library, chatPath, chatId, link });
 }
+
+/** Take back an attachment that wasn't sent: Rust moves it to the library's `.trash`. */
+export async function removeAttachment(
+  library: string,
+  chatPath: string,
+  chatId: string,
+  link: string,
+): Promise<string> {
+  if (!inTauri()) throw new Error("Attachments can only be changed in the desktop app");
+  return invoke("remove_attachment", { library, chatPath, chatId, link });
+}

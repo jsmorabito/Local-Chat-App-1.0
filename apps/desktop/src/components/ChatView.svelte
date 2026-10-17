@@ -5,6 +5,10 @@
     listChats,
     onChatFileChanged,
     readChat,
+    addPastedAttachment,
+    chooseAttachments,
+    removeAttachment,
+    type AttachmentInfo,
     type Library,
     type Settings,
   } from "../lib/backend";
@@ -21,6 +25,13 @@
     saveChatFile,
     type OpenChat,
   } from "../lib/chats";
+  import { NEW_CHAT, clearDraft, getDraft, moveDraft, setDraft } from "../lib/drafts";
+  import {
+    attachmentsFolderId,
+    formatSize,
+    messageAttachments,
+    messageText,
+  } from "../lib/messageParts";
   import { createProvider } from "../lib/providerFactory";
   import { initialPick, replyLabel, suggestedModels, type Pick } from "../lib/replyTarget";
   import { href } from "../lib/router";
@@ -220,6 +231,7 @@
       {
         defaultSystemPrompt: settings?.defaultSystemPrompt ?? null,
         redaction: { categories: settings?.redaction ?? {} },
+        onNotice: (notices) => setNotice(notices.join(" ")),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
@@ -256,13 +268,131 @@
     if (open) stopStream(keyOf(open.ref));
   }
 
+  // ── Attachments (task 4.3) ─────────────────────────────────────────────────────────────
+  // svelte-ignore state_referenced_locally
+  const draftKey = chatId ?? NEW_CHAT;
+  let pending = $state<AttachmentInfo[]>(getDraft(draftKey).attachments);
+  let attaching = $state(false);
+  const MAX_PASTE_BYTES = 20 * 1024 * 1024;
+
+  function setPending(list: AttachmentInfo[]) {
+    pending = list;
+    setDraft(draftKey, { text: getDraft(draftKey).text, attachments: list });
+  }
+
+  function onDraftText(text: string) {
+    setDraft(draftKey, { text, attachments: $state.snapshot(pending) as AttachmentInfo[] });
+  }
+
+  /** The open chat, or a new file for it (attachments need a folder next to a chat). */
+  async function ensureChat(): Promise<OpenChat | null> {
+    if (open) return $state.snapshot(open) as OpenChat;
+    const library = libraries[0];
+    if (!library) {
+      setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
+      return null;
+    }
+    const created = await createChatFile(library.id, {
+      ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
+    });
+    pendingPrompt = null;
+    chatsChanged();
+    return created;
+  }
+
+  function addPending(o: OpenChat, added: AttachmentInfo[]) {
+    const key = keyOf(o.ref);
+    if (key === draftKey) {
+      setPending([...pending, ...added]);
+      return;
+    }
+    // A new chat just got its file: carry the draft over and open the chat.
+    const draft = getDraft(draftKey);
+    moveDraft(draftKey, key);
+    setDraft(key, { text: draft.text, attachments: [...draft.attachments, ...added] });
+    go(key);
+  }
+
+  async function withChatFolder(
+    work: (o: OpenChat, folderId: string) => Promise<AttachmentInfo[]>,
+  ): Promise<void> {
+    error = null;
+    attaching = true;
+    try {
+      const o = await ensureChat();
+      if (!o) return;
+      const folderId = attachmentsFolderId(o.chat);
+      if (!folderId) throw new Error("This chat has no id, so it can't hold attachments");
+      const added = await work(o, folderId);
+      if (added.length > 0 || keyOf(o.ref) !== draftKey) addPending(o, added);
+    } catch (e) {
+      error = `Couldn't attach: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      attaching = false;
+    }
+  }
+
+  function attach() {
+    void withChatFolder((o, folderId) => chooseAttachments(o.ref.libraryId, o.ref.path, folderId));
+  }
+
+  function toBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(binary);
+  }
+
+  function pasteFiles(files: File[]) {
+    const tooBig = files.find((f) => f.size > MAX_PASTE_BYTES);
+    if (tooBig) {
+      error = `Couldn't attach: “${tooBig.name || "the pasted file"}” is larger than 20 MB`;
+      return;
+    }
+    void withChatFolder(async (o, folderId) => {
+      const added: AttachmentInfo[] = [];
+      for (const f of files) {
+        const name = f.name || (f.type.startsWith("image/") ? "pasted-image.png" : "pasted-file");
+        added.push(
+          await addPastedAttachment(
+            o.ref.libraryId,
+            o.ref.path,
+            folderId,
+            name,
+            toBase64(await f.arrayBuffer()),
+          ),
+        );
+      }
+      return added;
+    });
+  }
+
+  async function removePending(a: AttachmentInfo) {
+    if (!open) return;
+    const folderId = attachmentsFolderId(open.chat);
+    try {
+      if (folderId) await removeAttachment(open.ref.libraryId, open.ref.path, folderId, a.link);
+    } catch (e) {
+      // Already gone from disk: still take it off the message.
+      error = `Couldn't move “${a.name}” to the trash: ${String(e)}`;
+    }
+    setPending(pending.filter((p) => p.link !== a.link));
+  }
+
   async function send(text: string): Promise<boolean> {
     error = null;
     try {
       if (open) {
         saving = true;
         try {
-          const saved = await appendUserMessage($state.snapshot(open) as OpenChat, text);
+          const saved = await appendUserMessage(
+            $state.snapshot(open) as OpenChat,
+            text,
+            $state.snapshot(pending) as AttachmentInfo[],
+          );
+          pending = [];
+          clearDraft(draftKey);
           const moved = saved.ref.path !== open.ref.path;
           open = saved;
           setNotice(saved.notice ?? null);
@@ -283,6 +413,7 @@
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
+      clearDraft(draftKey);
       const created = await createChatFile(library.id, {
         firstMessage: text,
         ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
@@ -420,12 +551,25 @@
         >
           {#if message.role === "assistant"}
             <Markdown
-              text={message.text}
+              text={messageText(message)}
               rendering={settings?.rendering}
               streaming={streaming && i === messages.length - 1}
             />
           {:else}
-            <p class="plain">{message.text}</p>
+            <p class="plain">{messageText(message)}</p>
+            {@const files = messageAttachments(message)}
+            {#if files.length > 0}
+              <ul class="attachments" aria-label="Attached files">
+                {#each files as f (f.href)}
+                  <li>
+                    <span>{f.meta.name ?? f.label}</span>
+                    {#if typeof f.meta.size === "number"}
+                      <span class="size">{formatSize(f.meta.size)}</span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           {/if}
           {#if message.role === "assistant"}
             {@const who = replyLabel(message.meta, message.modelLabel, providers)}
@@ -470,7 +614,19 @@
         </datalist>
       </div>
     {/if}
-    <Composer onSend={send} disabled={readOnly || loading} busy={streaming} onStop={stop} />
+    <Composer
+      onSend={send}
+      disabled={readOnly || loading}
+      busy={streaming}
+      onStop={stop}
+      initialText={getDraft(draftKey).text}
+      onTextChange={onDraftText}
+      attachments={pending}
+      onAttach={readOnly ? undefined : attach}
+      onPasteFiles={readOnly ? undefined : pasteFiles}
+      onRemoveAttachment={removePending}
+      {attaching}
+    />
   </div>
 </section>
 
@@ -566,6 +722,26 @@
   .message .plain {
     margin: var(--space-0);
     white-space: pre-wrap;
+  }
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-2) var(--space-0) var(--space-0);
+    padding: var(--space-0);
+    list-style: none;
+  }
+  .attachments li {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .attachments .size {
+    color: var(--color-text-muted);
   }
   .message .model {
     margin: var(--space-2) var(--space-0) var(--space-0);

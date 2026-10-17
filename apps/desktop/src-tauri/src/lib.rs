@@ -450,6 +450,18 @@ fn read_attachment(
     attachments::read(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
+/// Takes back an attachment that wasn't sent yet: it moves to the library's `.trash`.
+#[tauri::command]
+fn remove_attachment(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    chat_path: String,
+    chat_id: String,
+    link: String,
+) -> Result<String, String> {
+    attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
+}
+
 /// Opens a link from a message in the system browser (or mail app). The webview gets no opener
 /// permission of its own; this command checks the link first.
 #[tauri::command]
@@ -518,7 +530,8 @@ pub fn run() {
             open_link,
             choose_attachments,
             add_pasted_attachment,
-            read_attachment
+            read_attachment,
+            remove_attachment
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Tauri application");

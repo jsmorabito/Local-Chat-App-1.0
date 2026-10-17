@@ -9,7 +9,10 @@ use serde::Serialize;
 use std::io::Read;
 use std::path::{Component, Path};
 
-use crate::chats::{attachments_dir, check_chat_id, check_chat_path, err, join, unique_path};
+use crate::chats::{
+    attachments_dir, check_chat_id, check_chat_path, err, join, rel_string, unique_path, TRASH,
+};
+use crate::pathguard::GuardedPath;
 use crate::pathguard::PathGuard;
 
 /// Largest single attachment.
@@ -256,13 +259,13 @@ pub fn read_picked(path: &Path) -> Result<NewAttachment, String> {
 
 /// Read an attachment back for sending. `link` must point into this chat's own
 /// `attachments/<chat id>/` folder, one file deep.
-pub fn read(
+fn resolve_link(
     guard: &PathGuard,
     library: &str,
     chat_path: &str,
     chat_id: &str,
     link: &str,
-) -> Result<AttachmentData, String> {
+) -> Result<(GuardedPath, String), String> {
     check_chat_path(chat_path)?;
     check_chat_id(chat_id)?;
     let prefix = format!("attachments/{chat_id}/");
@@ -282,6 +285,17 @@ pub fn read(
     let path = guard
         .resolve(Some(library), &join(&dir.relative, &name))
         .map_err(err)?;
+    Ok((path, name))
+}
+
+pub fn read(
+    guard: &PathGuard,
+    library: &str,
+    chat_path: &str,
+    chat_id: &str,
+    link: &str,
+) -> Result<AttachmentData, String> {
+    let (path, name) = resolve_link(guard, library, chat_path, chat_id, link)?;
     let bytes = guard.read_bytes(&path).map_err(err)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(format!(
@@ -294,6 +308,30 @@ pub fn read(
         size: bytes.len() as u64,
         base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
     })
+}
+
+/// Take back an attachment that was added but not sent: it moves to the library's
+/// `.trash/attachments/<chat id>/` (nothing is deleted). Returns the trash path.
+pub fn remove(
+    guard: &PathGuard,
+    library: &str,
+    chat_path: &str,
+    chat_id: &str,
+    link: &str,
+) -> Result<String, String> {
+    let (path, name) = resolve_link(guard, library, chat_path, chat_id, link)?;
+    if !guard.exists(&path).map_err(err)? {
+        return Err(format!("“{name}” isn't there any more"));
+    }
+    let folder = Path::new(TRASH).join("attachments").join(chat_id);
+    let parent = guard
+        .resolve(Some(library), &folder.to_string_lossy())
+        .map_err(err)?;
+    guard.create_dir_all(&parent).map_err(err)?;
+    let (stem, ext) = split_ext(&name);
+    let to = unique_path(guard, library, &folder, stem, ext)?;
+    guard.rename(&path, &to).map_err(err)?;
+    Ok(rel_string(&to))
 }
 
 /// Bytes the webview sends for a pasted file, base64-encoded.
@@ -510,6 +548,42 @@ mod tests {
                 "{link}"
             );
         }
+    }
+
+    #[test]
+    fn removing_moves_to_the_trash_and_only_inside_the_chats_folder() {
+        let l = lib();
+        let a = store(
+            &l.guard,
+            "l",
+            "LLM Chats/chat.md",
+            "id-1",
+            vec![file("a.txt", b"one")],
+        )
+        .unwrap();
+        let trashed = remove(&l.guard, "l", "LLM Chats/chat.md", "id-1", &a[0].link).unwrap();
+        assert_eq!(trashed, ".trash/attachments/id-1/a.txt");
+        assert!(!l.root.join("LLM Chats/attachments/id-1/a.txt").exists());
+        assert_eq!(
+            fs::read(l.root.join(".trash/attachments/id-1/a.txt")).unwrap(),
+            b"one"
+        );
+        // A second one with the same name doesn't overwrite the first in the trash.
+        let b = store(
+            &l.guard,
+            "l",
+            "LLM Chats/chat.md",
+            "id-1",
+            vec![file("a.txt", b"two")],
+        )
+        .unwrap();
+        assert_eq!(
+            remove(&l.guard, "l", "LLM Chats/chat.md", "id-1", &b[0].link).unwrap(),
+            ".trash/attachments/id-1/a-2.txt"
+        );
+        assert!(remove(&l.guard, "l", "LLM Chats/chat.md", "id-1", &b[0].link).is_err());
+        assert!(remove(&l.guard, "l", "LLM Chats/chat.md", "id-1", "../chat.md").is_err());
+        assert!(l.root.join("LLM Chats/chat.md").exists());
     }
 
     #[test]

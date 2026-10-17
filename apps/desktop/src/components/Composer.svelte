@@ -1,5 +1,7 @@
 <script lang="ts">
+  import type { AttachmentInfo } from "../lib/backend";
   import { sendableText, shouldSend } from "../lib/composer";
+  import { formatSize } from "../lib/messageParts";
 
   interface Props {
     /** Return false (or a promise of false) to keep the text, for example when saving failed. */
@@ -8,20 +10,46 @@
     /** A reply is streaming: the button becomes Stop. */
     busy?: boolean;
     onStop?: () => void;
+    /** Text to start with (a draft kept while the view was re-created). */
+    initialText?: string;
+    onTextChange?: (text: string) => void;
+    /** Files attached to the message being written. */
+    attachments?: AttachmentInfo[];
+    onAttach?: () => void;
+    onPasteFiles?: (files: File[]) => void;
+    onRemoveAttachment?: (attachment: AttachmentInfo) => void;
+    attaching?: boolean;
   }
-  let { onSend, disabled = false, busy = false, onStop }: Props = $props();
+  let {
+    onSend,
+    disabled = false,
+    busy = false,
+    onStop,
+    initialText = "",
+    onTextChange,
+    attachments = [],
+    onAttach,
+    onPasteFiles,
+    onRemoveAttachment,
+    attaching = false,
+  }: Props = $props();
 
-  let text = $state("");
+  // svelte-ignore state_referenced_locally
+  let text = $state(initialText);
   let sending = $state(false);
-  let canSend = $derived(!disabled && !sending && !busy && sendableText(text) !== null);
+  const hasContent = $derived(sendableText(text) !== null || attachments.length > 0);
+  let canSend = $derived(!disabled && !sending && !busy && !attaching && hasContent);
 
   async function send() {
-    const value = sendableText(text);
-    if (value === null || disabled || sending || busy) return;
+    if (!canSend) return;
+    const value = sendableText(text) ?? "";
     sending = true;
     try {
       const ok = await onSend(value);
-      if (ok !== false) text = "";
+      if (ok !== false) {
+        text = "";
+        onTextChange?.("");
+      }
     } finally {
       sending = false;
     }
@@ -33,6 +61,13 @@
       send();
     }
   }
+
+  function onpaste(event: ClipboardEvent) {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length === 0 || !onPasteFiles) return;
+    event.preventDefault();
+    onPasteFiles(files);
+  }
 </script>
 
 <form
@@ -42,24 +77,57 @@
     send();
   }}
 >
-  <textarea
-    bind:value={text}
-    {onkeydown}
-    rows="1"
-    placeholder="Message"
-    aria-label="Message"
-    {disabled}></textarea>
-  {#if busy && onStop}
-    <button type="button" class="stop" onclick={onStop}>Stop</button>
-  {:else}
-    <button type="submit" disabled={!canSend}>Send</button>
+  {#if attachments.length > 0}
+    <ul class="chips" aria-label="Attachments">
+      {#each attachments as a (a.link)}
+        <li>
+          <span class="chip-name">{a.name}</span>
+          <span class="chip-size">{formatSize(a.size)}</span>
+          {#if onRemoveAttachment}
+            <button
+              type="button"
+              class="chip-remove"
+              aria-label={`Remove ${a.name}`}
+              disabled={sending}
+              onclick={() => onRemoveAttachment(a)}>×</button
+            >
+          {/if}
+        </li>
+      {/each}
+    </ul>
   {/if}
+  <div class="row">
+    {#if onAttach}
+      <button
+        type="button"
+        class="attach"
+        aria-label="Attach files"
+        title="Attach files"
+        disabled={disabled || busy || attaching}
+        onclick={onAttach}>{attaching ? "…" : "+"}</button
+      >
+    {/if}
+    <textarea
+      bind:value={text}
+      {onkeydown}
+      {onpaste}
+      oninput={() => onTextChange?.(text)}
+      rows="1"
+      placeholder="Message"
+      aria-label="Message"
+      {disabled}></textarea>
+    {#if busy && onStop}
+      <button type="button" class="stop" onclick={onStop}>Stop</button>
+    {:else}
+      <button type="submit" class="send" disabled={!canSend}>Send</button>
+    {/if}
+  </div>
 </form>
 
 <style>
   .composer {
     display: flex;
-    align-items: flex-end;
+    flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-2);
     background: var(--color-surface);
@@ -69,6 +137,11 @@
   }
   .composer:focus-within {
     border-color: var(--color-focus-ring);
+  }
+  .row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
   }
   textarea {
     flex: 1;
@@ -96,13 +169,45 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  button.stop {
+  button:disabled {
+    background: var(--color-border-strong);
+    cursor: default;
+  }
+  button.stop,
+  button.attach {
     color: var(--color-text);
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border-strong);
   }
-  button:disabled {
-    background: var(--color-border-strong);
-    cursor: default;
+  button.attach {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-lg);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-0);
+    padding: var(--space-0);
+    list-style: none;
+  }
+  .chips li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    background: var(--color-bg-subtle);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .chip-size {
+    color: var(--color-text-muted);
+  }
+  .chip-remove {
+    min-height: var(--space-0);
+    padding: var(--space-0) var(--space-1);
+    color: var(--color-text-muted);
+    background: transparent;
   }
 </style>

@@ -10,7 +10,10 @@ import {
   type Provider,
   type RedactionOptions,
 } from "@local-chat/providers";
+import { buildProviderMessages, type AttachmentLoader } from "./attachmentContent";
+import { readAttachment } from "./backend";
 import { newMessageId, saveChatFile, type OpenChat } from "./chats";
+import { messageText } from "./messageParts";
 
 export interface ReplyTarget {
   provider: Provider;
@@ -27,6 +30,10 @@ export interface StreamOptions {
   /** Called after every change (text arriving, saves). */
   onUpdate?: (open: OpenChat) => void;
   saveEveryMs?: number;
+  /** Reads an attachment for sending; defaults to the Rust command. */
+  loadAttachment?: AttachmentLoader;
+  /** Attachments the model won't see (no image support, too large, unreadable). */
+  onNotice?: (notices: string[]) => void;
 }
 
 /** The conversation to send: completed messages only (stopped, failed or interrupted replies are left out). */
@@ -35,8 +42,9 @@ export function toProviderMessages(chat: Chat): ChatMessage[] {
   for (const m of chat.body.messages) {
     const status = m.meta?.status ?? "complete";
     if (m.role === "assistant" && status !== "complete") continue;
-    if (m.text.trim() === "") continue;
-    out.push({ role: m.role, content: [{ type: "text", text: m.text }] });
+    const text = messageText(m);
+    if (text.trim() === "") continue;
+    out.push({ role: m.role, content: [{ type: "text", text }] });
   }
   return out;
 }
@@ -50,8 +58,17 @@ export async function streamReply(
 ): Promise<OpenChat> {
   const fields = open.chat.frontmatter.fields;
   const system = fields.systemPrompt ?? options.defaultSystemPrompt ?? undefined;
+  const ref = open.ref;
+  const built = await buildProviderMessages(open.chat, {
+    images: target.provider.capabilities(target.model).images,
+    model: target.model,
+    load:
+      options.loadAttachment ??
+      ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
+  });
+  if (built.notices.length > 0) options.onNotice?.(built.notices);
   const { request } = redactRequest(
-    { model: target.model, messages: toProviderMessages(open.chat), ...(system ? { system } : {}) },
+    { model: target.model, messages: built.messages, ...(system ? { system } : {}) },
     options.redaction,
   );
 
