@@ -53,6 +53,8 @@ export interface MessageSource {
   leading: string;
   /** Newlines after the content, before the next heading or the end of the file. */
   trailing: string;
+  /** The message was the last one in the file it was read from. */
+  wasLast?: boolean;
   note?: Piece<string>;
   tip?: Piece<string>;
   info?: Piece<ToolSummaryEntry[]>;
@@ -122,7 +124,9 @@ export function parseBody(body: string): { body: ChatBody; warnings: BodyWarning
   result.lead = { raw: lead, value: leadValue(result) };
 
   sections.forEach((section, index) => {
-    result.messages.push(parseSection(section.role, section.text, index, warnings));
+    const message = parseSection(section.role, section.text, index, warnings);
+    if (index === sections.length - 1 && message.source) message.source.wasLast = true;
+    result.messages.push(message);
   });
   return { body: result, warnings };
 }
@@ -307,7 +311,12 @@ function serializeMessage(message: Message, last: boolean, finalNewline: boolean
         : `<!-- chat:msg ${JSON.stringify(message.meta)} -->` + (more ? "\n" : "");
   }
   out += text;
-  out += src?.trailing ?? (last ? (finalNewline ? "\n" : "") : "\n\n");
+  const canonical = last ? (finalNewline ? "\n" : "") : "\n\n";
+  let trailing = src?.trailing ?? canonical;
+  // A message that ended its file (often with no final newline, as the plugin writes) may now
+  // be followed by another one: it needs at least a blank line before the next heading.
+  if (!last && src?.wasLast && !trailing.endsWith("\n\n")) trailing = "\n\n";
+  out += trailing;
   return out;
 }
 

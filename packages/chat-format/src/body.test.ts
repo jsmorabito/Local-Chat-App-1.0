@@ -234,6 +234,19 @@ describe("sections", () => {
     );
   });
 
+  it("separates a message that used to end the file from one appended after it", () => {
+    // The plugin writes no final newline, so the last message has no trailing separator.
+    const { body } = bodyOf(v0Question);
+    body.messages.push({ role: "user", text: "Appended" });
+    const out = serializeBody(body);
+    expect(out).toContain("of the Saturn V.\n\n## User\n\nAppended\n");
+    expect(parseBody(out).body.messages.map((m) => m.text)).toEqual([
+      "What do these stage names mean?",
+      "S-IC, S-II and S-IVB are the first, second and third stages of the Saturn V.",
+      "Appended",
+    ]);
+  });
+
   it("removes a reused callout's separator when the text after it is deleted", () => {
     const { body } = bodyOf(v0Agent);
     body.messages[1]!.text = "";

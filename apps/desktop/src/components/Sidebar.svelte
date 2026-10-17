@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats } from "../lib/backend";
+  import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats, onChatFileChanged } from "../lib/backend";
   import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
   import { href, type Route } from "../lib/router";
 
@@ -33,8 +33,22 @@
     // window regains focus.
     window.addEventListener(LIBRARIES_CHANGED, refresh);
     window.addEventListener(CHATS_CHANGED, refresh);
+    // Outside edits (titles, new or deleted chats): refresh, coalescing bursts.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopWatching: (() => void) | undefined;
+    let cancelled = false;
+    void onChatFileChanged(() => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 200);
+    }).then((unlisten) => {
+      if (cancelled) unlisten();
+      else stopWatching = unlisten;
+    });
     window.addEventListener("focus", refresh);
     return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      stopWatching?.();
       window.removeEventListener(LIBRARIES_CHANGED, refresh);
       window.removeEventListener(CHATS_CHANGED, refresh);
       window.removeEventListener("focus", refresh);

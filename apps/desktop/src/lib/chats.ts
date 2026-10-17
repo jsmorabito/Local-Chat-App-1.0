@@ -8,6 +8,7 @@ import {
   type ChatWarning,
 } from "@local-chat/chat-format";
 import { createChat, moveChat, readChat, renameChat, trashChat, writeChat } from "./backend";
+import { mergeChats } from "./merge";
 
 export interface ChatRef {
   libraryId: string;
@@ -20,6 +21,12 @@ export interface OpenChat {
   chat: Chat;
   warnings: ChatWarning[];
   modifiedMs: number | null;
+  /** Version token of the file as last read or written; saves are conditional on it. */
+  version: string;
+  /** The file's text as last read or written: the base for merging outside edits. */
+  baseText: string;
+  /** Set by a save that had to merge, keep a conflict copy, or recreate the file. */
+  notice?: string;
 }
 
 /** Sidebar and route key: "<library id>/<path>". */
@@ -85,29 +92,106 @@ export async function createChatFile(
       text: options.firstMessage,
     });
   }
-  const path = await createChat(
-    libraryId,
-    options.folder ?? "",
-    slugify(title),
-    serializeChat(chat),
-  );
-  return { ref: { libraryId, path }, chat, warnings: [], modifiedMs: null };
+  const text = serializeChat(chat);
+  const path = await createChat(libraryId, options.folder ?? "", slugify(title), text);
+  const file = await readChat(libraryId, path);
+  return {
+    ref: { libraryId, path },
+    chat,
+    warnings: [],
+    modifiedMs: file.modifiedMs,
+    version: file.version,
+    baseText: file.text,
+  };
 }
 
 export async function openChatFile(ref: ChatRef): Promise<OpenChat> {
   const file = await readChat(ref.libraryId, ref.path);
   const { chat, warnings } = parseChat(file.text);
-  return { ref, chat, warnings, modifiedMs: file.modifiedMs };
+  return {
+    ref,
+    chat,
+    warnings,
+    modifiedMs: file.modifiedMs,
+    version: file.version,
+    baseText: file.text,
+  };
 }
 
-/** Write the chat back, bumping `updated`. Unchanged parts stay byte for byte. */
+const MAX_SAVE_ATTEMPTS = 3;
+
+function folderOf(path: string): string {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
+/**
+ * Write the chat back, bumping `updated`. The write only happens if the file is still the
+ * version this chat was read from; if it changed on disk (Obsidian, the plugin, a sync tool),
+ * the two versions are merged and the save is retried. When both sides changed the same thing,
+ * the disk version wins in the file and this version is also saved as a conflict copy, so
+ * nothing is lost. A file deleted elsewhere is saved again as a new file.
+ */
 export async function saveChatFile(open: OpenChat): Promise<OpenChat> {
   open.chat.frontmatter.fields.updated = nowIso();
-  const outcome = await writeChat(open.ref.libraryId, open.ref.path, serializeChat(open.chat));
-  // Merging on conflict arrives in task 3.3b; until then a plain write is unconditional.
-  if (outcome.status !== "written")
-    throw new Error("The chat changed on disk; reopen it before saving");
-  return { ...open, modifiedMs: outcome.modifiedMs };
+  let chat = open.chat;
+  let expected = open.version;
+  let base = open.baseText;
+  let notice: string | undefined;
+
+  for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
+    const text = serializeChat(chat);
+    const outcome = await writeChat(open.ref.libraryId, open.ref.path, text, expected);
+    if (outcome.status === "written") {
+      const saved: OpenChat = {
+        ...open,
+        chat: parseChat(text).chat,
+        modifiedMs: outcome.modifiedMs,
+        version: outcome.version,
+        baseText: text,
+      };
+      if (notice) saved.notice = notice;
+      else delete saved.notice;
+      return saved;
+    }
+    if (!outcome.current) {
+      // Deleted or moved away elsewhere: save this version as a new file rather than lose it.
+      const slug = slugify(chat.frontmatter.fields.title ?? "untitled-chat");
+      const path = await createChat(open.ref.libraryId, folderOf(open.ref.path), slug, text);
+      const file = await readChat(open.ref.libraryId, path);
+      return {
+        ...open,
+        ref: { ...open.ref, path },
+        chat: parseChat(text).chat,
+        modifiedMs: file.modifiedMs,
+        version: file.version,
+        baseText: file.text,
+        notice:
+          "This chat was deleted or moved outside Local Chat, so it was saved again as a new file.",
+      };
+    }
+    const theirs = parseChat(outcome.current.text).chat;
+    const { merged, conflicts } = mergeChats(parseChat(base).chat, chat, theirs);
+    if (conflicts.length > 0) {
+      const copy = parseChat(serializeChat(chat)).chat;
+      const title = `${chat.frontmatter.fields.title ?? "Chat"} (conflict copy)`;
+      copy.frontmatter.fields.title = title;
+      copy.frontmatter.fields.id = crypto.randomUUID();
+      delete copy.frontmatter.fields.branch;
+      const copyPath = await createChat(
+        open.ref.libraryId,
+        folderOf(open.ref.path),
+        slugify(title),
+        serializeChat(copy),
+      );
+      notice = `This chat also changed outside Local Chat (${conflicts.join("; ")}). Your version was saved as ${copyPath}.`;
+    } else {
+      notice = "Merged with changes made outside Local Chat.";
+    }
+    chat = merged;
+    expected = outcome.current.version;
+    base = outcome.current.text;
+  }
+  throw new Error("The chat kept changing on disk while saving; try again in a moment");
 }
 
 export async function appendUserMessage(open: OpenChat, text: string): Promise<OpenChat> {

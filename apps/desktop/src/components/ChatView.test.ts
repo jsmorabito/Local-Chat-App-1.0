@@ -45,58 +45,61 @@ describe("chat view", () => {
     files = new Map([["lib-1/saturn.md", CHAT]]);
     calls = [];
     const k = (lib: unknown, path: unknown) => `${lib}/${path}`;
-    mockIPC((cmd, raw) => {
-      const a = (raw ?? {}) as Record<string, string | boolean | null>;
-      calls.push({ cmd, args: a });
-      switch (cmd) {
-        case "get_settings":
-          return { settings: { ...DEFAULT_SETTINGS, libraries }, warnings: [] };
-        case "read_chat": {
-          const text = files.get(k(a.library, a.path));
-          if (text === undefined) throw new Error("No such file");
-          return { text, modifiedMs: 1, version: "v1" };
+    mockIPC(
+      (cmd, raw) => {
+        const a = (raw ?? {}) as Record<string, string | boolean | null>;
+        calls.push({ cmd, args: a });
+        switch (cmd) {
+          case "get_settings":
+            return { settings: { ...DEFAULT_SETTINGS, libraries }, warnings: [] };
+          case "read_chat": {
+            const text = files.get(k(a.library, a.path));
+            if (text === undefined) throw new Error("No such file");
+            return { text, modifiedMs: 1, version: "v1" };
+          }
+          case "write_chat":
+            files.set(k(a.library, a.path), a.text as string);
+            return { status: "written", version: "v2", modifiedMs: 2 };
+          case "create_chat": {
+            const path = `${a.slug}.md`;
+            files.set(k(a.library, path), a.text as string);
+            return path;
+          }
+          case "rename_chat": {
+            const text = files.get(k(a.library, a.path))!;
+            files.delete(k(a.library, a.path));
+            files.set(k(a.library, `${a.slug}.md`), text);
+            return `${a.slug}.md`;
+          }
+          case "move_chat": {
+            const text = files.get(k(a.fromLibrary, a.path))!;
+            files.delete(k(a.fromLibrary, a.path));
+            files.set(k(a.toLibrary, a.path), text);
+            return a.path;
+          }
+          case "list_chats":
+            return {
+              problems: [],
+              chats: [...files].map(([key, text]) => {
+                const [libraryId, ...rest] = key.split("/");
+                return {
+                  libraryId,
+                  libraryLabel: "",
+                  path: rest.join("/"),
+                  frontmatter: text.split("---\n")[1] ?? "",
+                  modifiedMs: 1,
+                };
+              }),
+            };
+          case "trash_chat":
+            files.delete(k(a.library, a.path));
+            return ".trash/x.md";
+          default:
+            throw new Error(`unexpected ${cmd}`);
         }
-        case "write_chat":
-          files.set(k(a.library, a.path), a.text as string);
-          return { status: "written", version: "v2", modifiedMs: 2 };
-        case "create_chat": {
-          const path = `${a.slug}.md`;
-          files.set(k(a.library, path), a.text as string);
-          return path;
-        }
-        case "rename_chat": {
-          const text = files.get(k(a.library, a.path))!;
-          files.delete(k(a.library, a.path));
-          files.set(k(a.library, `${a.slug}.md`), text);
-          return `${a.slug}.md`;
-        }
-        case "move_chat": {
-          const text = files.get(k(a.fromLibrary, a.path))!;
-          files.delete(k(a.fromLibrary, a.path));
-          files.set(k(a.toLibrary, a.path), text);
-          return a.path;
-        }
-        case "list_chats":
-          return {
-            problems: [],
-            chats: [...files].map(([key, text]) => {
-              const [libraryId, ...rest] = key.split("/");
-              return {
-                libraryId,
-                libraryLabel: "",
-                path: rest.join("/"),
-                frontmatter: text.split("---\n")[1] ?? "",
-                modifiedMs: 1,
-              };
-            }),
-          };
-        case "trash_chat":
-          files.delete(k(a.library, a.path));
-          return ".trash/x.md";
-        default:
-          throw new Error(`unexpected ${cmd}`);
-      }
-    });
+      },
+      { shouldMockEvents: true },
+    );
   });
 
   afterEach(() => {

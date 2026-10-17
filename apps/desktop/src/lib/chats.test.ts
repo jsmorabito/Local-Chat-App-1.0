@@ -51,44 +51,47 @@ describe("chat files through the backend (mocked IPC, in-memory files)", () => {
     files = new Map();
     calls = [];
     const k = (lib: unknown, path: unknown) => `${lib}/${path}`;
-    mockIPC((cmd, raw) => {
-      const args = (raw ?? {}) as Record<string, string | boolean | null>;
-      calls.push({ cmd, args });
-      switch (cmd) {
-        case "create_chat": {
-          let n = 1;
-          const name = () =>
-            `${args.folder ? args.folder + "/" : ""}${args.slug}${n === 1 ? "" : `-${n}`}.md`;
-          while (files.has(k(args.library, name()))) n++;
-          files.set(k(args.library, name()), args.text as string);
-          return name();
+    mockIPC(
+      (cmd, raw) => {
+        const args = (raw ?? {}) as Record<string, string | boolean | null>;
+        calls.push({ cmd, args });
+        switch (cmd) {
+          case "create_chat": {
+            let n = 1;
+            const name = () =>
+              `${args.folder ? args.folder + "/" : ""}${args.slug}${n === 1 ? "" : `-${n}`}.md`;
+            while (files.has(k(args.library, name()))) n++;
+            files.set(k(args.library, name()), args.text as string);
+            return name();
+          }
+          case "read_chat":
+            return { text: files.get(k(args.library, args.path)), modifiedMs: 5, version: "v5" };
+          case "write_chat":
+            files.set(k(args.library, args.path), args.text as string);
+            return { status: "written", version: "v6", modifiedMs: 6 };
+          case "rename_chat": {
+            const text = files.get(k(args.library, args.path))!;
+            files.delete(k(args.library, args.path));
+            const path = `${args.slug}.md`;
+            files.set(k(args.library, path), text);
+            return path;
+          }
+          case "move_chat": {
+            const text = files.get(k(args.fromLibrary, args.path))!;
+            files.delete(k(args.fromLibrary, args.path));
+            const path = (args.path as string).split("/").pop()!;
+            files.set(k(args.toLibrary, path), text);
+            return path;
+          }
+          case "trash_chat":
+            files.delete(k(args.library, args.path));
+            return `.trash/${args.path}`;
+          default:
+            throw new Error(`unexpected ${cmd}`);
         }
-        case "read_chat":
-          return { text: files.get(k(args.library, args.path)), modifiedMs: 5, version: "v5" };
-        case "write_chat":
-          files.set(k(args.library, args.path), args.text as string);
-          return { status: "written", version: "v6", modifiedMs: 6 };
-        case "rename_chat": {
-          const text = files.get(k(args.library, args.path))!;
-          files.delete(k(args.library, args.path));
-          const path = `${args.slug}.md`;
-          files.set(k(args.library, path), text);
-          return path;
-        }
-        case "move_chat": {
-          const text = files.get(k(args.fromLibrary, args.path))!;
-          files.delete(k(args.fromLibrary, args.path));
-          const path = (args.path as string).split("/").pop()!;
-          files.set(k(args.toLibrary, path), text);
-          return path;
-        }
-        case "trash_chat":
-          files.delete(k(args.library, args.path));
-          return `.trash/${args.path}`;
-        default:
-          throw new Error(`unexpected ${cmd}`);
-      }
-    });
+      },
+      { shouldMockEvents: true },
+    );
   });
 
   afterEach(() => clearMocks());

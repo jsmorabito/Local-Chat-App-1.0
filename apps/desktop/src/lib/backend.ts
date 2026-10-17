@@ -1,6 +1,7 @@
 // Calls into the Rust backend. Outside Tauri (browser dev server, tests without IPC mocks) a
 // small in-memory stand-in keeps the UI usable; it never stores API keys anywhere.
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { ChatList } from "./chatList";
 import type { Theme } from "./theme";
 
@@ -262,4 +263,20 @@ export async function trashChat(
     return `.trash/${path.split("/").pop()}`;
   }
   return invoke("trash_chat", { library, path, chatId, includeAttachments });
+}
+
+// ── File changes from the watcher (task 3.3) ────────────────────────────────────────────
+
+export interface ChatFileChange {
+  libraryId: string;
+  path: string;
+  kind: "changed" | "removed";
+}
+
+/** Listen for chat files changed outside the app. Returns a function that stops listening. */
+export async function onChatFileChanged(
+  handler: (change: ChatFileChange) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<ChatFileChange>("chat-file-changed", (event) => handler(event.payload));
 }

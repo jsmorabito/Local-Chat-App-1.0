@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { chatsChanged, getSettings, listChats, type Library } from "../lib/backend";
+  import {
+    chatsChanged,
+    getSettings,
+    listChats,
+    onChatFileChanged,
+    readChat,
+    type Library,
+  } from "../lib/backend";
   import { toItem } from "../lib/chatList";
   import {
     appendUserMessage,
@@ -13,6 +20,7 @@
     type OpenChat,
   } from "../lib/chats";
   import { href } from "../lib/router";
+  import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
 
   interface Props {
@@ -26,6 +34,7 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  let saving = false;
 
   const messages = $derived(open?.chat.body.messages ?? []);
   const title = $derived(open?.chat.frontmatter.fields.title ?? "New chat");
@@ -49,6 +58,48 @@
       .finally(() => (loading = false));
   });
 
+  // Live reload: when Obsidian or the plugin edits this chat's file, show the new contents.
+  $effect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void onChatFileChanged((change) => {
+      const current = open;
+      if (
+        !current ||
+        change.libraryId !== current.ref.libraryId ||
+        change.path !== current.ref.path
+      )
+        return;
+      if (change.kind === "removed") {
+        notice =
+          "This chat was moved or deleted outside Local Chat. Sending a message saves it again.";
+        return;
+      }
+      // A save in progress merges outside changes itself.
+      if (saving) return;
+      void readChat(current.ref.libraryId, current.ref.path).then((file) => {
+        if (!open || file.text === open.baseText) return; // our own write
+        const { chat, warnings } = parseChat(file.text);
+        open = {
+          ...open,
+          chat,
+          warnings,
+          modifiedMs: file.modifiedMs,
+          version: file.version,
+          baseText: file.text,
+        };
+        notice = "Updated with changes made outside Local Chat.";
+      });
+    }).then((unlisten) => {
+      if (cancelled) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  });
+
   function go(key: string) {
     location.hash = href({ name: "chat", chatId: key });
   }
@@ -57,7 +108,21 @@
     error = null;
     try {
       if (open) {
-        open = await appendUserMessage($state.snapshot(open) as OpenChat, text);
+        saving = true;
+        try {
+          const saved = await appendUserMessage($state.snapshot(open) as OpenChat, text);
+          const moved = saved.ref.path !== open.ref.path;
+          open = saved;
+          notice = saved.notice ?? null;
+          if (moved) {
+            chatsChanged();
+            go(keyOf(saved.ref));
+          } else if (saved.notice) {
+            chatsChanged();
+          }
+        } finally {
+          saving = false;
+        }
         return true;
       }
       const library = libraries[0];

@@ -14,20 +14,23 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     saved = [];
     localStorage.clear();
     delete document.documentElement.dataset.theme;
-    mockIPC((cmd, args) => {
-      if (cmd === "get_settings")
-        return {
-          settings: { ...DEFAULT_SETTINGS, theme: "light" },
-          warnings: ['Ignored an invalid value for "theme"'],
-        };
-      if (cmd === "save_settings") {
-        const s = (args as { settings: Settings }).settings;
-        saved.push(s);
-        return s;
-      }
-      if (cmd === "secret_storage_status") return status;
-      throw new Error(`unexpected command ${cmd}`);
-    });
+    mockIPC(
+      (cmd, args) => {
+        if (cmd === "get_settings")
+          return {
+            settings: { ...DEFAULT_SETTINGS, theme: "light" },
+            warnings: ['Ignored an invalid value for "theme"'],
+          };
+        if (cmd === "save_settings") {
+          const s = (args as { settings: Settings }).settings;
+          saved.push(s);
+          return s;
+        }
+        if (cmd === "secret_storage_status") return status;
+        throw new Error(`unexpected command ${cmd}`);
+      },
+      { shouldMockEvents: true },
+    );
   });
 
   afterEach(() => {

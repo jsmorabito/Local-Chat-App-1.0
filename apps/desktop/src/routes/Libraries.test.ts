@@ -21,65 +21,68 @@ describe("libraries", () => {
       libraries: [lib("lib-1", "Dev Vault", "/Users/x/Dev Vault")],
     };
     pickResult = lib("lib-2", "App Chats", "/Users/x/App Chats");
-    mockIPC((cmd, args) => {
-      calls.push({ cmd, args });
-      switch (cmd) {
-        case "get_settings":
-          return { settings, warnings: [] };
-        case "secret_storage_status":
-          return { backend: "keychain", warning: null };
-        case "choose_library_folder":
-          if (!pickResult) return null;
-          settings = { ...settings, libraries: [...settings.libraries, pickResult] };
-          return settings;
-        case "relabel_library": {
-          const { id, label } = args as { id: string; label: string };
-          settings = {
-            ...settings,
-            libraries: settings.libraries.map((l) => (l.id === id ? { ...l, label } : l)),
-          };
-          return settings;
+    mockIPC(
+      (cmd, args) => {
+        calls.push({ cmd, args });
+        switch (cmd) {
+          case "get_settings":
+            return { settings, warnings: [] };
+          case "secret_storage_status":
+            return { backend: "keychain", warning: null };
+          case "choose_library_folder":
+            if (!pickResult) return null;
+            settings = { ...settings, libraries: [...settings.libraries, pickResult] };
+            return settings;
+          case "relabel_library": {
+            const { id, label } = args as { id: string; label: string };
+            settings = {
+              ...settings,
+              libraries: settings.libraries.map((l) => (l.id === id ? { ...l, label } : l)),
+            };
+            return settings;
+          }
+          case "remove_library": {
+            const { id } = args as { id: string };
+            settings = { ...settings, libraries: settings.libraries.filter((l) => l.id !== id) };
+            return settings;
+          }
+          case "list_chats":
+            return {
+              chats: [
+                {
+                  libraryId: "lib-1",
+                  libraryLabel: "Dev Vault",
+                  path: "LLM Chats/saturn.md",
+                  frontmatter:
+                    'type: Chat\ntitle: "Saturn V stages"\nupdated: "2026-10-16T09:00:00Z"\nid: "t1"\n',
+                  modifiedMs: 1,
+                },
+                {
+                  libraryId: "lib-1",
+                  libraryLabel: "Dev Vault",
+                  path: "LLM Chats/saturn-branch-2.md",
+                  frontmatter:
+                    'type: Chat\ntitle: "Saturn V stages"\nupdated: "2026-10-16T10:00:00Z"\nid: "b1"\nbranch:\n  root: "t1"\n  parent: "t1"\n  at: "m_1"\n',
+                  modifiedMs: 1,
+                },
+                {
+                  libraryId: "lib-2",
+                  libraryLabel: "App Chats",
+                  path: "hello.md",
+                  frontmatter: 'type: Chat\ntitle: "Hello"\nupdated: "2026-10-15T09:00:00Z"\n',
+                  modifiedMs: 1,
+                },
+              ],
+              problems: [
+                { libraryId: "lib-3", message: "The approved folder /gone no longer exists" },
+              ],
+            };
+          default:
+            throw new Error(`unexpected ${cmd}`);
         }
-        case "remove_library": {
-          const { id } = args as { id: string };
-          settings = { ...settings, libraries: settings.libraries.filter((l) => l.id !== id) };
-          return settings;
-        }
-        case "list_chats":
-          return {
-            chats: [
-              {
-                libraryId: "lib-1",
-                libraryLabel: "Dev Vault",
-                path: "LLM Chats/saturn.md",
-                frontmatter:
-                  'type: Chat\ntitle: "Saturn V stages"\nupdated: "2026-10-16T09:00:00Z"\nid: "t1"\n',
-                modifiedMs: 1,
-              },
-              {
-                libraryId: "lib-1",
-                libraryLabel: "Dev Vault",
-                path: "LLM Chats/saturn-branch-2.md",
-                frontmatter:
-                  'type: Chat\ntitle: "Saturn V stages"\nupdated: "2026-10-16T10:00:00Z"\nid: "b1"\nbranch:\n  root: "t1"\n  parent: "t1"\n  at: "m_1"\n',
-                modifiedMs: 1,
-              },
-              {
-                libraryId: "lib-2",
-                libraryLabel: "App Chats",
-                path: "hello.md",
-                frontmatter: 'type: Chat\ntitle: "Hello"\nupdated: "2026-10-15T09:00:00Z"\n',
-                modifiedMs: 1,
-              },
-            ],
-            problems: [
-              { libraryId: "lib-3", message: "The approved folder /gone no longer exists" },
-            ],
-          };
-        default:
-          throw new Error(`unexpected ${cmd}`);
-      }
-    });
+      },
+      { shouldMockEvents: true },
+    );
   });
 
   afterEach(() => {
