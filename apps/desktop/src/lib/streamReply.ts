@@ -9,6 +9,7 @@ import {
   type ChatMessage,
   type Provider,
   type RedactionOptions,
+  type SecretCategory,
 } from "@local-chat/providers";
 import { buildProviderMessages, type AttachmentLoader } from "./attachmentContent";
 import { readAttachment } from "./backend";
@@ -32,6 +33,8 @@ export interface StreamOptions {
   saveEveryMs?: number;
   /** Reads an attachment for sending; defaults to the Rust command. */
   loadAttachment?: AttachmentLoader;
+  /** Secrets hidden from the model in this request, per category, with the reply's id. */
+  onRedacted?: (counts: Partial<Record<SecretCategory, number>>, replyId: string) => void;
   /** Attachments the model won't see (no image support, too large, unreadable). */
   onNotice?: (notices: string[]) => void;
 }
@@ -67,7 +70,7 @@ export async function streamReply(
       ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
   });
   if (built.notices.length > 0) options.onNotice?.(built.notices);
-  const { request } = redactRequest(
+  const { request, redactor } = redactRequest(
     { model: target.model, messages: built.messages, ...(system ? { system } : {}) },
     options.redaction,
   );
@@ -85,6 +88,12 @@ export async function streamReply(
     },
     text: "",
   });
+  if (redactor.findings.length > 0) {
+    const counts = Object.fromEntries(
+      Object.entries(redactor.counts()).filter(([, n]) => n > 0),
+    ) as Partial<Record<SecretCategory, number>>;
+    options.onRedacted?.(counts, id);
+  }
   fields.model = target.model;
   fields.provider = target.providerId;
   open = await saveChatFile(open);

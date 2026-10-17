@@ -10,6 +10,7 @@
     type StorageStatus,
   } from "../lib/backend";
   import ProviderSettings from "../components/ProviderSettings.svelte";
+  import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
   import { href } from "../lib/router";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
@@ -99,6 +100,18 @@
     const next = $state.snapshot(settings) as Settings;
     next.defaultSystemPrompt = text.trim() ? text : null;
     if (next.defaultSystemPrompt === settings.defaultSystemPrompt) return;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function setRedaction(category: keyof Settings["redaction"], on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.redaction = { ...next.redaction, [category]: on };
     try {
       settings = await saveSettings(next);
       error = null;
@@ -202,6 +215,24 @@
       <p class="hint prompt-hint" id="default-prompt-hint">
         Sent with every chat that doesn't set its own. Saved when you leave the field.
       </p>
+      <fieldset class="stacked">
+        <legend>Hide secrets before sending</legend>
+        <p class="hint">
+          Found secrets are replaced with placeholders in what the model receives. Your chat files
+          keep what you typed.
+        </p>
+        {#each CATEGORY_ORDER as category (category)}
+          <label>
+            <input
+              type="checkbox"
+              checked={settings?.redaction?.[category] ?? true}
+              disabled={!settings}
+              onchange={(e) => setRedaction(category, e.currentTarget.checked)}
+            />
+            {CATEGORY_LABELS[category].setting}
+          </label>
+        {/each}
+      </fieldset>
       <p class="hint"><a href={href({ name: "styleguide" })}>View design tokens</a></p>
     {:else if section === "libraries"}
       <h1>Libraries</h1>
@@ -324,6 +355,10 @@
     flex-direction: column;
     gap: var(--space-1);
     font-weight: var(--font-weight-medium);
+  }
+  fieldset.stacked {
+    flex-direction: column;
+    gap: var(--space-2);
   }
   .prompt-hint {
     margin-bottom: var(--space-4);

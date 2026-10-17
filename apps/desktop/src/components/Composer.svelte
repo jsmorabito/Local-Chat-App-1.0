@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { AttachmentInfo } from "../lib/backend";
   import { sendableText, shouldSend } from "../lib/composer";
+  import { redactText, type RedactionOptions } from "@local-chat/providers";
   import { formatSize } from "../lib/messageParts";
+  import { countFindings, describeCounts } from "../lib/redaction";
 
   interface Props {
     /** Return false (or a promise of false) to keep the text, for example when saving failed. */
@@ -19,6 +21,8 @@
     onPasteFiles?: (files: File[]) => void;
     onRemoveAttachment?: (attachment: AttachmentInfo) => void;
     attaching?: boolean;
+    /** Which secrets get hidden before sending, to say so while typing. */
+    redaction?: RedactionOptions;
   }
   let {
     onSend,
@@ -32,11 +36,18 @@
     onPasteFiles,
     onRemoveAttachment,
     attaching = false,
+    redaction,
   }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let text = $state(initialText);
   let sending = $state(false);
+  // Say before sending which secrets the model won't see.
+  const willHide = $derived(
+    redaction && text.length < 200_000
+      ? describeCounts(countFindings(redactText(text, redaction).findings))
+      : "",
+  );
   const hasContent = $derived(sendableText(text) !== null || attachments.length > 0);
   let canSend = $derived(!disabled && !sending && !busy && !attaching && hasContent);
 
@@ -95,6 +106,9 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if willHide}
+    <p class="will-hide" role="status">Hidden from the model when sent: {willHide}</p>
   {/if}
   <div class="row">
     {#if onAttach}
@@ -182,6 +196,12 @@
   button.attach {
     padding: var(--space-1) var(--space-3);
     font-size: var(--font-size-lg);
+  }
+  .will-hide {
+    margin: var(--space-0);
+    padding: var(--space-0) var(--space-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-success);
   }
   .chips {
     display: flex;

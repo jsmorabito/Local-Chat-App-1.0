@@ -82,6 +82,29 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(saved.at(-1)?.defaultSystemPrompt).toBeNull();
   });
 
+  it("turns secret categories on and off, all on by default", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    const cards = screen.getByRole("checkbox", {
+      name: "Payment card numbers",
+    }) as HTMLInputElement;
+    expect(cards.checked).toBe(true);
+    expect(
+      screen
+        .getAllByRole("checkbox", { name: /keys|tokens|card/i })
+        .every((c) => (c as HTMLInputElement).checked),
+    ).toBe(true);
+    await user.click(cards);
+    expect(saved.at(-1)?.redaction).toEqual({
+      apiKeys: true,
+      tokens: true,
+      jwt: true,
+      privateKeys: true,
+      cardNumbers: false,
+    });
+  });
+
   it("says where keys are stored, and warns about the file fallback", async () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/stored in macOS Keychain/)).toBeTruthy();

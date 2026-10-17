@@ -37,6 +37,7 @@
     messageText,
   } from "../lib/messageParts";
   import { createProvider } from "../lib/providerFactory";
+  import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import { initialPick, replyLabel, suggestedModels, type Pick } from "../lib/replyTarget";
   import { href } from "../lib/router";
   import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
@@ -223,7 +224,7 @@
     }
     let provider;
     try {
-      provider = createProvider(config);
+      provider = createProvider(config, undefined, { categories: settings?.redaction ?? {} });
     } catch (e) {
       setNotice(e instanceof Error ? e.message : String(e), "providers");
       return;
@@ -236,6 +237,7 @@
         defaultSystemPrompt: settings?.defaultSystemPrompt ?? null,
         redaction: { categories: settings?.redaction ?? {} },
         onNotice: (notices) => setNotice(notices.join(" ")),
+        onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
@@ -685,8 +687,17 @@
           {/if}
           {#if message.role === "assistant"}
             {@const who = replyLabel(message.meta, message.modelLabel, providers)}
+            {@const hidden = hiddenFor(message.meta?.id)}
             {#if who}
               <p class="model">{who}</p>
+            {/if}
+            {#if hidden}
+              <p
+                class="redacted"
+                title="Replaced with placeholders like [REDACTED:api_key#1] in what the model received. Your chat file keeps the original."
+              >
+                Hidden from the model: {describeCounts(hidden)}
+              </p>
             {/if}
           {/if}
           {#if label}
@@ -748,6 +759,7 @@
       onPasteFiles={readOnly ? undefined : pasteFiles}
       onRemoveAttachment={removePending}
       {attaching}
+      redaction={{ categories: settings?.redaction ?? {} }}
     />
   </div>
 </section>
@@ -929,6 +941,11 @@
   .edit-actions {
     display: flex;
     gap: var(--space-2);
+  }
+  .message .redacted {
+    margin: var(--space-1) var(--space-0) var(--space-0);
+    font-size: var(--font-size-xs);
+    color: var(--color-success);
   }
   .message .model {
     margin: var(--space-2) var(--space-0) var(--space-0);

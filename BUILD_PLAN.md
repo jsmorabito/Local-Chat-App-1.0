@@ -136,7 +136,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 - [x] 4.5 Edit a message and regenerate; branching per the spec, with a branch switcher in the UI. Tests ensure branches survive save and reload and still open in the old plugin (or are ignored safely).
   - [x] 4.5a Branch logic: build a branch chat for "regenerate assistant message X" and "edit user message U" per chat-format.md §6 (copied messages keep their ids, `branch: {root, parent, at}`, edited message gets a new id and `edited-from`), write it next to the parent as `<slug>-branch-<n>.md`, and work out where the chats of a thread diverge (for the switcher). Verify: tests for both operations, naming, branching from a branch, a parent without an id, save and reload, divergence points, and that the branch file loads in the ported plugin parser.
   - [x] 4.5b UI: edit (inline) on user messages and regenerate on assistant messages, each creating a branch, opening it and streaming the new reply; a "‹ 2 / 3 ›" switcher at each message where the thread's chats diverge. Verify: component tests with the mock provider.
-- [ ] 4.6 Secret redaction wired into every provider call, with a visible indicator and a per-category setting.
+- [x] 4.6 Secret redaction wired into every provider call, with a visible indicator and a per-category setting.
 
 ### Phase 5: Tool loop and permissions
 

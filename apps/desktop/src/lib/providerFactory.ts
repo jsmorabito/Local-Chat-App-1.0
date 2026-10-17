@@ -5,7 +5,9 @@ import {
   GoogleProvider,
   OpenAICompatibleProvider,
   type OpenAICompatiblePresetName,
+  redactRequest,
   type Provider,
+  type RedactionOptions,
 } from "@local-chat/providers";
 import type { ProviderConfig } from "./backend";
 import { rustBaseUrl, rustFetch, type RustFetchDeps } from "./rustFetch";
@@ -29,7 +31,29 @@ export function isSupportedPreset(preset: string): boolean {
   );
 }
 
-export function createProvider(config: ProviderConfig, deps?: RustFetchDeps): Provider {
+/**
+ * Every request a provider sends is redacted here as well, whatever built it (task 4.6). The
+ * chat redacts first so it can show what it hid; this backstop catches any other caller, now
+ * or later (the tool loop). Redacting text that was already redacted changes nothing.
+ */
+export function withRedaction(provider: Provider, options: RedactionOptions = {}): Provider {
+  return {
+    id: provider.id,
+    capabilities: (model) => provider.capabilities(model),
+    listModels: (o) => provider.listModels(o),
+    stream: (request) => provider.stream(redactRequest(request, options).request),
+  };
+}
+
+export function createProvider(
+  config: ProviderConfig,
+  deps?: RustFetchDeps,
+  redaction: RedactionOptions = {},
+): Provider {
+  return withRedaction(createAdapter(config, deps), redaction);
+}
+
+function createAdapter(config: ProviderConfig, deps?: RustFetchDeps): Provider {
   const fetch = rustFetch(config.id, deps);
   const baseUrl = rustBaseUrl(config.id);
   if (config.preset === "anthropic") {
