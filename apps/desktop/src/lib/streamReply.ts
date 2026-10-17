@@ -1,0 +1,123 @@
+// Streams an assistant reply into a chat file (build plan task 3.4). The reply is saved while
+// it arrives (merge-safe saves, so outside edits survive), marked `status: streaming` until it
+// ends; if the app crashes mid-reply, the file keeps the partial text with that status and the
+// chat shows it as interrupted (chat-format.md §3.2).
+import type { Chat } from "@local-chat/chat-format";
+import {
+  ProviderError,
+  redactRequest,
+  type ChatMessage,
+  type Provider,
+  type RedactionOptions,
+} from "@local-chat/providers";
+import { newMessageId, saveChatFile, type OpenChat } from "./chats";
+
+export interface ReplyTarget {
+  provider: Provider;
+  /** Provider id as configured (recorded on the message, chat-format.md §2.3). */
+  providerId: string;
+  model: string;
+}
+
+export interface StreamOptions {
+  signal?: AbortSignal;
+  /** Used when the chat has no system prompt of its own. */
+  defaultSystemPrompt?: string | null;
+  redaction?: RedactionOptions;
+  /** Called after every change (text arriving, saves). */
+  onUpdate?: (open: OpenChat) => void;
+  saveEveryMs?: number;
+}
+
+/** The conversation to send: completed messages only (stopped, failed or interrupted replies are left out). */
+export function toProviderMessages(chat: Chat): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (const m of chat.body.messages) {
+    const status = m.meta?.status ?? "complete";
+    if (m.role === "assistant" && status !== "complete") continue;
+    if (m.text.trim() === "") continue;
+    out.push({ role: m.role, content: [{ type: "text", text: m.text }] });
+  }
+  return out;
+}
+
+const nowIso = () => new Date().toISOString();
+
+export async function streamReply(
+  open: OpenChat,
+  target: ReplyTarget,
+  options: StreamOptions = {},
+): Promise<OpenChat> {
+  const fields = open.chat.frontmatter.fields;
+  const system = fields.systemPrompt ?? options.defaultSystemPrompt ?? undefined;
+  const { request } = redactRequest(
+    { model: target.model, messages: toProviderMessages(open.chat), ...(system ? { system } : {}) },
+    options.redaction,
+  );
+
+  const id = newMessageId();
+  open.chat.body.messages.push({
+    role: "assistant",
+    modelLabel: target.model,
+    meta: {
+      id,
+      time: nowIso(),
+      model: target.model,
+      provider: target.providerId,
+      status: "streaming",
+    },
+    text: "",
+  });
+  fields.model = target.model;
+  fields.provider = target.providerId;
+  open = await saveChatFile(open);
+  options.onUpdate?.(open);
+
+  const reply = (o: OpenChat) => o.chat.body.messages.find((m) => m.meta?.id === id);
+  let text = "";
+  let status: "complete" | "cancelled" | "error" = "complete";
+  let error: string | undefined;
+  let lastSave = Date.now();
+  const every = options.saveEveryMs ?? 750;
+
+  try {
+    for await (const event of target.provider.stream({
+      ...request,
+      ...(options.signal ? { signal: options.signal } : {}),
+    })) {
+      if (event.type === "text") {
+        text += event.text;
+        const m = reply(open);
+        if (m) m.text = text;
+        options.onUpdate?.(open);
+        if (Date.now() - lastSave >= every) {
+          open = await saveChatFile(open);
+          const saved = reply(open);
+          if (saved) saved.text = text;
+          lastSave = Date.now();
+        }
+      } else if (event.type === "done") {
+        if (event.stopReason === "cancelled") status = "cancelled";
+        else if (event.stopReason === "refusal") {
+          status = "error";
+          error = "The model declined to answer.";
+        }
+      }
+    }
+  } catch (e) {
+    if (options.signal?.aborted) status = "cancelled";
+    else {
+      status = "error";
+      error = e instanceof ProviderError ? e.message : String(e);
+    }
+  }
+
+  const m = reply(open);
+  if (m) {
+    m.text = text;
+    m.meta = { ...m.meta, status, ...(error ? { error } : {}) };
+  }
+  open = await saveChatFile(open);
+  options.onUpdate?.(open);
+  return open;
+}

@@ -17,7 +17,8 @@
   "dependencies": {
     "@tauri-apps/api": "2.12.4",
     "svelte": "5.57.2",
-    "@local-chat/chat-format": "workspace:*"
+    "@local-chat/chat-format": "workspace:*",
+    "@local-chat/providers": "workspace:*"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",

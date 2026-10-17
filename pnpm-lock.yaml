@@ -74,6 +74,9 @@ importers:
       '@local-chat/chat-format':
         specifier: workspace:*
         version: link:../../packages/chat-format
+      '@local-chat/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@tauri-apps/api':
         specifier: 2.12.4
         version: 2.12.4

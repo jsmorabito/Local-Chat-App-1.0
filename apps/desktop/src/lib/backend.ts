@@ -7,6 +7,15 @@ import type { Theme } from "./theme";
 
 export type DefaultPermissionMode = "manual" | "accept-edits" | "plan";
 
+export interface ProviderConfig {
+  id: string;
+  label: string;
+  /** openai, mistral, deepinfra, openrouter, lmstudio, ollama, gpt4all, generic, anthropic, google */
+  preset: string;
+  baseUrl?: string;
+  defaultModel?: string;
+}
+
 export interface Library {
   id: string;
   label: string;
@@ -19,6 +28,7 @@ export interface Settings {
   defaultPermissionMode: DefaultPermissionMode;
   defaultSystemPrompt: string | null;
   libraries: Library[];
+  providers: ProviderConfig[];
   redaction: {
     apiKeys: boolean;
     tokens: boolean;
@@ -40,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultPermissionMode: "manual",
   defaultSystemPrompt: null,
   libraries: [],
+  providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
 };
 

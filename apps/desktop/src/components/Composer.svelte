@@ -5,16 +5,19 @@
     /** Return false (or a promise of false) to keep the text, for example when saving failed. */
     onSend: (text: string) => boolean | void | Promise<boolean | void>;
     disabled?: boolean;
+    /** A reply is streaming: the button becomes Stop. */
+    busy?: boolean;
+    onStop?: () => void;
   }
-  let { onSend, disabled = false }: Props = $props();
+  let { onSend, disabled = false, busy = false, onStop }: Props = $props();
 
   let text = $state("");
   let sending = $state(false);
-  let canSend = $derived(!disabled && !sending && sendableText(text) !== null);
+  let canSend = $derived(!disabled && !sending && !busy && sendableText(text) !== null);
 
   async function send() {
     const value = sendableText(text);
-    if (value === null || disabled || sending) return;
+    if (value === null || disabled || sending || busy) return;
     sending = true;
     try {
       const ok = await onSend(value);
@@ -46,7 +49,11 @@
     placeholder="Message"
     aria-label="Message"
     {disabled}></textarea>
-  <button type="submit" disabled={!canSend}>Send</button>
+  {#if busy && onStop}
+    <button type="button" class="stop" onclick={onStop}>Stop</button>
+  {:else}
+    <button type="submit" disabled={!canSend}>Send</button>
+  {/if}
 </form>
 
 <style>
@@ -88,6 +95,11 @@
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
+  }
+  button.stop {
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border-strong);
   }
   button:disabled {
     background: var(--color-border-strong);

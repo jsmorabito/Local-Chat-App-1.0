@@ -6,6 +6,7 @@
     onChatFileChanged,
     readChat,
     type Library,
+    type Settings,
   } from "../lib/backend";
   import { toItem } from "../lib/chatList";
   import {
@@ -19,7 +20,9 @@
     renameChatFile,
     type OpenChat,
   } from "../lib/chats";
+  import { createProvider } from "../lib/providerFactory";
   import { href } from "../lib/router";
+  import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
 
@@ -30,11 +33,18 @@
   let { chatId }: Props = $props();
 
   let open = $state<OpenChat | null>(null);
-  let libraries = $state<Library[]>([]);
+  let settings = $state<Settings | null>(null);
+  const libraries = $derived<Library[]>(settings?.libraries ?? []);
   let loading = $state(false);
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  /** Settings section the notice links to. */
+  let noticeLink = $state<"libraries" | "providers" | null>(null);
   let saving = false;
+  /** A reply is streaming into this chat. */
+  let streaming = $state(false);
+  /** Bumped when a reply starts, so the view follows it. */
+  let streamStarts = $state(0);
 
   const messages = $derived(open?.chat.body.messages ?? []);
   const title = $derived(open?.chat.frontmatter.fields.title ?? "New chat");
@@ -43,7 +53,7 @@
 
   $effect(() => {
     getSettings()
-      .then((r) => (libraries = r.settings.libraries))
+      .then((r) => (settings = r.settings))
       .catch((e: unknown) => (error = String(e)));
     if (!chatId) return;
     const ref = refFromKey(chatId);
@@ -51,12 +61,52 @@
       error = "That chat link isn't valid.";
       return;
     }
+    if (isStreaming(chatId)) return; // the stream below supplies the chat
     loading = true;
     openChatFile(ref)
       .then((o) => (open = o))
       .catch((e: unknown) => (error = `Couldn't open this chat: ${String(e)}`))
       .finally(() => (loading = false));
   });
+
+  // Follow a reply streaming into this chat, even one started before this view was shown.
+  $effect(() => {
+    void streamStarts;
+    if (!chatId) return;
+    const key = chatId;
+    return subscribe(key, (o, done) => {
+      open = copyForView(o);
+      streaming = !done;
+      if (done) {
+        if (o.notice) notice = o.notice;
+        if (keyOf(o.ref) !== key) {
+          chatsChanged();
+          go(keyOf(o.ref));
+        }
+      }
+    });
+  });
+
+  /** New top-level objects so the view re-renders text a stream appended in place. */
+  function copyForView(o: OpenChat): OpenChat {
+    return {
+      ...o,
+      chat: {
+        ...o.chat,
+        body: { ...o.chat.body, messages: o.chat.body.messages.map((m) => ({ ...m })) },
+      },
+    };
+  }
+
+  /** What to show under an assistant message that didn't finish. */
+  function statusLabel(message: (typeof messages)[number], last: boolean): string | null {
+    if (message.role !== "assistant") return null;
+    const status = message.meta?.status;
+    if (status === "streaming") return streaming && last ? null : "Interrupted";
+    if (status === "cancelled") return "Stopped";
+    if (status === "error") return message.meta?.error ?? "The reply failed.";
+    return null;
+  }
 
   // Live reload: when Obsidian or the plugin edits this chat's file, show the new contents.
   $effect(() => {
@@ -71,12 +121,13 @@
       )
         return;
       if (change.kind === "removed") {
-        notice =
-          "This chat was moved or deleted outside Local Chat. Sending a message saves it again.";
+        setNotice(
+          "This chat was moved or deleted outside Local Chat. Sending a message saves it again.",
+        );
         return;
       }
-      // A save in progress merges outside changes itself.
-      if (saving) return;
+      // A save in progress merges outside changes itself; so do the saves of a streaming reply.
+      if (saving || isStreaming(keyOf(current.ref))) return;
       void readChat(current.ref.libraryId, current.ref.path).then((file) => {
         if (!open || file.text === open.baseText) return; // our own write
         const { chat, warnings } = parseChat(file.text);
@@ -88,7 +139,7 @@
           version: file.version,
           baseText: file.text,
         };
-        notice = "Updated with changes made outside Local Chat.";
+        setNotice("Updated with changes made outside Local Chat.");
       });
     }).then((unlisten) => {
       if (cancelled) unlisten();
@@ -104,6 +155,45 @@
     location.hash = href({ name: "chat", chatId: key });
   }
 
+  function setNotice(text: string | null, link: "libraries" | "providers" | null = null) {
+    notice = text;
+    noticeLink = link;
+  }
+
+  /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
+  function reply(o: OpenChat) {
+    const config = settings?.providers[0];
+    if (!config) {
+      setNotice("Add a provider in Settings › Providers to get replies.", "providers");
+      return;
+    }
+    if (!config.defaultModel) {
+      setNotice(`Choose a model for ${config.label} in Settings › Providers.`, "providers");
+      return;
+    }
+    let provider;
+    try {
+      provider = createProvider(config);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : String(e), "providers");
+      return;
+    }
+    startStream(
+      keyOf(o.ref),
+      o,
+      { provider, providerId: config.id, model: config.defaultModel },
+      {
+        defaultSystemPrompt: settings?.defaultSystemPrompt ?? null,
+        redaction: { categories: settings?.redaction ?? {} },
+      },
+    ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
+    streamStarts++;
+  }
+
+  function stop() {
+    if (open) stopStream(keyOf(open.ref));
+  }
+
   async function send(text: string): Promise<boolean> {
     error = null;
     try {
@@ -113,7 +203,7 @@
           const saved = await appendUserMessage($state.snapshot(open) as OpenChat, text);
           const moved = saved.ref.path !== open.ref.path;
           open = saved;
-          notice = saved.notice ?? null;
+          setNotice(saved.notice ?? null);
           if (moved) {
             chatsChanged();
             go(keyOf(saved.ref));
@@ -123,15 +213,17 @@
         } finally {
           saving = false;
         }
+        reply($state.snapshot(open) as OpenChat);
         return true;
       }
       const library = libraries[0];
       if (!library) {
-        notice = "Add a chat folder in Settings › Libraries to save chats.";
+        setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
       const created = await createChatFile(library.id, { firstMessage: text });
       chatsChanged();
+      reply(created);
       go(keyOf(created.ref));
       return true;
     } catch (e) {
@@ -200,11 +292,11 @@
         class="title"
         aria-label="Chat title"
         value={title}
-        disabled={readOnly}
+        disabled={readOnly || streaming}
         onchange={(e) => rename(e.currentTarget.value)}
         onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
-      {#if otherLibraries.length > 0 && !readOnly}
+      {#if otherLibraries.length > 0 && !readOnly && !streaming}
         <select aria-label="Move to library" onchange={(e) => moveTo(e.currentTarget.value)}>
           <option value="">Move to…</option>
           {#each otherLibraries as lib (lib.id)}
@@ -212,7 +304,7 @@
           {/each}
         </select>
       {/if}
-      {#if !readOnly}
+      {#if !readOnly && !streaming}
         <button type="button" class="danger" onclick={remove}>Delete</button>
       {/if}
     </header>
@@ -229,7 +321,12 @@
   {/if}
   {#if notice}
     <p class="notice warning" role="status">
-      {notice} <a href={href({ name: "settings", section: "libraries" })}>Open Libraries</a>
+      {notice}
+      {#if noticeLink === "libraries"}
+        <a href={href({ name: "settings", section: "libraries" })}>Open Libraries</a>
+      {:else if noticeLink === "providers"}
+        <a href={href({ name: "settings", section: "providers" })}>Open Providers</a>
+      {/if}
     </p>
   {/if}
 
@@ -243,14 +340,21 @@
       </div>
     {:else}
       {#each messages as message, i (message.meta?.id ?? i)}
-        <article class="message {message.role}">
+        {@const label = statusLabel(message, i === messages.length - 1)}
+        <article
+          class="message {message.role}"
+          aria-busy={label === null && message.meta?.status === "streaming"}
+        >
           <p>{message.text}</p>
+          {#if label}
+            <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
+          {/if}
         </article>
       {/each}
     {/if}
   </div>
   <div class="input">
-    <Composer onSend={send} disabled={readOnly || loading} />
+    <Composer onSend={send} disabled={readOnly || loading} busy={streaming} onStop={stop} />
   </div>
 </section>
 
@@ -346,6 +450,14 @@
   .message p {
     margin: var(--space-0);
     white-space: pre-wrap;
+  }
+  .message .status {
+    margin-top: var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .message .status.failed {
+    color: var(--color-danger);
   }
   .input {
     width: 100%;

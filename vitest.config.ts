@@ -11,6 +11,9 @@ export default defineConfig({
       "@local-chat/chat-format": fileURLToPath(
         new URL("./packages/chat-format/src/index.ts", import.meta.url),
       ),
+      "@local-chat/providers": fileURLToPath(
+        new URL("./packages/providers/src/index.ts", import.meta.url),
+      ),
     },
   },
   test: {

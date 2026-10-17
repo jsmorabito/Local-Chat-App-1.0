@@ -2,7 +2,7 @@
 // the way the Rust commands do, so tests can edit files "outside the app" between reads and
 // saves and check that nothing is lost.
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { DEFAULT_SETTINGS, type Library } from "../lib/backend";
+import { DEFAULT_SETTINGS, type Library, type Settings } from "../lib/backend";
 
 export function version(text: string): string {
   let h = 2166136261;
@@ -19,8 +19,15 @@ export interface FakeFs {
   beforeNextWrite(fn: () => void): void;
 }
 
+export interface FakeFsOptions {
+  settings?: Partial<Settings>;
+  /** Handles commands the fake file system doesn't (provider_request, for example). */
+  extra?: (cmd: string, args: Record<string, unknown>) => unknown;
+}
+
 export function fakeFs(
   libraries: Library[] = [{ id: "lib-1", label: "App Chats", path: "/x/App Chats" }],
+  options: FakeFsOptions = {},
 ): FakeFs {
   const files = new Map<string, string>();
   const calls: FakeFs["calls"] = [];
@@ -33,7 +40,10 @@ export function fakeFs(
       calls.push({ cmd, args: a });
       switch (cmd) {
         case "get_settings":
-          return { settings: { ...DEFAULT_SETTINGS, libraries }, warnings: [] };
+          return {
+            settings: { ...DEFAULT_SETTINGS, libraries, ...options.settings },
+            warnings: [],
+          };
         case "read_chat": {
           const text = files.get(k(a.library, a.path));
           if (text === undefined) throw new Error("No such file");
@@ -76,6 +86,7 @@ export function fakeFs(
         case "list_chats":
           return { chats: [], problems: [] };
         default:
+          if (options.extra) return options.extra(cmd, a);
           throw new Error(`unexpected ${cmd}`);
       }
     },
