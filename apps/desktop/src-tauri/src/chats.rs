@@ -22,6 +22,34 @@ const MAX_UNIQUE_TRIES: usize = 1000;
 pub struct ChatFile {
     pub text: String,
     pub modified_ms: Option<u64>,
+    /// Content version token: a save that expects this token is refused if the file changed.
+    pub version: String,
+}
+
+/// Result of a conditional write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum WriteOutcome {
+    #[serde(rename_all = "camelCase")]
+    Written {
+        version: String,
+        modified_ms: Option<u64>,
+    },
+    /// The file changed since the expected version (`current` is what's there now), or was
+    /// deleted or moved away (`current` is null). Nothing was written.
+    #[serde(rename_all = "camelCase")]
+    Conflict { current: Option<ChatFile> },
+}
+
+/// A stable content version: FNV-1a 64 of the bytes plus their length, as hex. Stable across
+/// runs, so a token from one session still means the same content in the next.
+pub fn version_of(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}-{:x}", bytes.len())
 }
 
 fn err(e: GuardError) -> String {
@@ -114,23 +142,42 @@ fn folder_of(path: &str) -> PathBuf {
 pub fn read_chat(guard: &PathGuard, library: &str, path: &str) -> Result<ChatFile, String> {
     check_chat_path(path)?;
     let p = guard.resolve(Some(library), path).map_err(err)?;
+    let text = guard.read_to_string(&p).map_err(err)?;
     Ok(ChatFile {
-        text: guard.read_to_string(&p).map_err(err)?,
+        version: version_of(text.as_bytes()),
+        text,
         modified_ms: guard.modified_ms(&p).map_err(err)?,
     })
 }
 
-/// Replace a chat file's contents atomically. Returns the new modification time.
+/// Replace a chat file's contents atomically. With `expected`, the write only happens if the
+/// file still has that version (re-read right before writing, chat-format.md §8); otherwise the
+/// current contents come back as a conflict for the frontend to merge.
 pub fn write_chat(
     guard: &PathGuard,
     library: &str,
     path: &str,
     text: &str,
-) -> Result<Option<u64>, String> {
+    expected: Option<&str>,
+) -> Result<WriteOutcome, String> {
     check_chat_path(path)?;
     let p = guard.resolve(Some(library), path).map_err(err)?;
+    if let Some(expected) = expected {
+        if !guard.exists(&p).map_err(err)? {
+            return Ok(WriteOutcome::Conflict { current: None });
+        }
+        let current = read_chat(guard, library, path)?;
+        if current.version != expected {
+            return Ok(WriteOutcome::Conflict {
+                current: Some(current),
+            });
+        }
+    }
     guard.write_atomic(&p, text.as_bytes()).map_err(err)?;
-    guard.modified_ms(&p).map_err(err)
+    Ok(WriteOutcome::Written {
+        version: version_of(text.as_bytes()),
+        modified_ms: guard.modified_ms(&p).map_err(err)?,
+    })
 }
 
 /// Create a new chat file in `folder` (relative to the library; "" for its root).
@@ -361,7 +408,7 @@ mod tests {
         let file = read_chat(&l.guard, "a", &path).unwrap();
         assert_eq!(file.text, TEXT);
         assert!(file.modified_ms.is_some());
-        write_chat(&l.guard, "a", &path, "updated").unwrap();
+        write_chat(&l.guard, "a", &path, "updated", None).unwrap();
         assert_eq!(read_chat(&l.guard, "a", &path).unwrap().text, "updated");
         let leftovers = fs::read_dir(&l.a)
             .unwrap()
@@ -374,6 +421,51 @@ mod tests {
             })
             .count();
         assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn refuses_to_overwrite_a_file_changed_or_deleted_elsewhere() {
+        let l = libs();
+        let path = create_chat(&l.guard, "a", "", "shared", TEXT).unwrap();
+        let mine = read_chat(&l.guard, "a", &path).unwrap();
+        assert_eq!(mine.version, version_of(TEXT.as_bytes()));
+
+        // Obsidian (or the plugin) edits the file in the meantime.
+        let theirs = format!("{TEXT}\n## Assistant\n\nfrom elsewhere\n");
+        fs::write(l.a.join(&path), &theirs).unwrap();
+        let outcome = write_chat(&l.guard, "a", &path, "my edit", Some(&mine.version)).unwrap();
+        let WriteOutcome::Conflict {
+            current: Some(current),
+        } = outcome
+        else {
+            panic!("expected a conflict, got {outcome:?}");
+        };
+        assert_eq!(current.text, theirs);
+        assert_eq!(
+            fs::read_to_string(l.a.join(&path)).unwrap(),
+            theirs,
+            "nothing written"
+        );
+
+        // Writing against the version we were just given succeeds.
+        let outcome = write_chat(&l.guard, "a", &path, "merged", Some(&current.version)).unwrap();
+        assert!(matches!(outcome, WriteOutcome::Written { .. }));
+        assert_eq!(fs::read_to_string(l.a.join(&path)).unwrap(), "merged");
+
+        // Deleted elsewhere: a conflict with nothing current, and no file is recreated.
+        fs::remove_file(l.a.join(&path)).unwrap();
+        let outcome =
+            write_chat(&l.guard, "a", &path, "mine", Some(&version_of(b"merged"))).unwrap();
+        assert_eq!(outcome, WriteOutcome::Conflict { current: None });
+        assert!(!l.a.join(&path).exists());
+    }
+
+    #[test]
+    fn version_tokens_are_stable_and_content_based() {
+        assert_eq!(version_of(b""), "cbf29ce484222325-0");
+        assert_eq!(version_of(b"abc"), version_of(b"abc"));
+        assert_ne!(version_of(b"abc"), version_of(b"abd"));
+        assert_ne!(version_of(b"ab"), version_of(b"abc"));
     }
 
     #[test]
@@ -468,7 +560,7 @@ mod tests {
         assert!(create_chat(&l.guard, "a", ".obsidian", "x", TEXT).is_err());
         assert!(read_chat(&l.guard, "a", "notes.txt").is_err());
         assert!(read_chat(&l.guard, "a", ".obsidian/app.md").is_err());
-        assert!(write_chat(&l.guard, "a", "/etc/passwd.md", "x").is_err());
+        assert!(write_chat(&l.guard, "a", "/etc/passwd.md", "x", None).is_err());
         assert!(move_chat(&l.guard, "a", "x.md", "nope", "", None).is_err());
         assert!(trash_chat(&l.guard, "a", "x.md", Some("../../etc"), true).is_err());
     }

@@ -64,10 +64,10 @@ describe("chat files through the backend (mocked IPC, in-memory files)", () => {
           return name();
         }
         case "read_chat":
-          return { text: files.get(k(args.library, args.path)), modifiedMs: 5 };
+          return { text: files.get(k(args.library, args.path)), modifiedMs: 5, version: "v5" };
         case "write_chat":
           files.set(k(args.library, args.path), args.text as string);
-          return 6;
+          return { status: "written", version: "v6", modifiedMs: 6 };
         case "rename_chat": {
           const text = files.get(k(args.library, args.path))!;
           files.delete(k(args.library, args.path));

@@ -7,6 +7,7 @@ pub mod libraries;
 pub mod pathguard;
 pub mod secrets;
 pub mod settings;
+pub mod watcher;
 
 use libraries::{ChatList, LibraryProblem};
 use pathguard::PathGuard;
@@ -14,7 +15,7 @@ use secrets::{SecretStore, StorageStatus};
 use serde::Serialize;
 use settings::{Settings, SettingsStore};
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 pub struct AppState {
@@ -25,6 +26,25 @@ pub struct AppState {
     /// Approved folders. Lock order: `settings`, then `guard`.
     guard: Mutex<PathGuard>,
     library_problems: Mutex<Vec<LibraryProblem>>,
+    /// Watches every library; replaced whenever the set of libraries changes.
+    watcher: Mutex<Option<watcher::LibraryWatcher>>,
+}
+
+/// Event the frontend listens to for chat files changed outside the app.
+pub const CHAT_FILE_CHANGED: &str = "chat-file-changed";
+
+/// (Re)start the watcher for the current libraries.
+fn restart_watcher(app: &tauri::AppHandle, state: &AppState) -> Result<(), String> {
+    let roots: Vec<_> = lock(&state.guard)?
+        .roots()
+        .map(|r| (r.id.clone(), r.canonical.clone()))
+        .collect();
+    let emitter = app.clone();
+    let (w, _failed) = watcher::watch(roots, move |change| {
+        let _ = emitter.emit(CHAT_FILE_CHANGED, change);
+    })?;
+    *lock(&state.watcher)? = Some(w);
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -123,16 +143,27 @@ async fn choose_library_folder(
         guard.remove_root(&library.id);
         return Err(e);
     }
+    drop(guard);
+    drop(store);
+    restart_watcher(&app, &state)?;
     Ok(Some(settings))
 }
 
 #[tauri::command]
-fn remove_library(state: tauri::State<'_, AppState>, id: String) -> Result<Settings, String> {
-    let store = lock(&state.settings)?;
-    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
-    let mut guard = lock(&state.guard)?;
-    libraries::remove_library(&mut settings, &mut guard, &id)?;
-    store.save(&settings)?;
+fn remove_library(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Settings, String> {
+    let settings = {
+        let store = lock(&state.settings)?;
+        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        let mut guard = lock(&state.guard)?;
+        libraries::remove_library(&mut settings, &mut guard, &id)?;
+        store.save(&settings)?;
+        settings
+    };
+    restart_watcher(&app, &state)?;
     Ok(settings)
 }
 
@@ -177,8 +208,15 @@ fn write_chat(
     library: String,
     path: String,
     text: String,
-) -> Result<Option<u64>, String> {
-    chats::write_chat(&*lock(&state.guard)?, &library, &path, &text)
+    expected: Option<String>,
+) -> Result<chats::WriteOutcome, String> {
+    chats::write_chat(
+        &*lock(&state.guard)?,
+        &library,
+        &path,
+        &text,
+        expected.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -259,7 +297,12 @@ pub fn run() {
                 secrets: SecretStore::open_default(&config_dir),
                 guard: Mutex::new(guard),
                 library_problems: Mutex::new(problems),
+                watcher: Mutex::new(None),
             });
+            let state = app.state::<AppState>();
+            if let Err(e) = restart_watcher(app.handle(), &state) {
+                eprintln!("{e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

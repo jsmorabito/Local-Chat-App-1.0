@@ -152,6 +152,20 @@ export async function listChats(): Promise<ChatList> {
 export interface ChatFileData {
   text: string;
   modifiedMs: number | null;
+  /** Content version token from Rust; pass it back to make a save conditional. */
+  version: string;
+}
+
+export type WriteOutcome =
+  | { status: "written"; version: string; modifiedMs: number | null }
+  /** Changed elsewhere since `expected` (current is what's on disk), or deleted (current null). */
+  | { status: "conflict"; current: ChatFileData | null };
+
+/** Tiny non-cryptographic hash for the in-memory stand-in's version tokens. */
+function memVersion(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return `mem-${h.toString(16)}-${text.length}`;
 }
 
 /** In-memory stand-in for chat files outside Tauri (browser preview). Keyed "library/path". */
@@ -162,21 +176,37 @@ export async function readChat(library: string, path: string): Promise<ChatFileD
   if (!inTauri()) {
     const text = memoryFiles.get(memKey(library, path));
     if (text === undefined) throw new Error("No such chat");
-    return { text, modifiedMs: null };
+    return { text, modifiedMs: null, version: memVersion(text) };
   }
   return invoke("read_chat", { library, path });
 }
 
+/**
+ * Write a chat file. With `expected` (a version from readChat or a previous write), the write
+ * is refused if the file changed or vanished, and the current disk contents come back instead.
+ */
 export async function writeChat(
   library: string,
   path: string,
   text: string,
-): Promise<number | null> {
+  expected?: string,
+): Promise<WriteOutcome> {
   if (!inTauri()) {
-    memoryFiles.set(memKey(library, path), text);
-    return null;
+    const key = memKey(library, path);
+    const current = memoryFiles.get(key);
+    if (expected !== undefined) {
+      if (current === undefined) return { status: "conflict", current: null };
+      if (memVersion(current) !== expected) {
+        return {
+          status: "conflict",
+          current: { text: current, modifiedMs: null, version: memVersion(current) },
+        };
+      }
+    }
+    memoryFiles.set(key, text);
+    return { status: "written", version: memVersion(text), modifiedMs: null };
   }
-  return invoke("write_chat", { library, path, text });
+  return invoke("write_chat", { library, path, text, expected: expected ?? null });
 }
 
 export async function createChat(

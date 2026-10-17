@@ -103,8 +103,11 @@ export async function openChatFile(ref: ChatRef): Promise<OpenChat> {
 /** Write the chat back, bumping `updated`. Unchanged parts stay byte for byte. */
 export async function saveChatFile(open: OpenChat): Promise<OpenChat> {
   open.chat.frontmatter.fields.updated = nowIso();
-  const modifiedMs = await writeChat(open.ref.libraryId, open.ref.path, serializeChat(open.chat));
-  return { ...open, modifiedMs };
+  const outcome = await writeChat(open.ref.libraryId, open.ref.path, serializeChat(open.chat));
+  // Merging on conflict arrives in task 3.3b; until then a plain write is unconditional.
+  if (outcome.status !== "written")
+    throw new Error("The chat changed on disk; reopen it before saving");
+  return { ...open, modifiedMs: outcome.modifiedMs };
 }
 
 export async function appendUserMessage(open: OpenChat, text: string): Promise<OpenChat> {

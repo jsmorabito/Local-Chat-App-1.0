@@ -54,11 +54,11 @@ describe("chat view", () => {
         case "read_chat": {
           const text = files.get(k(a.library, a.path));
           if (text === undefined) throw new Error("No such file");
-          return { text, modifiedMs: 1 };
+          return { text, modifiedMs: 1, version: "v1" };
         }
         case "write_chat":
           files.set(k(a.library, a.path), a.text as string);
-          return 2;
+          return { status: "written", version: "v2", modifiedMs: 2 };
         case "create_chat": {
           const path = `${a.slug}.md`;
           files.set(k(a.library, path), a.text as string);
