@@ -234,3 +234,23 @@ Related neutral-interface additions:
 - cache token counts in `usage`
 - `invalidInput` on tool calls whose JSON is invalid (eager tool streaming can cut them off).
   The OpenAI-compatible adapter now reports these the same way instead of throwing.
+
+## D12 — API keys never leave Rust; provider HTTP goes through Rust (task 2.4, 2026-10-17)
+
+**Decision:**
+
+- The secret store (`src-tauri/src/secrets.rs`) has commands to **set**, **check** and **delete**
+  a key, but none to read one. Only Rust code calls `SecretStore::get`.
+- Provider requests (task 3.4) will go through a Rust HTTP command that adds the key header itself.
+  The `providers` package already takes an injected `fetch` (D8), so the frontend passes a fetch
+  that calls Rust instead of the network.
+- On Linux without a Secret Service, keys go to `secrets.json` (mode 0600, in a 0700 folder) and the
+  Settings page shows a warning. A damaged key file is reported as an error, never treated as empty.
+
+**Why:**
+
+- A key the webview never sees can't leak through a compromised page, an injected script or a
+  prompt-injected tool result.
+- The app's CSP already blocks the webview from calling provider hosts (`connect-src`, task 2.1).
+- This matches the build plan's hard limit that only the app's key-storage module touches the
+  keychain.

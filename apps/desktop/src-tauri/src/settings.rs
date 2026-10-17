@@ -1,0 +1,386 @@
+//! Non-secret settings, stored as JSON in the app's config folder (build plan task 2.4).
+//!
+//! Reading is lenient: a value with the wrong shape falls back to its default and produces a
+//! warning, unknown keys are kept, and a file that isn't JSON at all is moved aside rather than
+//! overwritten. API keys never go here; they live in the secret store (see `secrets.rs`).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::fsutil::write_private_atomic;
+
+pub const SETTINGS_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// The mode new chats start in. Bypass and Auto can never be the default: they are switched on
+/// per chat, behind a warning (build plan section 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum DefaultPermissionMode {
+    #[default]
+    Manual,
+    AcceptEdits,
+    Plan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+}
+
+/// Secret-redaction categories (task 1.7 / 4.6); all on by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Redaction {
+    pub api_keys: bool,
+    pub tokens: bool,
+    pub jwt: bool,
+    pub private_keys: bool,
+    pub card_numbers: bool,
+}
+
+impl Default for Redaction {
+    fn default() -> Self {
+        Self {
+            api_keys: true,
+            tokens: true,
+            jwt: true,
+            private_keys: true,
+            card_numbers: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub version: u32,
+    pub theme: Theme,
+    pub default_permission_mode: DefaultPermissionMode,
+    pub default_system_prompt: Option<String>,
+    pub libraries: Vec<Library>,
+    pub redaction: Redaction,
+    /// Keys this version doesn't know, kept so newer versions' settings survive.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: SETTINGS_VERSION,
+            theme: Theme::default(),
+            default_permission_mode: DefaultPermissionMode::default(),
+            default_system_prompt: None,
+            libraries: Vec::new(),
+            redaction: Redaction::default(),
+            extra: Map::new(),
+        }
+    }
+}
+
+const KNOWN_KEYS: [&str; 6] = [
+    "version",
+    "theme",
+    "defaultPermissionMode",
+    "defaultSystemPrompt",
+    "libraries",
+    "redaction",
+];
+
+/// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
+pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
+    let mut warnings = Vec::new();
+    let mut settings = Settings::default();
+    let Value::Object(mut map) = value else {
+        warnings.push("The settings file isn't a JSON object; using defaults".into());
+        return (settings, warnings);
+    };
+
+    fn take<T: serde::de::DeserializeOwned>(
+        map: &mut Map<String, Value>,
+        key: &str,
+        warnings: &mut Vec<String>,
+    ) -> Option<T> {
+        let v = map.remove(key)?;
+        match serde_json::from_value(v) {
+            Ok(t) => Some(t),
+            Err(_) => {
+                warnings.push(format!(
+                    "Ignored an invalid value for \"{key}\"; using the default"
+                ));
+                None
+            }
+        }
+    }
+
+    if let Some(v) = take::<u32>(&mut map, "version", &mut warnings) {
+        settings.version = v;
+    }
+    if let Some(v) = take(&mut map, "theme", &mut warnings) {
+        settings.theme = v;
+    }
+    if let Some(v) = take(&mut map, "defaultPermissionMode", &mut warnings) {
+        settings.default_permission_mode = v;
+    }
+    if let Some(v) = take(&mut map, "defaultSystemPrompt", &mut warnings) {
+        settings.default_system_prompt = v;
+    }
+    if let Some(v) = take(&mut map, "libraries", &mut warnings) {
+        settings.libraries = v;
+    }
+    if let Some(v) = take(&mut map, "redaction", &mut warnings) {
+        settings.redaction = v;
+    }
+    for key in KNOWN_KEYS {
+        map.remove(key);
+    }
+    settings.extra = map;
+    (settings, warnings)
+}
+
+/// Checks a settings update from the UI before it is saved.
+pub fn validate(settings: &Settings) -> Result<(), String> {
+    if let Some(prompt) = &settings.default_system_prompt {
+        if prompt.len() > 100_000 {
+            return Err(
+                "The default system prompt is too long (100,000 characters at most)".into(),
+            );
+        }
+    }
+    let mut ids = std::collections::HashSet::new();
+    for lib in &settings.libraries {
+        if lib.id.trim().is_empty() || !ids.insert(lib.id.as_str()) {
+            return Err("Every library needs a unique id".into());
+        }
+        if lib.label.trim().is_empty() || lib.label.chars().count() > 80 {
+            return Err("A library label must be 1 to 80 characters".into());
+        }
+        if !Path::new(&lib.path).is_absolute() {
+            return Err(format!(
+                "Library \"{}\" needs an absolute folder path",
+                lib.label
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub struct LoadResult {
+    pub settings: Settings,
+    pub warnings: Vec<String>,
+}
+
+pub struct SettingsStore {
+    path: PathBuf,
+}
+
+impl SettingsStore {
+    pub fn new(config_dir: &Path) -> Self {
+        Self {
+            path: config_dir.join("settings.json"),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Load settings; a missing file means defaults. A file that isn't JSON is renamed to
+    /// `settings.json.bak-<seconds>` so the next save can't destroy it.
+    pub fn load(&self) -> io::Result<LoadResult> {
+        let text = match fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok(LoadResult {
+                    settings: Settings::default(),
+                    warnings: Vec::new(),
+                })
+            }
+            Err(e) => return Err(e),
+        };
+        match serde_json::from_str::<Value>(&text) {
+            Ok(value) => {
+                let (settings, warnings) = from_value_lenient(value);
+                Ok(LoadResult { settings, warnings })
+            }
+            Err(_) => {
+                let secs = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let backup = self.path.with_extension(format!("json.bak-{secs}"));
+                fs::rename(&self.path, &backup)?;
+                Ok(LoadResult {
+                    settings: Settings::default(),
+                    warnings: vec![format!(
+                        "The settings file couldn't be read and was moved to {}; using defaults",
+                        backup.display()
+                    )],
+                })
+            }
+        }
+    }
+
+    pub fn save(&self, settings: &Settings) -> Result<(), String> {
+        validate(settings)?;
+        let mut json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+        json.push('\n');
+        write_private_atomic(&self.path, json.as_bytes())
+            .map_err(|e| format!("Couldn't save settings: {e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn store() -> (tempfile::TempDir, SettingsStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::new(&dir.path().join("config"));
+        (dir, store)
+    }
+
+    #[test]
+    fn missing_file_gives_safe_defaults() {
+        let (_d, s) = store();
+        let loaded = s.load().unwrap();
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(loaded.warnings.is_empty());
+        assert_eq!(
+            loaded.settings.default_permission_mode,
+            DefaultPermissionMode::Manual
+        );
+        assert!(loaded.settings.redaction.api_keys);
+    }
+
+    #[test]
+    fn round_trips_and_keeps_unknown_keys() {
+        let (_d, s) = store();
+        let (mut settings, _) = from_value_lenient(json!({"futureFeature": {"on": true}}));
+        settings.theme = Theme::Dark;
+        settings.libraries.push(Library {
+            id: "lib-1".into(),
+            label: "Chats".into(),
+            path: "/tmp/chats".into(),
+        });
+        s.save(&settings).unwrap();
+        let loaded = s.load().unwrap();
+        assert_eq!(loaded.settings, settings);
+        assert_eq!(loaded.settings.extra["futureFeature"], json!({"on": true}));
+        let text = fs::read_to_string(s.path()).unwrap();
+        assert!(text.contains("\"defaultPermissionMode\": \"manual\""));
+    }
+
+    #[test]
+    fn bad_values_fall_back_with_warnings() {
+        let (settings, warnings) = from_value_lenient(json!({
+            "theme": "neon",
+            "defaultPermissionMode": "bypass",
+            "libraries": "not a list",
+            "redaction": {"apiKeys": false}
+        }));
+        assert_eq!(settings.theme, Theme::System);
+        assert_eq!(
+            settings.default_permission_mode,
+            DefaultPermissionMode::Manual
+        );
+        assert!(settings.libraries.is_empty());
+        assert!(!settings.redaction.api_keys);
+        assert!(settings.redaction.tokens);
+        assert_eq!(warnings.len(), 3);
+    }
+
+    #[test]
+    fn auto_and_bypass_can_never_be_the_default_mode() {
+        for mode in ["bypass", "auto"] {
+            let (settings, warnings) = from_value_lenient(json!({ "defaultPermissionMode": mode }));
+            assert_eq!(
+                settings.default_permission_mode,
+                DefaultPermissionMode::Manual
+            );
+            assert_eq!(warnings.len(), 1);
+        }
+    }
+
+    #[test]
+    fn corrupt_file_is_moved_aside_not_overwritten() {
+        let (_d, s) = store();
+        fs::create_dir_all(s.path().parent().unwrap()).unwrap();
+        fs::write(s.path(), "{ not json").unwrap();
+        let loaded = s.load().unwrap();
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.warnings.len(), 1);
+        assert!(!s.path().exists());
+        let backups: Vec<_> = fs::read_dir(s.path().parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("settings.json.bak-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read_to_string(backups[0].path()).unwrap(), "{ not json");
+    }
+
+    #[test]
+    fn rejects_invalid_updates() {
+        let (_d, s) = store();
+        let mut settings = Settings::default();
+        settings.libraries.push(Library {
+            id: "a".into(),
+            label: "Relative".into(),
+            path: "chats".into(),
+        });
+        assert!(s.save(&settings).is_err());
+        settings.libraries[0].path = "/abs".into();
+        settings.libraries.push(settings.libraries[0].clone());
+        assert!(s.save(&settings).unwrap_err().contains("unique id"));
+        assert!(!s.path().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_and_folder_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, s) = store();
+        s.save(&Settings::default()).unwrap();
+        let mode = fs::metadata(s.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let dir_mode = fs::metadata(s.path().parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        let leftovers = fs::read_dir(s.path().parent().unwrap())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(".tmp-")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+}

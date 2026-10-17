@@ -2,11 +2,21 @@
   import ChatView from "./components/ChatView.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
-  import { applyTheme, loadTheme } from "./lib/theme";
+  import { getSettings } from "./lib/backend";
+  import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Settings from "./routes/Settings.svelte";
   import StyleGuide from "./StyleGuide.svelte";
 
+  // Paint with the last-known theme, then apply the one in the settings file.
   applyTheme(loadTheme());
+  getSettings()
+    .then(({ settings }) => {
+      applyTheme(settings.theme);
+      saveTheme(settings.theme);
+    })
+    .catch(() => {
+      // The settings page shows load errors; the shell keeps working with the cached theme.
+    });
 
   let route = $state(parseRoute(location.hash));
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.

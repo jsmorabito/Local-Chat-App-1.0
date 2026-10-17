@@ -1,4 +1,11 @@
 <script lang="ts">
+  import {
+    getSettings,
+    saveSettings,
+    secretStorageStatus,
+    type Settings,
+    type StorageStatus,
+  } from "../lib/backend";
   import { href } from "../lib/router";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
@@ -15,10 +22,43 @@
   ];
 
   let theme = $state<Theme>(loadTheme());
+  let settings = $state<Settings | null>(null);
+  let warnings = $state<string[]>([]);
+  let error = $state<string | null>(null);
+  let storage = $state<StorageStatus | null>(null);
+
   $effect(() => {
-    applyTheme(theme);
-    saveTheme(theme);
+    getSettings()
+      .then((r) => {
+        settings = r.settings;
+        warnings = r.warnings;
+        theme = r.settings.theme;
+        applyTheme(theme);
+      })
+      .catch((e: unknown) => (error = String(e)));
+    secretStorageStatus()
+      .then((s) => (storage = s))
+      .catch((e: unknown) => (error = String(e)));
   });
+
+  async function chooseTheme(next: Theme) {
+    theme = next;
+    applyTheme(next);
+    saveTheme(next);
+    if (!settings) return;
+    try {
+      settings = await saveSettings({ ...$state.snapshot(settings), theme: next });
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  const storageLabel: Record<StorageStatus["backend"], string> = {
+    keychain: "macOS Keychain",
+    "secret-service": "the system keyring (Secret Service)",
+    file: "a private file",
+    memory: "nowhere (browser preview)",
+  };
 </script>
 
 <div class="settings">
@@ -39,13 +79,25 @@
   </nav>
 
   <main>
+    {#each warnings as warning (warning)}
+      <p class="notice warning" role="status">{warning}</p>
+    {/each}
+    {#if error}
+      <p class="notice danger" role="alert">{error}</p>
+    {/if}
     {#if section === "general"}
       <h1>General</h1>
       <fieldset>
         <legend>Theme</legend>
         {#each ["system", "light", "dark"] as const as option (option)}
           <label>
-            <input type="radio" name="theme" value={option} bind:group={theme} />
+            <input
+              type="radio"
+              name="theme"
+              value={option}
+              checked={theme === option}
+              onchange={() => chooseTheme(option)}
+            />
             {option === "system" ? "Match system" : option === "light" ? "Light" : "Dark"}
           </label>
         {/each}
@@ -56,10 +108,16 @@
       <p class="hint">Chat folders are added here in task 3.1.</p>
     {:else if section === "providers"}
       <h1>Providers</h1>
-      <p class="hint">
-        Provider accounts and API keys are set up here in task 3.6. Keys are stored in the system
-        keychain.
-      </p>
+      {#if storage}
+        <p class="hint">
+          API keys are stored in {storageLabel[storage.backend]}. They never leave the app's Rust
+          side.
+        </p>
+        {#if storage.warning}
+          <p class="notice warning" role="status">{storage.warning}</p>
+        {/if}
+      {/if}
+      <p class="hint">Provider accounts are set up here in task 3.6.</p>
     {:else if section === "permissions"}
       <h1>Permissions</h1>
       <p class="hint">
@@ -130,6 +188,19 @@
   }
   .hint {
     color: var(--color-text-muted);
+  }
+  .notice {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+  }
+  .notice.warning {
+    color: var(--color-warning);
+    background: var(--color-warning-subtle);
+  }
+  .notice.danger {
+    color: var(--color-danger);
+    background: var(--color-danger-subtle);
   }
   .hint a {
     color: var(--color-accent);

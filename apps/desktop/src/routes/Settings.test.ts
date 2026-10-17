@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, render, screen } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS, resetMemoryBackend, type Settings } from "../lib/backend";
+import SettingsPage from "./Settings.svelte";
+
+describe("settings page with the Rust backend (mocked IPC)", () => {
+  let saved: Settings[] = [];
+  let status: { backend: string; warning: string | null } = { backend: "keychain", warning: null };
+
+  beforeEach(() => {
+    saved = [];
+    localStorage.clear();
+    delete document.documentElement.dataset.theme;
+    mockIPC((cmd, args) => {
+      if (cmd === "get_settings")
+        return {
+          settings: { ...DEFAULT_SETTINGS, theme: "light" },
+          warnings: ['Ignored an invalid value for "theme"'],
+        };
+      if (cmd === "save_settings") {
+        const s = (args as { settings: Settings }).settings;
+        saved.push(s);
+        return s;
+      }
+      if (cmd === "secret_storage_status") return status;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    clearMocks();
+    resetMemoryBackend();
+  });
+
+  it("loads settings from the backend and shows load warnings", async () => {
+    render(SettingsPage);
+    expect(await screen.findByText('Ignored an invalid value for "theme"')).toBeTruthy();
+    expect(
+      ((await screen.findByRole("radio", { name: "Light" })) as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
+  it("saves the theme to the settings file", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    await user.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(saved.at(-1)).toMatchObject({ theme: "dark", defaultPermissionMode: "manual" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("says where keys are stored, and warns about the file fallback", async () => {
+    render(SettingsPage, { section: "providers" });
+    expect(await screen.findByText(/stored in macOS Keychain/)).toBeTruthy();
+    cleanup();
+    status = {
+      backend: "file",
+      warning:
+        "No system keychain is available. API keys are stored in /x/secrets.json, readable only by your user account.",
+    };
+    render(SettingsPage, { section: "providers" });
+    expect(await screen.findByText(/readable only by your user account/)).toBeTruthy();
+    expect(screen.getByText(/stored in a private file/)).toBeTruthy();
+  });
+});

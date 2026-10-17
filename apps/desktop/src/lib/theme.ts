@@ -1,4 +1,5 @@
-// Theme preference. Stored locally for now; the settings file (task 2.4) takes over persistence.
+// Theme preference. The settings file is the source of truth; localStorage only remembers the
+// last choice so the first paint uses the right theme before settings load.
 
 export type Theme = "system" | "light" | "dark";
 const KEY = "local-chat.theme";
@@ -24,6 +25,6 @@ export function saveTheme(theme: Theme): void {
   try {
     localStorage.setItem(KEY, theme);
   } catch {
-    // Storage can be unavailable (private mode); the theme still applies for this session.
+    // Storage can be unavailable (private mode); the settings file still has the choice.
   }
 }
