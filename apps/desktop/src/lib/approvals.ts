@@ -1,0 +1,64 @@
+// Tool calls waiting for the user (task 5.2b). Rust holds each call and emits an approval
+// request; this store keeps them by chat, outside the chat view, so a prompt survives the view
+// being re-created (a new chat or branch opening mid-reply) and only the right chat shows it.
+import {
+  answerToolApproval,
+  cancelToolCall,
+  onToolApproval,
+  type ApprovalRequest,
+} from "./backend";
+
+type Listener = (pending: ApprovalRequest[]) => void;
+
+const pending = new Map<string, ApprovalRequest>();
+const listeners = new Set<Listener>();
+let listening: Promise<void> | null = null;
+
+function notify() {
+  const all = [...pending.values()];
+  for (const l of listeners) l(all);
+}
+
+/** Start listening for Rust's approval requests (once). */
+export function ensureListening(): Promise<void> {
+  listening ??= onToolApproval((request) => {
+    pending.set(request.invocationId, request);
+    notify();
+  }).then(() => {});
+  return listening;
+}
+
+/** Follow the requests waiting for `chatKey`; the listener is called right away. */
+export function watchApprovals(
+  chatKey: string,
+  listener: (requests: ApprovalRequest[]) => void,
+): () => void {
+  void ensureListening();
+  const l: Listener = (all) => listener(all.filter((r) => r.chatKey === chatKey));
+  listeners.add(l);
+  l([...pending.values()]);
+  return () => listeners.delete(l);
+}
+
+export async function answer(invocationId: string, allow: boolean, reason?: string): Promise<void> {
+  pending.delete(invocationId);
+  notify();
+  await answerToolApproval(invocationId, allow, reason);
+}
+
+/** The call ended (answered, cancelled, or the reply stopped): drop its prompt. */
+export function settled(invocationId: string): void {
+  if (pending.delete(invocationId)) notify();
+}
+
+export async function cancel(invocationId: string): Promise<void> {
+  settled(invocationId);
+  await cancelToolCall(invocationId);
+}
+
+/** For tests: forget everything, including the event listener. */
+export function resetApprovals(): void {
+  pending.clear();
+  listeners.clear();
+  listening = null;
+}

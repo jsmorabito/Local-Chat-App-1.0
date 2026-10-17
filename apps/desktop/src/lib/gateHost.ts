@@ -1,0 +1,45 @@
+// The ToolHost the tool loop uses in the app (task 5.2b): every call goes to Rust's permission
+// gate, which checks hard limits, decides by mode, asks the user when needed, and runs the tool.
+import type { ToolDefinition } from "@local-chat/providers";
+import { cancel, ensureListening, settled } from "./approvals";
+import { listTools, toolCall, type ToolInfo } from "./backend";
+import type { ToolHost, ToolOutcome } from "./tools";
+
+function invocationId(): string {
+  return `call-${crypto.randomUUID()}`;
+}
+
+export function toDefinition(t: ToolInfo): ToolDefinition {
+  return { name: t.name, description: t.description, inputSchema: t.inputSchema };
+}
+
+/** Tools for one chat in one permission mode (the mode is the chat's, decided in Rust). */
+export function gateHost(chatKey: string, mode: string): ToolHost {
+  return {
+    definitions: async () => (await listTools()).map(toDefinition),
+    execute: async (call, signal): Promise<ToolOutcome> => {
+      const id = invocationId();
+      await ensureListening();
+      const onAbort = () => void cancel(id);
+      if (signal?.aborted) return { status: "cancelled" };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        const outcome = await toolCall({
+          invocationId: id,
+          chatKey,
+          mode,
+          name: call.name,
+          input: call.input,
+        });
+        return {
+          status: outcome.status,
+          ...(outcome.result !== undefined ? { result: outcome.result } : {}),
+          ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+        };
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+        settled(id);
+      }
+    },
+  };
+}

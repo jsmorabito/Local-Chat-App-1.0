@@ -461,3 +461,73 @@ export async function searchChats(query: SearchQuery): Promise<SearchResults> {
   if (!inTauri()) return { hits: [], total: 0 };
   return invoke("search_chats", { query });
 }
+
+// ── Tools and the permission gate (task 5.2) ─────────────────────────────────────────────
+
+export type ToolKind = "read" | "write" | "execute";
+
+export interface ToolInfo {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  kind: ToolKind;
+}
+
+/** What a call will do, from the tool itself in Rust (shown in the approval prompt). */
+export interface ToolAction {
+  kind: ToolKind;
+  summary: string;
+  details: string;
+  targets: { libraryId: string | null; path: string }[];
+}
+
+export interface ApprovalRequest {
+  invocationId: string;
+  chatKey: string;
+  tool: string;
+  action: ToolAction;
+}
+
+export interface GateOutcome {
+  status: "ok" | "error" | "denied" | "blocked" | "cancelled";
+  result?: string;
+  reason?: string;
+}
+
+export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
+
+export async function listTools(): Promise<ToolInfo[]> {
+  if (!inTauri()) return [];
+  return invoke("list_tools");
+}
+
+export async function toolCall(request: {
+  invocationId: string;
+  chatKey: string;
+  mode: string;
+  name: string;
+  input: unknown;
+}): Promise<GateOutcome> {
+  if (!inTauri()) return { status: "error", result: "Tools only run in the desktop app" };
+  return invoke("tool_call", { request });
+}
+
+export async function answerToolApproval(
+  invocationId: string,
+  allow: boolean,
+  reason?: string,
+): Promise<void> {
+  await invoke("answer_tool_approval", { invocationId, allow, reason: reason ?? null });
+}
+
+export async function cancelToolCall(invocationId: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("cancel_tool_call", { invocationId });
+}
+
+export async function onToolApproval(
+  handler: (request: ApprovalRequest) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<ApprovalRequest>(TOOL_APPROVAL_REQUESTED, (e) => handler(e.payload));
+}

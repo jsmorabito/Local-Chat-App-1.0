@@ -156,3 +156,22 @@
   - No tools are registered yet; the vault tools come in 5.3.
 
   Tests: 8 Rust tests with a read and a write test tool (a read runs unasked; a write asks with the exact summary and content and writes nothing before Allow; Deny leaves the file and gives the reason; cancel while waiting; 5 hard-limit attacks including a symlink escape, × 6 modes × 2 tools all blocked without asking and with files untouched; unknown tool, bad input and bad ids; listing with kinds; unknown modes are Manual): 550 JS and 92 Rust tests. The real app starts.
+
+- 2026-10-17 · 5.2b · Connected the tool loop to Rust's gate.
+  - **Tool host:** `lib/gateHost.ts` is the `ToolHost` used for replies. The definitions come from `list_tools`, and each call goes to `tool_call` with a fresh invocation id, the chat key and the chat's mode. A file asking for `bypass` or `auto` is sent as `manual` (D5), and Rust treats unsupported modes as Manual anyway. Stopping the reply calls `cancel_tool_call` for a call that is waiting.
+  - **Approvals:** `lib/approvals.ts` listens for `tool-approval-requested` and keeps waiting requests by chat outside the view, so a prompt survives the view being re-created and only the right chat shows it.
+  - **The prompt:** `components/ApprovalPrompt.svelte` (an alert dialog above the composer) shows what Rust says the call will do: the tool, the one-line summary, every file it touches, and the details (for example, new content). It offers Allow, Deny, and "Deny with a reason…", and the reason is passed to the model.
+  - **Definitions:** `ToolHost.definitions()` may now be async.
+  - **Test support:** the fake backend answers `list_tools` (configurable).
+  - Still no tools are registered in Rust, so in the app nothing is offered yet; the vault tools come in 5.3.
+
+  Tests: 5 view tests with the gate faked at IPC:
+  - Allow: the prompt shows the summary, files and details; the tools are offered to the model; the gate gets the chat key, mode and input; the part is `pending` until Allow, then `ok` with the result.
+  - Deny with a reason: the reason is stored and sent to the model.
+  - A hard-limit block: no prompt, and the part is `blocked` with its reason.
+  - Stop while waiting: `cancel_tool_call` with the same id, the part is `cancelled`, nothing more is sent, and the prompt closes.
+  - Another chat's prompt isn't shown.
+
+  555 JS and 92 Rust tests, with the app suite run 3 times. The real app starts.
+
+- 2026-10-17 · 5.2 · Done (5.2a–5.2b).

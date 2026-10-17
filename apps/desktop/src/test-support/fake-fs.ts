@@ -21,6 +21,8 @@ export interface FakeFs {
 
 export interface FakeFsOptions {
   settings?: Partial<Settings>;
+  /** What `list_tools` returns (default: no tools). */
+  tools?: unknown[];
   /** Handles commands the fake file system doesn't (provider_request, for example). */
   extra?: (cmd: string, args: Record<string, unknown>) => unknown;
 }
@@ -108,6 +110,8 @@ export function fakeFs(
           }
           return { chats, problems: [] };
         }
+        case "list_tools":
+          return options.tools ?? [];
         default:
           if (options.extra) return options.extra(cmd, a);
           throw new Error(`unexpected ${cmd}`);

@@ -10,6 +10,7 @@
     addPastedAttachment,
     chooseAttachments,
     removeAttachment,
+    type ApprovalRequest,
     type AttachmentInfo,
     type Library,
     type Settings,
@@ -46,6 +47,9 @@
   import Markdown from "./Markdown.svelte";
   import SystemPrompt from "./SystemPrompt.svelte";
   import ToolCall from "./ToolCall.svelte";
+  import ApprovalPrompt from "./ApprovalPrompt.svelte";
+  import { answer as answerApproval, watchApprovals } from "../lib/approvals";
+  import { gateHost } from "../lib/gateHost";
 
   interface Props {
     /** Route key "<library id>/<path>"; absent for a new, unsaved chat. */
@@ -239,6 +243,7 @@
         redaction: { categories: settings?.redaction ?? {} },
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
+        tools: gateHost(keyOf(o.ref), modeFor(o)),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
@@ -273,6 +278,23 @@
 
   function stop() {
     if (open) stopStream(keyOf(open.ref));
+  }
+
+  // ── Tool approvals (task 5.2) ─────────────────────────────────────────────────────────
+  let approvals = $state<ApprovalRequest[]>([]);
+  $effect(() => {
+    const key = openKey;
+    if (!key) {
+      approvals = [];
+      return;
+    }
+    return watchApprovals(key, (list) => (approvals = list));
+  });
+
+  /** The mode the gate decides by. A file can't grant itself Bypass or Auto (D5). */
+  function modeFor(o: OpenChat): string {
+    const mode = o.chat.frontmatter.fields.permissionMode ?? "manual";
+    return mode === "bypass" || mode === "auto" ? "manual" : mode;
   }
 
   // ── Branches (task 4.5) ─────────────────────────────────────────────────────────────────
@@ -733,6 +755,12 @@
     {/if}
   </div>
   <div class="input">
+    {#each approvals as request (request.invocationId)}
+      <ApprovalPrompt
+        {request}
+        onAnswer={(allow, reason) => void answerApproval(request.invocationId, allow, reason)}
+      />
+    {/each}
     {#if providers.length > 0 && pick}
       <div class="model-bar">
         <select

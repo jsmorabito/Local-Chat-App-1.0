@@ -23,7 +23,7 @@ export interface ToolCallRequest {
 }
 
 export interface ToolHost {
-  definitions(): ToolDefinition[];
+  definitions(): ToolDefinition[] | Promise<ToolDefinition[]>;
   /** Check permission and run one call. Never throws for a refusal: it returns `denied`/`blocked`. */
   execute(call: ToolCallRequest, signal?: AbortSignal): Promise<ToolOutcome>;
 }

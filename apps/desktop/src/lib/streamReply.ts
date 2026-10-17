@@ -147,7 +147,7 @@ export async function streamReply(
   let status: "complete" | "cancelled" | "error" = "complete";
   let error: string | undefined;
   const host = options.tools;
-  const tools = host?.definitions() ?? [];
+  const tools = host ? await host.definitions() : [];
   const maxSteps = options.maxToolSteps ?? DEFAULT_MAX_TOOL_STEPS;
   const conversation = [...request.messages];
   const aborted = () => options.signal?.aborted === true;
