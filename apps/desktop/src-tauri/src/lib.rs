@@ -599,7 +599,7 @@ pub fn run() {
                 search: Mutex::new(search::SearchIndex::default()),
                 gate: {
                     let mut gate = gate::Gate::default();
-                    for tool in vault_tools::read_tools() {
+                    for tool in vault_tools::vault_tools() {
                         gate.register(tool);
                     }
                     gate

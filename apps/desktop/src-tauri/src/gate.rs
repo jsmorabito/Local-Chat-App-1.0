@@ -105,6 +105,17 @@ pub trait Tool: Send + Sync {
     /// Check the input and say what the call would do (`kind` is filled in from the tool).
     /// Must not touch anything.
     fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String>;
+    /// Fill in what can only be known by looking (for an edit, the diff against the current
+    /// note), or fail early (the note doesn't exist). Called only after the hard limits passed
+    /// for `plan`'s targets, and may only read; it can't change the targets.
+    fn preview(
+        &self,
+        _input: &Value,
+        _ctx: &ToolContext,
+        _action: &mut Action,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     /// Do it. Only called after the gate allowed `plan`'s action.
     fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String>;
 }
@@ -281,7 +292,7 @@ impl Gate {
                 None,
             );
         };
-        let action = match tool.plan(&req.input, env) {
+        let mut action = match tool.plan(&req.input, env) {
             Ok(a) => Action {
                 kind: tool.kind(),
                 ..a
@@ -289,7 +300,24 @@ impl Gate {
             Err(e) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
         };
         let decision = match guard.lock() {
-            Ok(g) => decide(Mode::parse(&req.mode), &action, &g),
+            Ok(g) => {
+                let d = decide(Mode::parse(&req.mode), &action, &g);
+                if matches!(d, Decision::Allow | Decision::Ask) {
+                    let targets = action.targets.clone();
+                    let ctx = ToolContext { guard: &g, env };
+                    if let Err(e) = tool.preview(&req.input, &ctx, &mut action) {
+                        return Outcome::of(OutcomeStatus::Error, Some(e), None);
+                    }
+                    if action.targets != targets {
+                        return Outcome::of(
+                            OutcomeStatus::Error,
+                            Some("internal: a tool changed its targets after checking".into()),
+                            None,
+                        );
+                    }
+                }
+                d
+            }
             Err(_) => {
                 return Outcome::of(
                     OutcomeStatus::Error,

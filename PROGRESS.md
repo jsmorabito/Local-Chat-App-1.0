@@ -190,3 +190,23 @@
   - link and tag parsing.
 
   No result ever contains the `.obsidian` canary. 555 JS and 98 Rust tests; clippy wanted `sort_by_key`. The real app starts, and the fixture vault is unchanged.
+
+- 2026-10-17 · 5.3b · Added four write tools to `vault_tools.rs`, all registered as writes, so Manual mode asks every time:
+  - **`create_note`:** never overwrites, even a file created after the approval (`write_new`), and creates folders as needed. The approval shows the full content.
+  - **`edit_note`:** exact find-and-replace that must match exactly once, or append. The approval shows a line diff with two lines of context. The note is read again when running, so an edit that no longer applies because the note changed in Obsidian while the prompt was open fails instead of guessing. Saving is atomic.
+  - **`move_note`:** within the library, never overwrites. The approval says links aren't updated.
+  - **`delete_note`:** moves the note to the library's `.trash` (Obsidian's convention), with `-2` on clashes. Nothing is deleted.
+
+  Writes take exact paths (no name lookup), so the approval shows exactly what changes. They refuse hidden folders and files, and add `.md` if missing; a note can be at most 1 MB. **Gate change:** tools now have a `preview` step that runs only after the hard limits passed for their targets. It can read, for example to build the edit's diff, or fail early (a missing note, a create that would overwrite), and it can't change the targets (checked). A call that can't apply is an error and is never offered for approval. Tests: 8 Rust tests on a fresh copy of `fixtures/vault/`, through the gate with approvals answered:
+  - create only after Allow, and never over an existing note;
+  - the edit diff shown, with Deny changing nothing and Allow applying exactly;
+  - append, plus ambiguous, missing and ill-formed edits refused without asking;
+  - an edit invalidated by an outside change while the prompt was open fails and leaves the outside change;
+  - move without overwrite;
+  - delete to `.trash` with the content kept;
+  - 10 hard-limit and hidden-folder attempts across all four tools, never offered for approval, with the canary, outside folders and sources unchanged;
+  - the diff format.
+
+  555 JS and 106 Rust tests. The real app starts, and the fixture vault is unchanged.
+
+- 2026-10-17 · 5.3 · Done (5.3a–5.3b).

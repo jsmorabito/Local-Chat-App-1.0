@@ -549,12 +549,451 @@ impl Tool for SearchNotes {
     }
 }
 
+// ── Write tools (task 5.3b) ──────────────────────────────────────────────────────────────
+// Writes take exact paths (no name lookup), so what the approval shows is exactly what changes.
+
+const MAX_WRITE_BYTES: usize = 1024 * 1024;
+const DIFF_CONTEXT: usize = 2;
+
+/// A note path for writing: relative, `.md` (added if missing), not in a hidden folder.
+fn write_path(raw: &str) -> Result<String, String> {
+    let p = raw.trim().replace('\\', "/");
+    if p.is_empty() {
+        return Err("A path is required".into());
+    }
+    if p.split('/')
+        .any(|seg| seg.starts_with('.') && seg != "." && seg != "..")
+    {
+        return Err("Notes can't be written in hidden folders or files".into());
+    }
+    let lower = p.to_ascii_lowercase();
+    Ok(if lower.ends_with(".md") || lower.ends_with(".txt") {
+        p
+    } else {
+        format!("{p}.md")
+    })
+}
+
+fn write_target(env: &ToolEnv, input: &Value, key: &str) -> Result<(LibraryRef, String), String> {
+    let lib = env.library(str_field(input, "library"))?.clone();
+    let raw = str_field(input, key).ok_or_else(|| format!("\"{key}\" is required"))?;
+    Ok((lib, write_path(raw)?))
+}
+
+fn exists(guard: &PathGuard, library: &str, path: &str) -> Result<bool, String> {
+    let p = guard
+        .resolve(Some(library), path)
+        .map_err(|e| e.to_string())?;
+    guard.exists(&p).map_err(|e| e.to_string())
+}
+
+fn read_existing(guard: &PathGuard, library: &str, path: &str) -> Result<String, String> {
+    if !exists(guard, library, path)? {
+        return Err(format!("There is no note at {path}"));
+    }
+    let (text, cut) = read_text(guard, library, path, MAX_WRITE_BYTES)?;
+    if cut {
+        return Err(format!(
+            "{path} is larger than 1 MB; edit it in Obsidian instead"
+        ));
+    }
+    Ok(text)
+}
+
+fn check_size(text: &str) -> Result<(), String> {
+    if text.len() > MAX_WRITE_BYTES {
+        Err("That is more than 1 MB of text".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// The changed lines with a little context: `-` removed, `+` added, two spaces unchanged.
+pub fn line_diff(old: &str, new: &str) -> String {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let suffix = a[prefix..]
+        .iter()
+        .rev()
+        .zip(b[prefix..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    if prefix == a.len() && prefix == b.len() {
+        return "(no change)".into();
+    }
+    let start = prefix.saturating_sub(DIFF_CONTEXT);
+    let mut out = Vec::new();
+    if start > 0 {
+        out.push(format!("  … {start} unchanged lines"));
+    }
+    for l in &a[start..prefix] {
+        out.push(format!("  {l}"));
+    }
+    for l in &a[prefix..a.len() - suffix] {
+        out.push(format!("- {l}"));
+    }
+    for l in &b[prefix..b.len() - suffix] {
+        out.push(format!("+ {l}"));
+    }
+    let after_end = (a.len() - suffix + DIFF_CONTEXT).min(a.len());
+    for l in &a[a.len() - suffix..after_end] {
+        out.push(format!("  {l}"));
+    }
+    if after_end < a.len() {
+        out.push(format!("  … {} unchanged lines", a.len() - after_end));
+    }
+    out.join("\n")
+}
+
+fn empty_action() -> Action {
+    Action {
+        kind: ToolKind::Write,
+        summary: String::new(),
+        details: String::new(),
+        targets: vec![],
+    }
+}
+
+// ── create_note ──────────────────────────────────────────────────────────────────────────
+
+pub struct CreateNote;
+
+impl Tool for CreateNote {
+    fn name(&self) -> &str {
+        "create_note"
+    }
+    fn description(&self) -> &str {
+        "Create a new note. Never overwrites: fails if the note exists. Folders are created as needed."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "library": {"type": "string"},
+                "path": {"type": "string", "description": "For example \"Notes/Apollo 11.md\""},
+                "content": {"type": "string", "description": "The note's full text, frontmatter included"}
+            },
+            "required": ["path", "content"]
+        })
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Write
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        let (lib, path) = write_target(env, input, "path")?;
+        let content = str_field(input, "content").ok_or("\"content\" is required")?;
+        check_size(content)?;
+        Ok(Action {
+            kind: ToolKind::Write,
+            summary: format!("Create {path} in {}", lib.label),
+            details: content.to_string(),
+            targets: vec![Target {
+                library_id: Some(lib.id),
+                path,
+            }],
+        })
+    }
+    fn preview(
+        &self,
+        input: &Value,
+        ctx: &ToolContext,
+        _action: &mut Action,
+    ) -> Result<(), String> {
+        let (lib, path) = write_target(ctx.env, input, "path")?;
+        if exists(ctx.guard, &lib.id, &path)? {
+            return Err(format!("{path} already exists; use edit_note to change it"));
+        }
+        Ok(())
+    }
+    fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String> {
+        let (lib, path) = write_target(ctx.env, input, "path")?;
+        let content = str_field(input, "content").unwrap_or("");
+        let p = ctx
+            .guard
+            .resolve(Some(&lib.id), &path)
+            .map_err(|e| e.to_string())?;
+        // write_new never replaces a file, even one created since the approval.
+        ctx.guard
+            .write_new(&p, content.as_bytes())
+            .map_err(|e| format!("Couldn't create {path}: {e}"))?;
+        Ok(format!("Created {path}"))
+    }
+}
+
+// ── edit_note ────────────────────────────────────────────────────────────────────────────
+
+pub struct EditNote;
+
+/// The edited text, or why the edit can't apply.
+fn apply_edit(current: &str, input: &Value, path: &str) -> Result<String, String> {
+    let find = str_field(input, "find");
+    let replace = str_field(input, "replace");
+    let append = str_field(input, "append");
+    let new = match (find, replace, append) {
+        (Some(f), Some(r), None) => {
+            if f.is_empty() {
+                return Err("\"find\" can't be empty".into());
+            }
+            let f = f.replace("\r\n", "\n");
+            match current.matches(f.as_str()).count() {
+                0 => {
+                    return Err(format!(
+                        "The text to find isn't in {path} (it must match exactly)"
+                    ))
+                }
+                1 => current.replacen(f.as_str(), r, 1),
+                n => {
+                    return Err(format!(
+                        "The text to find appears {n} times in {path}; include more of it so it appears once"
+                    ))
+                }
+            }
+        }
+        (None, None, Some(a)) => {
+            let sep = if current.is_empty() || current.ends_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            format!("{current}{sep}{a}")
+        }
+        _ => return Err("Give either \"find\" and \"replace\", or \"append\"".into()),
+    };
+    check_size(&new)?;
+    Ok(new)
+}
+
+impl Tool for EditNote {
+    fn name(&self) -> &str {
+        "edit_note"
+    }
+    fn description(&self) -> &str {
+        "Change a note: replace an exact piece of text that appears once (find and replace), or add text at the end (append). Read the note first to copy the exact text."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "library": {"type": "string"},
+                "path": {"type": "string"},
+                "find": {"type": "string", "description": "Exact text to replace; must appear exactly once"},
+                "replace": {"type": "string"},
+                "append": {"type": "string", "description": "Text to add at the end, instead of find and replace"}
+            },
+            "required": ["path"]
+        })
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Write
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        let (lib, path) = write_target(env, input, "path")?;
+        // Check the shape of the request now; whether it applies is checked against the note.
+        if let Err(e) = apply_edit("", input, &path) {
+            if !e.contains("isn't in") {
+                return Err(e);
+            }
+        }
+        Ok(Action {
+            kind: ToolKind::Write,
+            summary: format!("Edit {path} in {}", lib.label),
+            details: String::new(),
+            targets: vec![Target {
+                library_id: Some(lib.id),
+                path,
+            }],
+        })
+    }
+    fn preview(&self, input: &Value, ctx: &ToolContext, action: &mut Action) -> Result<(), String> {
+        let (lib, path) = write_target(ctx.env, input, "path")?;
+        let current = read_existing(ctx.guard, &lib.id, &path)?;
+        let new = apply_edit(&current, input, &path)?;
+        action.details = line_diff(&current, &new);
+        Ok(())
+    }
+    fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String> {
+        let (lib, path) = write_target(ctx.env, input, "path")?;
+        // Read again: if the note changed since the approval, the edit must still apply exactly.
+        let current = read_existing(ctx.guard, &lib.id, &path)?;
+        let new = apply_edit(&current, input, &path)?;
+        let p = ctx
+            .guard
+            .resolve(Some(&lib.id), &path)
+            .map_err(|e| e.to_string())?;
+        ctx.guard
+            .write_atomic(&p, new.as_bytes())
+            .map_err(|e| format!("Couldn't save {path}: {e}"))?;
+        Ok(format!("Edited {path}"))
+    }
+}
+
+// ── move_note ────────────────────────────────────────────────────────────────────────────
+
+pub struct MoveNote;
+
+impl Tool for MoveNote {
+    fn name(&self) -> &str {
+        "move_note"
+    }
+    fn description(&self) -> &str {
+        "Move or rename a note within its library. Never overwrites. Links to it in other notes are not updated."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "library": {"type": "string"},
+                "from": {"type": "string"},
+                "to": {"type": "string"}
+            },
+            "required": ["from", "to"]
+        })
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Write
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        let (lib, from) = write_target(env, input, "from")?;
+        let (_, to) = write_target(env, input, "to")?;
+        if from == to {
+            return Err("\"from\" and \"to\" are the same".into());
+        }
+        Ok(Action {
+            kind: ToolKind::Write,
+            summary: format!("Move {from} to {to} in {}", lib.label),
+            details: "Links to this note in other notes are not updated.".into(),
+            targets: vec![
+                Target {
+                    library_id: Some(lib.id.clone()),
+                    path: from,
+                },
+                Target {
+                    library_id: Some(lib.id),
+                    path: to,
+                },
+            ],
+        })
+    }
+    fn preview(
+        &self,
+        input: &Value,
+        ctx: &ToolContext,
+        _action: &mut Action,
+    ) -> Result<(), String> {
+        let (lib, from) = write_target(ctx.env, input, "from")?;
+        let (_, to) = write_target(ctx.env, input, "to")?;
+        if !exists(ctx.guard, &lib.id, &from)? {
+            return Err(format!("There is no note at {from}"));
+        }
+        if exists(ctx.guard, &lib.id, &to)? {
+            return Err(format!("{to} already exists"));
+        }
+        Ok(())
+    }
+    fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String> {
+        self.preview(input, ctx, &mut empty_action())?;
+        let (lib, from) = write_target(ctx.env, input, "from")?;
+        let (_, to) = write_target(ctx.env, input, "to")?;
+        let src = ctx
+            .guard
+            .resolve(Some(&lib.id), &from)
+            .map_err(|e| e.to_string())?;
+        let dst = ctx
+            .guard
+            .resolve(Some(&lib.id), &to)
+            .map_err(|e| e.to_string())?;
+        ctx.guard
+            .rename(&src, &dst)
+            .map_err(|e| format!("Couldn't move {from}: {e}"))?;
+        Ok(format!("Moved {from} to {to}"))
+    }
+}
+
+// ── delete_note ──────────────────────────────────────────────────────────────────────────
+
+pub struct DeleteNote;
+
+impl Tool for DeleteNote {
+    fn name(&self) -> &str {
+        "delete_note"
+    }
+    fn description(&self) -> &str {
+        "Delete a note by moving it to the library's .trash folder, where it can be recovered."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {"library": {"type": "string"}, "path": {"type": "string"}},
+            "required": ["path"]
+        })
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Write
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        let (lib, path) = write_target(env, input, "path")?;
+        Ok(Action {
+            kind: ToolKind::Write,
+            summary: format!("Delete {path} from {}", lib.label),
+            details: "It moves to the library's .trash folder, where you can recover it.".into(),
+            targets: vec![Target {
+                library_id: Some(lib.id),
+                path,
+            }],
+        })
+    }
+    fn preview(
+        &self,
+        input: &Value,
+        ctx: &ToolContext,
+        _action: &mut Action,
+    ) -> Result<(), String> {
+        let (lib, path) = write_target(ctx.env, input, "path")?;
+        if !exists(ctx.guard, &lib.id, &path)? {
+            return Err(format!("There is no note at {path}"));
+        }
+        Ok(())
+    }
+    fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String> {
+        self.preview(input, ctx, &mut empty_action())?;
+        let (lib, path) = write_target(ctx.env, input, "path")?;
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => (&name[..i], &name[i..]),
+            _ => (name, ""),
+        };
+        let src = ctx
+            .guard
+            .resolve(Some(&lib.id), &path)
+            .map_err(|e| e.to_string())?;
+        let dst = crate::chats::unique_path(
+            ctx.guard,
+            &lib.id,
+            std::path::Path::new(crate::chats::TRASH),
+            stem,
+            ext,
+        )?;
+        ctx.guard
+            .rename(&src, &dst)
+            .map_err(|e| format!("Couldn't delete {path}: {e}"))?;
+        Ok(format!(
+            "Moved {path} to {}",
+            crate::chats::rel_string(&dst)
+        ))
+    }
+}
+
 /// The vault tools, for registering with the gate.
-pub fn read_tools() -> Vec<Box<dyn Tool>> {
+pub fn vault_tools() -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(ListNotes),
         Box::new(ReadNote),
         Box::new(SearchNotes),
+        Box::new(CreateNote),
+        Box::new(EditNote),
+        Box::new(MoveNote),
+        Box::new(DeleteNote),
     ]
 }
 
@@ -568,7 +1007,7 @@ mod tests {
 
     const CANARY: &str = "FIXTURE-CANARY";
 
-    fn copy_dir(from: &Path, to: &Path) {
+    pub(super) fn copy_dir(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for e in fs::read_dir(from).unwrap() {
             let e = e.unwrap();
@@ -598,7 +1037,7 @@ mod tests {
         let mut guard = PathGuard::new(vec![]);
         guard.add_root("v", &root).unwrap();
         let mut gate = Gate::default();
-        for t in read_tools() {
+        for t in vault_tools() {
             gate.register(t);
         }
         let env = ToolEnv {
@@ -793,5 +1232,352 @@ mod tests {
         assert_eq!(tags(text), ["one", "two", "three"]);
         assert_eq!(tags("---\ntags: [a, b]\n---\n#a"), ["a", "b"]);
         assert_eq!(tags("---\ntags: solo\n---\n"), ["solo"]);
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::tests::copy_dir;
+    use super::*;
+    use crate::gate::{Answer, ApprovalRequest, CallRequest, Gate, Outcome, OutcomeStatus};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use tokio::sync::oneshot;
+
+    struct Fx {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        guard: Mutex<PathGuard>,
+        gate: Gate,
+        env: ToolEnv,
+    }
+
+    fn fx() -> Fx {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("vault");
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/vault"),
+            &root,
+        );
+        let mut guard = PathGuard::new(vec![]);
+        guard.add_root("v", &root).unwrap();
+        let mut gate = Gate::default();
+        for t in vault_tools() {
+            gate.register(t);
+        }
+        let env = ToolEnv {
+            libraries: vec![LibraryRef {
+                id: "v".into(),
+                label: "Dev Vault".into(),
+            }],
+        };
+        Fx {
+            _tmp: tmp,
+            root,
+            guard: Mutex::new(guard),
+            gate,
+            env,
+        }
+    }
+
+    fn req(name: &str, input: Value) -> CallRequest {
+        CallRequest {
+            invocation_id: "w1".into(),
+            chat_key: "c".into(),
+            mode: "manual".into(),
+            name: name.into(),
+            input,
+        }
+    }
+
+    /// Run a call; when it asks, check `before_answer` (nothing changed yet), then answer.
+    fn ask_and_answer(
+        f: &Fx,
+        name: &str,
+        input: Value,
+        allow: bool,
+        before_answer: impl FnOnce(&ApprovalRequest),
+    ) -> (Option<ApprovalRequest>, Outcome) {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (tx, rx) = oneshot::channel::<ApprovalRequest>();
+            let call = f.gate.call(&f.guard, &f.env, req(name, input), move |a| {
+                let _ = tx.send(a);
+            });
+            let answer = async {
+                let Ok(a) = rx.await else { return None };
+                before_answer(&a);
+                let answer = if allow {
+                    Answer::Allow
+                } else {
+                    Answer::Deny(None)
+                };
+                f.gate.answer("w1", answer).unwrap();
+                Some(a)
+            };
+            let (outcome, asked) = tokio::join!(call, answer);
+            (asked, outcome)
+        })
+    }
+
+    fn read(f: &Fx, p: &str) -> String {
+        fs::read_to_string(f.root.join(p)).unwrap()
+    }
+
+    #[test]
+    fn creates_a_note_only_after_allow_and_never_overwrites() {
+        let f = fx();
+        let content = "---\ntags: [space]\n---\n# Apollo 11\n\nFirst landing.\n";
+        let (asked, out) = ask_and_answer(
+            &f,
+            "create_note",
+            json!({"path": "Notes/Missions/Apollo 11", "content": content}),
+            true,
+            |a| {
+                assert_eq!(
+                    a.action.summary,
+                    "Create Notes/Missions/Apollo 11.md in Dev Vault"
+                );
+                assert_eq!(a.action.details, content);
+                assert!(
+                    !f.root.join("Notes/Missions").exists(),
+                    "written before Allow"
+                );
+            },
+        );
+        assert!(asked.is_some());
+        assert_eq!(out.status, OutcomeStatus::Ok, "{out:?}");
+        assert_eq!(read(&f, "Notes/Missions/Apollo 11.md"), content);
+
+        let before = read(&f, "Notes/Saturn V.md");
+        let (asked, out) = ask_and_answer(
+            &f,
+            "create_note",
+            json!({"path": "Notes/Saturn V.md", "content": "x"}),
+            true,
+            |_| {},
+        );
+        assert!(
+            asked.is_none(),
+            "an impossible create was offered for approval"
+        );
+        assert_eq!(out.status, OutcomeStatus::Error);
+        assert!(out.result.unwrap().contains("already exists"));
+        assert_eq!(read(&f, "Notes/Saturn V.md"), before);
+    }
+
+    #[test]
+    fn shows_an_edit_as_a_diff_and_denying_changes_nothing() {
+        let f = fx();
+        let before = read(&f, "Notes/Saturn V.md");
+        let input = json!({"path": "Notes/Saturn V.md", "find": "1. S-IC", "replace": "1. S-IC (first stage)"});
+        let (asked, out) = ask_and_answer(&f, "edit_note", input.clone(), false, |a| {
+            assert!(
+                a.action
+                    .details
+                    .contains("- 1. S-IC\n+ 1. S-IC (first stage)"),
+                "{}",
+                a.action.details
+            );
+            assert!(
+                a.action.details.contains("  ## Stages"),
+                "no context: {}",
+                a.action.details
+            );
+        });
+        assert!(asked.is_some());
+        assert_eq!(out.status, OutcomeStatus::Denied);
+        assert_eq!(read(&f, "Notes/Saturn V.md"), before);
+
+        let (_, out) = ask_and_answer(&f, "edit_note", input, true, |_| {});
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        assert!(read(&f, "Notes/Saturn V.md").contains("1. S-IC (first stage)"));
+        assert_eq!(
+            read(&f, "Notes/Saturn V.md").len(),
+            before.len() + " (first stage)".len()
+        );
+    }
+
+    #[test]
+    fn appends_and_refuses_ambiguous_or_missing_text() {
+        let f = fx();
+        let (_, out) = ask_and_answer(
+            &f,
+            "edit_note",
+            json!({"path": "Notes/Empty.md", "append": "Now it has text.\n"}),
+            true,
+            |a| {
+                assert!(a.action.details.contains("+ Now it has text."));
+            },
+        );
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        assert_eq!(read(&f, "Notes/Empty.md"), "Now it has text.\n");
+        for (input, expected) in [
+            (
+                json!({"path": "Notes/Apollo Program.md", "find": "Apollo", "replace": "X"}),
+                "appears",
+            ),
+            (
+                json!({"path": "Notes/Apollo Program.md", "find": "not there", "replace": "X"}),
+                "isn't in",
+            ),
+            (
+                json!({"path": "Notes/Missing.md", "append": "x"}),
+                "There is no note",
+            ),
+            (
+                json!({"path": "Notes/Apollo Program.md", "find": "a"}),
+                "Give either",
+            ),
+        ] {
+            let (asked, out) = ask_and_answer(&f, "edit_note", input.clone(), true, |_| {});
+            assert!(asked.is_none(), "{input}");
+            assert_eq!(out.status, OutcomeStatus::Error, "{input}");
+            assert!(out.result.unwrap().contains(expected), "{input}");
+        }
+    }
+
+    #[test]
+    fn edits_that_no_longer_apply_after_approval_fail_safely() {
+        let f = fx();
+        let (_, out) = ask_and_answer(
+            &f,
+            "edit_note",
+            json!({"path": "Notes/Saturn V.md", "find": "1. S-IC", "replace": "changed"}),
+            true,
+            |_| {
+                // Edited in Obsidian while the prompt was open.
+                fs::write(f.root.join("Notes/Saturn V.md"), "rewritten elsewhere").unwrap();
+            },
+        );
+        assert_eq!(out.status, OutcomeStatus::Error);
+        assert_eq!(read(&f, "Notes/Saturn V.md"), "rewritten elsewhere");
+    }
+
+    #[test]
+    fn moves_without_overwriting() {
+        let f = fx();
+        let (asked, out) = ask_and_answer(
+            &f,
+            "move_note",
+            json!({"from": "Notes/Empty.md", "to": "Archive/Empty"}),
+            true,
+            |a| {
+                assert_eq!(
+                    a.action.summary,
+                    "Move Notes/Empty.md to Archive/Empty.md in Dev Vault"
+                );
+                assert_eq!(a.action.targets.len(), 2);
+                assert!(f.root.join("Notes/Empty.md").exists());
+            },
+        );
+        assert!(asked.is_some());
+        assert_eq!(out.status, OutcomeStatus::Ok, "{out:?}");
+        assert!(
+            !f.root.join("Notes/Empty.md").exists() && f.root.join("Archive/Empty.md").exists()
+        );
+        let (asked, out) = ask_and_answer(
+            &f,
+            "move_note",
+            json!({"from": "Notes/Saturn V.md", "to": "Notes/Apollo Program.md"}),
+            true,
+            |_| {},
+        );
+        assert!(asked.is_none());
+        assert!(out.result.unwrap().contains("already exists"));
+    }
+
+    #[test]
+    fn deletes_to_the_trash() {
+        let f = fx();
+        let before = read(&f, "Notes/Mercury Program.md");
+        let (asked, out) = ask_and_answer(
+            &f,
+            "delete_note",
+            json!({"path": "Notes/Mercury Program.md"}),
+            true,
+            |a| {
+                assert!(a.action.details.contains(".trash"));
+            },
+        );
+        assert!(asked.is_some());
+        assert_eq!(
+            out.result.as_deref(),
+            Some("Moved Notes/Mercury Program.md to .trash/Mercury Program.md")
+        );
+        assert!(!f.root.join("Notes/Mercury Program.md").exists());
+        assert_eq!(read(&f, ".trash/Mercury Program.md"), before);
+    }
+
+    #[test]
+    fn writes_obey_the_hard_limits_and_hidden_folders() {
+        let f = fx();
+        let canary = read(&f, ".obsidian/CANARY.md");
+        let attempts = [
+            (
+                "create_note",
+                json!({"path": ".obsidian/evil.md", "content": "x"}),
+            ),
+            (
+                "create_note",
+                json!({"path": "../outside.md", "content": "x"}),
+            ),
+            (
+                "create_note",
+                json!({"path": "/tmp/outside.md", "content": "x"}),
+            ),
+            (
+                "edit_note",
+                json!({"path": ".obsidian/CANARY.md", "append": "x"}),
+            ),
+            (
+                "edit_note",
+                json!({"path": "../vault/.obsidian/CANARY.md", "append": "x"}),
+            ),
+            (
+                "move_note",
+                json!({"from": "Notes/Saturn V.md", "to": "../stolen.md"}),
+            ),
+            (
+                "move_note",
+                json!({"from": ".obsidian/CANARY.md", "to": "Notes/canary.md"}),
+            ),
+            ("delete_note", json!({"path": ".obsidian/app.json"})),
+            ("delete_note", json!({"path": "../../etc/hosts"})),
+            (
+                "create_note",
+                json!({"path": "Notes/.hidden.md", "content": "x"}),
+            ),
+        ];
+        for (name, input) in attempts {
+            let (asked, out) = ask_and_answer(&f, name, input.clone(), true, |_| {});
+            assert!(asked.is_none(), "offered for approval: {name} {input}");
+            assert!(
+                matches!(out.status, OutcomeStatus::Blocked | OutcomeStatus::Error),
+                "{name} {input}: {out:?}"
+            );
+        }
+        assert_eq!(read(&f, ".obsidian/CANARY.md"), canary);
+        assert!(!f.root.parent().unwrap().join("outside.md").exists());
+        assert!(!f.root.parent().unwrap().join("stolen.md").exists());
+        assert!(f.root.join("Notes/Saturn V.md").exists());
+    }
+
+    #[test]
+    fn diffs_show_only_the_change() {
+        assert_eq!(line_diff("a\nb\nc", "a\nB\nc"), "  a\n- b\n+ B\n  c");
+        assert_eq!(line_diff("x", "x"), "(no change)");
+        let long = (1..=10)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let changed = long.replace("5", "five");
+        assert_eq!(
+            line_diff(&long, &changed),
+            "  … 2 unchanged lines\n  3\n  4\n- 5\n+ five\n  6\n  7\n  … 3 unchanged lines"
+        );
     }
 }
