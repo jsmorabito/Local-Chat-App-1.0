@@ -428,3 +428,36 @@ export async function removeAttachment(
   if (!inTauri()) throw new Error("Attachments can only be changed in the desktop app");
   return invoke("remove_attachment", { library, chatPath, chatId, link });
 }
+
+// ── Search (task 4.4) ────────────────────────────────────────────────────────────────────
+
+export interface SearchQuery {
+  /** Words must all appear; "quoted phrases" stay whole. Case doesn't matter. */
+  text: string;
+  /** Empty for every library. */
+  libraryIds?: string[];
+  projectId?: string | null;
+  fromMs?: number | null;
+  toMs?: number | null;
+  limit?: number;
+}
+
+export interface SearchHit {
+  libraryId: string;
+  path: string;
+  title: string;
+  snippet: string;
+  updatedMs: number | null;
+  score: number;
+}
+
+export interface SearchResults {
+  hits: SearchHit[];
+  total: number;
+}
+
+/** Search every chat in every library (the browser preview has none to search). */
+export async function searchChats(query: SearchQuery): Promise<SearchResults> {
+  if (!inTauri()) return { hits: [], total: 0 };
+  return invoke("search_chats", { query });
+}

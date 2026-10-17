@@ -9,6 +9,7 @@ pub mod links;
 pub mod pathguard;
 pub mod provider_http;
 pub mod providers;
+pub mod search;
 pub mod secrets;
 pub mod settings;
 pub mod watcher;
@@ -29,12 +30,14 @@ pub struct AppState {
     /// Warnings from loading settings at startup, shown once in the UI.
     settings_warnings: Mutex<Vec<String>>,
     secrets: SecretStore,
-    /// Approved folders. Lock order: `settings`, then `guard`.
+    /// Approved folders. Lock order: `settings`, then `guard`, then `search`.
     guard: Mutex<PathGuard>,
     library_problems: Mutex<Vec<LibraryProblem>>,
     /// Watches every library; replaced whenever the set of libraries changes.
     watcher: Mutex<Option<watcher::LibraryWatcher>>,
     http: reqwest::Client,
+    /// Full-text index of every chat, built on the first search.
+    search: Mutex<search::SearchIndex>,
     /// Provider requests in flight, by request id, for cancelling.
     requests: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
 }
@@ -48,8 +51,22 @@ fn restart_watcher(app: &tauri::AppHandle, state: &AppState) -> Result<(), Strin
         .roots()
         .map(|r| (r.id.clone(), r.canonical.clone()))
         .collect();
+    // The libraries changed: the index is rebuilt on the next search.
+    lock(&state.search)?.invalidate();
     let emitter = app.clone();
     let (w, _failed) = watcher::watch(roots, move |change| {
+        // Keep the search index current before telling the UI.
+        if let Some(state) = emitter.try_state::<AppState>() {
+            if let (Ok(guard), Ok(mut index)) = (state.guard.lock(), state.search.lock()) {
+                if index.is_built() {
+                    if change.kind == "removed" {
+                        index.remove(&change.library_id, &change.path);
+                    } else {
+                        index.update(&guard, &change.library_id, &change.path);
+                    }
+                }
+            }
+        }
         let _ = emitter.emit(CHAT_FILE_CHANGED, change);
     })?;
     *lock(&state.watcher)? = Some(w);
@@ -200,6 +217,23 @@ fn list_chats(state: tauri::State<'_, AppState>) -> Result<ChatList, String> {
     startup.retain(|p| !list.problems.iter().any(|q| q.library_id == p.library_id));
     list.problems.extend(startup);
     Ok(list)
+}
+
+/// Search every chat. The index is built on the first search, then kept current by the watcher.
+#[tauri::command]
+fn search_chats(
+    state: tauri::State<'_, AppState>,
+    query: search::SearchQuery,
+) -> Result<search::SearchResults, String> {
+    let store = lock(&state.settings)?;
+    let mut guard = lock(&state.guard)?;
+    let mut index = lock(&state.search)?;
+    if !index.is_built() {
+        guard.reopen_all();
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        index.rebuild(&settings, &guard);
+    }
+    Ok(index.search(&query))
 }
 
 #[tauri::command]
@@ -497,6 +531,7 @@ pub fn run() {
                 watcher: Mutex::new(None),
                 http: provider_http::client(),
                 requests: Mutex::new(HashMap::new()),
+                search: Mutex::new(search::SearchIndex::default()),
             });
             let state = app.state::<AppState>();
             if let Err(e) = restart_watcher(app.handle(), &state) {
@@ -516,6 +551,7 @@ pub fn run() {
             remove_library,
             relabel_library,
             list_chats,
+            search_chats,
             read_chat,
             write_chat,
             create_chat,
