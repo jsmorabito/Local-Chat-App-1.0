@@ -2,6 +2,7 @@
   import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats, onChatFileChanged } from "../lib/backend";
   import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
   import { href, type Route } from "../lib/router";
+  import SearchPanel from "./SearchPanel.svelte";
 
   interface Props {
     route: Route;
@@ -56,6 +57,16 @@
   });
 
   const activeKey = $derived(route.name === "chat" ? route.chatId : undefined);
+  let searching = $state(false);
+  const libraryOptions = $derived(
+    [...new Map(items.map((i) => [i.libraryId, i.libraryLabel])).entries()].map(([id, label]) => ({
+      id,
+      label,
+    })),
+  );
+  const projectOptions = $derived(
+    [...new Set(items.flatMap((i) => (i.projectId ? [i.projectId] : [])))].sort(),
+  );
 </script>
 
 <nav class="sidebar" aria-label="Chats">
@@ -64,7 +75,14 @@
     <button type="button" class="new-chat" onclick={onNewChat}>New chat</button>
   </div>
 
-  <div class="chats">
+  <SearchPanel
+    libraries={libraryOptions}
+    projects={projectOptions}
+    {activeKey}
+    onActiveChange={(a) => (searching = a)}
+  />
+
+  <div class="chats" hidden={searching}>
     {#each problems as problem (problem.libraryId)}
       <p class="problem" role="status">{problem.message}</p>
     {/each}

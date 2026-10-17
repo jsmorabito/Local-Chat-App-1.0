@@ -30,6 +30,8 @@ export interface SidebarItem {
   /** Last update in ms (frontmatter `updated`, else file time). */
   updated: number;
   id?: string;
+  /** Frontmatter `project-id`, when the chat belongs to a project. */
+  projectId?: string;
   /** Thread this chat belongs to (chat-format.md §6). */
   thread: string;
   /** How many chats (root + branches) the thread has. */
@@ -61,6 +63,7 @@ export function toItem(listing: ChatListing): SidebarItem {
       title,
       updated,
       ...(fields.id ? { id: fields.id } : {}),
+      ...(fields.projectId ? { projectId: fields.projectId } : {}),
       thread: fields.branch?.root ?? fields.id ?? key,
       unreadable: false,
     };
