@@ -330,3 +330,30 @@
   572 JS and 130 Rust tests, with the app suite run 3 times. Found by a test: the component passed Svelte state proxies to IPC, which is fine for JSON but not for structured cloning, and it now snapshots them first. The real app starts. Not tried with a real MCP server or checked by eye.
 
 - 2026-10-17 · 6.1 · Done (6.1a–6.1c).
+- 2026-10-17 · 6.2 split · Split 6.2 into 6.2a (Rust scan and import) and 6.2b (the confirmation screen).
+- 2026-10-17 · 6.2a · Added `mcp_import.rs` and the commands `scan_mcp_imports` / `import_mcp_servers`.
+  - **What it reads:** only the known MCP config files under the home folder:
+    - Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`, or `~/.config/Claude/…` on Linux);
+    - Claude Code (`~/.claude.json`);
+    - Cursor (`~/.cursor/mcp.json`);
+    - Windsurf (`~/.codeium/windsurf/mcp_config.json`, `serverUrl`);
+    - VS Code (`…/Code/User/mcp.json`, key `servers`, JSON with comments and trailing commas allowed).
+
+    Files are capped at 5 MB.
+
+  - **Checking:** each entry is checked with the same rules as a manually added server, and marked:
+    - "already added" (same command and arguments, or the same URL);
+    - with a problem (the older SSE transport isn't supported, plain-http URLs, entries with neither a command nor a URL).
+
+    Unreadable or invalid files are listed as problems.
+
+  - **Secrets:** the scan result has only the names of environment variables and headers. The values are held in Rust (`mcp_found`) until the user picks servers, then go straight to the secret store. Only ids from the last scan can be imported (`pick`), and imported servers are added enabled and started, since the user picked them.
+
+  Tests: 5 Rust tests with a fake home folder (never the real one):
+  - all five source formats, with no secret value in the serialized scan while the values are kept for import;
+  - SSE, plain http, an empty entry, a duplicate of an existing server, and a broken file;
+  - nothing found without configs;
+  - importing only the picked server (with its values), and refusing ids not in the scan;
+  - the JSON-with-comments stripper (comments inside strings kept, trailing commas before comments).
+
+  572 JS and 135 Rust tests. The real app starts. The scan wasn't run on this Mac's real config files (privacy, and not needed for the tests).

@@ -8,6 +8,7 @@ pub mod gate;
 pub mod libraries;
 pub mod links;
 pub mod mcp;
+pub mod mcp_import;
 pub mod pathguard;
 pub mod process;
 pub mod provider_http;
@@ -45,6 +46,9 @@ pub struct AppState {
     gate: gate::Gate,
     /// Running MCP servers; their tools reach the model only through the gate.
     mcp: Arc<mcp::McpManager>,
+    /// Servers found in other apps' configs by the last scan, with their secret values, until
+    /// the user picks which to import (task 6.2).
+    mcp_found: Mutex<std::collections::BTreeMap<String, mcp_import::Found>>,
     /// Full-text index of every chat, built on the first search.
     search: Mutex<search::SearchIndex>,
     /// Provider requests in flight, by request id, for cancelling.
@@ -768,6 +772,45 @@ async fn reconnect_mcp_server(
     mcp_view(&state)
 }
 
+/// Look for MCP servers in Claude Desktop, Claude Code, Cursor, Windsurf and VS Code. Only the
+/// names of their environment variables and headers are returned; the values stay here until
+/// the user imports the server.
+#[tauri::command]
+fn scan_mcp_imports(state: tauri::State<'_, AppState>) -> Result<mcp_import::Scan, String> {
+    let home = std::env::var("HOME").map_err(|_| "No home folder".to_string())?;
+    let existing = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let (scan, found) = mcp_import::scan(std::path::Path::new(&home), &existing);
+    *lock(&state.mcp_found)? = found;
+    Ok(scan)
+}
+
+/// Add the servers the user picked on the confirmation screen, and start them.
+#[tauri::command]
+async fn import_mcp_servers(
+    state: tauri::State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<McpServerView>, String> {
+    let picked = mcp_import::pick(&*lock(&state.mcp_found)?, &ids)?;
+    {
+        let store = lock(&state.settings)?;
+        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        for (config, values) in &picked {
+            store_mcp_secrets(&state.secrets, &config.id, values)?;
+            settings.mcp_servers.push(config.clone());
+        }
+        store.save(&settings)?;
+    }
+    lock(&state.mcp_found)?.clear();
+    for (config, values) in &picked {
+        state.mcp.connect(config, values).await;
+    }
+    mcp_view(&state)
+}
+
 /// Stop a call that is waiting for approval; it ends as cancelled.
 #[tauri::command]
 fn cancel_tool_call(state: tauri::State<'_, AppState>, invocation_id: String) {
@@ -812,6 +855,7 @@ pub fn run() {
                 requests: Mutex::new(HashMap::new()),
                 search: Mutex::new(search::SearchIndex::default()),
                 mcp: mcp_manager.clone(),
+                mcp_found: Mutex::new(std::collections::BTreeMap::new()),
                 gate: {
                     let mut gate = gate::Gate::default();
                     gate.set_dynamic(mcp_manager.clone());
@@ -883,7 +927,9 @@ pub fn run() {
             add_mcp_server,
             update_mcp_server,
             remove_mcp_server,
-            reconnect_mcp_server
+            reconnect_mcp_server,
+            scan_mcp_imports,
+            import_mcp_servers
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")

@@ -160,6 +160,8 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
   - [x] 6.1b Streamable HTTP servers: URL and headers (header values in the secret store), https except localhost, same gate path. Verify: Rust tests against a local fake HTTP MCP server.
   - [x] 6.1c Settings › MCP: list servers with status and tools, add and edit (command, arguments, environment, or URL and headers), enable, remove, reconnect. Verify: component tests with mocked IPC.
 - [ ] 6.2 Auto-import MCP server configs from Claude Desktop and similar tools, with a confirmation screen before enabling anything.
+  - [x] 6.2a Rust: find MCP servers in the known config files of Claude Desktop, Claude Code, Cursor, Windsurf and VS Code (JSON with comments allowed), check each like a manually added one, mark ones already added or unsupported, and import only the ones the user picks. Environment and header values stay in Rust (held from the scan, then put in the secret store), never sent to the webview. Verify: Rust tests with a fake home folder (every source format, broken files, duplicates, unsupported transports, import of a chosen subset, values not in the scan result).
+  - [ ] 6.2b The confirmation screen in Settings › MCP: "Find servers from other apps", the list with source, exact command or URL and variable names, nothing selected by default, and "Add selected". Verify: component tests with mocked IPC.
 - [ ] 6.3 Per-server and per-tool enable toggles; first-use permission prompt for write or execute tools even in Accept edits.
 
 ### Phase 7: Auto mode
