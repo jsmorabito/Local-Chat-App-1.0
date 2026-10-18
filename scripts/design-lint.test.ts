@@ -28,6 +28,13 @@ describe("design-token lint rule", () => {
     ["raw shadow", ".a { box-shadow: 0 1px 2px black; }"],
     ["raw border colour in shorthand", ".a { border: 1px solid #ccc; }"],
     ["raw gap", ".a { gap: 10px; }"],
+    // Sizes, positions, layering and timing too (task 9.6), so the design can be redone in
+    // tokens.css alone.
+    ["raw width", ".a { width: 240px; }"],
+    ["raw max-height", ".a { max-height: 12rem; }"],
+    ["raw position", ".a { top: 3px; }"],
+    ["raw z-index", ".a { z-index: 5; }"],
+    ["raw transition", ".a { transition: opacity 120ms; }"],
   ])("rejects a %s in CSS", async (_name, code) => {
     expect(await lint(code, "apps/desktop/src/x.css")).not.toEqual([]);
   });
@@ -51,6 +58,9 @@ describe("design-token lint rule", () => {
       gap: calc(var(--space-2) * 2);
       outline: none;
       width: 100%;
+      height: auto;
+      max-width: var(--size-content-max);
+      min-width: 0;
     }`;
     expect(await lint(ok, "apps/desktop/src/ok.css")).toEqual([]);
   });

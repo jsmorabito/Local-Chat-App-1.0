@@ -119,6 +119,7 @@ Tests never touch a real vault: they use `fixtures/vault/`, a fake one.
 - [Design decisions](docs/decisions.md)
 - [Adopting the shared packages in the Obsidian plugin](docs/plugin-integration.md)
 - [Security review](docs/security-review.md)
+- [Design handoff](docs/design-handoff.md)
 
 ## License
 

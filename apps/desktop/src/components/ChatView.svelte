@@ -1052,8 +1052,8 @@
   <div class="input">
     {#if mode === "bypass"}
       <p class="bypass-banner" role="status">
-        <strong>Bypass is on.</strong> The assistant changes notes and runs commands without asking.
-        The hard limits still apply.
+        <strong>Bypass is on.</strong> The assistant changes notes, runs commands and uses MCP tools
+        without asking. The hard limits still apply.
         <button type="button" onclick={() => chooseMode("manual")}>Turn off</button>
       </p>
     {/if}
