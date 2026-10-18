@@ -7,12 +7,13 @@
     highlight,
     isActive,
     toQuery,
+    type ProjectOption,
     type SearchState,
   } from "../lib/searchView";
 
   interface Props {
     libraries: { id: string; label: string }[];
-    projects: string[];
+    projects: ProjectOption[];
     activeKey?: string | undefined;
     /** Searching or filtering: the sidebar hides its normal list. */
     onActiveChange: (active: boolean) => void;
@@ -38,7 +39,7 @@
     }
     searching = true;
     try {
-      const results = await searchChats(toQuery($state.snapshot(form) as SearchState));
+      const results = await searchChats(toQuery($state.snapshot(form) as SearchState, projects));
       if (mine !== run) return; // a newer search has started
       hits = results.hits;
       total = results.total;
@@ -120,8 +121,8 @@
           <span>Project</span>
           <select bind:value={form.projectId}>
             <option value="">All projects</option>
-            {#each projects as p (p)}
-              <option value={p}>{p}</option>
+            {#each projects as p (p.key)}
+              <option value={p.key}>{p.label}</option>
             {/each}
           </select>
         </label>

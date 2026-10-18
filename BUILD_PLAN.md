@@ -189,7 +189,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
   - [x] 8.2a Every reply in a project chat gets the project's shared instructions and reference files before the chat's own system prompt, in the plugin's blocks ("# Project Instructions: …", "# Pinned Project Notes"), read fresh for each reply; reference files are read-only through the path guard (text only, cut at 100 KB, hidden files refused); unreadable files and a missing project are reported. Verify: Rust and unit tests, component tests with mocked IPC.
   - [x] 8.2b Projects page (`#/projects`, linked from the sidebar): every project in every library with its library; create one in a chosen library's projects folder; edit its name, description and shared instructions (version-checked saves; a change made outside reloads with a notice); add reference files picked from the project's library notes (dot folders never listed) and remove them. Verify: component tests with mocked IPC.
   - [x] 8.2c Chats in projects: a project's page lists its chats and starts a new one (saved in its `chats/` folder with `project-id` and `project`); the chat view shows its project and can add the chat to a project or take it out (sets or clears `project-id` and `project`). Verify: component tests with mocked IPC.
-- [ ] 8.3 Search and sidebar grouping by project.
+- [x] 8.3 Search and sidebar grouping by project.
 
 ### Phase 9: Plugin integration and release readiness
 

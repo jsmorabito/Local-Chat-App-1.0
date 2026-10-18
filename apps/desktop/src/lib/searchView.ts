@@ -4,6 +4,7 @@ import type { SearchQuery } from "./backend";
 export interface SearchState {
   text: string;
   libraryId: string;
+  /** The chosen project option's key (see {@link ProjectOption}); empty for all. */
   projectId: string;
   /** `YYYY-MM-DD` from date inputs, in local time; empty for no bound. */
   from: string;
@@ -32,10 +33,21 @@ function localDayMs(date: string, days = 0): number | null {
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days).getTime();
 }
 
-export function toQuery(s: SearchState): SearchQuery {
+/** A project in the filter: what's shown, and what's sent to Rust for it. */
+export interface ProjectOption {
+  key: string;
+  label: string;
+  query: Pick<SearchQuery, "project" | "projectId">;
+}
+
+export function toQuery(s: SearchState, projects: ProjectOption[] = []): SearchQuery {
   const q: SearchQuery = { text: s.text.trim() };
   if (s.libraryId) q.libraryIds = [s.libraryId];
-  if (s.projectId) q.projectId = s.projectId;
+  if (s.projectId)
+    Object.assign(
+      q,
+      projects.find((p) => p.key === s.projectId)?.query ?? { projectId: s.projectId },
+    );
   const from = localDayMs(s.from);
   // "To" includes that whole day.
   const toNext = localDayMs(s.to, 1);

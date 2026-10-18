@@ -22,6 +22,8 @@ struct Doc {
     text: String,
     lower: String,
     project_id: Option<String>,
+    /// Frontmatter `project` (the display name; version 0 chats have only this).
+    project_name: Option<String>,
     /// From frontmatter `updated` (or `created`), else the file's modification time.
     updated_ms: Option<u64>,
 }
@@ -33,10 +35,41 @@ pub struct SearchQuery {
     /// Empty means every library.
     pub library_ids: Vec<String>,
     pub project_id: Option<String>,
+    /// One project's chats, matched as chat-format.md §7 says (task 8.3).
+    pub project: Option<ProjectFilter>,
     /// Inclusive range, in milliseconds since 1970.
     pub from_ms: Option<u64>,
     pub to_ms: Option<u64>,
     pub limit: Option<usize>,
+}
+
+/// A project, for matching its chats: by `project-id`; a chat without one (version 0) by being
+/// in the project's `chats/` folder, then by its `project` name, both in the project's library.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectFilter {
+    pub id: Option<String>,
+    pub library_id: String,
+    /// The project's folder, for example `AI/Projects/apollo-research`.
+    pub folder: String,
+    pub name: String,
+}
+
+impl ProjectFilter {
+    fn matches(&self, library_id: &str, path: &str, doc: &Doc) -> bool {
+        if let Some(id) = &doc.project_id {
+            return self.id.as_ref() == Some(id);
+        }
+        if library_id != self.library_id {
+            return false;
+        }
+        if !self.folder.is_empty() && path.starts_with(&format!("{}/chats/", self.folder)) {
+            return true;
+        }
+        doc.project_name.as_deref().is_some_and(|n| {
+            !n.trim().is_empty() && n.trim().eq_ignore_ascii_case(self.name.trim())
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -160,6 +193,7 @@ fn make_doc(text: &str, modified_ms: Option<u64>) -> Option<Doc> {
         lower: body.to_lowercase(),
         text: body,
         project_id: frontmatter_value(&fm, "project-id"),
+        project_name: frontmatter_value(&fm, "project"),
         updated_ms,
     })
 }
@@ -275,6 +309,11 @@ impl SearchIndex {
             }
             if let Some(p) = &q.project_id {
                 if doc.project_id.as_ref() != Some(p) {
+                    continue;
+                }
+            }
+            if let Some(f) = &q.project {
+                if !f.matches(library_id, path, doc) {
                     continue;
                 }
             }
@@ -450,6 +489,83 @@ mod tests {
         assert_eq!(paths(&r), ["crème.md"]);
         assert_eq!(r.hits[0].library_id, "b");
         assert!(r.hits[0].snippet.to_lowercase().contains("crème brûlée"));
+    }
+
+    #[test]
+    fn filters_by_project_like_the_spec() {
+        let f = fixture();
+        let p = f.a.join("AI/Projects/apollo/chats");
+        fs::create_dir_all(&p).unwrap();
+        // A version 0 member by folder, one by name elsewhere, and a chat whose id points to
+        // another project although it sits in this folder.
+        fs::write(
+            p.join("v0.md"),
+            chat(
+                "Old member",
+                "2026-01-01T00:00:00Z",
+                "project: \"Apollo\"\n",
+                "## User\n\nhi\n",
+            ),
+        )
+        .unwrap();
+        fs::write(
+            f.a.join("LLM Chats/named.md"),
+            chat(
+                "Named",
+                "2026-01-02T00:00:00Z",
+                "project: \"apollo\"\n",
+                "## User\n\nhi\n",
+            ),
+        )
+        .unwrap();
+        fs::write(
+            p.join("other.md"),
+            chat(
+                "Other",
+                "2026-01-03T00:00:00Z",
+                "project-id: \"proj-2\"\n",
+                "## User\n\nhi\n",
+            ),
+        )
+        .unwrap();
+        let idx = built(&f);
+        let filter = |id: Option<&str>, lib: &str| {
+            let mut query = q("");
+            query.project = Some(ProjectFilter {
+                id: id.map(String::from),
+                library_id: lib.into(),
+                folder: "AI/Projects/apollo".into(),
+                name: "Apollo".into(),
+            });
+            let mut out: Vec<String> = paths(&idx.search(&query))
+                .into_iter()
+                .map(String::from)
+                .collect();
+            out.sort();
+            out
+        };
+        assert_eq!(
+            filter(Some("proj-1"), "a"),
+            [
+                "AI/Projects/apollo/chats/v0.md",
+                "LLM Chats/named.md",
+                "LLM Chats/saturn.md"
+            ]
+        );
+        // By id it reaches any library; by folder or name only the project's own.
+        assert_eq!(filter(Some("proj-1"), "b"), ["LLM Chats/saturn.md"]);
+        assert_eq!(
+            filter(None, "a"),
+            ["AI/Projects/apollo/chats/v0.md", "LLM Chats/named.md"]
+        );
+        assert_eq!(
+            filter(Some("proj-2"), "a"),
+            [
+                "AI/Projects/apollo/chats/other.md",
+                "AI/Projects/apollo/chats/v0.md",
+                "LLM Chats/named.md"
+            ]
+        );
     }
 
     #[test]

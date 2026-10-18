@@ -106,8 +106,8 @@ describe("searching chats from the sidebar", () => {
     await user.selectOptions(screen.getByLabelText("Library"), "lib-2");
     await waitFor(() => expect(screen.getByText("1 chat")).toBeTruthy());
     expect(queries.at(-1)?.libraryIds).toEqual(["lib-2"]);
-    // Projects found in the chats are offered.
-    await user.selectOptions(screen.getByLabelText("Project"), "proj-1");
+    // A project id the chats use, with no project found for it, is still offered.
+    await user.selectOptions(screen.getByLabelText("Project"), "Unknown project (proj-1)");
     await waitFor(() => expect(queries.at(-1)?.projectId).toBe("proj-1"));
     await user.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.queryByRole("list", { name: "Search results" })).toBeNull();

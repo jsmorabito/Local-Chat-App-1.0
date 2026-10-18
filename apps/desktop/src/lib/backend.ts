@@ -442,6 +442,8 @@ export interface SearchQuery {
   /** Empty for every library. */
   libraryIds?: string[];
   projectId?: string | null;
+  /** One project's chats: by id, else (version 0) by folder or name in its library (task 8.3). */
+  project?: { id: string | null; libraryId: string; folder: string; name: string } | null;
   fromMs?: number | null;
   toMs?: number | null;
   limit?: number;

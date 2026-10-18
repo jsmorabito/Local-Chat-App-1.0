@@ -1,7 +1,9 @@
 <script lang="ts">
   import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats, onChatFileChanged } from "../lib/backend";
   import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
+  import { loadProjects, type LoadedProject } from "../lib/projects";
   import { href, type Route } from "../lib/router";
+  import { groupByProject, projectOptions as toProjectOptions } from "../lib/sidebarGroups";
   import SearchPanel from "./SearchPanel.svelte";
 
   interface Props {
@@ -15,7 +17,13 @@
   let loaded = $state(false);
   let error = $state<string | null>(null);
 
+  let projects = $state<LoadedProject[]>([]);
+
   async function refresh() {
+    // Projects are only for grouping: without them, the list still works.
+    void loadProjects()
+      .then((r) => (projects = r.projects))
+      .catch(() => (projects = []));
     try {
       const list = await listChats();
       items = sidebarItems(list);
@@ -64,9 +72,8 @@
       label,
     })),
   );
-  const projectOptions = $derived(
-    [...new Set(items.flatMap((i) => (i.projectId ? [i.projectId] : [])))].sort(),
-  );
+  const projectOptions = $derived(toProjectOptions(projects, items));
+  const grouped = $derived(groupByProject(items, projects));
 </script>
 
 <nav class="sidebar" aria-label="Chats">
@@ -92,22 +99,40 @@
     {#if loaded && items.length === 0}
       <p class="empty">No chats yet.</p>
     {/if}
+    {#snippet chatItem(item: SidebarItem)}
+      <li>
+        <a
+          href={href({ name: "chat", chatId: item.key })}
+          aria-current={activeKey === item.key ? "page" : undefined}
+          title={item.path}
+        >
+          <span class="title" class:unreadable={item.unreadable}>{item.title}</span>
+          <span class="meta">
+            <span class="library">{item.libraryLabel}</span>
+            {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span>{/if}
+          </span>
+        </a>
+      </li>
+    {/snippet}
+    {#each grouped.groups as g (g.key)}
+      <details class="group" open>
+        <summary>
+          <span class="group-name">{g.project.name}</span>
+          <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
+        </summary>
+        <ul aria-label={`Chats in ${g.project.name}`}>
+          {#each g.items as item (item.key)}
+            {@render chatItem(item)}
+          {/each}
+        </ul>
+      </details>
+    {/each}
+    {#if grouped.groups.length > 0 && grouped.rest.length > 0}
+      <p class="group-name rest">Other chats</p>
+    {/if}
     <ul aria-label="Chat list">
-      {#each items as item (item.key)}
-        <li>
-          <a
-            href={href({ name: "chat", chatId: item.key })}
-            aria-current={activeKey === item.key ? "page" : undefined}
-            title={item.path}
-          >
-            <span class="title" class:unreadable={item.unreadable}>{item.title}</span>
-            <span class="meta">
-              <span class="library">{item.libraryLabel}</span>
-              {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span
-                >{/if}
-            </span>
-          </a>
-        </li>
+      {#each grouped.rest as item (item.key)}
+        {@render chatItem(item)}
       {/each}
     </ul>
   </div>
@@ -213,6 +238,28 @@
     margin: var(--space-0);
     font-size: var(--font-size-sm);
     color: var(--color-text-faint);
+  }
+  .group summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-1);
+    cursor: pointer;
+  }
+  .group-name {
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-muted);
+  }
+  .rest {
+    margin: var(--space-2) var(--space-0) var(--space-1);
+    padding: var(--space-0) var(--space-2);
+  }
+  .group-link {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    text-decoration: none;
   }
   .bottom {
     display: flex;
