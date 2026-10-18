@@ -376,6 +376,7 @@
 <style>
   .projects {
     padding: var(--space-8);
+    padding-top: calc(var(--size-titlebar) + var(--space-8));
     overflow-y: auto;
   }
   h1 {

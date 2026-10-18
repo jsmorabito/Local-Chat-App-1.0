@@ -35,6 +35,9 @@
   }
 </script>
 
+<!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
+<div class="titlebar" data-tauri-drag-region></div>
+
 {#if route.name === "settings"}
   <Settings section={route.section} />
 {:else if route.name === "styleguide"}
@@ -67,6 +70,11 @@
     display: grid;
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
     height: 100%;
+  }
+  .titlebar {
+    position: fixed;
+    inset: var(--space-0) var(--space-0) auto;
+    height: var(--size-titlebar);
   }
   .not-found {
     padding: var(--space-8);

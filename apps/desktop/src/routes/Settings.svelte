@@ -388,6 +388,7 @@
   }
   nav {
     padding: var(--space-4);
+    padding-top: calc(var(--size-titlebar) + var(--space-4));
     background: var(--color-bg-subtle);
     border-right: var(--border-width) solid var(--color-border);
   }
@@ -415,6 +416,7 @@
   }
   main {
     padding: var(--space-8);
+    padding-top: calc(var(--size-titlebar) + var(--space-8));
     max-width: var(--size-content-max);
     overflow-y: auto;
   }

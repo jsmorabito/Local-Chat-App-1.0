@@ -154,6 +154,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    padding-top: var(--size-titlebar);
     background: var(--color-bg-subtle);
     border-right: var(--border-width) solid var(--color-border);
   }

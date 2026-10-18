@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The main window gets only Tauri's core defaults: no filesystem, shell or HTTP plugins. Everything sensitive goes through the app's own Rust commands and the permission gate.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

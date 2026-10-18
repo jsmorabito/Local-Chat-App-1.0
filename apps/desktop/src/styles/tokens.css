@@ -104,6 +104,8 @@
   --size-icon: 16px;
   --size-control: 32px;
   --size-composer-max: 240px;
+  /* Height of the strip under the macOS traffic lights; zero where the native title bar stays. */
+  --size-titlebar: 0px;
 
   /* Motion */
   --duration-fast: 120ms;
@@ -191,4 +193,9 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+}
+
+/* macOS draws the traffic lights over the content, so each column starts below them. */
+:root.titlebar-overlay {
+  --size-titlebar: 38px;
 }

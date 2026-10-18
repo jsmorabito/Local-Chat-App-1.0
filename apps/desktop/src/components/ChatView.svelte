@@ -1142,6 +1142,7 @@
     flex-direction: column;
     height: 100%;
     min-height: var(--space-0);
+    padding-top: var(--size-titlebar);
   }
   header {
     display: flex;
