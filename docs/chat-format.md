@@ -236,6 +236,8 @@ Each tool call, together with its result, is one collapsed callout:
   | `server`    | MCP server name, for MCP tools                                                                                                                                  |
   | `reason`    | why it was `denied` or `blocked`, or the Auto-mode reviewer's reason                                                                                            |
   | `truncated` | `true` when the result was cut (see below)                                                                                                                      |
+  | `flagged`   | Auto mode's prompt-injection screen flagged the result; the value says why                                                                                      |
+  | `withheld`  | `true` when the user chose not to pass a flagged result on: it stays in the file for people, and readers MUST NOT send it to a model                            |
 
 - **Body:** a fenced `json` block with the exact tool input, then a fenced `text` block with the
   result. There's no result block while `pending`. A `denied` or `blocked` call has its reason in

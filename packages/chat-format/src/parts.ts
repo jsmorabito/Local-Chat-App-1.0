@@ -11,6 +11,10 @@ export interface ToolMeta {
   server?: string;
   reason?: string;
   truncated?: boolean;
+  /** Auto's prompt-injection screen flagged the result, for this reason. */
+  flagged?: string;
+  /** The user chose not to pass a flagged result to the model; it is never sent. */
+  withheld?: boolean;
   [key: string]: unknown;
 }
 

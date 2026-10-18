@@ -318,3 +318,18 @@ TypeScript package; a second copy in Rust would drift. Letting the front end ans
 new power: it can already answer approval prompts, and the hard limits are checked in Rust before
 any review, so no reviewer answer can reach `.obsidian`, leave the approved folders or skip the
 gate.
+
+## D17 — Auto screens tool results; a flagged one waits for the user (task 7.3, 2026-10-18)
+
+**Decision:** in Auto, every tool result with text (a note, a page, an MCP answer, a failed
+program's output) is screened before the main model sees it: fixed patterns first, then the
+reviewer model when one is picked. A flagged result is held and shown to the user with what was
+found. It reaches the model only if they pass it on; otherwise the model is told it was withheld,
+and the file marks it `withheld`, so continuing the chat later never sends it either. Either way,
+the rest of that reply runs as Manual. Other modes don't screen: in Manual and Accept edits the
+user approves each change themselves, and in Bypass they chose not to be asked.
+
+**Why:** Auto is the one mode where a model, not the user, allows changes, so text that steers the
+assistant is most dangerous there. Doubt flags (an unreadable check, an error, a timeout), because a
+missed injection costs more than one extra question. Going Manual after a flag means one bad
+result can't quietly drive the rest of the reply, even if the user lets it through.

@@ -83,6 +83,7 @@ describe("Auto's reviewer in the chat view", () => {
   let approvalAnswers: Record<string, unknown>[];
   let waiting: Map<string, (o: GateOutcome) => void>;
   let reviewer: { providerId: string; model: string } | null;
+  let screenRequests = 0;
 
   const setup = () => {
     fs = fakeFs(undefined, {
@@ -100,7 +101,11 @@ describe("Auto's reviewer in the chat view", () => {
             const body = a.body as string;
             const channel = a.onEvent as { onmessage: (e: HttpEvent) => void };
             let reply: string;
-            if (body.includes("You review actions")) {
+            if (body.includes("for prompt injection")) {
+              // Auto also screens the tool result (task 7.3); this one is clean.
+              screenRequests++;
+              reply = textSse('{"injection":false,"reason":"A tool status"}');
+            } else if (body.includes("You review actions")) {
               reviewerRequests.push({ providerId: a.providerId as string, body });
               reply = textSse(reviewerReply);
             } else {
@@ -174,6 +179,7 @@ describe("Auto's reviewer in the chat view", () => {
     approvalAnswers = [];
     waiting = new Map();
     reviewer = { providerId: "p-2", model: "small-1" };
+    screenRequests = 0;
   });
   afterEach(() => {
     cleanup();
@@ -227,6 +233,8 @@ describe("Auto's reviewer in the chat view", () => {
     expect(text).toContain("Create Notes/a.md");
     expect(text).toContain("It changes files");
     expect(JSON.parse(mainRequests[0]!).tools[0].function.name).toBe("write_note");
+    // The result was screened by the same model before the main model saw it.
+    expect(screenRequests).toBe(1);
   });
 
   it("tells the model when the reviewer denies", async () => {

@@ -26,7 +26,22 @@ export interface ToolHost {
   definitions(): ToolDefinition[] | Promise<ToolDefinition[]>;
   /** Check permission and run one call. Never throws for a refusal: it returns `denied`/`blocked`. */
   execute(call: ToolCallRequest, signal?: AbortSignal): Promise<ToolOutcome>;
+  /** Run the rest of this reply as Manual (after a flagged result, task 7.3). */
+  restrict?(): void;
 }
+
+/** Auto's verdict on one tool result (task 7.3): null when it wasn't flagged. */
+export interface ScreenOutcome {
+  /** Why it was flagged, for the user and the file. */
+  flagged: string;
+  /** The user let it through to the model. */
+  allowed: boolean;
+}
+
+export type ResultScreen = (
+  call: { name: string; result: string },
+  signal?: AbortSignal,
+) => Promise<ScreenOutcome | null>;
 
 /** Most model ↔ tool round trips in one reply; the reply stops with a notice after that. */
 export const DEFAULT_MAX_TOOL_STEPS = 25;
@@ -34,6 +49,13 @@ export const DEFAULT_MAX_TOOL_STEPS = 25;
 /** What the model is told for a tool part read from a chat file or just finished. */
 export function resultForModel(part: ToolPart): { content: string; isError: boolean } {
   const status = part.meta.status ?? "pending";
+  // A flagged result the user chose not to pass on is never sent, now or when the chat goes on.
+  if (part.meta.withheld === true)
+    return {
+      content:
+        "This result was withheld. It looked like it might contain instructions for the assistant, and the user chose not to pass it on.",
+      isError: true,
+    };
   switch (status) {
     case "ok":
       return { content: part.result ?? "", isError: false };

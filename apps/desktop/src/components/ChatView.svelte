@@ -55,6 +55,11 @@
   import { gateHost } from "../lib/gateHost";
   import { review } from "../lib/reviewer";
   import type { ReviewHandler } from "../lib/reviews";
+  import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
+  import { screenResult } from "../lib/injection";
+  import type { ResultScreen } from "../lib/tools";
+  import type { Provider } from "@local-chat/providers";
+  import HeldResult from "./HeldResult.svelte";
   import {
     APPROVE_PLAN_MESSAGE,
     MODES,
@@ -256,6 +261,7 @@
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         tools: gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
+        ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
@@ -267,19 +273,17 @@
    */
   function reviewerFor(key: string): ReviewHandler {
     return async (request, signal) => {
-      const pickR = settings?.reviewer;
-      const config = providers.find((p) => p.id === pickR?.providerId);
-      if (!pickR || !config || !pickR.model.trim())
+      const model = reviewerModel();
+      if (!model)
         return { decision: "ask", reason: "No reviewer model is picked in Settings › Permissions" };
-      const provider = createProvider(config, undefined, { categories: settings?.redaction ?? {} });
       const messages = open && keyOf(open.ref) === key ? open.chat.body.messages : [];
       const recent = messages
         .filter((m) => m.role === "user" || m.role === "assistant")
         .map((m) => ({ role: m.role as "user" | "assistant", text: messageText(m) }));
       return review(
-        provider,
+        model.provider,
         {
-          model: pickR.model.trim(),
+          model: model.model,
           recent,
           tool: request.tool,
           action: request.action,
@@ -287,6 +291,46 @@
         },
         { signal },
       );
+    };
+  }
+
+  /** The reviewer model from Settings, ready to call; null when none is picked. */
+  function reviewerModel(): { provider: Provider; model: string } | null {
+    const pickR = settings?.reviewer;
+    const config = providers.find((p) => p.id === pickR?.providerId);
+    const model = pickR?.model.trim() ?? "";
+    if (!config || !model) return null;
+    try {
+      return {
+        provider: createProvider(config, undefined, { categories: settings?.redaction ?? {} }),
+        model,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Auto's prompt-injection screen for one chat (task 7.3): patterns, then the reviewer model
+   * when one is picked. A flagged result waits for the user (`HeldResult`).
+   */
+  function screenFor(key: string): ResultScreen {
+    return async (call, signal) => {
+      const checked = await screenResult(call.name, call.result, reviewerModel() ?? undefined, {
+        ...(signal ? { signal } : {}),
+      });
+      if (!checked.suspicious) return null;
+      const allowed = await hold(
+        {
+          chatKey: key,
+          tool: call.name,
+          reason: checked.reason,
+          signals: checked.signals,
+          result: call.result,
+        },
+        signal,
+      );
+      return { flagged: checked.reason, allowed };
     };
   }
 
@@ -330,6 +374,17 @@
       return;
     }
     return watchApprovals(key, (list) => (approvals = list));
+  });
+
+  // ── Results held by Auto's prompt-injection screen (task 7.3) ──────────────────────────
+  let held = $state<Held[]>([]);
+  $effect(() => {
+    const key = openKey;
+    if (!key) {
+      held = [];
+      return;
+    }
+    return watchHeld(key, (list) => (held = list));
   });
 
   /** The mode the gate decides by. A file can't grant itself Bypass or Auto (D5). */
@@ -894,6 +949,9 @@
         <button type="button" class="primary" onclick={approvePlan}>Approve plan</button>
       </div>
     {/if}
+    {#each held as item (item.id)}
+      <HeldResult {item} onAnswer={(allow) => answerHeld(item.id, allow)} />
+    {/each}
     {#each approvals as request (request.invocationId)}
       <ApprovalPrompt
         {request}

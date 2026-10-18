@@ -18,7 +18,13 @@ import { buildProviderMessages, type AttachmentLoader } from "./attachmentConten
 import { readAttachment } from "./backend";
 import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
-import { DEFAULT_MAX_TOOL_STEPS, resultForModel, type ToolHost, type ToolOutcome } from "./tools";
+import {
+  DEFAULT_MAX_TOOL_STEPS,
+  resultForModel,
+  type ResultScreen,
+  type ToolHost,
+  type ToolOutcome,
+} from "./tools";
 
 export interface ReplyTarget {
   provider: Provider;
@@ -41,6 +47,12 @@ export interface StreamOptions {
   onRedacted?: (counts: Partial<Record<SecretCategory, number>>, replyId: string) => void;
   /** Tools offered to the model; without a host, none are. */
   tools?: ToolHost;
+  /**
+   * Auto's prompt-injection screen (task 7.3): every result with text goes through it before
+   * the model sees it. A flagged result reaches the model only if the user allows it, and the
+   * rest of the reply runs as Manual.
+   */
+  screen?: ResultScreen;
   /** Most model ↔ tool round trips in one reply (default 25). */
   maxToolSteps?: number;
   /** Attachments the model won't see (no image support, too large, unreadable). */
@@ -225,7 +237,7 @@ export async function streamReply(
           if (aborted()) outcome = { status: "cancelled" };
         }
         // Results are stored and sent after redaction (chat-format.md §4).
-        const done: ToolPart = capToolResult({
+        let done: ToolPart = capToolResult({
           ...part,
           meta: {
             ...part.meta,
@@ -238,7 +250,36 @@ export async function streamReply(
             ? { result: redactText(outcome.result, options.redaction).text }
             : {}),
         });
-        segments[segments.indexOf(part)] = done;
+        const at = segments.indexOf(part);
+        segments[at] = done;
+        if (options.screen && done.result !== undefined && !aborted()) {
+          // Any result text is screened, a failed program's output too. Saved first, so the
+          // user can read what's being checked.
+          options.onUpdate?.(open);
+          await save();
+          let verdict;
+          try {
+            verdict = await options.screen(
+              { name: call.name, result: done.result },
+              options.signal,
+            );
+          } catch {
+            verdict = { flagged: "The result couldn't be checked", allowed: false };
+          }
+          if (verdict) {
+            const allowed = verdict.allowed && !aborted();
+            done = {
+              ...done,
+              meta: {
+                ...done.meta,
+                flagged: verdict.flagged,
+                ...(allowed ? {} : { withheld: true }),
+              },
+            };
+            segments[at] = done;
+            host.restrict?.();
+          }
+        }
         const forModel = resultForModel(done);
         results.push({ type: "tool_result", callId: call.id, ...forModel });
         options.onUpdate?.(open);

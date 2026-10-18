@@ -19,7 +19,13 @@ export function toDefinition(t: ToolInfo): ToolDefinition {
  * `review` judges the calls Rust's rules engine sends for review (task 7.2).
  */
 export function gateHost(chatKey: string, mode: string, review?: ReviewHandler): ToolHost {
+  let current = mode;
+  let reviewer = review;
   return {
+    restrict: () => {
+      current = "manual";
+      reviewer = undefined;
+    },
     definitions: async () => (await listTools()).map(toDefinition),
     execute: async (call, signal): Promise<ToolOutcome> => {
       const id = invocationId();
@@ -27,13 +33,13 @@ export function gateHost(chatKey: string, mode: string, review?: ReviewHandler):
       await ensureReviewListening();
       const onAbort = () => void cancel(id);
       if (signal?.aborted) return { status: "cancelled" };
-      const unregister = review ? registerReviewer(id, review) : () => {};
+      const unregister = reviewer ? registerReviewer(id, reviewer) : () => {};
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
         const outcome = await toolCall({
           invocationId: id,
           chatKey,
-          mode,
+          mode: current,
           name: call.name,
           input: call.input,
         });
