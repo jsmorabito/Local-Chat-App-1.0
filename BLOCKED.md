@@ -1,28 +1,14 @@
 # Blocked
 
-## Human checkpoint C: the plugin built locally for compatibility testing (before 9.2), 2026-10-18
-
-Task 9.2 tests both directions: chats made by the app open and continue in the plugin, and the
-other way round. That needs the plugin built with the changes in `docs/plugin-integration.md`
-(task 9.1) and run in Obsidian, which the loop can't do by itself:
-
-- The plugin checkout here is inside your real vault (`Dev Vault/.obsidian/plugins/…`), so it
-  stays read only: no edits, builds or tests there.
-- The build plan says not to change the plugin repo unless you provide a checkout and ask.
-- Running Obsidian and clicking through the plugin is manual.
-
-To continue, choose one:
-
-1. Provide a separate plugin checkout outside your vault (for example a fresh clone in
-   `~/Obsidian-LLM-Plugin-test`) and ask for the 9.1 changes to be made and built there. The
-   two-way test then runs in a copy of `fixtures/vault/`, never your real vault.
-2. Make the plugin changes and build yourself, then say so; the loop prepares the test chats and
-   the checklist for 9.2.
-3. Skip 9.2 for now. Note that 9.3 also stops, at checkpoint D (a Linux machine).
-
+No unresolved entries.
 
 ## Resolved
 
+- Human checkpoint C, the plugin built locally for task 9.2's two-way test (2026-10-18).
+  **Deferred** 2026-10-18: the user chose to skip 9.2 for now. It needs a plugin checkout outside
+  the real vault, built with the changes in `docs/plugin-integration.md`; the checkout inside the
+  vault stays read only. 9.2 stays unchecked in the build plan, marked deferred, and the loop
+  skips it until the user asks for it.
 - Human checkpoint A, awaiting approval of the format spec (2026-10-16). Resolved 2026-10-16: the
   user approved `docs/chat-format.md` and `docs/decisions.md` as written.
 - Task 1.2 needs real chat files saved by the plugin (2026-10-16). Resolved 2026-10-16: the user

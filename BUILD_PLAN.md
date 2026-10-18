@@ -194,7 +194,7 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 ### Phase 9: Plugin integration and release readiness
 
 - [x] 9.1 Document exactly what must change in the Obsidian plugin to adopt `chat-format` and `providers` (list files and functions). Do NOT modify the plugin repo unless the user provides a checkout and asks.
-- [ ] 9.2 Two-way test: chats created by the app open and continue in the plugin, and vice versa. Needs the plugin built locally (Human checkpoint C).
+- [ ] 9.2 Two-way test: chats created by the app open and continue in the plugin, and vice versa. Needs the plugin built locally (Human checkpoint C). **Deferred (2026-10-18): the user chose to skip it for now; skip this task until they ask for it. See BLOCKED.md.**
 - [ ] 9.3 Linux pass: test on X11 and Wayland, check keychain fallback, AppImage runs. Needs a Linux machine (Human checkpoint D).
 - [ ] 9.4 Security review pass: re-run all hard-limit tests, check that no secrets reach logs, confirm Manual is the default everywhere, confirm Bypass shows its warning.
 - [ ] 9.5 README, install instructions for Mac and Linux, and a short "how permissions work" doc.
