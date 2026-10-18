@@ -399,3 +399,5 @@
   The existing deny test now expects `always: false`. 578 JS and 139 Rust tests, with the app suite run 3 times. The real app starts.
 
 - 2026-10-17 · 6.3 · Done (6.3a–6.3b). Phase 6 (MCP) done.
+
+- 2026-10-17 · 7.1 · Rules engine in `rules.rs`: a pure `evaluate` that blocks on any hard-limit refusal, allows our own reads, and marks writes, programs and every MCP tool (even ones that say they only read) "needs review". Auto mode in the gate now uses it; "needs review" asks until the reviewer exists (7.2). There is a 24-row table, an exhaustive test over every combination, and an Auto test in the gate. 578 JS and 143 Rust tests pass. The real app starts.

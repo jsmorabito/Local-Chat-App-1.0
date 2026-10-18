@@ -186,10 +186,42 @@ pub fn decide(mode: Mode, action: &Action, guard: &PathGuard) -> Decision {
 
 /// `decide`, for a tool the user may have trusted in Accept edits.
 pub fn decide_trusted(mode: Mode, action: &Action, guard: &PathGuard, trusted: bool) -> Decision {
-    for t in &action.targets {
-        if let Err(e) = guard.resolve(t.library_id.as_deref(), &t.path) {
-            return Decision::Block(format!("{}: {e}", t.path));
-        }
+    decide_call(mode, action, guard, trusted, false)
+}
+
+/// The full decision for one call: hard limits, then the mode. In Auto, the rules engine
+/// (`rules.rs`) decides; what it marks "needs review" is asked until the reviewer exists (7.2).
+pub fn decide_call(
+    mode: Mode,
+    action: &Action,
+    guard: &PathGuard,
+    trusted: bool,
+    from_mcp: bool,
+) -> Decision {
+    let checks: Vec<crate::rules::TargetCheck> = action
+        .targets
+        .iter()
+        .map(|t| match guard.resolve(t.library_id.as_deref(), &t.path) {
+            Ok(_) => crate::rules::TargetCheck::Inside,
+            Err(e) => crate::rules::TargetCheck::Refused(format!("{}: {e}", t.path)),
+        })
+        .collect();
+    if let Some(crate::rules::TargetCheck::Refused(reason)) = checks
+        .iter()
+        .find(|c| matches!(c, crate::rules::TargetCheck::Refused(_)))
+    {
+        return Decision::Block(reason.clone());
+    }
+    if mode == Mode::Auto {
+        return match crate::rules::evaluate(crate::rules::Call {
+            kind: action.kind,
+            from_mcp,
+            targets: &checks,
+        }) {
+            crate::rules::Verdict::Allow => Decision::Allow,
+            crate::rules::Verdict::Block(reason) => Decision::Block(reason),
+            crate::rules::Verdict::NeedsReview(_) => Decision::Ask,
+        };
     }
     if trusted && mode == Mode::AcceptEdits && action.kind == ToolKind::Execute {
         return Decision::Allow;
@@ -205,7 +237,7 @@ pub fn decide_trusted(mode: Mode, action: &Action, guard: &PathGuard, trusted: b
 /// | Accept edits | allow | allow | ask     |
 /// | Plan         | allow | deny  | deny    |
 /// | Bypass       | allow | allow | allow   |
-/// | Auto         | as Manual until its reviewer exists (Phase 7) |
+/// | Auto         | the rules engine (`rules.rs`); "needs review" asks for now (7.2) |
 pub fn mode_decision(mode: Mode, kind: ToolKind) -> Decision {
     use ToolKind::*;
     match (mode, kind) {
@@ -460,11 +492,12 @@ impl Gate {
         };
         let decision = match guard.lock() {
             Ok(g) => {
-                let d = decide_trusted(
+                let d = decide_call(
                     self.effective_mode(&req.chat_key, &req.mode),
                     &action,
                     &g,
                     tool.trusted(),
+                    tool.server_id().is_some(),
                 );
                 if matches!(d, Decision::Allow | Decision::Ask) {
                     let targets = action.targets.clone();
@@ -551,11 +584,12 @@ impl Gate {
                     None,
                 );
             };
-            if let Decision::Block(reason) = decide_trusted(
+            if let Decision::Block(reason) = decide_call(
                 self.effective_mode(&req.chat_key, &req.mode),
                 &action,
                 &g,
                 tool.trusted(),
+                tool.server_id().is_some(),
             ) {
                 return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
             }
@@ -1122,6 +1156,45 @@ mod tests {
             fs::read_to_string(f.root.join(".obsidian/app.json")).unwrap(),
             "{}"
         );
+    }
+
+    #[test]
+    fn auto_uses_the_rules_engine() {
+        let g = PathGuard::new(vec![]);
+        let act = |kind| Action {
+            kind,
+            summary: String::new(),
+            details: String::new(),
+            targets: vec![],
+        };
+        // Our reads run; an MCP tool claiming to read is reviewed (asked for now).
+        assert_eq!(
+            decide_call(Mode::Auto, &act(ToolKind::Read), &g, false, false),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_call(Mode::Auto, &act(ToolKind::Read), &g, false, true),
+            Decision::Ask
+        );
+        assert_eq!(
+            decide_call(Mode::Auto, &act(ToolKind::Write), &g, false, false),
+            Decision::Ask
+        );
+        // Trust in Accept edits doesn't carry over to Auto.
+        assert_eq!(
+            decide_call(Mode::Auto, &act(ToolKind::Execute), &g, true, true),
+            Decision::Ask
+        );
+        // A path outside every approved folder is blocked, not reviewed.
+        let mut w = act(ToolKind::Write);
+        w.targets = vec![Target {
+            library_id: None,
+            path: "/etc/passwd".into(),
+        }];
+        assert!(matches!(
+            decide_call(Mode::Auto, &w, &g, false, false),
+            Decision::Block(_)
+        ));
     }
 
     #[test]

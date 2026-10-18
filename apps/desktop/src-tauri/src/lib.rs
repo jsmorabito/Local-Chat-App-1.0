@@ -13,6 +13,7 @@ pub mod pathguard;
 pub mod process;
 pub mod provider_http;
 pub mod providers;
+pub mod rules;
 pub mod search;
 pub mod secrets;
 pub mod settings;
