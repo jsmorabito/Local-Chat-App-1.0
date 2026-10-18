@@ -1,0 +1,100 @@
+# How permissions work
+
+The assistant can use tools: your notes, shell commands and MCP servers. Every tool call goes
+through a permission check in the app's Rust backend before anything happens. The check has two
+layers: **hard limits**, which nothing can turn off, and the chat's **permission mode**, which
+you choose.
+
+## Hard limits
+
+These apply in every mode, Bypass and Auto included. The chat window can't change them, and
+neither can a chat file or the assistant.
+
+- **Only your approved folders.** The app reads and writes only inside the folders you add in
+  Settings › Libraries.
+- **Never `.obsidian`.** A vault's settings folder is never read or written, however the path is
+  written.
+- **No escaping.** Paths with `..`, links that lead outside an approved folder, and absolute paths
+  outside them are refused.
+- **Keys stay in the keychain.** API keys and MCP secrets are kept in the macOS Keychain or the
+  Linux Secret Service and only used by the app's backend. They're never written to chat files,
+  sent to the chat window, or logged.
+
+A call that breaks a hard limit is **blocked**: it doesn't run, you aren't asked, and the
+assistant is told why.
+
+## Permission modes
+
+Choose the mode in the menu above the message box, or with Alt+1 to Alt+5. Each chat keeps its
+own mode. **New chats start in Manual.** The default can be changed to Accept edits or Plan with
+`defaultPermissionMode` in the settings file (there's no control for it in Settings yet); Bypass
+and Auto can never be the default.
+
+| Mode                     | Reading and searching notes | Changing notes | Commands and MCP tools |
+| ------------------------ | --------------------------- | -------------- | ---------------------- |
+| **Manual** (Alt+1)       | Runs                        | Asks first     | Asks first             |
+| **Accept edits** (Alt+2) | Runs                        | Runs           | Asks first             |
+| **Plan** (Alt+3)         | Runs                        | Refused        | Refused                |
+| **Bypass** (Alt+4)       | Runs                        | Runs           | Runs                   |
+| **Auto** (Alt+5)         | Runs                        | Reviewed       | Reviewed               |
+
+- **Manual.** Reads can't change anything, so they run. Everything else shows you exactly what
+  will happen (the file, the text, the command) and waits for **Allow** or **Deny**. You can give
+  a reason when you deny; the assistant sees it.
+- **Accept edits.** Creating, editing, moving and deleting notes run without asking. Commands
+  still ask every time. An MCP tool asks the first time it's used; you can answer "Always allow
+  this tool in Accept edits", and take that back in Settings › MCP servers.
+- **Plan.** For working out what to do before doing it. The assistant can read but not change
+  anything. When you're happy with its plan, **Approve plan** switches back to your previous mode
+  and tells it to go ahead.
+- **Bypass.** Nothing asks first. It only turns on after you confirm a warning, for that chat,
+  and only until you turn it off or quit the app. A chat file set to Bypass opens in Manual until
+  you confirm again.
+- **Auto.** Described next.
+
+Deleting a note always moves it to the library's `.trash` folder, where you can recover it.
+
+## Auto mode
+
+Auto decides most calls for you, in three steps:
+
+1. **Fixed rules.** Reads and searches inside your folders run. Anything that breaks a hard limit
+   is blocked. Everything else (changes, commands, MCP tools) goes to the reviewer.
+2. **The reviewer.** A second model, the one you pick in Settings › Permissions › Auto mode
+   reviewer, sees the recent conversation and exactly what the assistant wants to do. It answers
+   allow, deny or ask, with a short reason. Ask shows you the normal prompt with its reason. If
+   its answer can't be read, it times out or no reviewer is picked, you're asked, as in Manual.
+3. **Prompt-injection screen.** Every tool result (a note, an MCP answer, a command's output) is checked before the assistant sees it, for text that tries to give it instructions.
+   A flagged result is held and shown to you: **Withhold it** or **Pass it to the assistant**.
+   Either way, the rest of that reply runs in Manual.
+
+Each reviewed call in the chat shows "Auto reviewer: allowed", "asked you" or "denied", with the
+reason.
+
+**Falling back to Manual.** If the reviewer denies 3 calls in a row, or 20 in a session, the chat
+switches to Manual and tells you. Choosing Auto again turns it back on.
+
+Auto is never saved as confirmed: a chat file set to Auto opens in Manual until you choose Auto.
+
+## Shell commands
+
+The assistant can't run commands until you turn on Settings › Permissions › "Let the assistant
+run shell commands". Even then, every command asks first in every mode except Bypass, and Plan
+refuses them. A command runs in one of your library folders with a time limit, without your API
+keys in its environment, and stops when you press Stop.
+
+A command can still reach anything your user account can, so read each one before you allow it.
+
+## MCP servers
+
+MCP servers are programs or web services you add in Settings › MCP servers. Their tools count as
+commands: they ask first in Manual and Accept edits (Accept edits can be told to stop asking for
+one tool), are refused in Plan, and run unasked only in Bypass. You can turn off any single tool.
+What a server says about its own tools (for example "read only") isn't trusted.
+
+## Where this is enforced
+
+All of the above is checked in the Rust backend, not the chat window, so a bug or a compromised
+page can't skip it: `apps/desktop/src-tauri/src/pathguard.rs` (hard limits), `gate.rs` (modes,
+approvals, Bypass, the Auto fallback) and `rules.rs` (Auto's fixed rules). Each hard limit has
+tests that try to break it; see [the security review](security-review.md).
