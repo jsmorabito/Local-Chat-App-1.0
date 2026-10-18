@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import GlyphBackground from "./GlyphBackground.svelte";
   import {
     chatsChanged,
     getSettings,
@@ -927,6 +928,9 @@
     </p>
   {/if}
 
+  {#if !loading && messages.length === 0}
+    <GlyphBackground />
+  {/if}
   <div class="messages" role="log" aria-live="polite">
     {#if loading}
       <p class="empty-hint">Loading…</p>
@@ -1198,6 +1202,7 @@
     color: inherit;
   }
   .messages {
+    position: relative;
     flex: 1;
     overflow-y: auto;
     padding: var(--space-6) var(--space-4);
