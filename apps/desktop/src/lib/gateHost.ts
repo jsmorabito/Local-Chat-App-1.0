@@ -47,6 +47,8 @@ export function gateHost(chatKey: string, mode: string, review?: ReviewHandler):
           status: outcome.status,
           ...(outcome.result !== undefined ? { result: outcome.result } : {}),
           ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+          ...(outcome.review ? { review: outcome.review } : {}),
+          ...(outcome.fallback ? { fallback: true } : {}),
         };
       } finally {
         signal?.removeEventListener("abort", onAbort);

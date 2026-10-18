@@ -53,6 +53,8 @@ export interface StreamOptions {
    * rest of the reply runs as Manual.
    */
   screen?: ResultScreen;
+  /** Too many reviewer denials switched the chat from Auto to Manual (task 7.4). */
+  onFallback?: () => void;
   /** Most model ↔ tool round trips in one reply (default 25). */
   maxToolSteps?: number;
   /** Attachments the model won't see (no image support, too large, unreadable). */
@@ -244,12 +246,18 @@ export async function streamReply(
             status: outcome.status,
             ...(outcome.reason ? { reason: outcome.reason } : {}),
             ...(outcome.server ? { server: outcome.server } : {}),
+            ...(outcome.review ? { review: outcome.review } : {}),
           },
           ...(outcome.result !== undefined &&
           (outcome.status === "ok" || outcome.status === "error")
             ? { result: redactText(outcome.result, options.redaction).text }
             : {}),
         });
+        if (outcome.fallback) {
+          // Rust already decides the rest as Manual; say so, and stop screening as Auto.
+          host.restrict?.();
+          options.onFallback?.();
+        }
         const at = segments.indexOf(part);
         segments[at] = done;
         if (options.screen && done.result !== undefined && !aborted()) {

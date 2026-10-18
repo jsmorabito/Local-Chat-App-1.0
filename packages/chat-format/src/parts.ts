@@ -15,6 +15,8 @@ export interface ToolMeta {
   flagged?: string;
   /** The user chose not to pass a flagged result to the model; it is never sent. */
   withheld?: boolean;
+  /** Auto mode's reviewer's verdict on the call, and why. */
+  review?: { decision: string; reason: string };
   [key: string]: unknown;
 }
 

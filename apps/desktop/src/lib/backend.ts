@@ -511,6 +511,10 @@ export interface GateOutcome {
   status: "ok" | "error" | "denied" | "blocked" | "cancelled";
   result?: string;
   reason?: string;
+  /** Auto's reviewer's verdict, when it was asked (task 7.4). */
+  review?: { decision: "allow" | "ask" | "deny"; reason: string };
+  /** This denial switched the chat from Auto to Manual. */
+  fallback?: boolean;
 }
 
 export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
@@ -581,6 +585,12 @@ export async function answerToolReview(
   reason: string,
 ): Promise<void> {
   await invoke("answer_tool_review", { invocationId, decision, reason });
+}
+
+/** The user chose Auto: it applies again after a fallback. True if the chat had fallen back. */
+export async function resumeAuto(chatKey: string): Promise<boolean> {
+  if (!inTauri()) return false;
+  return invoke("resume_auto", { chatKey });
 }
 
 /** Ask Rust to turn Bypass on for one chat; Rust shows its own warning dialog (D5). */

@@ -21,6 +21,8 @@ export interface FakeFs {
 
 export interface FakeFsOptions {
   settings?: Partial<Settings>;
+  /** `resume_auto`: told the chat key, returns whether it had fallen back. */
+  resumeAuto?: (chatKey: string) => boolean;
   /** What `list_tools` returns (default: no tools). */
   tools?: unknown[];
   /** Handles commands the fake file system doesn't (provider_request, for example). */
@@ -112,6 +114,9 @@ export function fakeFs(
         }
         case "list_tools":
           return options.tools ?? [];
+        case "resume_auto":
+          // Choosing Auto (task 7.4): whether the chat had fallen back.
+          return options.resumeAuto?.(a.chatKey as string) ?? false;
         default:
           if (options.extra) return options.extra(cmd, a);
           throw new Error(`unexpected ${cmd}`);

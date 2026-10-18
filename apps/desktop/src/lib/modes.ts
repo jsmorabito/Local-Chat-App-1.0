@@ -55,4 +55,8 @@ export function modeForShortcut(event: {
   return MODES.find((m) => m.key === digit)?.id ?? null;
 }
 
+/** Reviewer denials that switch a chat from Auto to Manual; the same numbers as Rust's gate. */
+export const FALLBACK_CONSECUTIVE = 3;
+export const FALLBACK_TOTAL = 20;
+
 export const APPROVE_PLAN_MESSAGE = "The plan is approved. Go ahead and carry it out.";

@@ -14,6 +14,10 @@ export interface ToolOutcome {
   reason?: string;
   /** MCP server name, for MCP tools. */
   server?: string;
+  /** Auto's reviewer's verdict (task 7.4). */
+  review?: { decision: string; reason: string };
+  /** This denial switched the chat from Auto to Manual. */
+  fallback?: boolean;
 }
 
 export interface ToolCallRequest {

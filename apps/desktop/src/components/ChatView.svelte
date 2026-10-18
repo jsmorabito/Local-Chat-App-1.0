@@ -11,6 +11,7 @@
     bypassEnabled,
     disableBypass,
     enableBypass,
+    resumeAuto,
     chooseAttachments,
     removeAttachment,
     type ApprovalRequest,
@@ -54,6 +55,7 @@
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
   import { gateHost } from "../lib/gateHost";
   import { review } from "../lib/reviewer";
+  import { FALLBACK_CONSECUTIVE, FALLBACK_TOTAL } from "../lib/modes";
   import type { ReviewHandler } from "../lib/reviews";
   import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
   import { screenResult } from "../lib/injection";
@@ -147,7 +149,11 @@
       open = copyForView(o);
       streaming = !done;
       if (done) {
-        if (o.notice) notice = o.notice;
+        if (fellBackPending) {
+          fellBackPending = false;
+          setNotice(FELL_BACK);
+          void saveMode("manual");
+        } else if (o.notice) notice = o.notice;
         if (keyOf(o.ref) !== key) {
           chatsChanged();
           go(keyOf(o.ref));
@@ -260,6 +266,7 @@
         redaction: { categories: settings?.redaction ?? {} },
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
+        onFallback: () => fellBack(keyOf(o.ref)),
         tools: gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
       },
@@ -421,9 +428,22 @@
     });
   });
 
+  /** Too many reviewer denials: Rust already decides this chat as Manual; follow it (task 7.4). */
+  const FELL_BACK = `Auto's reviewer denied ${FALLBACK_CONSECUTIVE} calls in a row (or ${FALLBACK_TOTAL} this session), so this chat is back in Manual. Choose Auto again to turn it back on.`;
+  /** The mode is saved to the file when the reply ends, so the reply's own saves don't merge. */
+  let fellBackPending = false;
+
+  function fellBack(key: string) {
+    if (openKey !== key || mode !== "auto") return;
+    mode = "manual";
+    fellBackPending = true;
+    setNotice(FELL_BACK);
+  }
+
   async function chooseMode(next: PermissionMode) {
     if (next === mode) return;
     const key = openKey;
+    if (next === "auto" && key) await resumeAuto(key);
     if (next === "bypass") {
       if (!key) {
         setNotice("Send a first message before turning on Bypass.");

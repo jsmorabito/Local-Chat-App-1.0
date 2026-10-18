@@ -16,6 +16,8 @@
     cancelled: "cancelled",
     pending: "running…",
   };
+  const verdict: Record<string, string> = { allow: "allowed", ask: "asked you", deny: "denied" };
+  const review = $derived(part.meta.review);
   const input = $derived(
     part.inputText ?? (part.input === undefined ? "" : JSON.stringify(part.input, null, 2)),
   );
@@ -26,12 +28,34 @@
     <span class="name">{part.name}</span>
     <span class="status">{label[status] ?? status}</span>
     {#if part.meta.server}<span class="server">{part.meta.server}</span>{/if}
+    {#if review}
+      <span class="review {review.decision}" title={review.reason}
+        >Auto reviewer: {verdict[review.decision] ?? review.decision}</span
+      >
+    {/if}
+    {#if part.meta.flagged}
+      <span class="flag" title={part.meta.flagged}
+        >{part.meta.withheld ? "withheld" : "flagged"}</span
+      >
+    {/if}
   </summary>
   <div class="body">
     <p class="heading">Input</p>
     <pre><code>{input}</code></pre>
-    {#if part.meta.reason}
+    {#if review}
+      <p class="reason" aria-label="Reviewer's reason">
+        Auto's reviewer {verdict[review.decision] ?? review.decision}: {review.reason}
+      </p>
+    {/if}
+    {#if part.meta.reason && part.meta.reason !== `The reviewer said no: ${review?.reason}`}
       <p class="reason">{part.meta.reason}</p>
+    {/if}
+    {#if part.meta.flagged}
+      <p class="reason" aria-label="Injection screen">
+        {part.meta.withheld
+          ? "Withheld from the assistant: it may contain instructions for it"
+          : "Passed on after a warning"} ({part.meta.flagged})
+      </p>
     {/if}
     {#if part.result !== undefined}
       <p class="heading">Result{part.meta.truncated ? " (cut to 64 KB)" : ""}</p>
@@ -59,7 +83,9 @@
     font-size: var(--font-size-xs);
   }
   .status,
-  .server {
+  .server,
+  .review,
+  .flag {
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
@@ -70,6 +96,10 @@
   }
   .tool.ok .status {
     color: var(--color-success);
+  }
+  .review.deny,
+  .flag {
+    color: var(--color-danger);
   }
   .body {
     padding: var(--space-0) var(--space-3) var(--space-2);
