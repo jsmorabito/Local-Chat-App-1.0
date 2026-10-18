@@ -40,6 +40,8 @@ export interface Settings {
   rendering: { math: boolean; diagrams: boolean };
   /** Optional tools; the shell is off until the user turns it on. */
   tools: { shell: boolean };
+  /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
+  reviewer?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
 }
 

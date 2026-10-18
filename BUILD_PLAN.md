@@ -170,6 +170,8 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 
 - [x] 7.1 Rules engine: allow reads and searches in approved folders; always block hard-limit violations; mark everything else as "needs review". Pure function with a big table of tests.
 - [ ] 7.2 AI reviewer: a separate model call (user picks which model in settings) that sees the recent conversation plus the proposed action and returns allow, ask, or deny with a short reason. Tests with mocked reviewers covering malformed output (treat as "ask").
+  - [x] 7.2a The reviewer itself (`lib/reviewer.ts`): builds the review request (the last few messages, the exact action, why it needs review; untrusted text fenced), reads the answer strictly (one JSON object with a known decision and a reason, else "ask"), and turns every failure (error, timeout, refusal, cut-off, tool call) into "ask". Verify: unit tests with mocked reviewers.
+  - [ ] 7.2b Wire it in: in Auto, Rust sends a "needs review" call to the app, which runs the reviewer with the model picked in Settings › Permissions and answers allow, ask (the normal prompt) or deny (with the reason); no reviewer picked means ask. Verify: Rust tests (a review answer is only accepted for a call waiting on review in Auto; ask falls through to the prompt), component tests with mocked IPC and a mocked reviewer.
 - [ ] 7.3 Prompt-injection screen on tool results (web content, file contents) before they reach the main model; suspicious results are flagged and the action requires approval.
 - [ ] 7.4 Fallback: 3 consecutive or 20 total denials switches the chat to Manual and tells the user. Show the reviewer's reason in the UI for each decision.
 

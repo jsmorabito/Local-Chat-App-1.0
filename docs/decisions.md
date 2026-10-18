@@ -304,3 +304,17 @@ user's (6.3).
 so the app doesn't. A server is a program the user chose to run with their account's access,
 like a shell command (D14), so the protection is the same: the user adds it on purpose, it gets a
 clean environment plus only the variables they set, and every call is approved.
+
+## D16 — Auto's reviewer runs in the app's front end, its verdict only settles a question (task 7.2, 2026-10-17)
+
+**Decision:** the rules engine (`rules.rs`) runs in Rust inside the gate. A call it marks "needs
+review" is held by Rust like an approval, and the front end runs the reviewer model through the
+same provider adapters and Rust HTTP proxy as the chat (keys never leave Rust). The reviewer's
+answer can only settle that one held call: allow runs it, deny refuses it with the reason, and
+anything else, including a malformed or missing answer, becomes the normal approval prompt.
+
+**Why:** the provider adapters (OpenAI-compatible, Anthropic, Google) live in the shared
+TypeScript package; a second copy in Rust would drift. Letting the front end answer gives it no
+new power: it can already answer approval prompts, and the hard limits are checked in Rust before
+any review, so no reviewer answer can reach `.obsidian`, leave the approved folders or skip the
+gate.
