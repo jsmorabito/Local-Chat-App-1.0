@@ -19,7 +19,8 @@
     "validate:fixtures": "vitest run scripts/fixture-vault.test.ts",
     "test:ts": "vitest run --passWithNoTests",
     "tauri": "pnpm --filter @local-chat/desktop tauri",
-    "lint:styles": "stylelint \"apps/**/*.{css,svelte,html}\""
+    "lint:styles": "stylelint \"apps/**/*.{css,svelte,html}\"",
+    "app:install": "bash scripts/install-mac.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

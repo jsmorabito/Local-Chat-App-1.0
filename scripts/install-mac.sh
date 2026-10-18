@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Build Local Chat and install it into /Applications, replacing the installed copy, then open
+# it. For using the app like a regular user while it's developed from this folder:
+#
+#   pnpm app:install
+#
+# The installed app keeps its settings, libraries and keys across updates: they live in
+# ~/Library/Application Support/app.localchat.desktop/ and the Keychain, not in the app.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+# Rust from rustup, when the shell hasn't loaded it.
+if ! command -v cargo >/dev/null 2>&1 && [ -f "$HOME/.cargo/env" ]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.cargo/env"
+fi
+
+BUILT="apps/desktop/src-tauri/target/release/bundle/macos/Local Chat.app"
+DEST="/Applications/Local Chat.app"
+
+echo "Building Local Chat…"
+# Faster than a published build: no whole-program optimisation, parallel and incremental
+# compiling. Only this script changes these; `pnpm tauri build` and CI keep the release profile.
+CARGO_PROFILE_RELEASE_LTO=false \
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+  CARGO_PROFILE_RELEASE_INCREMENTAL=true \
+  pnpm tauri build --bundles app
+
+# Quit the installed app, if it's running, so its files can be replaced. A reply that's still
+# streaming stops and shows as interrupted in its chat.
+if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
+  echo "Quitting the running app…"
+  osascript -e 'tell application "Local Chat" to quit' >/dev/null 2>&1 || true
+  for _ in $(seq 1 40); do
+    pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1 || break
+    sleep 0.25
+  done
+  if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
+    echo "Local Chat didn't quit; close it and run this again." >&2
+    exit 1
+  fi
+fi
+
+echo "Installing to $DEST…"
+mkdir -p "$DEST"
+# Replace the bundle's contents exactly (files the new build no longer has are removed).
+rsync -a --delete "$BUILT/" "$DEST/"
+
+open "$DEST"
+echo "Installed and opened Local Chat."

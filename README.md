@@ -102,6 +102,28 @@ pnpm tauri dev
 
 Tests never touch a real vault: they use `fixtures/vault/`, a fake one.
 
+### Using the installed app while developing (macOS)
+
+To use Local Chat like a regular user while it's being changed, install it into Applications
+and update it from the source folder:
+
+```bash
+pnpm app:install
+```
+
+This builds the app (a faster local build; `pnpm tauri build` stays the full release build),
+quits the installed copy if it's running, replaces `/Applications/Local Chat.app` and opens it.
+A first build takes a couple of minutes; later ones take seconds to a minute. Your libraries,
+settings and keys survive updates, since they live outside the app. A reply that's still
+streaming when you update stops, and shows as interrupted.
+
+- Don't run `pnpm tauri dev` at the same time as the installed app: both use the same settings
+  and keys.
+- The local build isn't signed with a certificate, so after an update macOS may ask whether
+  Local Chat can use its saved keys. Choose **Always Allow**; it asks again after the next
+  update. Signing the build with a stable certificate (a self-signed one is enough) would stop
+  the prompts.
+
 ## Repository layout
 
 | Path                    | What's there                                                              |
