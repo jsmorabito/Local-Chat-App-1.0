@@ -207,6 +207,7 @@ describe("tool approvals in the chat view", () => {
       invocationId: toolCalls[0]!.invocationId,
       allow: false,
       reason: "Not in that folder",
+      always: false,
     });
     expect(toolPart()?.meta).toMatchObject({ status: "denied", reason: "Not in that folder" });
     expect(requests[1]).toContain("Not in that folder");

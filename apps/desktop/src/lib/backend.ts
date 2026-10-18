@@ -489,6 +489,8 @@ export interface ApprovalRequest {
   chatKey: string;
   tool: string;
   action: ToolAction;
+  /** The prompt may offer "always allow this tool in Accept edits" (MCP tools, task 6.3). */
+  canAlways?: boolean;
 }
 
 export interface GateOutcome {
@@ -519,8 +521,25 @@ export async function answerToolApproval(
   invocationId: string,
   allow: boolean,
   reason?: string,
+  /** Also always allow this MCP tool in Accept edits (only when the request offered it). */
+  always = false,
 ): Promise<void> {
-  await invoke("answer_tool_approval", { invocationId, allow, reason: reason ?? null });
+  await invoke("answer_tool_approval", { invocationId, allow, reason: reason ?? null, always });
+}
+
+/** Turn one MCP tool on or off, or give or take back "always allow in Accept edits". */
+export async function setMcpTool(
+  serverId: string,
+  tool: string,
+  change: { enabled?: boolean; trusted?: boolean },
+): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  return invoke("set_mcp_tool", {
+    serverId,
+    tool,
+    enabled: change.enabled ?? null,
+    trusted: change.trusted ?? null,
+  });
 }
 
 export async function cancelToolCall(invocationId: string): Promise<void> {

@@ -385,3 +385,17 @@
   - the trust rule in the gate, with the shell never trusted.
 
   575 JS and 139 Rust tests, with no fake servers left running. The real app starts.
+
+- 2026-10-17 · 6.3b · Settings › MCP servers lists each server's tools under "Tools":
+  - each with an on/off checkbox (`set_mcp_tool`) and its description;
+  - "Always allowed in Accept edits" with an "Ask again" button for trusted tools;
+  - the tool count noting how many are off.
+
+  The approval prompt shows "Always allow this tool in Accept edits" only when Rust offers it (`canAlways`). Choosing it sends `always: true` through `answerToolApproval`, so the call is allowed and the tool is remembered. Tests: 3 component tests:
+  - turning a tool off and taking back always-allow, checking the exact changes sent and the "(1 off)" count;
+  - the button only when offered, and the right answer given;
+  - the `always` flag reaching Rust.
+
+  The existing deny test now expects `always: false`. 578 JS and 139 Rust tests, with the app suite run 3 times. The real app starts.
+
+- 2026-10-17 · 6.3 · Done (6.3a–6.3b). Phase 6 (MCP) done.

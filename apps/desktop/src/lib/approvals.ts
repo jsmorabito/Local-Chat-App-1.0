@@ -40,10 +40,15 @@ export function watchApprovals(
   return () => listeners.delete(l);
 }
 
-export async function answer(invocationId: string, allow: boolean, reason?: string): Promise<void> {
+export async function answer(
+  invocationId: string,
+  allow: boolean,
+  reason?: string,
+  always = false,
+): Promise<void> {
   pending.delete(invocationId);
   notify();
-  await answerToolApproval(invocationId, allow, reason);
+  await answerToolApproval(invocationId, allow, reason, always);
 }
 
 /** The call ended (answered, cancelled, or the reply stopped): drop its prompt. */

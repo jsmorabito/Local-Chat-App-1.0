@@ -5,7 +5,7 @@
 
   interface Props {
     request: ApprovalRequest;
-    onAnswer: (allow: boolean, reason?: string) => void;
+    onAnswer: (allow: boolean, reason?: string, always?: boolean) => void;
   }
   let { request, onAnswer }: Props = $props();
 
@@ -55,6 +55,14 @@
   {:else}
     <div class="actions">
       <button type="button" class="primary" onclick={() => onAnswer(true)}>Allow</button>
+      {#if request.canAlways}
+        <button
+          type="button"
+          title="This tool won't ask again in Accept edits. Take it back in Settings › MCP servers."
+          onclick={() => onAnswer(true, undefined, true)}
+          >Always allow this tool in Accept edits</button
+        >
+      {/if}
       <button type="button" onclick={() => onAnswer(false)}>Deny</button>
       <button type="button" class="link" onclick={() => (denying = true)}
         >Deny with a reason…</button

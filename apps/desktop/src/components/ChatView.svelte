@@ -860,7 +860,8 @@
     {#each approvals as request (request.invocationId)}
       <ApprovalPrompt
         {request}
-        onAnswer={(allow, reason) => void answerApproval(request.invocationId, allow, reason)}
+        onAnswer={(allow, reason, always) =>
+          void answerApproval(request.invocationId, allow, reason, always)}
       />
     {/each}
     {#if providers.length > 0 && pick}

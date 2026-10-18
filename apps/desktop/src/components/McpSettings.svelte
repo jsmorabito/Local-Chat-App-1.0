@@ -3,6 +3,7 @@
     addMcpServer,
     listMcpServers,
     reconnectMcpServer,
+    setMcpTool,
     removeMcpServer,
     updateMcpServer,
     type McpServer,
@@ -186,7 +187,10 @@
         <span class="state {s.status?.state ?? 'disabled'}">
           {stateLabel[s.status?.state ?? (s.enabled ? "connecting" : "disabled")]}
           {#if s.status?.state === "connected"}
-            · {s.status.tools.length === 1 ? "1 tool" : `${s.status.tools.length} tools`}{/if}
+            · {s.status.tools.length === 1
+              ? "1 tool"
+              : `${s.status.tools.length} tools`}{#if s.status.tools.some((t) => !t.enabled)}
+              ({s.status.tools.filter((t) => !t.enabled).length} off){/if}{/if}
         </span>
         {#if s.status?.error}
           <span class="meta error">{s.status.error}</span>
@@ -195,7 +199,36 @@
           <details>
             <summary>Tools</summary>
             <ul class="tools">
-              {#each s.status.tools as t (t.name)}<li><code>{t.tool}</code></li>{/each}
+              {#each s.status.tools as t (t.name)}
+                <li>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={t.enabled}
+                      disabled={busy !== null}
+                      aria-label={`${t.tool} on`}
+                      onchange={(e) =>
+                        run("Updating…", () =>
+                          setMcpTool(s.id, t.tool, { enabled: e.currentTarget.checked }),
+                        )}
+                    />
+                    <code>{t.tool}</code>
+                  </label>
+                  {#if t.description}<span class="tool-desc">{t.description}</span>{/if}
+                  {#if t.trusted}
+                    <span class="trusted"
+                      >Always allowed in Accept edits
+                      <button
+                        type="button"
+                        class="link"
+                        onclick={() =>
+                          run("Updating…", () => setMcpTool(s.id, t.tool, { trusted: false }))}
+                        >Ask again</button
+                      ></span
+                    >
+                  {/if}
+                </li>
+              {/each}
             </ul>
           </details>
         {/if}
@@ -356,6 +389,27 @@
   .state.failed,
   .meta.error {
     color: var(--color-danger);
+  }
+  .tools li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0);
+    margin-bottom: var(--space-1);
+  }
+  .tools label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .tool-desc,
+  .trusted {
+    color: var(--color-text-muted);
+  }
+  button.link {
+    padding: var(--space-0) var(--space-1);
+    color: var(--color-accent);
+    background: transparent;
+    border: none;
   }
   .tools {
     margin: var(--space-1) var(--space-0);
