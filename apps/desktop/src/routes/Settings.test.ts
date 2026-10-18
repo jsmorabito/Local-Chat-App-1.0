@@ -8,17 +8,19 @@ import SettingsPage from "./Settings.svelte";
 
 describe("settings page with the Rust backend (mocked IPC)", () => {
   let saved: Settings[] = [];
+  let more: Partial<Settings> = {};
   let status: { backend: string; warning: string | null } = { backend: "keychain", warning: null };
 
   beforeEach(() => {
     saved = [];
+    more = {};
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     mockIPC(
       (cmd, args) => {
         if (cmd === "get_settings")
           return {
-            settings: { ...DEFAULT_SETTINGS, theme: "light" },
+            settings: { ...DEFAULT_SETTINGS, theme: "light", ...more },
             warnings: ['Ignored an invalid value for "theme"'],
           };
         if (cmd === "save_settings") {
@@ -115,6 +117,37 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(box.checked).toBe(false);
     await user.click(box);
     expect(saved.at(-1)?.tools).toEqual({ shell: true });
+  });
+
+  it("picks Auto's reviewer model, or none", async () => {
+    more = {
+      providers: [
+        { id: "p-1", label: "Work", preset: "openai", defaultModel: "gpt-4.1" },
+        { id: "p-2", label: "Local", preset: "ollama" },
+      ],
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "permissions" });
+    const select = (await screen.findByRole("combobox", { name: "Provider" })) as HTMLSelectElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    expect(select.value).toBe("");
+    expect(screen.queryByLabelText("Reviewer model")).toBeNull();
+    // The provider's default model is used until another is typed.
+    await user.selectOptions(select, "p-1");
+    await waitFor(() =>
+      expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-1", model: "gpt-4.1" }),
+    );
+    const model = (await screen.findByLabelText("Reviewer model")) as HTMLInputElement;
+    expect(model.value).toBe("gpt-4.1");
+    await user.clear(model);
+    await user.type(model, " mini-1 ");
+    model.blur();
+    await waitFor(() =>
+      expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-1", model: "mini-1" }),
+    );
+    await user.selectOptions(select, "");
+    await waitFor(() => expect(saved.at(-1)?.reviewer).toBeNull());
+    expect(screen.queryByLabelText("Reviewer model")).toBeNull();
   });
 
   it("says where keys are stored, and warns about the file fallback", async () => {

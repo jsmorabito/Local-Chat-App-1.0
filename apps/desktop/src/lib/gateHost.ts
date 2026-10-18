@@ -3,6 +3,7 @@
 import type { ToolDefinition } from "@local-chat/providers";
 import { cancel, ensureListening, settled } from "./approvals";
 import { listTools, toolCall, type ToolInfo } from "./backend";
+import { ensureReviewListening, registerReviewer, type ReviewHandler } from "./reviews";
 import type { ToolHost, ToolOutcome } from "./tools";
 
 function invocationId(): string {
@@ -13,15 +14,20 @@ export function toDefinition(t: ToolInfo): ToolDefinition {
   return { name: t.name, description: t.description, inputSchema: t.inputSchema };
 }
 
-/** Tools for one chat in one permission mode (the mode is the chat's, decided in Rust). */
-export function gateHost(chatKey: string, mode: string): ToolHost {
+/**
+ * Tools for one chat in one permission mode (the mode is the chat's, decided in Rust). In Auto,
+ * `review` judges the calls Rust's rules engine sends for review (task 7.2).
+ */
+export function gateHost(chatKey: string, mode: string, review?: ReviewHandler): ToolHost {
   return {
     definitions: async () => (await listTools()).map(toDefinition),
     execute: async (call, signal): Promise<ToolOutcome> => {
       const id = invocationId();
       await ensureListening();
+      await ensureReviewListening();
       const onAbort = () => void cancel(id);
       if (signal?.aborted) return { status: "cancelled" };
+      const unregister = review ? registerReviewer(id, review) : () => {};
       signal?.addEventListener("abort", onAbort, { once: true });
       try {
         const outcome = await toolCall({
@@ -38,6 +44,7 @@ export function gateHost(chatKey: string, mode: string): ToolHost {
         };
       } finally {
         signal?.removeEventListener("abort", onAbort);
+        unregister();
         settled(id);
       }
     },

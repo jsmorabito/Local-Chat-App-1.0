@@ -25,6 +25,11 @@
     <code>{request.tool}</code>
   </p>
   <p class="summary" id={`summary-${request.invocationId}`}>{request.action.summary}</p>
+  {#if request.reviewReason}
+    <p class="review" aria-label="Reviewer's note">
+      Auto's reviewer left this to you: {request.reviewReason}
+    </p>
+  {/if}
   {#if request.action.targets.length > 0}
     <ul class="targets" aria-label="Files it touches">
       {#each request.action.targets as t, i (i)}
@@ -92,6 +97,11 @@
   }
   .summary {
     font-weight: var(--font-weight-semibold);
+  }
+  .review {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    font-style: italic;
   }
   code {
     font-family: var(--font-mono);

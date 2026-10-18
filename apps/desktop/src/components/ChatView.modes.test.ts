@@ -204,6 +204,14 @@ describe("permission modes in the chat view", () => {
     expect(calls.some((c) => c.cmd === "enable_bypass")).toBe(false);
   });
 
+  it("doesn't trust a chat file that asks for Auto", async () => {
+    cleanup();
+    setup("auto");
+    const { select } = await show();
+    expect(await screen.findByText(/This chat was set to Auto/)).toBeTruthy();
+    expect(select.value).toBe("manual");
+  });
+
   it("maps file values and shortcuts", () => {
     expect(modeFromFile("plan")).toBe("plan");
     expect(modeFromFile("auto")).toBe("manual");
@@ -211,6 +219,7 @@ describe("permission modes in the chat view", () => {
     expect(modeForShortcut({ altKey: true, code: "Digit4" })).toBe("bypass");
     expect(modeForShortcut({ altKey: true, metaKey: true, code: "Digit1" })).toBeNull();
     expect(modeForShortcut({ altKey: false, code: "Digit1" })).toBeNull();
-    expect(modeForShortcut({ altKey: true, code: "Digit5" })).toBeNull();
+    expect(modeForShortcut({ altKey: true, code: "Digit5" })).toBe("auto");
+    expect(modeForShortcut({ altKey: true, code: "Digit6" })).toBeNull();
   });
 });

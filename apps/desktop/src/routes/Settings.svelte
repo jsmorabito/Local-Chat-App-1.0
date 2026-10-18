@@ -122,6 +122,22 @@
     }
   }
 
+  /** Auto mode's reviewer (task 7.2): a provider and model, or none. */
+  async function setReviewer(providerId: string, model: string) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    const provider = next.providers.find((p) => p.id === providerId);
+    next.reviewer = provider
+      ? { providerId, model: model.trim() || (provider.defaultModel ?? "") }
+      : null;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function setRedaction(category: keyof Settings["redaction"], on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -321,6 +337,41 @@
           shell command can reach anything your user account can, so read each one before allowing
           it.
         </p>
+      </fieldset>
+      <fieldset class="stacked">
+        <legend>Auto mode reviewer</legend>
+        <p class="hint">
+          In Auto, reads in your libraries run, anything outside them is blocked, and everything
+          else is first shown to this model with the last few messages. It can allow, deny or leave
+          it to you. Without a reviewer, Auto asks you like Manual.
+        </p>
+        <label>
+          <span>Provider</span>
+          <select
+            value={settings?.reviewer?.providerId ?? ""}
+            disabled={!settings}
+            onchange={(e) => setReviewer(e.currentTarget.value, "")}
+          >
+            <option value="">No reviewer (ask me)</option>
+            {#each settings?.providers ?? [] as p (p.id)}
+              <option value={p.id}>{p.label}</option>
+            {/each}
+          </select>
+        </label>
+        {#if settings?.reviewer}
+          <label>
+            <span>Reviewer model</span>
+            <input
+              value={settings.reviewer.model}
+              onchange={(e) =>
+                setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+            />
+          </label>
+          <p class="hint">
+            The reviewer sees what the assistant wants to do, so pick a provider you trust with this
+            chat's content. A fast, inexpensive model is usually enough.
+          </p>
+        {/if}
       </fieldset>
     {:else}
       <h1>Not found</h1>

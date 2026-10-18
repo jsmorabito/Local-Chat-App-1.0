@@ -493,6 +493,18 @@ export interface ApprovalRequest {
   action: ToolAction;
   /** The prompt may offer "always allow this tool in Accept edits" (MCP tools, task 6.3). */
   canAlways?: boolean;
+  /** Why Auto's reviewer left this call to the user (task 7.2). */
+  reviewReason?: string;
+}
+
+/** Auto mode: a call the rules engine wants the AI reviewer to judge (task 7.2). */
+export interface ReviewRequest {
+  invocationId: string;
+  chatKey: string;
+  tool: string;
+  action: ToolAction;
+  /** Why it needs review, for example "It changes files". */
+  why: string;
 }
 
 export interface GateOutcome {
@@ -502,6 +514,7 @@ export interface GateOutcome {
 }
 
 export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
+export const TOOL_REVIEW_REQUESTED = "tool-review-requested";
 
 export async function listTools(): Promise<ToolInfo[]> {
   if (!inTauri()) return [];
@@ -554,6 +567,20 @@ export async function onToolApproval(
 ): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<ApprovalRequest>(TOOL_APPROVAL_REQUESTED, (e) => handler(e.payload));
+}
+
+export async function onToolReview(handler: (request: ReviewRequest) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<ReviewRequest>(TOOL_REVIEW_REQUESTED, (e) => handler(e.payload));
+}
+
+/** The reviewer's verdict for a call Rust is holding for review. */
+export async function answerToolReview(
+  invocationId: string,
+  decision: "allow" | "ask" | "deny",
+  reason: string,
+): Promise<void> {
+  await invoke("answer_tool_review", { invocationId, decision, reason });
 }
 
 /** Ask Rust to turn Bypass on for one chat; Rust shows its own warning dialog (D5). */

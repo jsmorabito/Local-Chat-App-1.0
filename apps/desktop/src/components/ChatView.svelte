@@ -53,6 +53,8 @@
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
   import { gateHost } from "../lib/gateHost";
+  import { review } from "../lib/reviewer";
+  import type { ReviewHandler } from "../lib/reviews";
   import {
     APPROVE_PLAN_MESSAGE,
     MODES,
@@ -253,10 +255,39 @@
         redaction: { categories: settings?.redaction ?? {} },
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
-        tools: gateHost(keyOf(o.ref), mode),
+        tools: gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
+  }
+
+  /**
+   * Auto's reviewer for one chat (task 7.2): the model picked in Settings › Permissions, shown
+   * the chat's latest messages. With none picked (or it can't be built), every review is "ask".
+   */
+  function reviewerFor(key: string): ReviewHandler {
+    return async (request, signal) => {
+      const pickR = settings?.reviewer;
+      const config = providers.find((p) => p.id === pickR?.providerId);
+      if (!pickR || !config || !pickR.model.trim())
+        return { decision: "ask", reason: "No reviewer model is picked in Settings › Permissions" };
+      const provider = createProvider(config, undefined, { categories: settings?.redaction ?? {} });
+      const messages = open && keyOf(open.ref) === key ? open.chat.body.messages : [];
+      const recent = messages
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => ({ role: m.role as "user" | "assistant", text: messageText(m) }));
+      return review(
+        provider,
+        {
+          model: pickR.model.trim(),
+          recent,
+          tool: request.tool,
+          action: request.action,
+          why: request.why,
+        },
+        { signal },
+      );
+    };
   }
 
   /** A system prompt chosen before a new chat has a file; written when the file is created. */
@@ -314,7 +345,13 @@
     const key = openKey;
     if (!key || modeFor === key) return;
     modeFor = key;
-    const wanted = modeFromFile(untrack(() => open?.chat.frontmatter.fields.permissionMode));
+    const raw = untrack(() => open?.chat.frontmatter.fields.permissionMode);
+    const wanted = modeFromFile(raw);
+    if (raw === "auto") {
+      mode = "manual";
+      setNotice("This chat was set to Auto. Choose Auto again to turn it on.");
+      return;
+    }
     if (wanted !== "bypass") {
       mode = wanted;
       return;
