@@ -18,6 +18,7 @@ import { buildProviderMessages, type AttachmentLoader } from "./attachmentConten
 import { readAttachment } from "./backend";
 import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
+import { combineSystem } from "./projectContext";
 import {
   DEFAULT_MAX_TOOL_STEPS,
   resultForModel,
@@ -59,6 +60,11 @@ export interface StreamOptions {
   maxToolSteps?: number;
   /** Attachments the model won't see (no image support, too large, unreadable). */
   onNotice?: (notices: string[]) => void;
+  /**
+   * The chat's project's instructions and reference files (task 8.2a), read when the reply
+   * starts and placed before the chat's own system prompt.
+   */
+  projectContext?: () => Promise<{ text: string; notices: string[] }>;
 }
 
 /** The conversation to send: completed messages only (stopped, failed or interrupted replies are left out). */
@@ -82,7 +88,11 @@ export async function streamReply(
   options: StreamOptions = {},
 ): Promise<OpenChat> {
   const fields = open.chat.frontmatter.fields;
-  const system = fields.systemPrompt ?? options.defaultSystemPrompt ?? undefined;
+  const project = options.projectContext ? await options.projectContext() : null;
+  const system = combineSystem(
+    project?.text ?? "",
+    fields.systemPrompt ?? options.defaultSystemPrompt ?? undefined,
+  );
   const ref = open.ref;
   const built = await buildProviderMessages(open.chat, {
     images: target.provider.capabilities(target.model).images,
@@ -91,7 +101,8 @@ export async function streamReply(
       options.loadAttachment ??
       ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
   });
-  if (built.notices.length > 0) options.onNotice?.(built.notices);
+  const notices = [...(project?.notices ?? []), ...built.notices];
+  if (notices.length > 0) options.onNotice?.(notices);
   const { request, redactor } = redactRequest(
     { model: target.model, messages: built.messages, ...(system ? { system } : {}) },
     options.redaction,

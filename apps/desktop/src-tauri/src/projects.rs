@@ -283,6 +283,45 @@ pub fn create_project(
     Err("Couldn't find a free project folder name".into())
 }
 
+/// A reference file's text, cut at this size (chat-format.md §7 `pinned-notes`).
+pub const MAX_REFERENCE_BYTES: usize = 100 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceText {
+    pub text: String,
+    /// The file was longer than `MAX_REFERENCE_BYTES` and was cut.
+    pub truncated: bool,
+}
+
+/// Read a project's reference file (a path relative to its library) as text, read-only, through
+/// the path guard: inside the library, never `.obsidian`, never a hidden file, text only.
+pub fn read_reference(
+    guard: &PathGuard,
+    library: &str,
+    path: &str,
+) -> Result<ReferenceText, String> {
+    if path.split('/').any(|p| p.starts_with('.')) {
+        return Err("Hidden files can't be reference files".into());
+    }
+    let p = guard.resolve(Some(library), path).map_err(err)?;
+    let bytes = guard
+        .read_prefix(&p, MAX_REFERENCE_BYTES + 4)
+        .map_err(err)?;
+    let truncated = bytes.len() > MAX_REFERENCE_BYTES;
+    let mut end = bytes.len().min(MAX_REFERENCE_BYTES);
+    // Cut on a character boundary.
+    while end > 0 && end < bytes.len() && (bytes[end] & 0b1100_0000) == 0b1000_0000 {
+        end -= 1;
+    }
+    let text = String::from_utf8(bytes[..end].to_vec())
+        .map_err(|_| "That reference file isn't text".to_string())?;
+    if text.contains('\0') {
+        return Err("That reference file isn't text".into());
+    }
+    Ok(ReferenceText { text, truncated })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +526,33 @@ mod tests {
             );
         }
         assert!(!f.vault.join(".obsidian/Projects").exists());
+    }
+
+    #[test]
+    fn reads_reference_files_as_text_only_inside_the_library() {
+        let f = fx();
+        let v = lib(&f, "Dev Vault");
+        let r = read_reference(&f.guard, &v, "Notes/Apollo Program.md").unwrap();
+        assert!(!r.truncated);
+        assert!(r.text.contains("Apollo"));
+        fs::write(
+            f.vault.join("Notes/big.md"),
+            "é".repeat(MAX_REFERENCE_BYTES),
+        )
+        .unwrap();
+        let big = read_reference(&f.guard, &v, "Notes/big.md").unwrap();
+        assert!(big.truncated);
+        assert!(big.text.len() <= MAX_REFERENCE_BYTES);
+        fs::write(f.vault.join("Notes/bin.md"), [0u8, 159, 146, 150]).unwrap();
+        assert!(read_reference(&f.guard, &v, "Notes/bin.md").is_err());
+        for bad in [
+            ".obsidian/plugins/llm-plugin/data.json",
+            ".trash/x.md",
+            "../outside.md",
+            "/etc/hosts",
+            "Notes/../../outside.md",
+        ] {
+            assert!(read_reference(&f.guard, &v, bad).is_err(), "{bad}");
+        }
     }
 }

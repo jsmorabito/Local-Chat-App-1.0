@@ -21,6 +21,8 @@ export interface FakeFs {
 
 export interface FakeFsOptions {
   settings?: Partial<Settings>;
+  /** What `list_projects` returns (none by default). */
+  projects?: unknown;
   /** `resume_auto`: told the chat key, returns whether it had fallen back. */
   resumeAuto?: (chatKey: string) => boolean;
   /** What `list_tools` returns (default: no tools). */
@@ -114,6 +116,8 @@ export function fakeFs(
         }
         case "list_tools":
           return options.tools ?? [];
+        case "list_projects":
+          return options.projects ?? { projects: [], projectsFolders: [], problems: [] };
         case "resume_auto":
           // Choosing Auto (task 7.4): whether the chat had fallen back.
           return options.resumeAuto?.(a.chatKey as string) ?? false;

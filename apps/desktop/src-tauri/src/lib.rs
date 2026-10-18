@@ -301,6 +301,16 @@ fn write_project(
     )
 }
 
+/// A project reference file's text (task 8.2a), read-only through the path guard.
+#[tauri::command]
+fn read_reference_file(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<projects::ReferenceText, String> {
+    projects::read_reference(&*lock(&state.guard)?, &library, &path)
+}
+
 #[tauri::command]
 fn create_project(
     state: tauri::State<'_, AppState>,
@@ -1069,6 +1079,7 @@ pub fn run() {
             read_project,
             write_project,
             create_project,
+            read_reference_file,
             resume_auto,
             cancel_tool_call,
             enable_bypass,

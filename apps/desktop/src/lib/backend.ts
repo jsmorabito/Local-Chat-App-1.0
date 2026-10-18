@@ -761,3 +761,11 @@ export async function createProjectFolder(
 ): Promise<{ folder: string; path: string }> {
   return invoke("create_project", { library, projectsFolder, slug, text });
 }
+
+/** A project reference file's text (task 8.2a): read-only, cut at 100 KiB. */
+export async function readReferenceFile(
+  library: string,
+  path: string,
+): Promise<{ text: string; truncated: boolean }> {
+  return invoke("read_reference_file", { library, path });
+}

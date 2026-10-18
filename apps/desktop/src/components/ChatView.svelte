@@ -59,6 +59,9 @@
   import type { ReviewHandler } from "../lib/reviews";
   import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
   import { screenResult } from "../lib/injection";
+  import { chatProject, projectContext } from "../lib/projectContext";
+  import { projectFolderOf } from "@local-chat/chat-format";
+  import { loadProjects } from "../lib/projects";
   import type { ResultScreen } from "../lib/tools";
   import type { Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
@@ -267,6 +270,7 @@
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
+        projectContext: () => projectContextFor(o),
         tools: gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
       },
@@ -299,6 +303,32 @@
         { signal },
       );
     };
+  }
+
+  /**
+   * The chat's project's instructions and reference files (task 8.2a). Read fresh for every
+   * reply, so edits in the project (here or in Obsidian) apply to the next message.
+   */
+  async function projectContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
+    const fields = o.chat.frontmatter.fields;
+    // Most chats have no project: don't scan the libraries for them.
+    if (!fields.projectId && !fields.project && !projectFolderOf(o.ref.path))
+      return { text: "", notices: [] };
+    try {
+      const { projects } = await loadProjects();
+      const project = chatProject(fields, o.ref.libraryId, o.ref.path, projects);
+      if (!project) {
+        return fields.projectId
+          ? {
+              text: "",
+              notices: ["This chat's project wasn't found, so its instructions weren't sent."],
+            }
+          : { text: "", notices: [] };
+      }
+      return await projectContext(project);
+    } catch (e) {
+      return { text: "", notices: [`The project couldn't be read: ${String(e)}`] };
+    }
   }
 
   /** The reviewer model from Settings, ready to call; null when none is picked. */
