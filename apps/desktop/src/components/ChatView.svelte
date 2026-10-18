@@ -61,7 +61,8 @@
   import { screenResult } from "../lib/injection";
   import { chatProject, projectContext } from "../lib/projectContext";
   import { projectFolderOf } from "@local-chat/chat-format";
-  import { loadProjects } from "../lib/projects";
+  import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
+  import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen } from "../lib/tools";
   import type { Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
@@ -376,6 +377,61 @@
   const chatPrompt = $derived(
     open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
   );
+
+  // ── Project (task 8.2c) ────────────────────────────────────────────────────────────────
+  let projectList = $state<LoadedProject[]>([]);
+  let projectsLoaded = $state(false);
+  $effect(() => {
+    loadProjects()
+      .then((r) => (projectList = r.projects))
+      .catch(() => (projectList = []))
+      .finally(() => (projectsLoaded = true));
+  });
+  const currentProject = $derived(
+    open
+      ? chatProject(open.chat.frontmatter.fields, open.ref.libraryId, open.ref.path, projectList)
+      : undefined,
+  );
+
+  /** Put the chat in a project (its id and name go in the chat file), or take it out. */
+  async function chooseProject(project: LoadedProject | null) {
+    if (!open) return;
+    error = null;
+    saving = true;
+    try {
+      let p = project;
+      // A plugin project has no id yet: give it one, so the chat can point to it.
+      if (p && !p.id) {
+        const r = await saveProject(p, {});
+        if (r.status === "conflict") {
+          error = "That project was changed outside Local Chat. Try again.";
+          projectList = (await loadProjects()).projects;
+          return;
+        }
+        const saved = r.project;
+        projectList = projectList.map((x) =>
+          x.path === saved.path && x.libraryId === saved.libraryId ? saved : x,
+        );
+        p = saved;
+      }
+      const next = $state.snapshot(open) as OpenChat;
+      const fields = next.chat.frontmatter.fields;
+      if (p) {
+        fields.projectId = p.id!;
+        fields.project = p.name;
+      } else {
+        delete fields.projectId;
+        delete fields.project;
+      }
+      const saved = await saveChatFile(next);
+      open = saved;
+      setNotice(saved.notice ?? null);
+    } catch (e) {
+      error = `Couldn't change the project: ${String(e)}`;
+    } finally {
+      saving = false;
+    }
+  }
 
   async function saveSystemPrompt(prompt: string | null) {
     if (!open) {
@@ -835,6 +891,14 @@
       {/if}
     </header>
   {/if}
+
+  <ProjectPicker
+    projects={projectList}
+    current={currentProject}
+    missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
+    disabled={!open || readOnly || streaming || loading}
+    onChange={chooseProject}
+  />
 
   <SystemPrompt
     value={chatPrompt}

@@ -32,6 +32,8 @@ export interface SidebarItem {
   id?: string;
   /** Frontmatter `project-id`, when the chat belongs to a project. */
   projectId?: string;
+  /** Frontmatter `project` (the display name; version 0 chats have only this). */
+  projectName?: string;
   /** Thread this chat belongs to (chat-format.md §6). */
   thread: string;
   /** How many chats (root + branches) the thread has. */
@@ -64,6 +66,7 @@ export function toItem(listing: ChatListing): SidebarItem {
       updated,
       ...(fields.id ? { id: fields.id } : {}),
       ...(fields.projectId ? { projectId: fields.projectId } : {}),
+      ...(fields.project ? { projectName: fields.project } : {}),
       thread: fields.branch?.root ?? fields.id ?? key,
       unreadable: false,
     };

@@ -7,6 +7,9 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/svelt
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fixture from "../../../../fixtures/vault/AI/Projects/apollo-research/PROJECT.md?raw";
+import v0Member from "../../../../fixtures/vault/AI/Projects/apollo-research/chats/mission-list.md?raw";
+import v1Member from "../../../../fixtures/vault/AI/Projects/apollo-research/chats/summarise-apollo-notes.md?raw";
+import { parseChat } from "@local-chat/chat-format";
 import { DEFAULT_SETTINGS } from "../lib/backend";
 import { parseRoute } from "../lib/router";
 import Projects from "./Projects.svelte";
@@ -18,12 +21,23 @@ describe("the Projects page", () => {
   let files: Map<string, { text: string; version: number }>;
   let created: Record<string, unknown>[];
   let conflictNext: boolean;
+  let chatFiles: Map<string, string>;
+  const fm = (t: string) => /^---\n([\s\S]*?\n)---/.exec(t)![1];
 
   beforeEach(() => {
     location.hash = "";
     files = new Map([[PATH, { text: fixture, version: 1 }]]);
     created = [];
     conflictNext = false;
+    chatFiles = new Map([
+      ["v/AI/Projects/apollo-research/chats/mission-list.md", v0Member],
+      ["v/AI/Projects/apollo-research/chats/summarise-apollo-notes.md", v1Member],
+      ["v/LLM Chats/other.md", '---\ntype: Chat\ntitle: "Other"\n---\n'],
+      [
+        "own/moved.md",
+        '---\ntype: Chat\ntitle: "Moved here"\nproject-id: "8b0f3c52-6d1e-4c8e-9a51-2f7d0c1e9b44"\n---\n',
+      ],
+    ]);
     mockIPC((cmd, args) => {
       const a = (args ?? {}) as Record<string, unknown>;
       switch (cmd) {
@@ -59,6 +73,31 @@ describe("the Projects page", () => {
               { libraryId: "own", folder: "Projects" },
             ],
             problems: [],
+          };
+        case "list_chats":
+          return {
+            chats: [...chatFiles.entries()].map(([key, text]) => {
+              const [lib, ...rest] = key.split("/");
+              return {
+                libraryId: lib,
+                libraryLabel: lib === "v" ? "Dev Vault" : "App",
+                path: rest.join("/"),
+                frontmatter: fm(text),
+                modifiedMs: 1,
+              };
+            }),
+            problems: [],
+          };
+        case "create_chat": {
+          const path = `${a.folder as string}/${a.slug as string}.md`;
+          chatFiles.set(`${a.library as string}/${path}`, a.text as string);
+          return path;
+        }
+        case "read_chat":
+          return {
+            text: chatFiles.get(`${a.library as string}/${a.path as string}`),
+            modifiedMs: 1,
+            version: "c1",
           };
         case "list_library_notes":
           return ["Notes/Apollo Program.md", "Notes/Saturn V.md"];
@@ -189,6 +228,46 @@ describe("the Projects page", () => {
     await waitFor(() => expect(within(refs).getAllByRole("listitem")).toHaveLength(2));
     await user.click(within(refs).getAllByRole("button", { name: "Remove" })[0]!);
     await waitFor(() => expect(project().pinnedNotes).toEqual(["Notes/Saturn V.md"]));
+  });
+
+  it("lists the project's chats, by id in any library and by folder", async () => {
+    render(Projects, { project: KEY });
+    const list = await screen.findByRole("list", { name: "Chats in this project" });
+    const titles = within(list)
+      .getAllByRole("link")
+      .map((a) => a.textContent);
+    expect(titles.sort()).toEqual(["Mission list", "Moved here", "Summarise Apollo notes"]);
+    expect(within(list).getByText("App")).toBeTruthy();
+    expect(within(list).queryByText("Other")).toBeNull();
+  });
+
+  it("starts a new chat in the project's chats folder, joined by id", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    await user.click(await screen.findByRole("button", { name: "New chat in this project" }));
+    await waitFor(() => expect(location.hash).toMatch(/^#\/chat\//));
+    const key = decodeURIComponent(location.hash.replace("#/chat/", ""));
+    expect(key).toBe("v/AI/Projects/apollo-research/chats/new-chat.md");
+    const fields = parseChat(chatFiles.get(key)!).chat.frontmatter.fields;
+    expect(fields).toMatchObject({
+      projectId: "8b0f3c52-6d1e-4c8e-9a51-2f7d0c1e9b44",
+      project: "Apollo research",
+    });
+  });
+
+  it("gives a plugin project an id before starting a chat in it", async () => {
+    files.set("AI/Projects/garden/PROJECT.md", {
+      text: "---\nname: Garden\ndescription: x\npinned-notes: []\n---\n",
+      version: 1,
+    });
+    const user = userEvent.setup();
+    render(Projects, { project: "v/AI/Projects/garden" });
+    await user.click(await screen.findByRole("button", { name: "New chat in this project" }));
+    await waitFor(() => expect(location.hash).toMatch(/^#\/chat\//));
+    const id = parseProject(files.get("AI/Projects/garden/PROJECT.md")!.text, "garden").project.id;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    const key = decodeURIComponent(location.hash.replace("#/chat/", ""));
+    expect(parseChat(chatFiles.get(key)!).chat.frontmatter.fields.projectId).toBe(id);
   });
 
   it("says when a project isn't found", async () => {

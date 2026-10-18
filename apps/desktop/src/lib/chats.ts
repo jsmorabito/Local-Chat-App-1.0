@@ -86,6 +86,8 @@ export async function createChatFile(
     systemPrompt?: string;
     /** The chat's permission mode; Manual unless given (never Bypass or Auto, D5). */
     permissionMode?: string;
+    /** The project it belongs to (chat-format.md §7): its id, and its name for the plugin. */
+    project?: { id: string; name: string };
   } = {},
 ): Promise<OpenChat> {
   const title =
@@ -105,6 +107,10 @@ export async function createChatFile(
         : "manual",
   });
   if (options.systemPrompt) chat.frontmatter.fields.systemPrompt = options.systemPrompt;
+  if (options.project) {
+    chat.frontmatter.fields.projectId = options.project.id;
+    chat.frontmatter.fields.project = options.project.name;
+  }
   if (options.firstMessage !== undefined) {
     chat.body.messages.push({
       role: "user",

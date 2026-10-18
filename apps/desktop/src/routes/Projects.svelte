@@ -2,7 +2,10 @@
   // Projects (task 8.2b, chat-format.md §7): every project in every library; create one; edit
   // its name, description, shared instructions and reference files. The files are the
   // plugin's PROJECT.md, so Obsidian sees the same projects.
-  import { getSettings, listLibraryNotes, type Library } from "../lib/backend";
+  import { getSettings, listChats, listLibraryNotes, type Library } from "../lib/backend";
+  import { toItem, type SidebarItem } from "../lib/chatList";
+  import { createChatFile } from "../lib/chats";
+  import { chatProject } from "../lib/projectContext";
   import { href } from "../lib/router";
   import { createProject, loadProjects, saveProject, type LoadedProject } from "../lib/projects";
 
@@ -23,9 +26,16 @@
   const keyOf = (p: LoadedProject) => `${p.libraryId}/${p.folder}`;
   const open = $derived(projects.find((p) => keyOf(p) === openKey));
 
+  let chats = $state<SidebarItem[]>([]);
+
   async function reload() {
     try {
-      const [list, s] = await Promise.all([loadProjects(), getSettings()]);
+      const [list, s, chatList] = await Promise.all([
+        loadProjects(),
+        getSettings(),
+        listChats().catch(() => ({ chats: [], problems: [] })),
+      ]);
+      chats = chatList.chats.map(toItem).filter((c) => !c.unreadable);
       projects = list.projects;
       folders = list.projectsFolders;
       problems = list.problems;
@@ -126,6 +136,55 @@
       description: form.description.trim(),
       instructions: form.instructions,
     });
+  }
+
+  // ── Chats ─────────────────────────────────────────────────────────────────────────────
+  const members = $derived(
+    open
+      ? chats
+          .filter(
+            (c) =>
+              chatProject(
+                {
+                  ...(c.projectId ? { projectId: c.projectId } : {}),
+                  ...(c.projectName ? { project: c.projectName } : {}),
+                },
+                c.libraryId,
+                c.path,
+                projects,
+              ) === open,
+          )
+          .sort((a, b) => b.updated - a.updated)
+      : [],
+  );
+  let starting = $state(false);
+
+  /** A new chat in the project's `chats/` folder, joined by id (a plugin project gets one now). */
+  async function newChat() {
+    if (!open) return;
+    starting = true;
+    try {
+      let p = open;
+      if (!p.id) {
+        const r = await saveProject(p, {});
+        if (r.status === "conflict") {
+          notice = "This project was changed outside Local Chat. It has been reloaded; try again.";
+          await reload();
+          return;
+        }
+        p = r.project;
+        projects = projects.map((x) => (keyOf(x) === keyOf(p) ? p : x));
+      }
+      const chat = await createChatFile(p.libraryId, {
+        folder: `${p.folder}/chats`,
+        project: { id: p.id!, name: p.name },
+      });
+      location.hash = href({ name: "chat", chatId: `${chat.ref.libraryId}/${chat.ref.path}` });
+    } catch (e) {
+      error = `Couldn't start a chat: ${String(e)}`;
+    } finally {
+      starting = false;
+    }
   }
 
   // ── Reference files ───────────────────────────────────────────────────────────────────
@@ -245,6 +304,26 @@
           </p>
           <button type="submit" disabled={!dirty || saving}>Save</button>
         </form>
+
+        <div class="card">
+          <h2>Chats</h2>
+          {#if members.length > 0}
+            <ul class="chats" aria-label="Chats in this project">
+              {#each members as c (c.key)}
+                <li>
+                  <a href={href({ name: "chat", chatId: c.key })}>{c.title}</a>
+                  {#if c.libraryId !== open.libraryId}<span class="where">{c.libraryLabel}</span
+                    >{/if}
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="hint">No chats in this project yet.</p>
+          {/if}
+          <button type="button" disabled={starting} onclick={newChat}
+            >New chat in this project</button
+          >
+        </div>
 
         <div class="card">
           <h2>Reference files</h2>
@@ -374,6 +453,17 @@
   textarea {
     resize: vertical;
     line-height: var(--line-height-normal);
+  }
+  .chats {
+    list-style: none;
+    margin: var(--space-0);
+    padding: var(--space-0);
+    display: grid;
+    gap: var(--space-1);
+  }
+  .chats a {
+    color: var(--color-accent);
+    text-decoration: none;
   }
   .refs {
     list-style: none;
