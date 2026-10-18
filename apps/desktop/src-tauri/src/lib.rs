@@ -58,6 +58,8 @@ pub struct AppState {
 
 /// Event asking the user to approve a tool call (payload: `gate::ApprovalRequest`).
 pub const TOOL_APPROVAL_REQUESTED: &str = "tool-approval-requested";
+/// Auto mode: a call the rules engine wants the AI reviewer to look at (task 7.2).
+pub const TOOL_REVIEW_REQUESTED: &str = "tool-review-requested";
 
 /// Event the frontend listens to for chat files changed outside the app.
 pub const CHAT_FILE_CHANGED: &str = "chat-file-changed";
@@ -554,11 +556,20 @@ async fn tool_call(
             shell_enabled: settings.tools.shell,
         }
     };
+    let review_app = app.clone();
     Ok(state
         .gate
-        .call(&state.guard, &env, request, |approval| {
-            let _ = app.emit(TOOL_APPROVAL_REQUESTED, approval);
-        })
+        .call_reviewed(
+            &state.guard,
+            &env,
+            request,
+            |approval| {
+                let _ = app.emit(TOOL_APPROVAL_REQUESTED, approval);
+            },
+            Some(move |review: gate::ReviewRequest| {
+                let _ = review_app.emit(TOOL_REVIEW_REQUESTED, review);
+            }),
+        )
         .await)
 }
 
@@ -587,6 +598,20 @@ fn answer_tool_approval(
         gate::Answer::Deny(reason.filter(|r| !r.trim().is_empty()))
     };
     state.gate.answer(&invocation_id, answer)
+}
+
+/// The AI reviewer's verdict for a call waiting on review (Auto, task 7.2): "allow", "deny" or
+/// anything else for ask. Only settles a call Rust sent for review; it can't answer a prompt.
+#[tauri::command]
+fn answer_tool_review(
+    state: tauri::State<'_, AppState>,
+    invocation_id: String,
+    decision: String,
+    reason: Option<String>,
+) -> Result<(), String> {
+    state
+        .gate
+        .answer_review(&invocation_id, gate::ReviewAnswer::parse(&decision, reason))
 }
 
 /// Turn Bypass on for one chat, for this session, after the user confirms in a native dialog
@@ -976,6 +1001,7 @@ pub fn run() {
             list_tools,
             tool_call,
             answer_tool_approval,
+            answer_tool_review,
             cancel_tool_call,
             enable_bypass,
             disable_bypass,

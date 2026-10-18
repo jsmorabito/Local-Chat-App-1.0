@@ -175,6 +175,8 @@ impl Mode {
 pub enum Decision {
     Allow,
     Ask,
+    /// Auto: the rules engine wants the AI reviewer's view (task 7.2), for this reason.
+    Review(String),
     Deny(String),
     Block(String),
 }
@@ -220,7 +222,7 @@ pub fn decide_call(
         }) {
             crate::rules::Verdict::Allow => Decision::Allow,
             crate::rules::Verdict::Block(reason) => Decision::Block(reason),
-            crate::rules::Verdict::NeedsReview(_) => Decision::Ask,
+            crate::rules::Verdict::NeedsReview(why) => Decision::Review(why.text().to_string()),
         };
     }
     if trusted && mode == Mode::AcceptEdits && action.kind == ToolKind::Execute {
@@ -305,6 +307,50 @@ pub struct ApprovalRequest {
     /// The prompt may offer "always allow this tool in Accept edits" (an MCP tool asked in
     /// Accept edits, task 6.3).
     pub can_always: bool,
+    /// Why the AI reviewer left this to the user, when it was asked first (Auto, task 7.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_reason: Option<String>,
+}
+
+/// Sent to the webview when Auto's rules engine wants the AI reviewer's view (task 7.2). The
+/// webview runs the reviewer model and answers with `Gate::answer_review`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewRequest {
+    pub invocation_id: String,
+    pub chat_key: String,
+    pub tool: String,
+    pub action: Action,
+    /// Why the rules engine wants a review, for example "It changes files".
+    pub why: String,
+}
+
+/// The reviewer's verdict, each with its short reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewAnswer {
+    Allow(String),
+    Ask(String),
+    Deny(String),
+}
+
+impl ReviewAnswer {
+    /// From the webview's answer. Anything but allow or deny is ask.
+    pub fn parse(decision: &str, reason: Option<String>) -> ReviewAnswer {
+        let reason: String = reason
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(300)
+            .collect();
+        match (decision, reason.is_empty()) {
+            ("allow", false) => ReviewAnswer::Allow(reason),
+            ("deny", false) => ReviewAnswer::Deny(reason),
+            (_, true) => ReviewAnswer::Ask("The reviewer gave no reason".into()),
+            _ => ReviewAnswer::Ask(reason),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -338,6 +384,9 @@ pub struct Gate {
     dynamic: Option<std::sync::Arc<dyn ToolSource>>,
     /// Calls waiting for the user: the answer channel and the tool's name.
     pending: Mutex<HashMap<String, (oneshot::Sender<Answer>, String)>>,
+    /// Calls waiting for the AI reviewer (Auto). Kept apart from `pending`, so a review answer
+    /// can't settle an approval prompt, nor an approval answer a review.
+    reviews: Mutex<HashMap<String, oneshot::Sender<ReviewAnswer>>>,
     /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
     /// a restart, a chat file or the webview can't turn Bypass on by themselves.
     bypass: Mutex<HashSet<String>>,
@@ -473,6 +522,21 @@ impl Gate {
         req: CallRequest,
         ask: impl FnOnce(ApprovalRequest),
     ) -> Outcome {
+        self.call_reviewed(guard, env, req, ask, None::<fn(ReviewRequest)>)
+            .await
+    }
+
+    /// `call`, with Auto's reviewer: a call the rules engine marks "needs review" is sent to
+    /// `review` and waits for `answer_review`; allow runs it, deny refuses it, and ask (or no
+    /// reviewer) goes to the user as usual.
+    pub async fn call_reviewed(
+        &self,
+        guard: &Mutex<PathGuard>,
+        env: &ToolEnv,
+        req: CallRequest,
+        ask: impl FnOnce(ApprovalRequest),
+        review: Option<impl FnOnce(ReviewRequest)>,
+    ) -> Outcome {
         if let Err(e) = check_invocation_id(&req.invocation_id) {
             return Outcome::of(OutcomeStatus::Error, Some(e), None);
         }
@@ -499,7 +563,7 @@ impl Gate {
                     tool.trusted(),
                     tool.server_id().is_some(),
                 );
-                if matches!(d, Decision::Allow | Decision::Ask) {
+                if matches!(d, Decision::Allow | Decision::Ask | Decision::Review(_)) {
                     let targets = action.targets.clone();
                     let ctx = ToolContext { guard: &g, env };
                     if let Err(e) = tool.preview(&req.input, &ctx, &mut action) {
@@ -523,6 +587,57 @@ impl Gate {
                 )
             }
         };
+        let mut review_reason = None;
+        let decision = match (decision, review) {
+            (Decision::Review(why), Some(review)) => {
+                let (tx, rx) = oneshot::channel();
+                {
+                    let Ok(mut reviews) = self.reviews.lock() else {
+                        return Outcome::of(
+                            OutcomeStatus::Error,
+                            Some("internal lock poisoned".into()),
+                            None,
+                        );
+                    };
+                    if reviews.contains_key(&req.invocation_id) {
+                        return Outcome::of(
+                            OutcomeStatus::Error,
+                            Some("That call id is already waiting for review".into()),
+                            None,
+                        );
+                    }
+                    reviews.insert(req.invocation_id.clone(), tx);
+                }
+                review(ReviewRequest {
+                    invocation_id: req.invocation_id.clone(),
+                    chat_key: req.chat_key.clone(),
+                    tool: req.name.clone(),
+                    action: action.clone(),
+                    why,
+                });
+                let verdict = rx.await;
+                if let Ok(mut reviews) = self.reviews.lock() {
+                    reviews.remove(&req.invocation_id);
+                }
+                match verdict {
+                    Ok(ReviewAnswer::Allow(_)) => Decision::Allow,
+                    Ok(ReviewAnswer::Deny(reason)) => {
+                        return Outcome::of(
+                            OutcomeStatus::Denied,
+                            None,
+                            Some(format!("The reviewer said no: {reason}")),
+                        )
+                    }
+                    Ok(ReviewAnswer::Ask(reason)) => {
+                        review_reason = Some(reason);
+                        Decision::Ask
+                    }
+                    Err(_) => return Outcome::of(OutcomeStatus::Cancelled, None, None),
+                }
+            }
+            (Decision::Review(_), None) => Decision::Ask,
+            (d, _) => d,
+        };
         match decision {
             Decision::Block(reason) => {
                 return Outcome::of(OutcomeStatus::Blocked, None, Some(reason))
@@ -531,6 +646,7 @@ impl Gate {
                 return Outcome::of(OutcomeStatus::Denied, None, Some(reason))
             }
             Decision::Allow => {}
+            Decision::Review(_) => unreachable!("settled above"),
             Decision::Ask => {
                 let (tx, rx) = oneshot::channel();
                 {
@@ -557,6 +673,7 @@ impl Gate {
                     action: action.clone(),
                     can_always: tool.server_id().is_some()
                         && self.effective_mode(&req.chat_key, &req.mode) == Mode::AcceptEdits,
+                    review_reason,
                 });
                 let answer = rx.await;
                 if let Ok(mut pending) = self.pending.lock() {
@@ -671,8 +788,25 @@ impl Gate {
             .map_err(|_| "That call isn't waiting for approval any more".to_string())
     }
 
+    /// The reviewer's verdict for a call waiting on review. Refused for any other call, so it
+    /// can't answer an approval prompt or a call that was never sent for review.
+    pub fn answer_review(&self, invocation_id: &str, answer: ReviewAnswer) -> Result<(), String> {
+        let sender = self
+            .reviews
+            .lock()
+            .map_err(|_| "internal lock poisoned".to_string())?
+            .remove(invocation_id)
+            .ok_or("That call isn't waiting for review")?;
+        sender
+            .send(answer)
+            .map_err(|_| "That call isn't waiting for review".to_string())
+    }
+
     /// Stop waiting for approval; the call ends as cancelled. Unknown ids are ignored.
     pub fn cancel(&self, invocation_id: &str) {
+        if let Ok(mut reviews) = self.reviews.lock() {
+            reviews.remove(invocation_id);
+        }
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(invocation_id);
         }
@@ -1167,23 +1301,23 @@ mod tests {
             details: String::new(),
             targets: vec![],
         };
-        // Our reads run; an MCP tool claiming to read is reviewed (asked for now).
+        // Our reads run; an MCP tool claiming to read is sent to the reviewer.
         assert_eq!(
             decide_call(Mode::Auto, &act(ToolKind::Read), &g, false, false),
             Decision::Allow
         );
         assert_eq!(
             decide_call(Mode::Auto, &act(ToolKind::Read), &g, false, true),
-            Decision::Ask
+            Decision::Review("It's a tool from an MCP server".into())
         );
         assert_eq!(
             decide_call(Mode::Auto, &act(ToolKind::Write), &g, false, false),
-            Decision::Ask
+            Decision::Review("It changes files".into())
         );
         // Trust in Accept edits doesn't carry over to Auto.
         assert_eq!(
             decide_call(Mode::Auto, &act(ToolKind::Execute), &g, true, true),
-            Decision::Ask
+            Decision::Review("It's a tool from an MCP server".into())
         );
         // A path outside every approved folder is blocked, not reviewed.
         let mut w = act(ToolKind::Write);
@@ -1231,5 +1365,281 @@ mod tests {
         assert_eq!(Mode::parse("manual"), Mode::Manual);
         assert_eq!(Mode::parse("anything"), Mode::Manual);
         assert_eq!(Mode::parse("bypass"), Mode::Bypass);
+    }
+
+    // ── Auto's reviewer (task 7.2b) ──────────────────────────────────────────────────────
+
+    struct Reviewed {
+        out: Outcome,
+        review: Option<ReviewRequest>,
+        approval: Option<ApprovalRequest>,
+    }
+
+    /// Run one call with a reviewer that answers `verdict` and a user who answers `user`.
+    fn reviewed(
+        f: &Fx,
+        mode: &str,
+        name: &str,
+        input: Value,
+        verdict: Option<ReviewAnswer>,
+        user: Answer,
+    ) -> Reviewed {
+        let gate = f.gate.clone();
+        run(async {
+            let (rtx, rrx) = oneshot::channel::<ReviewRequest>();
+            let (atx, arx) = oneshot::channel::<ApprovalRequest>();
+            let call = f.gate.call_reviewed(
+                &f.guard,
+                &f.env,
+                req("r1", mode, name, input),
+                move |a| {
+                    let _ = atx.send(a);
+                },
+                Some(move |r| {
+                    let _ = rtx.send(r);
+                }),
+            );
+            let answers = async {
+                let review = match verdict {
+                    Some(v) => match rrx.await {
+                        Ok(r) => {
+                            // An approval answer can't settle a review.
+                            assert!(gate.answer("r1", Answer::Allow).is_err());
+                            gate.answer_review("r1", v).unwrap();
+                            Some(r)
+                        }
+                        Err(_) => None,
+                    },
+                    None => None,
+                };
+                let approval = match arx.await {
+                    Ok(a) => {
+                        // A review answer can't settle an approval prompt.
+                        assert!(gate
+                            .answer_review("r1", ReviewAnswer::Allow("x".into()))
+                            .is_err());
+                        gate.answer("r1", user).unwrap();
+                        Some(a)
+                    }
+                    Err(_) => None,
+                };
+                (review, approval)
+            };
+            let (out, (review, approval)) = tokio::join!(call, answers);
+            Reviewed {
+                out,
+                review,
+                approval,
+            }
+        })
+    }
+
+    fn write_input() -> Value {
+        json!({"library": "v", "path": "new.md", "text": "Hi"})
+    }
+
+    #[test]
+    fn auto_runs_a_write_the_reviewer_allows_without_asking() {
+        let f = fx();
+        let r = reviewed(
+            &f,
+            "auto",
+            "write_file",
+            write_input(),
+            Some(ReviewAnswer::Allow("The user asked for it".into())),
+            Answer::Deny(None),
+        );
+        assert_eq!(r.out.status, OutcomeStatus::Ok);
+        assert!(r.approval.is_none());
+        let review = r.review.unwrap();
+        assert_eq!(review.why, "It changes files");
+        assert_eq!(review.tool, "write_file");
+        assert_eq!(review.chat_key, "lib/chat.md");
+        assert_eq!(fs::read_to_string(f.root.join("new.md")).unwrap(), "Hi");
+        assert_eq!(f.gate.waiting(), 0);
+    }
+
+    #[test]
+    fn auto_refuses_a_write_the_reviewer_denies() {
+        let f = fx();
+        let r = reviewed(
+            &f,
+            "auto",
+            "write_file",
+            write_input(),
+            Some(ReviewAnswer::Deny("Not what was asked".into())),
+            Answer::Allow,
+        );
+        assert_eq!(r.out.status, OutcomeStatus::Denied);
+        assert_eq!(
+            r.out.reason.as_deref(),
+            Some("The reviewer said no: Not what was asked")
+        );
+        assert!(r.approval.is_none());
+        assert!(!f.root.join("new.md").exists());
+    }
+
+    #[test]
+    fn auto_asks_the_user_when_the_reviewer_asks_and_shows_why() {
+        let f = fx();
+        let r = reviewed(
+            &f,
+            "auto",
+            "write_file",
+            write_input(),
+            Some(ReviewAnswer::Ask("Unclear".into())),
+            Answer::Allow,
+        );
+        assert_eq!(r.out.status, OutcomeStatus::Ok);
+        assert_eq!(
+            r.approval.unwrap().review_reason.as_deref(),
+            Some("Unclear")
+        );
+        // And the user can still say no.
+        let f = fx();
+        let r = reviewed(
+            &f,
+            "auto",
+            "write_file",
+            write_input(),
+            Some(ReviewAnswer::Ask("Unclear".into())),
+            Answer::Deny(None),
+        );
+        assert_eq!(r.out.status, OutcomeStatus::Denied);
+        assert!(!f.root.join("new.md").exists());
+    }
+
+    #[test]
+    fn auto_without_a_reviewer_asks() {
+        let f = fx();
+        let mut asked = None;
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req("r1", "auto", "write_file", write_input()),
+            |a| {
+                f.gate.cancel(&a.invocation_id);
+                asked = Some(a);
+            },
+        ));
+        assert_eq!(out.status, OutcomeStatus::Cancelled);
+        assert_eq!(asked.unwrap().review_reason, None);
+        assert!(!f.root.join("new.md").exists());
+    }
+
+    #[test]
+    fn reads_and_hard_limits_never_reach_the_reviewer() {
+        let f = fx();
+        let mut sent = false;
+        let out = run(f.gate.call_reviewed(
+            &f.guard,
+            &f.env,
+            req(
+                "r1",
+                "auto",
+                "read_file",
+                json!({"library": "v", "path": "note.md"}),
+            ),
+            |_| panic!("asked"),
+            Some(|_| sent = true),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        let out = run(f.gate.call_reviewed(
+            &f.guard,
+            &f.env,
+            req(
+                "r2",
+                "auto",
+                "write_file",
+                json!({"library": "v", "path": ".obsidian/app.json", "text": "x"}),
+            ),
+            |_| panic!("asked"),
+            Some(|_| sent = true),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Blocked);
+        assert!(!sent);
+        assert_eq!(
+            fs::read_to_string(f.root.join(".obsidian/app.json")).unwrap(),
+            "{}"
+        );
+    }
+
+    #[test]
+    fn other_modes_never_use_the_reviewer() {
+        for mode in ["manual", "accept-edits", "plan", "bypass"] {
+            let f = fx();
+            let mut sent = false;
+            let out = run(f.gate.call_reviewed(
+                &f.guard,
+                &f.env,
+                req("r1", mode, "write_file", write_input()),
+                |a| f.gate.cancel(&a.invocation_id),
+                Some(|_| sent = true),
+            ));
+            assert!(!sent, "{mode}");
+            let _ = out;
+        }
+    }
+
+    #[test]
+    fn a_review_answer_needs_a_call_waiting_on_review() {
+        let f = fx();
+        assert!(f
+            .gate
+            .answer_review("nobody", ReviewAnswer::Allow("ok".into()))
+            .is_err());
+    }
+
+    #[test]
+    fn cancelling_a_review_cancels_the_call() {
+        let f = fx();
+        let gate = f.gate.clone();
+        let out = run(f.gate.call_reviewed(
+            &f.guard,
+            &f.env,
+            req("r1", "auto", "write_file", write_input()),
+            |_| panic!("asked"),
+            Some(move |r: ReviewRequest| gate.cancel(&r.invocation_id)),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Cancelled);
+        assert!(!f.root.join("new.md").exists());
+    }
+
+    #[test]
+    fn the_webviews_review_answer_is_read_strictly() {
+        assert_eq!(
+            ReviewAnswer::parse("allow", Some(" fine\n by me ".into())),
+            ReviewAnswer::Allow("fine by me".into())
+        );
+        assert_eq!(
+            ReviewAnswer::parse("deny", Some("no".into())),
+            ReviewAnswer::Deny("no".into())
+        );
+        assert_eq!(
+            ReviewAnswer::parse("ask", Some("unsure".into())),
+            ReviewAnswer::Ask("unsure".into())
+        );
+        for d in ["ALLOW", "approve", "", "yes"] {
+            assert!(
+                matches!(
+                    ReviewAnswer::parse(d, Some("r".into())),
+                    ReviewAnswer::Ask(_)
+                ),
+                "{d}"
+            );
+        }
+        // Allow or deny without a reason isn't something the user could check.
+        assert!(matches!(
+            ReviewAnswer::parse("allow", None),
+            ReviewAnswer::Ask(_)
+        ));
+        assert!(matches!(
+            ReviewAnswer::parse("deny", Some("  ".into())),
+            ReviewAnswer::Ask(_)
+        ));
+        let ReviewAnswer::Deny(long) = ReviewAnswer::parse("deny", Some("z".repeat(1000))) else {
+            panic!()
+        };
+        assert_eq!(long.chars().count(), 300);
     }
 }
