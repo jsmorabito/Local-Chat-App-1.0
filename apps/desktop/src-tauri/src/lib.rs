@@ -697,6 +697,13 @@ fn resume_auto(state: tauri::State<'_, AppState>, chat_key: String) -> bool {
     fell
 }
 
+/// The native dialog that must be confirmed before Bypass applies to a chat (D5).
+pub const BYPASS_TITLE: &str = "Turn on Bypass for this chat?";
+pub const BYPASS_WARNING: &str = "In Bypass mode the assistant creates, edits, moves and deletes \
+     notes, runs commands and uses MCP tools, without asking you first.\n\nThe hard limits still \
+     apply: nothing outside your approved folders, never .obsidian. Bypass lasts until you turn \
+     it off or quit the app.";
+
 /// Turn Bypass on for one chat, for this session, after the user confirms in a native dialog
 /// (D5). The webview can ask for it but can't answer the dialog, so it can't turn Bypass on alone.
 #[tauri::command]
@@ -710,13 +717,8 @@ async fn enable_bypass(
     let confirmed = tauri::async_runtime::spawn_blocking(move || {
         dialog
             .dialog()
-            .message(
-                "In Bypass mode the assistant creates, edits, moves and deletes notes, and runs \
-                 commands, without asking you first.\n\nThe hard limits still apply: nothing \
-                 outside your approved folders, never .obsidian. Bypass lasts until you turn it \
-                 off or quit the app.",
-            )
-            .title("Turn on Bypass for this chat?")
+            .message(BYPASS_WARNING)
+            .title(BYPASS_TITLE)
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
                 "Turn on Bypass".into(),
@@ -1124,5 +1126,27 @@ mod tests {
     #[test]
     fn version_matches_cargo_manifest() {
         assert_eq!(app_version(), "0.0.0");
+    }
+
+    #[test]
+    fn the_bypass_warning_says_what_bypass_does_and_what_still_holds() {
+        // Security review (9.4): the native dialog is the only way to turn Bypass on.
+        for must in [
+            "without asking you first",
+            "deletes",
+            "runs commands",
+            "MCP tools",
+            "hard limits still apply",
+            "approved folders",
+            ".obsidian",
+            "until you turn it off or quit",
+        ] {
+            assert!(BYPASS_WARNING.contains(must), "{must}");
+        }
+        assert_eq!(BYPASS_TITLE, "Turn on Bypass for this chat?");
+        assert!(
+            !BYPASS_WARNING.contains("  "),
+            "line continuation left double spaces"
+        );
     }
 }

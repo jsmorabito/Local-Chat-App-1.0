@@ -468,6 +468,28 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_file_cant_make_bypass_or_auto_the_default() {
+        // Security review (9.4): new chats start in Manual unless the user picks Accept edits
+        // or Plan; Bypass and Auto can't be defaults, however the file is edited.
+        for mode in ["bypass", "auto", "Bypass", "", "nonsense"] {
+            let (settings, warnings) =
+                from_value_lenient(json!({ "version": 1, "defaultPermissionMode": mode }));
+            assert_eq!(
+                settings.default_permission_mode,
+                DefaultPermissionMode::Manual,
+                "{mode}"
+            );
+            assert_eq!(warnings.len(), 1, "{mode}");
+        }
+        let (settings, _) =
+            from_value_lenient(json!({ "version": 1, "defaultPermissionMode": "plan" }));
+        assert_eq!(
+            settings.default_permission_mode,
+            DefaultPermissionMode::Plan
+        );
+    }
+
+    #[test]
     fn rejects_invalid_updates() {
         let (_d, s) = store();
         let mut settings = Settings::default();

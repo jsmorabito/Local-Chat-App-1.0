@@ -101,8 +101,9 @@ export async function createChatFile(
     provider: "",
     tags: ["llm-chats"],
     id: crypto.randomUUID(),
+    // Only modes a file may start in (D5): never Bypass or Auto, and nothing unknown.
     permissionMode:
-      options.permissionMode && !["bypass", "auto"].includes(options.permissionMode)
+      options.permissionMode && ["manual", "accept-edits", "plan"].includes(options.permissionMode)
         ? options.permissionMode
         : "manual",
   });
