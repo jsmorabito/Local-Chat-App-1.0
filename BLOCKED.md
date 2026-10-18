@@ -1,6 +1,25 @@
 # Blocked
 
-No unresolved entries.
+## Human checkpoint C: the plugin built locally for compatibility testing (before 9.2), 2026-10-18
+
+Task 9.2 tests both directions: chats made by the app open and continue in the plugin, and the
+other way round. That needs the plugin built with the changes in `docs/plugin-integration.md`
+(task 9.1) and run in Obsidian, which the loop can't do by itself:
+
+- The plugin checkout here is inside your real vault (`Dev Vault/.obsidian/plugins/…`), so it
+  stays read only: no edits, builds or tests there.
+- The build plan says not to change the plugin repo unless you provide a checkout and ask.
+- Running Obsidian and clicking through the plugin is manual.
+
+To continue, choose one:
+
+1. Provide a separate plugin checkout outside your vault (for example a fresh clone in
+   `~/Obsidian-LLM-Plugin-test`) and ask for the 9.1 changes to be made and built there. The
+   two-way test then runs in a copy of `fixtures/vault/`, never your real vault.
+2. Make the plugin changes and build yourself, then say so; the loop prepares the test chats and
+   the checklist for 9.2.
+3. Skip 9.2 for now. Note that 9.3 also stops, at checkpoint D (a Linux machine).
+
 
 ## Resolved
 

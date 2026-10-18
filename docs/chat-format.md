@@ -377,7 +377,7 @@ runs the examples below through a copy of the plugin's own parser.
 
 ### Required plugin changes
 
-Ordered by priority. Phase 9.1 turns this list into exact code changes.
+Ordered by priority. `docs/plugin-integration.md` (task 9.1) turns this list into exact code changes.
 
 1. **Keep unknown frontmatter keys on save.** `buildFrontmatter` writes a fixed list of keys
    (`src/services/ChatHistory.ts:154-186`). Write the known keys first, then every other key from
