@@ -49,3 +49,14 @@ export {
   type ToolPart,
   type ToolStatus,
 } from "./parts.js";
+export {
+  newProject,
+  parseProject,
+  projectFolderOf,
+  projectForChat,
+  projectSlug,
+  serializeProject,
+  type ParsedProject,
+  type Project,
+  type ProjectRef,
+} from "./project.js";

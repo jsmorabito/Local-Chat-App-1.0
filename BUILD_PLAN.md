@@ -183,6 +183,8 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
 ### Phase 8: Projects
 
 - [ ] 8.1 Project model per the spec: name, shared instructions, reference files, member chats. Stored as files; works in either library.
+  - [x] 8.1a The model, in the shared `chat-format` package (`project.ts`): read and write `PROJECT.md` (name, description, id, reference files, created, shared instructions), keeping unknown keys, comments and unchanged values byte for byte, and writing only what the plugin's line-based reader understands (one-line name and description, block lists); the plugin's folder slug; finding a path's project folder; matching a chat to a project (by `project-id`, else by folder, else by an unambiguous name). Verify: unit tests with the fixture project and the plugin's own template and reader.
+  - [ ] 8.1b Rust: find every project in every library (`…/Projects/<slug>/PROJECT.md`, at any depth, hidden folders skipped), read and write `PROJECT.md` through the path guard, create a project folder (`<library>/Projects/<slug>/` with `chats/`, a free slug, an id), and add an id to a plugin project the first time it changes; the app's backend wrappers. Verify: Rust tests on a copy of the fixture vault.
 - [ ] 8.2 UI: create projects, add chats, edit shared instructions, attach reference files that are included in every chat in the project.
 - [ ] 8.3 Search and sidebar grouping by project.
 
