@@ -632,6 +632,8 @@ export interface McpServerStatus {
   name: string;
   state: "disabled" | "connecting" | "connected" | "failed";
   error?: string;
+  /** The server wants the user to sign in (again) in the browser. */
+  needsAuth?: boolean;
   /** Every tool the server offers, with the user's choices for it. */
   tools: McpToolEntry[];
 }
@@ -690,6 +692,12 @@ export async function updateMcpServer(id: string, input: McpServerInput): Promis
 export async function removeMcpServer(id: string): Promise<McpServer[]> {
   if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
   return invoke("remove_mcp_server", { id });
+}
+
+/** Opens the server's sign-in page in the browser and resolves once the sign-in is done. */
+export async function signInMcpServer(id: string): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  return invoke("sign_in_mcp_server", { id });
 }
 
 export async function reconnectMcpServer(id: string): Promise<McpServer[]> {

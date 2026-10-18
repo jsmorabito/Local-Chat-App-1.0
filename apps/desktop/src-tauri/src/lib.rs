@@ -9,6 +9,7 @@ pub mod libraries;
 pub mod links;
 pub mod mcp;
 pub mod mcp_import;
+pub mod mcp_oauth;
 pub mod pathguard;
 pub mod process;
 pub mod projects;
@@ -216,7 +217,9 @@ fn default_chat_folder_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf
 
 #[tauri::command]
 fn default_chat_folder(app: tauri::AppHandle) -> Result<String, String> {
-    Ok(default_chat_folder_path(&app)?.to_string_lossy().into_owned())
+    Ok(default_chat_folder_path(&app)?
+        .to_string_lossy()
+        .into_owned())
 }
 
 /// Creates the default chat folder if needed and approves it as a library. The path is built
@@ -805,6 +808,21 @@ fn store_mcp_secrets(
     }
 }
 
+/// The secret store, for the OAuth code that refreshes tokens on its own.
+struct AppSecrets(tauri::AppHandle);
+
+impl mcp_oauth::SecretAccess for AppSecrets {
+    fn get(&self, name: &str) -> Option<String> {
+        self.0.state::<AppState>().secrets.get(name).ok().flatten()
+    }
+    fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        self.0.state::<AppState>().secrets.set(name, value)
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.state::<AppState>().secrets.delete(name)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct McpServerView {
@@ -882,7 +900,12 @@ async fn update_mcp_server(
             .find(|s| s.id == id)
             .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
         let stored = mcp_secrets(&state.secrets, &id);
+        let old_url = slot.url.clone();
         let (config, values) = mcp::apply_update(slot, &input, stored)?;
+        if config.url != old_url {
+            // Tokens belong to the address they were issued for.
+            state.secrets.delete(&mcp_oauth::oauth_key(&id))?;
+        }
         store_mcp_secrets(&state.secrets, &id, &values)?;
         *slot = config.clone();
         store.save(&settings)?;
@@ -908,6 +931,7 @@ fn remove_mcp_server(
         store.save(&settings)?;
     }
     state.mcp.forget(&id);
+    state.secrets.delete(&mcp_oauth::oauth_key(&id))?;
     state.secrets.delete(&mcp::env_key(&id))?;
     mcp_view(&state)
 }
@@ -925,6 +949,42 @@ async fn reconnect_mcp_server(
         .into_iter()
         .find(|s| s.id == id)
         .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
+    let values = mcp_secrets(&state.secrets, &id);
+    state.mcp.connect(&config, &values).await;
+    mcp_view(&state)
+}
+
+/// Sign in to a server reached by URL: opens its sign-in page in the browser, waits for the
+/// redirect, then reconnects with the saved tokens.
+#[tauri::command]
+async fn sign_in_mcp_server(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<McpServerView>, String> {
+    let config = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
+    let url = config
+        .url
+        .clone()
+        .ok_or("Only a server reached by URL can be signed in to")?;
+    let access = state
+        .mcp
+        .secret_access()
+        .ok_or("The secret store isn't ready yet")?;
+    mcp_oauth::sign_in(access, &id, &url, |page| {
+        let page = links::checked_link(page)?;
+        app.opener()
+            .open_url(page, None::<&str>)
+            .map_err(|e| format!("Couldn't open the browser: {e}"))
+    })
+    .await?;
     let values = mcp_secrets(&state.secrets, &id);
     state.mcp.connect(&config, &values).await;
     mcp_view(&state)
@@ -1047,6 +1107,7 @@ pub fn run() {
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
             let mcp_manager = mcp::McpManager::new();
+            mcp_manager.set_secret_access(Arc::new(AppSecrets(app.handle().clone())));
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 settings_warnings: Mutex::new(warnings),
@@ -1141,6 +1202,7 @@ pub fn run() {
             update_mcp_server,
             remove_mcp_server,
             reconnect_mcp_server,
+            sign_in_mcp_server,
             scan_mcp_imports,
             import_mcp_servers,
             set_mcp_tool

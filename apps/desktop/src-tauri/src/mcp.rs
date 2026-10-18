@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use crate::gate::{Action, AsyncJob, Tool, ToolContext, ToolEnv, ToolKind, ToolSource};
+use crate::mcp_oauth::{self, SecretAccess};
 use crate::settings::{McpServerConfig, Settings};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -273,6 +274,8 @@ pub struct ServerStatus {
     pub state: ServerState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The server wants the user to sign in (again) in the browser.
+    pub needs_auth: bool,
     /// Every tool the server offers, with the user's choices for it.
     pub tools: Vec<ToolEntry>,
 }
@@ -321,6 +324,8 @@ pub struct McpManager {
     tools: Mutex<BTreeMap<String, Arc<dyn Tool>>>,
     prefs: Mutex<HashMap<String, ToolPrefs>>,
     me: Mutex<Weak<McpManager>>,
+    /// Where signed-in servers' tokens are kept (set at startup).
+    secrets: Mutex<Option<Arc<dyn SecretAccess>>>,
 }
 
 impl McpManager {
@@ -330,6 +335,16 @@ impl McpManager {
             *me = Arc::downgrade(&m);
         }
         m
+    }
+
+    pub fn set_secret_access(&self, access: Arc<dyn SecretAccess>) {
+        if let Ok(mut s) = self.secrets.lock() {
+            *s = Some(access);
+        }
+    }
+
+    pub fn secret_access(&self) -> Option<Arc<dyn SecretAccess>> {
+        self.secrets.lock().ok().and_then(|s| s.clone())
     }
 
     pub fn status(&self) -> Vec<ServerStatus> {
@@ -353,6 +368,9 @@ impl McpManager {
                     id: cfg.id.clone(),
                     name: cfg.name.clone(),
                     state,
+                    needs_auth: error
+                        .as_deref()
+                        .is_some_and(|e| e.starts_with(crate::mcp_oauth::AUTH_NEEDED)),
                     error,
                     tools,
                 },
@@ -571,8 +589,41 @@ impl McpManager {
         let mut config = StreamableHttpClientTransportConfig::with_uri(url.to_string());
         config.custom_headers = headers;
         // rmcp's client never follows redirects, so these headers only go to this URL.
-        let transport = StreamableHttpClientTransport::from_config(config);
-        let service = ().serve(transport).await.map_err(|e| format!("Couldn't reach {url}: {e}"))?;
+        // A server with its own headers is not signed in through the browser.
+        let signed_in = match (cfg.header_names.is_empty(), self.secret_access()) {
+            (true, Some(access)) => mcp_oauth::saved_manager(&access, &cfg.id, url).await,
+            _ => None,
+        };
+        let had_sign_in = signed_in.is_some();
+        let served = match signed_in {
+            Some(manager) => {
+                let client = rmcp::transport::auth::AuthClient::new(
+                    rmcp_reqwest::Client::default(),
+                    manager,
+                );
+                ().serve(StreamableHttpClientTransport::with_client(client, config))
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+            None => {
+                ().serve(StreamableHttpClientTransport::from_config(config))
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        };
+        let service = served.map_err(|e| {
+            let lower = e.to_lowercase();
+            if lower.contains("auth") || lower.contains("401") || lower.contains("unauthorized") {
+                let why = if had_sign_in {
+                    "the saved sign-in no longer works"
+                } else {
+                    "it wants you to sign in"
+                };
+                format!("{}: {why}", mcp_oauth::AUTH_NEEDED)
+            } else {
+                format!("Couldn't reach {url}: {e}")
+            }
+        })?;
         self.register(cfg, service, None).await
     }
 

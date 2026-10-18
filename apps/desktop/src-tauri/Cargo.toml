@@ -30,8 +30,11 @@ tokio = { version = "1", features = ["sync", "macros", "rt", "time", "net", "io-
 tauri-plugin-opener = "2"
 base64 = "0.22"
 libc = "0.2"
-rmcp = { version = "3.5.1", default-features = false, features = ["client", "reqwest", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "3.5.1", default-features = false, features = ["client", "reqwest", "transport-child-process", "transport-streamable-http-client-reqwest", "auth"] }
 http = "1"
+async-trait = "0.1"
+# The reqwest rmcp is built on (a newer major than the app's own); the signed-in transport needs its client type.
+rmcp-reqwest = { package = "reqwest", version = "0.13", default-features = false }
 
 [profile.release]
 lto = true
