@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod mcp_import;
 pub mod pathguard;
 pub mod process;
+pub mod projects;
 pub mod provider_http;
 pub mod providers;
 pub mod rules;
@@ -262,6 +263,59 @@ fn read_chat(
     path: String,
 ) -> Result<chats::ChatFile, String> {
     chats::read_chat(&*lock(&state.guard)?, &library, &path)
+}
+
+/// Every project in every library (task 8.1b), and where each library puts new ones.
+#[tauri::command]
+fn list_projects(state: tauri::State<'_, AppState>) -> Result<projects::ProjectList, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    Ok(projects::list_projects(&settings, &*lock(&state.guard)?))
+}
+
+#[tauri::command]
+fn read_project(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<chats::ChatFile, String> {
+    projects::read_project(&*lock(&state.guard)?, &library, &path)
+}
+
+#[tauri::command]
+fn write_project(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+    text: String,
+    expected: Option<String>,
+) -> Result<chats::WriteOutcome, String> {
+    projects::write_project(
+        &*lock(&state.guard)?,
+        &library,
+        &path,
+        &text,
+        expected.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn create_project(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    projects_folder: String,
+    slug: String,
+    text: String,
+) -> Result<projects::CreatedProject, String> {
+    projects::create_project(
+        &*lock(&state.guard)?,
+        &library,
+        &projects_folder,
+        &slug,
+        &text,
+    )
 }
 
 #[tauri::command]
@@ -1011,6 +1065,10 @@ pub fn run() {
             tool_call,
             answer_tool_approval,
             answer_tool_review,
+            list_projects,
+            read_project,
+            write_project,
+            create_project,
             resume_auto,
             cancel_tool_call,
             enable_bypass,

@@ -712,3 +712,52 @@ export async function importMcpServers(ids: string[]): Promise<McpServer[]> {
   if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
   return invoke("import_mcp_servers", { ids });
 }
+
+// ── Projects (task 8.1b) ─────────────────────────────────────────────────────────────────
+
+export interface ProjectListing {
+  libraryId: string;
+  libraryLabel: string;
+  /** The project's folder in the library, for example `AI/Projects/apollo-research`. */
+  folder: string;
+  slug: string;
+  /** Its PROJECT.md. */
+  path: string;
+  text: string;
+  version: string;
+  modifiedMs: number | null;
+}
+
+export interface ProjectList {
+  projects: ProjectListing[];
+  /** Where each library puts new projects. */
+  projectsFolders: { libraryId: string; folder: string }[];
+  problems: { libraryId: string; message: string }[];
+}
+
+export async function listProjects(): Promise<ProjectList> {
+  if (!inTauri()) return { projects: [], projectsFolders: [], problems: [] };
+  return invoke("list_projects");
+}
+
+export async function readProjectFile(library: string, path: string): Promise<ChatFileData> {
+  return invoke("read_project", { library, path });
+}
+
+export async function writeProjectFile(
+  library: string,
+  path: string,
+  text: string,
+  expected?: string,
+): Promise<WriteOutcome> {
+  return invoke("write_project", { library, path, text, expected: expected ?? null });
+}
+
+export async function createProjectFolder(
+  library: string,
+  projectsFolder: string,
+  slug: string,
+  text: string,
+): Promise<{ folder: string; path: string }> {
+  return invoke("create_project", { library, projectsFolder, slug, text });
+}
