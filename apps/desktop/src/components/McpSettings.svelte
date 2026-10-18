@@ -9,8 +9,10 @@
     type McpServerInput,
   } from "../lib/backend";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
+  import McpImport from "./McpImport.svelte";
 
   let servers = $state<McpServer[]>([]);
+  let importing = $state(false);
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let busy = $state<string | null>(null);
@@ -222,8 +224,19 @@
   {/each}
 </ul>
 
+{#if importing}
+  <McpImport onImported={(next) => (servers = next)} onClose={() => (importing = false)} />
+{/if}
+
 {#if editing === null}
-  <button type="button" onclick={startAdd}>Add MCP server</button>
+  <div class="actions">
+    <button type="button" onclick={startAdd}>Add MCP server</button>
+    {#if !importing}
+      <button type="button" class="secondary" onclick={() => (importing = true)}
+        >Find servers from other apps</button
+      >
+    {/if}
+  </div>
 {:else}
   <form
     class="server-form"

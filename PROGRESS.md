@@ -357,3 +357,17 @@
   - the JSON-with-comments stripper (comments inside strings kept, trailing commas before comments).
 
   572 JS and 135 Rust tests. The real app starts. The scan wasn't run on this Mac's real config files (privacy, and not needed for the tests).
+
+- 2026-10-17 · 6.2b · Settings › MCP servers has "Find servers from other apps" (`components/McpImport.svelte`, wrappers `scanMcpImports` / `importMcpServers`).
+  - **The panel:** it explains that each server runs with the user's access and that saved tokens go to the keychain without being shown. Unreadable config files are listed with the reason.
+  - **Each server found:** its name, the app it came from, the exact command and arguments or URL, and the names of its environment variables and headers.
+  - **Picking:** nothing is picked by default. Servers already added or with a problem (for example SSE) can't be picked and say why. "Add selected (N)" imports only the picked ones, then the panel closes and they appear in the list. Cancel adds nothing, and a scan that finds nothing says so.
+
+  Tests: 3 component tests on a fake Rust side:
+  - what's shown, nothing picked, disabled rows, the file problem, and only the picked id sent to Rust;
+  - cancel adds nothing;
+  - nothing found.
+
+  575 JS and 135 Rust tests, with the app suite run 3 times. The real app starts. The scan wasn't run against this Mac's real config files.
+
+- 2026-10-17 · 6.2 · Done (6.2a–6.2b).

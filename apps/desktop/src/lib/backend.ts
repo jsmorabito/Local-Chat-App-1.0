@@ -611,3 +611,35 @@ export async function reconnectMcpServer(id: string): Promise<McpServer[]> {
   if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
   return invoke("reconnect_mcp_server", { id });
 }
+
+/** A server found in another app's MCP config (only variable names, never their values). */
+export interface McpImportCandidate {
+  id: string;
+  app: string;
+  file: string;
+  name: string;
+  command: string;
+  args: string[];
+  envNames: string[];
+  url?: string;
+  headerNames: string[];
+  alreadyAdded: boolean;
+  problem?: string;
+}
+
+export interface McpImportScan {
+  candidates: McpImportCandidate[];
+  problems: { app: string; file: string; problem: string }[];
+}
+
+/** Look in Claude Desktop, Claude Code, Cursor, Windsurf and VS Code for MCP servers. */
+export async function scanMcpImports(): Promise<McpImportScan> {
+  if (!inTauri()) return { candidates: [], problems: [] };
+  return invoke("scan_mcp_imports");
+}
+
+/** Add the picked servers from the last scan (their secret values never leave Rust). */
+export async function importMcpServers(ids: string[]): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
+  return invoke("import_mcp_servers", { ids });
+}
