@@ -4,6 +4,9 @@ No unresolved entries.
 
 ## Resolved
 
+- Human checkpoint D, a Linux machine for task 9.3's Linux pass (2026-10-18). **Deferred**
+  2026-10-18: the user will work on the Linux version later. 9.3 stays unchecked in the build
+  plan, marked deferred, and the loop skips it until the user asks for it.
 - Human checkpoint C, the plugin built locally for task 9.2's two-way test (2026-10-18).
   **Deferred** 2026-10-18: the user chose to skip 9.2 for now. It needs a plugin checkout outside
   the real vault, built with the changes in `docs/plugin-integration.md`; the checkout inside the
