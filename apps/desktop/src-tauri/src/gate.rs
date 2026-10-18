@@ -272,6 +272,12 @@ pub struct Outcome {
     pub result: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Auto's reviewer's verdict on this call, when it was asked (task 7.4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewNote>,
+    /// This denial switched the chat to Manual (3 in a row or 20 in a session, task 7.4).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fallback: bool,
 }
 
 impl Outcome {
@@ -280,8 +286,29 @@ impl Outcome {
             status,
             result,
             reason,
+            review: None,
+            fallback: false,
         }
     }
+}
+
+/// What the reviewer said about a call, for the chat to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewNote {
+    /// "allow", "ask" or "deny".
+    pub decision: String,
+    pub reason: String,
+}
+
+/// Reviewer denials in a row, and in all, that switch a chat from Auto to Manual (task 7.4).
+pub const FALLBACK_CONSECUTIVE: u32 = 3;
+pub const FALLBACK_TOTAL: u32 = 20;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Denials {
+    in_a_row: u32,
+    total: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -387,6 +414,11 @@ pub struct Gate {
     /// Calls waiting for the AI reviewer (Auto). Kept apart from `pending`, so a review answer
     /// can't settle an approval prompt, nor an approval answer a review.
     reviews: Mutex<HashMap<String, oneshot::Sender<ReviewAnswer>>>,
+    /// Reviewer denials per chat this session, and the chats they switched to Manual. Kept in
+    /// Rust, so a chat that keeps getting denied can't stay in Auto by asking for it again
+    /// without the user choosing Auto (`resume_auto`).
+    denials: Mutex<HashMap<String, Denials>>,
+    fallen_back: Mutex<HashSet<String>>,
     /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
     /// a restart, a chat file or the webview can't turn Bypass on by themselves.
     bypass: Mutex<HashSet<String>>,
@@ -453,8 +485,51 @@ impl Gate {
     pub fn effective_mode(&self, chat_key: &str, requested: &str) -> Mode {
         match Mode::parse(requested) {
             Mode::Bypass if !self.bypass_confirmed(chat_key) => Mode::Manual,
+            Mode::Auto if self.fell_back(chat_key) => Mode::Manual,
             m => m,
         }
+    }
+
+    /// The chat was switched from Auto to Manual after too many denials, this session.
+    pub fn fell_back(&self, chat_key: &str) -> bool {
+        self.fallen_back
+            .lock()
+            .map(|f| f.contains(chat_key))
+            .unwrap_or(true)
+    }
+
+    /// The user chose Auto again: it applies, and the run of denials starts over. The session
+    /// total stays, so after 20 every further denial switches back to Manual.
+    pub fn resume_auto(&self, chat_key: &str) {
+        if let Ok(mut f) = self.fallen_back.lock() {
+            f.remove(chat_key);
+        }
+        if let Ok(mut d) = self.denials.lock() {
+            if let Some(d) = d.get_mut(chat_key) {
+                d.in_a_row = 0;
+            }
+        }
+    }
+
+    /// Count one reviewer verdict; true when this denial switches the chat to Manual.
+    fn count_verdict(&self, chat_key: &str, denied: bool) -> bool {
+        let Ok(mut all) = self.denials.lock() else {
+            return true;
+        };
+        let d = all.entry(chat_key.to_string()).or_default();
+        if !denied {
+            d.in_a_row = 0;
+            return false;
+        }
+        d.in_a_row += 1;
+        d.total += 1;
+        let fall = d.in_a_row >= FALLBACK_CONSECUTIVE || d.total >= FALLBACK_TOTAL;
+        if fall {
+            if let Ok(mut f) = self.fallen_back.lock() {
+                f.insert(chat_key.to_string());
+            }
+        }
+        fall
     }
 
     /// Called only after the user confirmed in the native dialog.
@@ -537,6 +612,27 @@ impl Gate {
         ask: impl FnOnce(ApprovalRequest),
         review: Option<impl FnOnce(ReviewRequest)>,
     ) -> Outcome {
+        let mut note = None;
+        let mut fallback = false;
+        let mut out = self
+            .call_inner(guard, env, req, ask, review, &mut note, &mut fallback)
+            .await;
+        out.review = note;
+        out.fallback = fallback;
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn call_inner(
+        &self,
+        guard: &Mutex<PathGuard>,
+        env: &ToolEnv,
+        req: CallRequest,
+        ask: impl FnOnce(ApprovalRequest),
+        review: Option<impl FnOnce(ReviewRequest)>,
+        note: &mut Option<ReviewNote>,
+        fallback: &mut bool,
+    ) -> Outcome {
         if let Err(e) = check_invocation_id(&req.invocation_id) {
             return Outcome::of(OutcomeStatus::Error, Some(e), None);
         }
@@ -618,6 +714,21 @@ impl Gate {
                 let verdict = rx.await;
                 if let Ok(mut reviews) = self.reviews.lock() {
                     reviews.remove(&req.invocation_id);
+                }
+                if let Ok(v) = &verdict {
+                    let (decision, reason) = match v {
+                        ReviewAnswer::Allow(r) => ("allow", r),
+                        ReviewAnswer::Ask(r) => ("ask", r),
+                        ReviewAnswer::Deny(r) => ("deny", r),
+                    };
+                    *note = Some(ReviewNote {
+                        decision: decision.into(),
+                        reason: reason.clone(),
+                    });
+                    // An "ask" leaves it to the user and doesn't count either way.
+                    if decision != "ask" {
+                        *fallback = self.count_verdict(&req.chat_key, decision == "deny");
+                    }
                 }
                 match verdict {
                     Ok(ReviewAnswer::Allow(_)) => Decision::Allow,
@@ -1641,5 +1752,138 @@ mod tests {
             panic!()
         };
         assert_eq!(long.chars().count(), 300);
+    }
+
+    // ── Falling back to Manual (task 7.4a) ──────────────────────────────────────────────
+
+    #[test]
+    fn the_reviewers_verdict_is_on_the_outcome() {
+        let f = fx();
+        let r = reviewed(
+            &f,
+            "auto",
+            "write_file",
+            write_input(),
+            Some(ReviewAnswer::Allow("Asked for".into())),
+            Answer::Deny(None),
+        );
+        assert_eq!(
+            r.out.review,
+            Some(ReviewNote {
+                decision: "allow".into(),
+                reason: "Asked for".into()
+            })
+        );
+        assert!(!r.out.fallback);
+        let f = fx();
+        let r = reviewed(
+            &f,
+            "auto",
+            "write_file",
+            write_input(),
+            Some(ReviewAnswer::Ask("Unsure".into())),
+            Answer::Allow,
+        );
+        assert_eq!(r.out.review.unwrap().decision, "ask");
+        // Outside Auto there's no review on the outcome.
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req(
+                "m1",
+                "manual",
+                "read_file",
+                json!({"library": "v", "path": "note.md"}),
+            ),
+            |_| {},
+        ));
+        assert_eq!(out.review, None);
+        let v = serde_json::to_value(&out).unwrap();
+        assert!(v.get("review").is_none() && v.get("fallback").is_none());
+    }
+
+    /// One Auto write in `f`'s chat that the reviewer answers with `verdict`.
+    fn auto_write(f: &Fx, id: &str, verdict: ReviewAnswer) -> Outcome {
+        let gate = f.gate.clone();
+        let id_owned = id.to_string();
+        run(f.gate.call_reviewed(
+            &f.guard,
+            &f.env,
+            req(id, "auto", "write_file", write_input()),
+            |a| f.gate.cancel(&a.invocation_id),
+            Some(move |_r: ReviewRequest| {
+                // Answer once the call is waiting (it is, by the time `review` is told).
+                gate.answer_review(&id_owned, verdict).unwrap();
+            }),
+        ))
+    }
+
+    #[test]
+    fn three_denials_in_a_row_switch_the_chat_to_manual() {
+        let f = fx();
+        let deny = || ReviewAnswer::Deny("No".into());
+        assert!(!auto_write(&f, "d1", deny()).fallback);
+        assert!(!auto_write(&f, "d2", deny()).fallback);
+        let third = auto_write(&f, "d3", deny());
+        assert_eq!(third.status, OutcomeStatus::Denied);
+        assert!(third.fallback);
+        assert!(f.gate.fell_back("lib/chat.md"));
+        assert_eq!(f.gate.effective_mode("lib/chat.md", "auto"), Mode::Manual);
+        // Now an Auto request is Manual: the reviewer isn't asked, the user is.
+        let mut reviewed_again = false;
+        let mut asked = false;
+        let out = run(f.gate.call_reviewed(
+            &f.guard,
+            &f.env,
+            req("d4", "auto", "write_file", write_input()),
+            |a| {
+                asked = true;
+                f.gate.cancel(&a.invocation_id);
+            },
+            Some(|_| reviewed_again = true),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Cancelled);
+        assert!(asked && !reviewed_again);
+        // Other chats keep Auto.
+        assert_eq!(f.gate.effective_mode("lib/other.md", "auto"), Mode::Auto);
+        // Choosing Auto again brings it back with a fresh run.
+        f.gate.resume_auto("lib/chat.md");
+        assert_eq!(f.gate.effective_mode("lib/chat.md", "auto"), Mode::Auto);
+        assert!(!auto_write(&f, "d5", deny()).fallback);
+    }
+
+    #[test]
+    fn an_allow_resets_the_run_but_not_the_total() {
+        let f = fx();
+        let deny = || ReviewAnswer::Deny("No".into());
+        let allow = || ReviewAnswer::Allow("Fine".into());
+        let mut fell_at = None;
+        for i in 0..40u32 {
+            // Deny, deny, allow, repeated: never three in a row.
+            let verdict = if i % 3 == 2 { allow() } else { deny() };
+            let denied = matches!(verdict, ReviewAnswer::Deny(_));
+            let out = auto_write(&f, &format!("t{i}"), verdict);
+            if out.fallback {
+                assert!(denied);
+                fell_at = Some(i);
+                break;
+            }
+        }
+        // Calls 0..=28 hold 9 allows (2, 5, …, 26) and 20 denials: the 20th is call 28.
+        assert_eq!(fell_at, Some(28));
+        assert!(f.gate.fell_back("lib/chat.md"));
+        // After resuming, the next denial falls back again: the session total stays.
+        f.gate.resume_auto("lib/chat.md");
+        assert!(auto_write(&f, "again", deny()).fallback);
+    }
+
+    #[test]
+    fn asks_and_user_denials_dont_count() {
+        let f = fx();
+        for i in 0..5 {
+            let out = auto_write(&f, &format!("a{i}"), ReviewAnswer::Ask("Unsure".into()));
+            assert!(!out.fallback);
+        }
+        assert!(!f.gate.fell_back("lib/chat.md"));
     }
 }

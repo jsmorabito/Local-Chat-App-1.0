@@ -893,7 +893,9 @@ mod tests {
                 Outcome {
                     status: OutcomeStatus::Ok,
                     result: Some("hello".into()),
-                    reason: None
+                    reason: None,
+                    review: None,
+                    fallback: false,
                 }
             );
 

@@ -614,6 +614,15 @@ fn answer_tool_review(
         .answer_review(&invocation_id, gate::ReviewAnswer::parse(&decision, reason))
 }
 
+/// The user chose Auto for a chat: if it had switched to Manual after too many reviewer denials,
+/// Auto applies again with a fresh run of denials (task 7.4). Returns whether it had fallen back.
+#[tauri::command]
+fn resume_auto(state: tauri::State<'_, AppState>, chat_key: String) -> bool {
+    let fell = state.gate.fell_back(&chat_key);
+    state.gate.resume_auto(&chat_key);
+    fell
+}
+
 /// Turn Bypass on for one chat, for this session, after the user confirms in a native dialog
 /// (D5). The webview can ask for it but can't answer the dialog, so it can't turn Bypass on alone.
 #[tauri::command]
@@ -1002,6 +1011,7 @@ pub fn run() {
             tool_call,
             answer_tool_approval,
             answer_tool_review,
+            resume_auto,
             cancel_tool_call,
             enable_bypass,
             disable_bypass,
