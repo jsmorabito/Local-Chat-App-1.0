@@ -181,18 +181,54 @@ async fn choose_library_folder(
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
+    register_library(&app, &state, &path).map(Some)
+}
+
+/// Approves `path` as a library, saves settings and restarts the watcher.
+fn register_library(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    path: &std::path::Path,
+) -> Result<Settings, String> {
     let store = lock(&state.settings)?;
     let mut settings = store.load().map_err(|e| e.to_string())?.settings;
     let mut guard = lock(&state.guard)?;
-    let library = libraries::add_library(&mut settings, &mut guard, &path, None)?;
+    let library = libraries::add_library(&mut settings, &mut guard, path, None)?;
     if let Err(e) = store.save(&settings) {
         guard.remove_root(&library.id);
         return Err(e);
     }
     drop(guard);
     drop(store);
-    restart_watcher(&app, &state)?;
-    Ok(Some(settings))
+    restart_watcher(app, state)?;
+    Ok(settings)
+}
+
+/// Where chats go unless the user picks another folder: "Local Chat" in Documents.
+fn default_chat_folder_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let docs = app
+        .path()
+        .document_dir()
+        .map_err(|e| format!("Can't find your Documents folder: {e}"))?;
+    Ok(docs.join("Local Chat"))
+}
+
+#[tauri::command]
+fn default_chat_folder(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(default_chat_folder_path(&app)?.to_string_lossy().into_owned())
+}
+
+/// Creates the default chat folder if needed and approves it as a library. The path is built
+/// here, never taken from the webview.
+#[tauri::command]
+fn use_default_chat_folder(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Settings, String> {
+    let path = default_chat_folder_path(&app)?;
+    std::fs::create_dir_all(&path).map_err(|e| format!("Can't create {}: {e}", path.display()))?;
+    register_library(&app, &state, &path)
 }
 
 #[tauri::command]
@@ -1063,6 +1099,8 @@ pub fn run() {
             has_api_key,
             delete_api_key,
             choose_library_folder,
+            default_chat_folder,
+            use_default_chat_folder,
             remove_library,
             relabel_library,
             list_chats,

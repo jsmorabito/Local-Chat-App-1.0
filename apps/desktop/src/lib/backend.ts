@@ -134,6 +134,20 @@ export async function chooseLibraryFolder(): Promise<Settings | null> {
   return settings;
 }
 
+/** Where chats are kept unless the user picks another folder. */
+export async function defaultChatFolder(): Promise<string> {
+  if (!inTauri()) return "~/Documents/Local Chat";
+  return invoke<string>("default_chat_folder");
+}
+
+/** Creates the default chat folder and adds it as a library. */
+export async function useDefaultChatFolder(): Promise<Settings> {
+  if (!inTauri()) throw new Error("Chat folders can only be added in the desktop app");
+  const settings = await invoke<Settings>("use_default_chat_folder");
+  librariesChanged();
+  return settings;
+}
+
 export async function removeLibrary(id: string): Promise<Settings> {
   if (!inTauri()) {
     memorySettings = {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChatFolderSetup from "./components/ChatFolderSetup.svelte";
   import ChatView from "./components/ChatView.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
@@ -37,6 +38,7 @@
 
 <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
 <div class="titlebar" data-tauri-drag-region></div>
+<ChatFolderSetup />
 
 {#if route.name === "settings"}
   <Settings section={route.section} />
