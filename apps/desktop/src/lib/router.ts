@@ -3,6 +3,8 @@
 export type Route =
   | { name: "chat"; chatId?: string }
   | { name: "settings"; section?: string }
+  /** `project` is `<library id>/<project folder>`, for example `lib-1/AI/Projects/apollo`. */
+  | { name: "projects"; project?: string }
   | { name: "styleguide" }
   | { name: "not-found"; hash: string };
 
@@ -15,6 +17,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "settings" && parts.length <= 2)
     return parts[1] ? { name: "settings", section: parts[1] } : { name: "settings" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
+  if (parts[0] === "projects" && parts.length <= 2)
+    return parts[1] ? { name: "projects", project: parts[1] } : { name: "projects" };
   return { name: "not-found", hash };
 }
 
@@ -26,6 +30,8 @@ export function href(route: Route): string {
       return route.section ? `#/settings/${encodeURIComponent(route.section)}` : "#/settings";
     case "styleguide":
       return "#/styleguide";
+    case "projects":
+      return route.project ? `#/projects/${encodeURIComponent(route.project)}` : "#/projects";
     case "not-found":
       return route.hash;
   }

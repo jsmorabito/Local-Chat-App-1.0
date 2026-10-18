@@ -301,6 +301,16 @@ fn write_project(
     )
 }
 
+/// Notes in a library, for picking a project's reference files (task 8.2b). Dot folders are
+/// skipped (so never `.obsidian`), and the list is capped.
+#[tauri::command]
+fn list_library_notes(
+    state: tauri::State<'_, AppState>,
+    library: String,
+) -> Result<Vec<String>, String> {
+    Ok(vault_tools::walk(&*lock(&state.guard)?, &library, ""))
+}
+
 /// A project reference file's text (task 8.2a), read-only through the path guard.
 #[tauri::command]
 fn read_reference_file(
@@ -1080,6 +1090,7 @@ pub fn run() {
             write_project,
             create_project,
             read_reference_file,
+            list_library_notes,
             resume_auto,
             cancel_tool_call,
             enable_bypass,

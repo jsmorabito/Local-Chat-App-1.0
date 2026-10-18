@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+// The Projects page (task 8.2b): list, create, edit, and reference files. Rust is faked at the
+// IPC boundary; PROJECT.md text is checked with the shared parser.
+import { parseProject } from "@local-chat/chat-format";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import fixture from "../../../../fixtures/vault/AI/Projects/apollo-research/PROJECT.md?raw";
+import { DEFAULT_SETTINGS } from "../lib/backend";
+import { parseRoute } from "../lib/router";
+import Projects from "./Projects.svelte";
+
+const KEY = "v/AI/Projects/apollo-research";
+const PATH = "AI/Projects/apollo-research/PROJECT.md";
+
+describe("the Projects page", () => {
+  let files: Map<string, { text: string; version: number }>;
+  let created: Record<string, unknown>[];
+  let conflictNext: boolean;
+
+  beforeEach(() => {
+    location.hash = "";
+    files = new Map([[PATH, { text: fixture, version: 1 }]]);
+    created = [];
+    conflictNext = false;
+    mockIPC((cmd, args) => {
+      const a = (args ?? {}) as Record<string, unknown>;
+      switch (cmd) {
+        case "get_settings":
+          return {
+            settings: {
+              ...DEFAULT_SETTINGS,
+              libraries: [
+                { id: "v", label: "Dev Vault", path: "/v" },
+                { id: "own", label: "App", path: "/own" },
+              ],
+            },
+            warnings: [],
+          };
+        case "list_projects":
+          return {
+            projects: [...files.entries()].map(([path, f]) => {
+              const folder = path.replace(/\/PROJECT\.md$/, "");
+              const lib = folder.startsWith("AI/") ? "v" : "own";
+              return {
+                libraryId: lib,
+                libraryLabel: lib === "v" ? "Dev Vault" : "App",
+                folder,
+                slug: folder.split("/").at(-1),
+                path,
+                text: f.text,
+                version: String(f.version),
+                modifiedMs: 1,
+              };
+            }),
+            projectsFolders: [
+              { libraryId: "v", folder: "AI/Projects" },
+              { libraryId: "own", folder: "Projects" },
+            ],
+            problems: [],
+          };
+        case "list_library_notes":
+          return ["Notes/Apollo Program.md", "Notes/Saturn V.md"];
+        case "write_project": {
+          const f = files.get(a.path as string)!;
+          if (conflictNext || a.expected !== String(f.version)) {
+            conflictNext = false;
+            f.text = f.text.replace("careful space historian", "edited in Obsidian");
+            f.version++;
+            return {
+              status: "conflict",
+              current: { text: f.text, version: String(f.version), modifiedMs: 2 },
+            };
+          }
+          f.text = a.text as string;
+          f.version++;
+          return { status: "written", version: String(f.version), modifiedMs: 2 };
+        }
+        case "create_project": {
+          created.push(a);
+          const folder = `${a.projectsFolder as string}/${a.slug as string}`;
+          files.set(`${folder}/PROJECT.md`, { text: a.text as string, version: 1 });
+          return { folder, path: `${folder}/PROJECT.md` };
+        }
+        default:
+          throw new Error(`unexpected ${cmd}`);
+      }
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    clearMocks();
+  });
+
+  const project = () => parseProject(files.get(PATH)!.text, "apollo-research").project;
+
+  it("lists projects with their library", async () => {
+    render(Projects, {});
+    const list = await screen.findByRole("region", { name: "All projects" });
+    const link = await within(list).findByRole("link", { name: /Apollo research/ });
+    expect(link.textContent).toContain("Dev Vault");
+    expect(link.getAttribute("href")).toBe(`#/projects/${encodeURIComponent(KEY)}`);
+    expect(parseRoute(link.getAttribute("href")!)).toEqual({ name: "projects", project: KEY });
+  });
+
+  it("creates a project in the chosen library's projects folder and opens it", async () => {
+    const user = userEvent.setup();
+    render(Projects, {});
+    const form = await screen.findByRole("form", { name: "New project" });
+    await user.type(within(form).getByLabelText("Name"), "Trip: Kyoto & Osaka");
+    await user.type(within(form).getByLabelText("Description"), "Spring");
+    await user.selectOptions(within(form).getByLabelText("Library"), "own");
+    await user.click(within(form).getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      library: "own",
+      projectsFolder: "Projects",
+      slug: "trip-kyoto-osaka",
+    });
+    expect(parseProject(created[0]!.text as string, "x").project).toMatchObject({
+      name: "Trip: Kyoto & Osaka",
+      description: "Spring",
+    });
+    await waitFor(() =>
+      expect(location.hash).toBe(
+        `#/projects/${encodeURIComponent("own/Projects/trip-kyoto-osaka")}`,
+      ),
+    );
+  });
+
+  it("edits the name, description and shared instructions", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const detail = await screen.findByRole("region", { name: "Project Apollo research" });
+    const save = within(detail).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const instructions = within(detail).getByLabelText(
+      "Shared instructions",
+    ) as HTMLTextAreaElement;
+    expect(instructions.value).toContain("careful space historian");
+    await user.clear(instructions);
+    await user.type(instructions, "Be a patient teacher.");
+    await user.clear(within(detail).getByLabelText("Description"));
+    await user.type(within(detail).getByLabelText("Description"), "Moon landings");
+    await user.click(save);
+    await waitFor(() => expect(project().instructions).toBe("Be a patient teacher."));
+    expect(project()).toMatchObject({
+      name: "Apollo research",
+      description: "Moon landings",
+      id: "8b0f3c52-6d1e-4c8e-9a51-2f7d0c1e9b44",
+      pinnedNotes: ["Notes/Apollo Program.md"],
+    });
+    await waitFor(() => expect(save.disabled).toBe(true));
+  });
+
+  it("reloads and says so when the file changed outside the app", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const detail = await screen.findByRole("region", { name: "Project Apollo research" });
+    conflictNext = true;
+    await user.type(within(detail).getByLabelText("Description"), "!");
+    await user.click(within(detail).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/changed outside Local Chat/)).toBeTruthy();
+    expect(project().instructions).toContain("edited in Obsidian");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Shared instructions") as HTMLTextAreaElement).value).toContain(
+        "edited in Obsidian",
+      ),
+    );
+  });
+
+  it("adds and removes reference files from the project's library", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const detail = await screen.findByRole("region", { name: "Project Apollo research" });
+    const input = within(detail).getByLabelText("Note to add");
+    await user.type(input, "Notes/Missing.md");
+    await user.click(within(detail).getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(project().pinnedNotes).toEqual(["Notes/Apollo Program.md"]);
+    await user.clear(input);
+    await user.type(input, "Notes/Saturn V.md");
+    await user.click(within(detail).getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(project().pinnedNotes).toEqual(["Notes/Apollo Program.md", "Notes/Saturn V.md"]),
+    );
+    const refs = await within(detail).findByRole("list", { name: "Reference files" });
+    await waitFor(() => expect(within(refs).getAllByRole("listitem")).toHaveLength(2));
+    await user.click(within(refs).getAllByRole("button", { name: "Remove" })[0]!);
+    await waitFor(() => expect(project().pinnedNotes).toEqual(["Notes/Saturn V.md"]));
+  });
+
+  it("says when a project isn't found", async () => {
+    render(Projects, { project: "v/AI/Projects/gone" });
+    expect(await screen.findByText(/wasn't found/)).toBeTruthy();
+  });
+});

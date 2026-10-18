@@ -4,6 +4,7 @@
   import { href, parseRoute } from "./lib/router";
   import { getSettings } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
+  import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
   import StyleGuide from "./StyleGuide.svelte";
 
@@ -45,6 +46,8 @@
       {#key chatKey + (route.chatId ?? "")}
         <ChatView chatId={route.chatId} />
       {/key}
+    {:else if route.name === "projects"}
+      <Projects project={route.project} />
     {:else}
       <main class="not-found">
         <h1>Page not found</h1>

@@ -769,3 +769,9 @@ export async function readReferenceFile(
 ): Promise<{ text: string; truncated: boolean }> {
   return invoke("read_reference_file", { library, path });
 }
+
+/** Notes in a library (dot folders skipped), for picking reference files. */
+export async function listLibraryNotes(library: string): Promise<string[]> {
+  if (!inTauri()) return [];
+  return invoke("list_library_notes", { library });
+}

@@ -114,6 +114,10 @@
 
   <div class="bottom">
     <a
+      href={href({ name: "projects" })}
+      aria-current={route.name === "projects" ? "page" : undefined}>Projects</a
+    >
+    <a
       href={href({ name: "settings" })}
       aria-current={route.name === "settings" ? "page" : undefined}>Settings</a
     >
@@ -211,6 +215,8 @@
     color: var(--color-text-faint);
   }
   .bottom {
+    display: flex;
+    gap: var(--space-4);
     padding: var(--space-3) var(--space-4);
     border-top: var(--border-width) solid var(--color-border);
   }
