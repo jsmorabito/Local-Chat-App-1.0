@@ -108,6 +108,10 @@ pub trait Tool: Send + Sync {
     fn server_id(&self) -> Option<&str> {
         None
     }
+    /// The user chose "always allow this tool in Accept edits" (MCP tools only, task 6.3).
+    fn trusted(&self) -> bool {
+        false
+    }
     /// Check the input and say what the call would do (`kind` is filled in from the tool).
     /// Must not touch anything.
     fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String>;
@@ -177,10 +181,18 @@ pub enum Decision {
 
 /// Hard limits, then the mode.
 pub fn decide(mode: Mode, action: &Action, guard: &PathGuard) -> Decision {
+    decide_trusted(mode, action, guard, false)
+}
+
+/// `decide`, for a tool the user may have trusted in Accept edits.
+pub fn decide_trusted(mode: Mode, action: &Action, guard: &PathGuard, trusted: bool) -> Decision {
     for t in &action.targets {
         if let Err(e) = guard.resolve(t.library_id.as_deref(), &t.path) {
             return Decision::Block(format!("{}: {e}", t.path));
         }
+    }
+    if trusted && mode == Mode::AcceptEdits && action.kind == ToolKind::Execute {
+        return Decision::Allow;
     }
     mode_decision(mode, action.kind)
 }
@@ -258,6 +270,9 @@ pub struct ApprovalRequest {
     pub chat_key: String,
     pub tool: String,
     pub action: Action,
+    /// The prompt may offer "always allow this tool in Accept edits" (an MCP tool asked in
+    /// Accept edits, task 6.3).
+    pub can_always: bool,
 }
 
 #[derive(Debug)]
@@ -289,7 +304,8 @@ pub trait ToolSource: Send + Sync {
 pub struct Gate {
     tools: HashMap<String, std::sync::Arc<dyn Tool>>,
     dynamic: Option<std::sync::Arc<dyn ToolSource>>,
-    pending: Mutex<HashMap<String, oneshot::Sender<Answer>>>,
+    /// Calls waiting for the user: the answer channel and the tool's name.
+    pending: Mutex<HashMap<String, (oneshot::Sender<Answer>, String)>>,
     /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
     /// a restart, a chat file or the webview can't turn Bypass on by themselves.
     bypass: Mutex<HashSet<String>>,
@@ -444,7 +460,12 @@ impl Gate {
         };
         let decision = match guard.lock() {
             Ok(g) => {
-                let d = decide(self.effective_mode(&req.chat_key, &req.mode), &action, &g);
+                let d = decide_trusted(
+                    self.effective_mode(&req.chat_key, &req.mode),
+                    &action,
+                    &g,
+                    tool.trusted(),
+                );
                 if matches!(d, Decision::Allow | Decision::Ask) {
                     let targets = action.targets.clone();
                     let ctx = ToolContext { guard: &g, env };
@@ -494,13 +515,15 @@ impl Gate {
                             None,
                         );
                     }
-                    pending.insert(req.invocation_id.clone(), tx);
+                    pending.insert(req.invocation_id.clone(), (tx, req.name.clone()));
                 }
                 ask(ApprovalRequest {
                     invocation_id: req.invocation_id.clone(),
                     chat_key: req.chat_key.clone(),
                     tool: req.name.clone(),
                     action: action.clone(),
+                    can_always: tool.server_id().is_some()
+                        && self.effective_mode(&req.chat_key, &req.mode) == Mode::AcceptEdits,
                 });
                 let answer = rx.await;
                 if let Ok(mut pending) = self.pending.lock() {
@@ -528,9 +551,12 @@ impl Gate {
                     None,
                 );
             };
-            if let Decision::Block(reason) =
-                decide(self.effective_mode(&req.chat_key, &req.mode), &action, &g)
-            {
+            if let Decision::Block(reason) = decide_trusted(
+                self.effective_mode(&req.chat_key, &req.mode),
+                &action,
+                &g,
+                tool.trusted(),
+            ) {
                 return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
             }
             let ctx = ToolContext { guard: &g, env };
@@ -590,8 +616,17 @@ impl Gate {
     }
 
     /// The user's answer to an approval prompt.
+    /// The tool a waiting call is for (to record "always allow" before answering).
+    pub fn pending_tool(&self, invocation_id: &str) -> Option<String> {
+        self.pending
+            .lock()
+            .ok()?
+            .get(invocation_id)
+            .map(|(_, t)| t.clone())
+    }
+
     pub fn answer(&self, invocation_id: &str, answer: Answer) -> Result<(), String> {
-        let sender = self
+        let (sender, _) = self
             .pending
             .lock()
             .map_err(|_| "internal lock poisoned".to_string())?
@@ -1087,6 +1122,35 @@ mod tests {
             fs::read_to_string(f.root.join(".obsidian/app.json")).unwrap(),
             "{}"
         );
+    }
+
+    #[test]
+    fn trust_only_lifts_the_question_for_execute_tools_in_accept_edits() {
+        let g = PathGuard::new(vec![]);
+        let act = |kind| Action {
+            kind,
+            summary: String::new(),
+            details: String::new(),
+            targets: vec![],
+        };
+        assert_eq!(
+            decide_trusted(Mode::AcceptEdits, &act(ToolKind::Execute), &g, true),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_trusted(Mode::AcceptEdits, &act(ToolKind::Execute), &g, false),
+            Decision::Ask
+        );
+        assert_eq!(
+            decide_trusted(Mode::Manual, &act(ToolKind::Execute), &g, true),
+            Decision::Ask
+        );
+        assert!(matches!(
+            decide_trusted(Mode::Plan, &act(ToolKind::Execute), &g, true),
+            Decision::Deny(_)
+        ));
+        // Built-in tools (the shell) never report themselves as trusted.
+        assert!(!crate::shell_tool::RunCommand.trusted());
     }
 
     #[test]

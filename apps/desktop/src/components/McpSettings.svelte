@@ -195,7 +195,7 @@
           <details>
             <summary>Tools</summary>
             <ul class="tools">
-              {#each s.status.tools as t (t)}<li><code>{t}</code></li>{/each}
+              {#each s.status.tools as t (t.name)}<li><code>{t.tool}</code></li>{/each}
             </ul>
           </details>
         {/if}

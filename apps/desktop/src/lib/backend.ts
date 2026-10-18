@@ -558,8 +558,19 @@ export interface McpServerStatus {
   name: string;
   state: "disabled" | "connecting" | "connected" | "failed";
   error?: string;
-  /** Tool names as the model sees them (`mcp__server__tool`). */
-  tools: string[];
+  /** Every tool the server offers, with the user's choices for it. */
+  tools: McpToolEntry[];
+}
+
+export interface McpToolEntry {
+  /** The server's own name for it. */
+  tool: string;
+  /** The name the model sees (`mcp__server__tool`). */
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** Always allowed in Accept edits. */
+  trusted: boolean;
 }
 
 export interface McpServer {

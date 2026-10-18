@@ -109,6 +109,12 @@ pub struct McpServerConfig {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub header_names: Vec<String>,
+    /// Tools (by the server's own names) the user turned off: not offered, refused if called.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_tools: Vec<String>,
+    /// Tools the user chose to always allow in Accept edits (task 6.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_tools: Vec<String>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
 }

@@ -201,6 +201,8 @@ pub fn build_config(
         env_names,
         url,
         header_names,
+        disabled_tools: Vec::new(),
+        trusted_tools: Vec::new(),
         enabled: input.enabled,
     })
 }
@@ -225,6 +227,8 @@ pub fn apply_update(
         None => stored.header_names.clone(),
     };
     let mut config = build_config(&stored.id, input, env_names, header_names)?;
+    config.disabled_tools = stored.disabled_tools.clone();
+    config.trusted_tools = stored.trusted_tools.clone();
     if input.headers.is_none() && config.url != stored.url {
         values.headers.clear();
         config.header_names.clear();
@@ -269,8 +273,28 @@ pub struct ServerStatus {
     pub state: ServerState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The tool names the model sees (`mcp__…`).
-    pub tools: Vec<String>,
+    /// Every tool the server offers, with the user's choices for it.
+    pub tools: Vec<ToolEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolEntry {
+    /// The server's name for it.
+    pub tool: String,
+    /// The name the model sees (`mcp__…`).
+    pub name: String,
+    pub description: String,
+    pub enabled: bool,
+    /// Always allowed in Accept edits.
+    pub trusted: bool,
+}
+
+/// The user's choices for one server's tools.
+#[derive(Debug, Clone, Default)]
+struct ToolPrefs {
+    disabled: std::collections::HashSet<String>,
+    trusted: std::collections::HashSet<String>,
 }
 
 struct Connection {
@@ -295,6 +319,7 @@ pub struct McpManager {
     connections: Mutex<HashMap<String, Connection>>,
     status: Mutex<BTreeMap<String, ServerStatus>>,
     tools: Mutex<BTreeMap<String, Arc<dyn Tool>>>,
+    prefs: Mutex<HashMap<String, ToolPrefs>>,
     me: Mutex<Weak<McpManager>>,
 }
 
@@ -319,7 +344,7 @@ impl McpManager {
         cfg: &McpServerConfig,
         state: ServerState,
         error: Option<String>,
-        tools: Vec<String>,
+        tools: Vec<ToolEntry>,
     ) {
         if let Ok(mut s) = self.status.lock() {
             s.insert(
@@ -377,6 +402,82 @@ impl McpManager {
         }
     }
 
+    /// Load the user's per-tool choices for a server (from its config).
+    fn load_prefs(&self, cfg: &McpServerConfig) {
+        if let Ok(mut p) = self.prefs.lock() {
+            p.insert(
+                cfg.id.clone(),
+                ToolPrefs {
+                    disabled: cfg.disabled_tools.iter().cloned().collect(),
+                    trusted: cfg.trusted_tools.iter().cloned().collect(),
+                },
+            );
+        }
+    }
+
+    fn is_disabled(&self, server_id: &str, tool: &str) -> bool {
+        self.prefs
+            .lock()
+            .map(|p| p.get(server_id).is_some_and(|t| t.disabled.contains(tool)))
+            .unwrap_or(false)
+    }
+
+    pub fn is_trusted(&self, server_id: &str, tool: &str) -> bool {
+        self.prefs
+            .lock()
+            .map(|p| p.get(server_id).is_some_and(|t| t.trusted.contains(tool)))
+            .unwrap_or(false)
+    }
+
+    /// Change one tool's switches; the status shows the change at once.
+    pub fn set_tool(
+        &self,
+        server_id: &str,
+        tool: &str,
+        enabled: Option<bool>,
+        trusted: Option<bool>,
+    ) {
+        if let Ok(mut p) = self.prefs.lock() {
+            let prefs = p.entry(server_id.to_string()).or_default();
+            match enabled {
+                Some(true) => {
+                    prefs.disabled.remove(tool);
+                }
+                Some(false) => {
+                    prefs.disabled.insert(tool.to_string());
+                }
+                None => {}
+            }
+            match trusted {
+                Some(true) => {
+                    prefs.trusted.insert(tool.to_string());
+                }
+                Some(false) => {
+                    prefs.trusted.remove(tool);
+                }
+                None => {}
+            }
+        }
+        if let Ok(mut status) = self.status.lock() {
+            if let Some(s) = status.get_mut(server_id) {
+                for e in s.tools.iter_mut().filter(|e| e.tool == tool) {
+                    e.enabled = !self.is_disabled(server_id, tool);
+                    e.trusted = self.is_trusted(server_id, tool);
+                }
+            }
+        }
+    }
+
+    /// The server and the server's own tool name behind a `mcp__…` name.
+    pub fn find(&self, qualified: &str) -> Option<(String, String)> {
+        self.status.lock().ok()?.values().find_map(|s| {
+            s.tools
+                .iter()
+                .find(|e| e.name == qualified)
+                .map(|e| (s.id.clone(), e.tool.clone()))
+        })
+    }
+
     pub fn forget(&self, id: &str) {
         self.disconnect(id);
         if let Ok(mut s) = self.status.lock() {
@@ -387,6 +488,7 @@ impl McpManager {
     /// Start (or restart) a server and load its tools. Never fails: problems end up in its status.
     pub async fn connect(&self, cfg: &McpServerConfig, env: &McpSecrets) {
         self.disconnect(&cfg.id);
+        self.load_prefs(cfg);
         if !cfg.enabled {
             self.set_status(cfg, ServerState::Disabled, None, vec![]);
             return;
@@ -407,7 +509,11 @@ impl McpManager {
         }
     }
 
-    async fn start(&self, cfg: &McpServerConfig, env: &McpSecrets) -> Result<Vec<String>, String> {
+    async fn start(
+        &self,
+        cfg: &McpServerConfig,
+        env: &McpSecrets,
+    ) -> Result<Vec<ToolEntry>, String> {
         if let Some(url) = &cfg.url {
             return self.start_http(cfg, url, env).await;
         }
@@ -448,7 +554,7 @@ impl McpManager {
         cfg: &McpServerConfig,
         url: &str,
         secrets: &McpSecrets,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<ToolEntry>, String> {
         use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
         use rmcp::transport::StreamableHttpClientTransport;
         let mut headers = std::collections::HashMap::new();
@@ -475,7 +581,7 @@ impl McpManager {
         cfg: &McpServerConfig,
         service: RunningService<RoleClient, ()>,
         pid: Option<u32>,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<ToolEntry>, String> {
         let listed = match service.list_all_tools().await {
             Ok(l) => l,
             Err(e) => {
@@ -487,14 +593,25 @@ impl McpManager {
         };
         let service = Arc::new(service);
         let me = self.me.lock().map(|m| m.clone()).unwrap_or_default();
-        let mut names = Vec::new();
+        let mut entries = Vec::new();
         if let Ok(mut tools) = self.tools.lock() {
             for t in listed {
                 let name = qualified_name(&cfg.name, &t.name);
                 if tools.contains_key(&name) {
                     continue; // two servers with the same name and tool: the first one wins
                 }
-                names.push(name.clone());
+                let description = t
+                    .description
+                    .as_ref()
+                    .map(|d| d.to_string())
+                    .unwrap_or_default();
+                entries.push(ToolEntry {
+                    tool: t.name.to_string(),
+                    name: name.clone(),
+                    description: description.clone(),
+                    enabled: !self.is_disabled(&cfg.id, &t.name),
+                    trusted: self.is_trusted(&cfg.id, &t.name),
+                });
                 tools.insert(
                     name.clone(),
                     Arc::new(McpTool {
@@ -512,7 +629,7 @@ impl McpManager {
         if let Ok(mut c) = self.connections.lock() {
             c.insert(cfg.id.clone(), Connection { service, pid });
         }
-        Ok(names)
+        Ok(entries)
     }
 
     async fn call(&self, server_id: &str, tool: &str, input: &Value) -> Result<String, String> {
@@ -571,13 +688,20 @@ impl McpManager {
 
 impl ToolSource for McpManager {
     fn tool(&self, name: &str) -> Option<Arc<dyn Tool>> {
-        self.tools.lock().ok()?.get(name).cloned()
+        let tool = self.tools.lock().ok()?.get(name).cloned()?;
+        // A tool the user turned off doesn't exist as far as the model is concerned.
+        let (server, original) = self.find(name)?;
+        (!self.is_disabled(&server, &original)).then_some(tool)
     }
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
-        self.tools
+        let all: Vec<Arc<dyn Tool>> = self
+            .tools
             .lock()
             .map(|t| t.values().cloned().collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        all.into_iter()
+            .filter(|t| self.tool(t.name()).is_some())
+            .collect()
     }
 }
 
@@ -607,6 +731,11 @@ impl Tool for McpTool {
     }
     fn server_id(&self) -> Option<&str> {
         Some(&self.server_id)
+    }
+    fn trusted(&self) -> bool {
+        self.manager
+            .upgrade()
+            .is_some_and(|m| m.is_trusted(&self.server_id, &self.tool_name))
     }
     fn plan(&self, input: &Value, _env: &ToolEnv) -> Result<Action, String> {
         Ok(Action {
@@ -665,6 +794,8 @@ mod tests {
             env_names: env_names.iter().map(|s| s.to_string()).collect(),
             url: None,
             header_names: vec![],
+            disabled_tools: vec![],
+            trusted_tools: vec![],
             enabled: true,
         }
     }
@@ -727,7 +858,8 @@ mod tests {
             assert_eq!(status[0].state, ServerState::Connected, "{status:?}");
             assert!(status[0]
                 .tools
-                .contains(&"mcp__Fake_Server__echo".to_string()));
+                .iter()
+                .any(|t| t.name == "mcp__Fake_Server__echo"));
             let listed: Vec<_> = f
                 .gate
                 .list()
@@ -935,6 +1067,112 @@ mod tests {
         });
     }
 
+    /// Run `name` in `mode`; returns (status, asked, can_always), allowing when asked.
+    async fn try_call(f: &Fx, mode: &str, name: &str) -> (OutcomeStatus, bool, bool) {
+        let gate = f.gate.clone();
+        let mut seen: Option<bool> = None;
+        let req = CallRequest {
+            invocation_id: "t1".into(),
+            chat_key: "c".into(),
+            mode: mode.into(),
+            name: name.into(),
+            input: json!({"text": "x"}),
+        };
+        let call = f
+            .gate
+            .call(&f.guard, &f.env, req, |a| seen = Some(a.can_always));
+        let allow = async {
+            for _ in 0..100 {
+                if gate.answer("t1", crate::gate::Answer::Allow).is_ok() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let (out, _) = tokio::join!(call, allow);
+        (out.status, seen.is_some(), seen.unwrap_or(false))
+    }
+
+    #[test]
+    fn tools_turned_off_are_hidden_and_refused() {
+        let f = fx();
+        rt().block_on(async {
+            let mut c = cfg("fake", &fake_server(), &[]);
+            c.disabled_tools = vec!["fail".into()];
+            f.manager.connect(&c, &McpSecrets::default()).await;
+            let names: Vec<_> = f.gate.list().into_iter().map(|t| t.name).collect();
+            assert!(names.contains(&"mcp__fake__echo".to_string()));
+            assert!(!names.contains(&"mcp__fake__fail".to_string()));
+            let entry = f.manager.status()[0]
+                .tools
+                .iter()
+                .find(|t| t.tool == "fail")
+                .cloned()
+                .unwrap();
+            assert!(!entry.enabled);
+            let (status, asked, _) = try_call(&f, "manual", "mcp__fake__fail").await;
+            assert_eq!((status, asked), (OutcomeStatus::Error, false));
+            f.manager.set_tool("m-fake", "fail", Some(true), None);
+            assert!(f.gate.list().iter().any(|t| t.name == "mcp__fake__fail"));
+        });
+    }
+
+    #[test]
+    fn accept_edits_asks_until_a_tool_is_always_allowed() {
+        let f = fx();
+        rt().block_on(async {
+            f.manager
+                .connect(&cfg("fake", &fake_server(), &[]), &McpSecrets::default())
+                .await;
+            // First use in Accept edits asks, and offers "always allow".
+            assert_eq!(
+                try_call(&f, "accept-edits", "mcp__fake__echo").await,
+                (OutcomeStatus::Ok, true, true)
+            );
+            // Manual asks too, without that offer.
+            assert_eq!(
+                try_call(&f, "manual", "mcp__fake__echo").await,
+                (OutcomeStatus::Ok, true, false)
+            );
+            f.manager.set_tool("m-fake", "echo", None, Some(true));
+            assert!(f.manager.status()[0]
+                .tools
+                .iter()
+                .any(|t| t.tool == "echo" && t.trusted));
+            // Now Accept edits runs it unasked; only that tool, and only in Accept edits.
+            assert_eq!(
+                try_call(&f, "accept-edits", "mcp__fake__echo").await,
+                (OutcomeStatus::Ok, false, false)
+            );
+            assert!(try_call(&f, "accept-edits", "mcp__fake__env").await.1);
+            assert!(try_call(&f, "manual", "mcp__fake__echo").await.1);
+            assert_eq!(
+                try_call(&f, "plan", "mcp__fake__echo").await.0,
+                OutcomeStatus::Denied
+            );
+            // Taking it back asks again.
+            f.manager.set_tool("m-fake", "echo", None, Some(false));
+            assert!(try_call(&f, "accept-edits", "mcp__fake__echo").await.1);
+        });
+    }
+
+    #[test]
+    fn choices_survive_a_reconnect() {
+        let f = fx();
+        rt().block_on(async {
+            let mut c = cfg("fake", &fake_server(), &[]);
+            c.trusted_tools = vec!["echo".into()];
+            c.disabled_tools = vec!["crash".into()];
+            f.manager.connect(&c, &McpSecrets::default()).await;
+            f.manager.connect(&c, &McpSecrets::default()).await;
+            assert_eq!(
+                try_call(&f, "accept-edits", "mcp__fake__echo").await,
+                (OutcomeStatus::Ok, false, false)
+            );
+            assert!(!f.gate.list().iter().any(|t| t.name == "mcp__fake__crash"));
+        });
+    }
+
     #[test]
     fn checks_server_input_and_names_tools() {
         let input = |name: &str, command: &str| ServerInput {
@@ -1093,6 +1331,8 @@ mod http_tests {
             env_names: vec![],
             url: Some(url.into()),
             header_names: headers.iter().map(|s| s.to_string()).collect(),
+            disabled_tools: vec![],
+            trusted_tools: vec![],
             enabled: true,
         }
     }
@@ -1122,7 +1362,14 @@ mod http_tests {
                 .await;
             let status = manager.status();
             assert_eq!(status[0].state, ServerState::Connected, "{status:?}");
-            assert_eq!(status[0].tools, ["mcp__Web__echo"]);
+            assert_eq!(
+                status[0]
+                    .tools
+                    .iter()
+                    .map(|t| t.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["mcp__Web__echo"]
+            );
 
             let mut gate = Gate::default();
             gate.set_dynamic(manager.clone());

@@ -371,3 +371,17 @@
   575 JS and 135 Rust tests, with the app suite run 3 times. The real app starts. The scan wasn't run against this Mac's real config files.
 
 - 2026-10-17 · 6.2 · Done (6.2a–6.2b).
+- 2026-10-17 · 6.3 split · Split 6.3 into 6.3a (Rust per-tool switches and first-use asking) and 6.3b (their UI).
+- 2026-10-17 · 6.3a · Each MCP server's config now keeps `disabledTools` and `trustedTools` (by the server's own tool names). `set_mcp_tool` changes them in settings and in the running manager at once. Both are kept across edits (`apply_update`) and reconnects.
+  - **Off tools:** an off tool isn't offered to the model and doesn't exist for the gate, so a call to it is an error, not a prompt.
+  - **Asking in Accept edits:** an MCP tool asks the first time it's used. The approval request now carries `canAlways` (only for MCP tools in Accept edits), and answering with `always` saves "always allow this tool in Accept edits" for that tool, then allows the call. After that, that tool runs unasked in Accept edits only. Manual still asks every time, Plan still refuses, other tools still ask, and taking the choice back asks again.
+  - **The rule in the gate:** `decide_trusted` lifts the question only for execute tools in Accept edits. Built-in tools never report themselves as trusted, so the shell can't be trusted this way.
+  - **Status:** server status now lists every tool with its name, the model's name, description, and whether it's on or always allowed. The frontend type and the Tools list follow (the switches themselves are 6.3b).
+
+  Tests: 4 new Rust tests:
+  - off tools hidden, refused without asking, and back when turned on;
+  - first use asks in Accept edits with the offer, Manual asks without it, always-allow runs that tool unasked only in Accept edits while other tools, Manual and Plan are unchanged, and revoking asks again;
+  - choices surviving a reconnect;
+  - the trust rule in the gate, with the shell never trusted.
+
+  575 JS and 139 Rust tests, with no fake servers left running. The real app starts.

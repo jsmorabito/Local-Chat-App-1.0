@@ -503,6 +503,8 @@ mod tests {
             env_names: vec![],
             url: None,
             header_names: vec![],
+            disabled_tools: vec![],
+            trusted_tools: vec![],
             enabled: true,
         };
         let (scan, found) = scan(h, &[existing]);

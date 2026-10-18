@@ -568,7 +568,18 @@ fn answer_tool_approval(
     invocation_id: String,
     allow: bool,
     reason: Option<String>,
+    always: Option<bool>,
 ) -> Result<(), String> {
+    // "Always allow this tool in Accept edits" (MCP tools, task 6.3): remember it, then allow.
+    if allow && always == Some(true) {
+        if let Some((server_id, tool)) = state
+            .gate
+            .pending_tool(&invocation_id)
+            .and_then(|name| state.mcp.find(&name))
+        {
+            set_tool_pref(&state, &server_id, &tool, None, Some(true))?;
+        }
+    }
     let answer = if allow {
         gate::Answer::Allow
     } else {
@@ -772,6 +783,51 @@ async fn reconnect_mcp_server(
     mcp_view(&state)
 }
 
+/// Save one MCP tool's switches in settings and apply them to the running server.
+fn set_tool_pref(
+    state: &AppState,
+    server_id: &str,
+    tool: &str,
+    enabled: Option<bool>,
+    trusted: Option<bool>,
+) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    let server = settings
+        .mcp_servers
+        .iter_mut()
+        .find(|s| s.id == server_id)
+        .ok_or_else(|| format!("There is no MCP server \"{server_id}\""))?;
+    let set = |list: &mut Vec<String>, on: bool| {
+        list.retain(|t| t != tool);
+        if on {
+            list.push(tool.to_string());
+        }
+    };
+    if let Some(e) = enabled {
+        set(&mut server.disabled_tools, !e);
+    }
+    if let Some(t) = trusted {
+        set(&mut server.trusted_tools, t);
+    }
+    store.save(&settings)?;
+    state.mcp.set_tool(server_id, tool, enabled, trusted);
+    Ok(())
+}
+
+/// Turn one MCP tool on or off, or take back (or give) "always allow in Accept edits".
+#[tauri::command]
+fn set_mcp_tool(
+    state: tauri::State<'_, AppState>,
+    server_id: String,
+    tool: String,
+    enabled: Option<bool>,
+    trusted: Option<bool>,
+) -> Result<Vec<McpServerView>, String> {
+    set_tool_pref(&state, &server_id, &tool, enabled, trusted)?;
+    mcp_view(&state)
+}
+
 /// Look for MCP servers in Claude Desktop, Claude Code, Cursor, Windsurf and VS Code. Only the
 /// names of their environment variables and headers are returned; the values stay here until
 /// the user imports the server.
@@ -929,7 +985,8 @@ pub fn run() {
             remove_mcp_server,
             reconnect_mcp_server,
             scan_mcp_imports,
-            import_mcp_servers
+            import_mcp_servers,
+            set_mcp_tool
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")

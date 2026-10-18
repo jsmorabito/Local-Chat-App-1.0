@@ -163,6 +163,8 @@ Every task has an acceptance check. "Tests" means automated tests that run with 
   - [x] 6.2a Rust: find MCP servers in the known config files of Claude Desktop, Claude Code, Cursor, Windsurf and VS Code (JSON with comments allowed), check each like a manually added one, mark ones already added or unsupported, and import only the ones the user picks. Environment and header values stay in Rust (held from the scan, then put in the secret store), never sent to the webview. Verify: Rust tests with a fake home folder (every source format, broken files, duplicates, unsupported transports, import of a chosen subset, values not in the scan result).
   - [x] 6.2b The confirmation screen in Settings › MCP: "Find servers from other apps", the list with source, exact command or URL and variable names, nothing selected by default, and "Add selected". Verify: component tests with mocked IPC.
 - [ ] 6.3 Per-server and per-tool enable toggles; first-use permission prompt for write or execute tools even in Accept edits.
+  - [x] 6.3a Rust: per-tool off switches for MCP servers (an off tool isn't offered and is refused if called), and Accept edits asking the first time each MCP tool is used, with an "always allow this tool in Accept edits" answer that is saved per tool and can be taken back. Manual still asks every time, Plan still refuses, the shell is never trusted this way. Verify: Rust tests (off tools hidden and refused, first use asks, always-allow stops the asking only in Accept edits and only for that tool, revoking brings it back, the setting survives a reconnect).
+  - [ ] 6.3b UI: per-tool switches and "always allowed" marks in Settings › MCP, and the extra answer in the approval prompt. Verify: component tests with mocked IPC.
 
 ### Phase 7: Auto mode
 

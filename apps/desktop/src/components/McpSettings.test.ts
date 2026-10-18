@@ -48,7 +48,20 @@ describe("MCP servers screen", () => {
           headerNames: Object.keys(s.headers),
           enabled: input.enabled,
           status: input.enabled
-            ? { id, name: input.name, state: "connected", tools: [`mcp__${input.name}__search`] }
+            ? {
+                id,
+                name: input.name,
+                state: "connected",
+                tools: [
+                  {
+                    tool: "search",
+                    name: `mcp__${input.name}__search`,
+                    description: "",
+                    enabled: true,
+                    trusted: false,
+                  },
+                ],
+              }
             : { id, name: input.name, state: "disabled", tools: [] },
         };
       };
@@ -140,7 +153,20 @@ describe("MCP servers screen", () => {
         args: ["-y", "server-github"],
         envNames: ["GITHUB_TOKEN"],
         enabled: true,
-        status: { id: "m-9", name: "GitHub", state: "connected", tools: ["mcp__GitHub__search"] },
+        status: {
+          id: "m-9",
+          name: "GitHub",
+          state: "connected",
+          tools: [
+            {
+              tool: "search",
+              name: "mcp__GitHub__search",
+              description: "",
+              enabled: true,
+              trusted: false,
+            },
+          ],
+        },
       },
     ];
     secrets["m-9"] = { env: { GITHUB_TOKEN: "kept" }, headers: {} };
