@@ -79,7 +79,6 @@
 <nav class="sidebar" aria-label="Chats">
   <div class="top">
     <span class="app-name">Local Chat</span>
-    <button type="button" class="new-chat" onclick={onNewChat}>New chat</button>
   </div>
 
   <SearchPanel
@@ -88,6 +87,27 @@
     {activeKey}
     onActiveChange={(a) => (searching = a)}
   />
+
+  <div class="nav">
+    <button type="button" class="nav-item" onclick={onNewChat}>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      New chat
+    </button>
+    <a
+      class="nav-item"
+      href={href({ name: "projects" })}
+      aria-current={route.name === "projects" ? "page" : undefined}
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
+        />
+      </svg>
+      Projects
+    </a>
+  </div>
 
   <div class="chats" hidden={searching}>
     {#each problems as problem (problem.libraryId)}
@@ -139,10 +159,6 @@
 
   <div class="bottom">
     <a
-      href={href({ name: "projects" })}
-      aria-current={route.name === "projects" ? "page" : undefined}>Projects</a
-    >
-    <a
       href={href({ name: "settings" })}
       aria-current={route.name === "settings" ? "page" : undefined}>Settings</a
     >
@@ -168,18 +184,42 @@
   .app-name {
     font-weight: var(--font-weight-semibold);
   }
-  .new-chat {
-    padding: var(--space-1) var(--space-3);
+  .nav {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-2) var(--space-4) var(--space-0);
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-2);
     font: inherit;
     font-size: var(--font-size-sm);
-    color: var(--color-on-accent);
-    background: var(--color-accent);
+    color: var(--color-text);
+    text-align: left;
+    text-decoration: none;
+    background: none;
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  .new-chat:hover {
-    background: var(--color-accent-hover);
+  .nav-item:hover {
+    background: var(--color-surface);
+  }
+  .nav-item[aria-current="page"] {
+    background: var(--color-accent-subtle);
+  }
+  .icon {
+    flex: none;
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .chats {
     flex: 1;
