@@ -30,6 +30,37 @@
     return () => window.removeEventListener("hashchange", update);
   });
 
+  const COLLAPSE_KEY = "sidebar-collapsed";
+  function loadCollapsed(): boolean {
+    try {
+      return localStorage.getItem(COLLAPSE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  let collapsed = $state(loadCollapsed());
+  // While collapsed, hovering the toggle (or the revealed sidebar) previews it as an overlay.
+  let peek = $state(false);
+  let peekTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function toggleSidebar() {
+    collapsed = !collapsed;
+    peek = false;
+    try {
+      localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
+    } catch {
+      // Not persisted; the sidebar still toggles for this session.
+    }
+  }
+  function showPeek() {
+    clearTimeout(peekTimer);
+    if (collapsed) peek = true;
+  }
+  function hidePeek() {
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => (peek = false), 150);
+  }
+
   function newChat() {
     chatKey++;
     location.hash = href({ name: "chat" });
@@ -45,8 +76,31 @@
 {:else if route.name === "styleguide"}
   <StyleGuide />
 {:else}
-  <div class="shell">
-    <Sidebar {route} onNewChat={newChat} />
+  <div class="shell" class:collapsed>
+    <button
+      type="button"
+      class="sidebar-toggle"
+      aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
+      aria-expanded={!collapsed}
+      onclick={toggleSidebar}
+      onmouseenter={showPeek}
+      onmouseleave={hidePeek}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="3" />
+        <path d="M9 4v16" />
+      </svg>
+    </button>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="sidebar-slot"
+      class:peek
+      inert={collapsed && !peek}
+      onmouseenter={showPeek}
+      onmouseleave={hidePeek}
+    >
+      <Sidebar {route} onNewChat={newChat} />
+    </div>
     {#if route.name === "chat"}
       {#key chatKey + (route.chatId ?? "")}
         <ChatView chatId={route.chatId} />
@@ -72,6 +126,55 @@
     display: grid;
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
     height: 100%;
+  }
+  .shell.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sidebar-slot {
+    min-width: 0;
+    height: 100%;
+  }
+  .collapsed .sidebar-slot {
+    position: fixed;
+    inset: var(--space-0) auto var(--space-0) var(--space-0);
+    z-index: 20;
+    width: var(--size-sidebar);
+    transform: translateX(-100%);
+    transition: transform 150ms ease;
+    box-shadow: none;
+  }
+  .collapsed .sidebar-slot.peek {
+    transform: translateX(0);
+    box-shadow: 4px 0 24px rgb(0 0 0 / 0.18);
+  }
+  .sidebar-toggle {
+    position: fixed;
+    top: calc((var(--size-titlebar) - 28px) / 2);
+    left: 84px;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .sidebar-toggle:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+  .sidebar-toggle svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .titlebar {
     position: fixed;

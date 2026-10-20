@@ -77,10 +77,6 @@
 </script>
 
 <nav class="sidebar" aria-label="Chats">
-  <div class="top">
-    <span class="app-name">Local Chat</span>
-  </div>
-
   <SearchPanel
     libraries={libraryOptions}
     projects={projectOptions}
@@ -173,16 +169,6 @@
     padding-top: var(--size-titlebar);
     background: var(--color-bg-subtle);
     border-right: var(--border-width) solid var(--color-border);
-  }
-  .top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-  }
-  .app-name {
-    font-weight: var(--font-weight-semibold);
   }
   .nav {
     display: flex;

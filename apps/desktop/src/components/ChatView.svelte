@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
+  import SpinningCube from "./SpinningCube.svelte";
   import {
     chatsChanged,
     getSettings,
@@ -98,7 +99,28 @@
   let pickedFor: string | null = null;
   const providers = $derived(settings?.providers ?? []);
   const pickedProvider = $derived(providers.find((p) => p.id === pick?.providerId));
-  const modelOptions = $derived(suggestedModels(pickedProvider, open?.chat ?? null));
+  /** Models a local server (Ollama etc.) reports, by provider id. */
+  let fetchedModels = $state<Record<string, string[]>>({});
+  const modelOptions = $derived.by(() => {
+    const base = suggestedModels(pickedProvider, open?.chat ?? null);
+    const extra = (pickedProvider && fetchedModels[pickedProvider.id]) || [];
+    return [...new Set([...base, ...extra])];
+  });
+
+  // Local servers cost nothing to ask, so list their models; cloud providers stay manual (Settings).
+  $effect(() => {
+    const config = pickedProvider;
+    if (!config || !["ollama", "lmstudio", "gpt4all"].includes(config.preset)) return;
+    const id = config.id;
+    const ctl = new AbortController();
+    createProvider(config)
+      .listModels({ signal: ctl.signal })
+      .then((list) => {
+        fetchedModels = { ...fetchedModels, [id]: list.map((m) => m.id).sort((a, b) => a.localeCompare(b)) };
+      })
+      .catch(() => {});
+    return () => ctl.abort();
+  });
 
   $effect(() => {
     const list = providers;
@@ -837,6 +859,8 @@
     }
   }
 
+  let menuOpen = $state(false);
+
   async function remove() {
     if (!open) return;
     const ok = confirm(
@@ -868,7 +892,19 @@
   }
 </script>
 
-<section class="chat" aria-label="Chat">
+<svelte:window
+  onclick={(e) => {
+    if (menuOpen && !(e.target as Element).closest(".menu-wrap")) menuOpen = false;
+  }}
+  onkeydown={(e) => e.key === "Escape" && (menuOpen = false)}
+/>
+
+<section
+  class="chat"
+  class:headed={!!open}
+  class:centered={!loading && messages.length === 0}
+  aria-label="Chat"
+>
   {#if open}
     <header>
       <input
@@ -888,7 +924,37 @@
         </select>
       {/if}
       {#if !readOnly && !streaming}
-        <button type="button" class="danger" onclick={remove}>Delete</button>
+        <div class="menu-wrap">
+          <button
+            type="button"
+            class="icon"
+            aria-label="Chat actions"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onclick={() => (menuOpen = !menuOpen)}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle
+                cx="13"
+                cy="8"
+                r="1.4"
+              />
+            </svg>
+          </button>
+          {#if menuOpen}
+            <div class="menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                class="danger"
+                onclick={() => {
+                  menuOpen = false;
+                  remove();
+                }}>Delete chat</button
+              >
+            </div>
+          {/if}
+        </div>
       {/if}
     </header>
   {/if}
@@ -936,6 +1002,7 @@
       <p class="empty-hint">Loading…</p>
     {:else if messages.length === 0}
       <div class="empty">
+        <div class="cube-wrap"><SpinningCube /></div>
         <h1>{chatId ? title : "New chat"}</h1>
         <p>Messages appear here.</p>
       </div>
@@ -1142,17 +1209,39 @@
 
 <style>
   .chat {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: var(--space-0);
     padding-top: var(--size-titlebar);
   }
+  /* The header shares the title bar's row with the system prompt gear (top right). */
+  .chat.headed {
+    padding-top: var(--space-0);
+  }
+  /* A new chat: greeting and composer sit together in the middle, like the Claude app. */
+  .chat.centered {
+    justify-content: center;
+  }
+  .chat.centered .messages {
+    flex: none;
+    overflow: visible;
+    padding-bottom: var(--space-4);
+  }
+  .chat.centered .empty {
+    margin: var(--space-0) auto;
+  }
+  .chat.centered .input {
+    padding-bottom: var(--space-0);
+  }
   header {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) var(--space-4);
+    box-sizing: border-box;
+    min-height: max(var(--size-titlebar), 2.5rem);
+    padding: var(--space-0) calc(var(--space-3) + 2.2rem) var(--space-0) var(--space-4);
     border-bottom: var(--border-width) solid var(--color-border);
   }
   .title {
@@ -1184,6 +1273,31 @@
   button.danger {
     color: var(--color-danger);
   }
+  .menu-wrap {
+    position: relative;
+  }
+  button.icon {
+    display: flex;
+    align-items: center;
+    padding: var(--space-1);
+  }
+  .menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 10;
+    min-width: 140px;
+    margin-top: var(--space-1);
+    padding: var(--space-1);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .menu button {
+    width: 100%;
+    text-align: left;
+    border: none;
+  }
   .notice {
     margin: var(--space-2) var(--space-4) var(--space-0);
     padding: var(--space-2) var(--space-3);
@@ -1213,6 +1327,11 @@
     margin: var(--space-12) auto;
     text-align: center;
     color: var(--color-text-muted);
+  }
+  .cube-wrap {
+    display: flex;
+    justify-content: center;
+    margin-bottom: var(--space-6);
   }
   .empty h1 {
     font-size: var(--font-size-xl);
