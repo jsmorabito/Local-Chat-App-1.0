@@ -43,8 +43,21 @@
     } catch {
       // Settings can't be read: send, as that is the default.
     }
+    // Speaking again while an action's chat is open is a reply in that same chat.
+    if (chatKey && view) {
+      const current = view;
+      if (!send || busy) {
+        current.draftText(text);
+        current.focusComposer();
+        return;
+      }
+      void current.sendText(text).then((ok) => {
+        if (!ok) current.draftText(text);
+      });
+      return;
+    }
     preferred = chosen;
-    // Every spoken request is its own action, in its own chat.
+    // Otherwise a spoken request is its own action, in its own chat.
     chatKey = undefined;
     generation++;
     pending = { text, send };

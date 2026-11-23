@@ -58,6 +58,11 @@
     return text.trim().length > 0;
   }
 
+  /** Move the keyboard to the box. */
+  export function focus() {
+    field?.focus();
+  }
+
   /** Put text in the box (after what is already there) and focus it, ready to edit or send. */
   export function draftText(added: string) {
     const trimmed = added.trim();

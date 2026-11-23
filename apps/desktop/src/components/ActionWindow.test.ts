@@ -80,10 +80,25 @@ describe("quick action window", () => {
     const [text] = [...fs.files.values()];
     expect(text).toContain("Create a task for the launch project");
     expect(text).toContain("quick-action");
-    // Once it is sent, the message box goes away and the two choices appear.
+    // Once it is sent, the two choices appear, with a message box left for a reply.
     expect(await screen.findByRole("button", { name: /End chat|Stop and end/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Continue in floating chat" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull());
+    expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
+    // The provider pickers don't come back for a reply.
+    expect(screen.queryByRole("combobox", { name: "Provider" })).toBeNull();
+  });
+
+  it("sends a spoken reply into the same chat instead of starting another", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Create a task" });
+    await waitFor(() => expect(fs.files.size).toBe(1));
+    const carryOn = await screen.findByRole("button", { name: "Continue in floating chat" });
+    await waitFor(() => expect((carryOn as HTMLButtonElement).disabled).toBe(false));
+    await emit("voice-transcript", { text: "Put it under Growth" });
+    await waitFor(() => expect([...fs.files.values()][0]).toContain("Put it under Growth"));
+    expect(fs.files.size).toBe(1);
   });
 
   it("starts on the provider and model chosen for quick actions, not the first provider", async () => {
