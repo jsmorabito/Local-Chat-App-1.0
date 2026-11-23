@@ -47,7 +47,7 @@ if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
   fi
 fi
 
-echo "Installing to $DEST…"
+echo "Installing to ${DEST}…"
 mkdir -p "$DEST"
 # Replace the bundle's contents exactly (files the new build no longer has are removed).
 rsync -a --delete "$BUILT/" "$DEST/"
