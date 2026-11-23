@@ -11,6 +11,7 @@ import {
   saveChatFile,
   type ChatRef,
 } from "./chats";
+import { CHANNEL_TAG, MAIN_TAG, TOPIC_TAG } from "./quickThread";
 
 export const PIN_TAG = "pinned";
 export const ARCHIVE_TAG = "archived";
@@ -20,7 +21,16 @@ export const isPinned = (item: Pick<SidebarItem, "tags">): boolean =>
 export const isArchived = (item: Pick<SidebarItem, "tags">): boolean =>
   !!item.tags?.includes(ARCHIVE_TAG);
 
+/** Like Claude Duet: one main thread, plus optional channels for topics, all sharing one memory. */
+export const isMain = (item: Pick<SidebarItem, "tags">): boolean => !!item.tags?.includes(MAIN_TAG);
+export const isChannel = (item: Pick<SidebarItem, "tags">): boolean =>
+  !!item.tags?.some((t) => t === TOPIC_TAG || t === CHANNEL_TAG);
+
 export interface ChatSections {
+  /** The one main thread, when it exists and isn't archived. */
+  main?: SidebarItem;
+  /** Channels that aren't archived. */
+  channels: SidebarItem[];
   /** Pinned chats that aren't archived. */
   pinned: SidebarItem[];
   /** Everything else that isn't archived. */
@@ -28,11 +38,16 @@ export interface ChatSections {
   archived: SidebarItem[];
 }
 
-/** Splits the sidebar's chats into pinned, ordinary and archived (an archived chat is never pinned). */
+/**
+ * Splits the sidebar's chats into channels, pinned, ordinary and archived. A channel stays in
+ * the channels group even when pinned; an archived chat is never pinned or a channel here.
+ */
 export function splitChats(items: SidebarItem[]): ChatSections {
-  const out: ChatSections = { pinned: [], rest: [], archived: [] };
+  const out: ChatSections = { channels: [], pinned: [], rest: [], archived: [] };
   for (const item of items) {
     if (isArchived(item)) out.archived.push(item);
+    else if (isMain(item) && !out.main) out.main = item;
+    else if (isChannel(item)) out.channels.push(item);
     else if (isPinned(item)) out.pinned.push(item);
     else out.rest.push(item);
   }
@@ -46,6 +61,20 @@ export async function setChatTag(ref: ChatRef, tag: string, on: boolean): Promis
   const tags = new Set(fields.tags ?? []);
   if (on) tags.add(tag);
   else tags.delete(tag);
+  fields.tags = [...tags];
+  await saveChatFile(open, false);
+}
+
+/** Turns a chat into a channel, or back into an independent chat. */
+export async function setChannel(ref: ChatRef, channel: boolean): Promise<void> {
+  const open = await openChatFile(ref);
+  const fields = open.chat.frontmatter.fields;
+  const tags = new Set(fields.tags ?? []);
+  if (channel) tags.add(TOPIC_TAG);
+  else {
+    tags.delete(TOPIC_TAG);
+    tags.delete(CHANNEL_TAG);
+  }
   fields.tags = [...tags];
   await saveChatFile(open, false);
 }

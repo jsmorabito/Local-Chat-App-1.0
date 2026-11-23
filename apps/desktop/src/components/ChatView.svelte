@@ -59,7 +59,7 @@
   import Markdown from "./Markdown.svelte";
   import SystemPrompt from "./SystemPrompt.svelte";
   import Thinking from "./Thinking.svelte";
-  import { isQuickChat, quickContext } from "../lib/quickThread";
+  import { channelMemory, isQuickChat, isTopicChannel, quickContext } from "../lib/quickThread";
   import ToolCall from "./ToolCall.svelte";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
@@ -477,6 +477,14 @@
    * reply, so edits in the project (here or in Obsidian) apply to the next message.
    */
   async function projectContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
+    const base = await ownContextFor(o);
+    // A channel keeps its own project context and also shares the quick chat's memory note.
+    if (!isTopicChannel(o.chat.frontmatter.fields.tags)) return base;
+    const memory = await channelMemory(o.ref.libraryId);
+    return memory ? { ...base, text: [base.text, memory].filter(Boolean).join("\n\n") } : base;
+  }
+
+  async function ownContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
     const fields = o.chat.frontmatter.fields;
     // The quick chat's threads carry its assistant instructions and memory note.
     if (isQuickChat(fields.tags)) {
