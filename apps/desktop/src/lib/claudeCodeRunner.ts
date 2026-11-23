@@ -48,7 +48,8 @@ export function claudeCodeRunner(deps: RustFetchDeps = defaultDeps): ClaudeCodeR
       }
     };
 
-    const onAbort = () => void deps.invoke("provider_cancel", { requestId });
+    const onAbort = () =>
+      void Promise.resolve(deps.invoke("provider_cancel", { requestId })).catch(() => {});
     signal?.addEventListener("abort", onAbort, { once: true });
 
     // With tools, every result is redacted here before Claude Code gets it (the backend waits

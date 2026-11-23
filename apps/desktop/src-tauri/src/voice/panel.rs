@@ -10,8 +10,7 @@ use crate::AppState;
 use std::path::PathBuf;
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{
-    AppHandle, LogicalPosition, Manager, PhysicalPosition, TitleBarStyle, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 /// The floating chat window's label.
@@ -81,9 +80,6 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .title(kind.title())
         .inner_size(kind.width(), kind.start_height())
         .decorations(true)
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(16.0, 22.0))
         .minimizable(false)
         .transparent(true)
         .shadow(true)
@@ -94,6 +90,12 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .skip_taskbar(true)
         .visible(false)
         .focused(false);
+    // macOS only: the title bar sits over the page, with the traffic lights in their own spot.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
     // Frosted glass behind the page, as macOS popovers have.
     let builder = if cfg!(target_os = "macos") {
         builder.effects(EffectsBuilder::new().effect(Effect::Popover).build())

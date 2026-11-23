@@ -565,7 +565,7 @@
   .menu {
     position: absolute;
     right: var(--space-0);
-    z-index: 1;
+    z-index: var(--z-above);
     display: flex;
     flex-direction: column;
     min-width: max-content;

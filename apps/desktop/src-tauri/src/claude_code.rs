@@ -573,15 +573,14 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let work = dir.path().join("work");
-        // The stand-in program copies the file it was told to read into a place the test can see.
+        // The stand-in program copies the file it was told to read into a place the test can see
+        // (a copy keeps the original's permissions).
         let copy = dir.path().join("seen.txt");
-        let mode = dir.path().join("mode.txt");
         let claude = fake(
             dir.path(),
             &format!(
-                r#"while [ $# -gt 0 ]; do if [ "$1" = "--system-prompt-file" ]; then cp "$2" "{}"; stat -f %Lp "$2" > "{}"; fi; shift; done; echo '{{"type":"result"}}'"#,
-                copy.display(),
-                mode.display()
+                r#"while [ $# -gt 0 ]; do if [ "$1" = "--system-prompt-file" ]; then cp "$2" "{}"; fi; shift; done; echo '{{"type":"result"}}'"#,
+                copy.display()
             ),
         );
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -603,8 +602,9 @@ mod tests {
             std::fs::read_to_string(&copy).unwrap(),
             "Remember the launch code."
         );
-        assert_eq!(std::fs::read_to_string(&mode).unwrap().trim(), "600");
-        let _ = std::fs::metadata(&copy).unwrap().permissions().mode();
+        // Readable by its owner only.
+        let mode = std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the instructions file was readable by others");
         let left: Vec<_> = std::fs::read_dir(&work)
             .unwrap()
             .flatten()

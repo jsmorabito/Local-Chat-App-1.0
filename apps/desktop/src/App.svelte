@@ -167,25 +167,25 @@
   .collapsed .sidebar-slot {
     position: fixed;
     inset: var(--space-0) auto var(--space-0) var(--space-0);
-    z-index: 20;
+    z-index: var(--z-popover);
     width: var(--size-sidebar);
     transform: translateX(-100%);
-    transition: transform 150ms ease;
+    transition: transform var(--duration-slide) ease;
     box-shadow: none;
   }
   .collapsed .sidebar-slot.peek {
     transform: translateX(0);
-    box-shadow: 4px 0 24px rgb(0 0 0 / 0.18);
+    box-shadow: var(--shadow-sidebar);
   }
   .sidebar-toggle {
     position: fixed;
-    top: calc((var(--size-titlebar) - 28px) / 2);
-    left: 84px;
-    z-index: 30;
+    top: calc((var(--size-titlebar) - var(--size-toggle)) / 2);
+    left: var(--size-toggle-left);
+    z-index: var(--z-chrome);
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: var(--size-toggle);
+    height: var(--size-toggle);
     padding: var(--space-0);
     color: var(--color-text-muted);
     background: none;

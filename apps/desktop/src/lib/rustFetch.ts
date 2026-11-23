@@ -107,7 +107,8 @@ export function rustFetch(providerId: string, deps: RustFetchDeps = defaultDeps)
       signal?.addEventListener(
         "abort",
         () => {
-          void deps.invoke("provider_cancel", { requestId });
+          // Stopping is best effort: if the request already ended there is nothing left to cancel.
+          void Promise.resolve(deps.invoke("provider_cancel", { requestId })).catch(() => {});
           if (!started) reject(abortError());
           else push({ error: abortError() });
         },

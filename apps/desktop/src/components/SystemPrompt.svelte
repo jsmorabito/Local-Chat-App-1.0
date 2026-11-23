@@ -39,7 +39,7 @@
     aria-controls="system-prompt-panel"
     {disabled}
     onclick={toggle}
-    aria-label="System prompt: {custom ? "this chat's own" : fallback ? "default" : "none"}"
+    aria-label="System prompt: {custom ? "this chat's own" : fallback ? 'default' : 'none'}"
     title="Chat settings: system prompt"
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -80,7 +80,7 @@
     position: absolute;
     top: var(--space-0);
     right: var(--space-0);
-    z-index: 20;
+    z-index: var(--z-popover);
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -96,8 +96,8 @@
     cursor: pointer;
   }
   .toggle svg {
-    width: 1.1rem;
-    height: 1.1rem;
+    width: var(--size-icon-sm);
+    height: var(--size-icon-sm);
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
@@ -111,7 +111,7 @@
     position: absolute;
     top: 100%;
     right: var(--space-3);
-    z-index: 10;
+    z-index: var(--z-raised);
     width: min(28rem, 90vw);
     display: flex;
     flex-direction: column;

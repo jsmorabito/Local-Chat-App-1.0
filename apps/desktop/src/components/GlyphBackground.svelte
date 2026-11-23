@@ -11,6 +11,8 @@
   let canvas: HTMLCanvasElement;
 
   onMount(() => {
+    // No animation for people who asked for less motion, or where the browser can't tell (tests).
+    if (typeof window.matchMedia !== "function") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -57,8 +59,16 @@
       const cx = x / CELL;
       const cy = y / CELL;
       const r = radius / CELL;
-      for (let j = Math.max(0, Math.floor(cy - r)); j <= Math.min(rows - 1, Math.ceil(cy + r)); j++) {
-        for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(cols - 1, Math.ceil(cx + r)); i++) {
+      for (
+        let j = Math.max(0, Math.floor(cy - r));
+        j <= Math.min(rows - 1, Math.ceil(cy + r));
+        j++
+      ) {
+        for (
+          let i = Math.max(0, Math.floor(cx - r));
+          i <= Math.min(cols - 1, Math.ceil(cx + r));
+          i++
+        ) {
           const v = Math.max(0, 1 - Math.hypot(i - cx, j - cy) / r) * strength;
           const k = j * cols + i;
           if (v > (field[k] ?? 0)) field[k] = v;
@@ -122,7 +132,8 @@
         for (let i = 0; i < cols; i++) {
           const k = j * cols + i;
           // Slow ambient drift so the grid is never fully dead.
-          const ambient = Math.max(0, Math.sin(i * 0.21 + t) * Math.sin(j * 0.17 - t * 1.3) - 0.55) * 0.35;
+          const ambient =
+            Math.max(0, Math.sin(i * 0.21 + t) * Math.sin(j * 0.17 - t * 1.3) - 0.55) * 0.35;
           const level = field[k] ?? 0;
           const v = Math.max(level, ambient);
           field[k] = level * DECAY;

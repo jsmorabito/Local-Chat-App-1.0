@@ -6,6 +6,10 @@
 //! The press/release logic is a small state machine kept apart from the OS code, so it is tested
 //! on every platform.
 
+// The press-and-release logic and its types are shared with the macOS key listener and the
+// tests; on other systems (the listener isn't written yet) only the tests use them.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use crate::settings::TriggerKey;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;

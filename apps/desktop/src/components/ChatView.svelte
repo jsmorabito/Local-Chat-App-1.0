@@ -1451,8 +1451,8 @@
     position: absolute;
     top: 100%;
     right: 0;
-    z-index: 10;
-    min-width: 140px;
+    z-index: var(--z-raised);
+    min-width: var(--size-menu-compact);
     margin-top: var(--space-1);
     padding: var(--space-1);
     background: var(--color-surface);

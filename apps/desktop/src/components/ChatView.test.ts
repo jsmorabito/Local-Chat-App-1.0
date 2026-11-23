@@ -178,11 +178,15 @@ describe("chat view", () => {
       .mockReturnValueOnce(false)
       .mockReturnValueOnce(true);
     render(ChatView, { chatId: "lib-1/saturn.md" });
-    const button = await screen.findByRole("button", { name: "Delete" });
-    await user.click(button);
+    // Delete is in the chat's "⋯" menu, which closes after each choice.
+    const deleteChat = async () => {
+      await user.click(await screen.findByRole("button", { name: "Chat actions" }));
+      await user.click(screen.getByRole("menuitem", { name: "Delete chat" }));
+    };
+    await deleteChat();
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining(".trash"));
     expect(calls.some((c) => c.cmd === "trash_chat")).toBe(false);
-    await user.click(button);
+    await deleteChat();
     await waitFor(() => expect(files.has("lib-1/saturn.md")).toBe(false));
     expect(calls.find((c) => c.cmd === "trash_chat")?.args).toMatchObject({
       includeAttachments: true,
@@ -204,7 +208,8 @@ describe("chat view", () => {
     );
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(ChatView, { chatId: "lib-1/saturn.md" });
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Chat actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete chat" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "trash_chat")).toBe(true));
     expect(calls.find((c) => c.cmd === "trash_chat")?.args).toMatchObject({
       includeAttachments: false,

@@ -96,11 +96,23 @@ describe("MCP servers screen", () => {
     vi.restoreAllMocks();
   });
 
+  type User = ReturnType<typeof userEvent.setup>;
+  /** Pick an entry from the "+ Add" menu. */
+  const addVia = async (user: User, item: string) => {
+    await user.click(await screen.findByRole("button", { name: "+ Add ▾" }));
+    await user.click(screen.getByRole("menuitem", { name: item }));
+  };
+  /** Pick an entry from a connector's "⋯" menu. */
+  const menuItem = async (user: User, connector: string, item: string) => {
+    await user.click(await screen.findByRole("button", { name: `Actions for ${connector}` }));
+    await user.click(screen.getByRole("menuitem", { name: item }));
+  };
+
   it("adds a stdio server with arguments and env values kept out of the list", async () => {
     const user = userEvent.setup();
     render(McpSettings);
-    expect(await screen.findByText("No MCP servers yet.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Add MCP server" }));
+    expect(await screen.findByText(/No connectors yet/)).toBeTruthy();
+    await addVia(user, "Local command");
     await user.type(screen.getByLabelText("Name"), "GitHub");
     await user.type(screen.getByLabelText("Command"), "npx");
     await user.type(
@@ -109,8 +121,10 @@ describe("MCP servers screen", () => {
     );
     await user.type(screen.getByLabelText(/Environment variables/), "GITHUB_TOKEN=test-not-real");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    const list = await screen.findByRole("list", { name: "MCP servers" });
+    const list = await screen.findByRole("list", { name: "Connectors" });
     await waitFor(() => expect(within(list).getByText("GitHub")).toBeTruthy());
+    // The saved values' names show in the connector's details, not the values.
+    await user.click(within(list).getByText("GitHub"));
     expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
       name: "GitHub",
       command: "npx",
@@ -126,9 +140,8 @@ describe("MCP servers screen", () => {
   it("adds a URL server with headers", async () => {
     const user = userEvent.setup();
     render(McpSettings);
-    await user.click(await screen.findByRole("button", { name: "Add MCP server" }));
+    await addVia(user, "Custom connector (URL)");
     await user.type(screen.getByLabelText("Name"), "Remote");
-    await user.click(screen.getByLabelText(/Connect to a URL/));
     await user.type(screen.getByLabelText("URL"), "https://mcp.example.com/mcp");
     await user.type(screen.getByLabelText(/Headers/), "Authorization: Bearer test-not-real");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -138,9 +151,9 @@ describe("MCP servers screen", () => {
       url: "https://mcp.example.com/mcp",
       headers: { Authorization: "Bearer test-not-real" },
     });
-    expect((await screen.findByRole("list", { name: "MCP servers" })).textContent).toContain(
-      "headers: Authorization",
-    );
+    const remote = await screen.findByRole("list", { name: "Connectors" });
+    await user.click(within(remote).getByText("Remote"));
+    expect(remote.textContent).toContain("headers: Authorization");
   });
 
   it("keeps saved values when editing with the box left empty, and turns servers off and on", async () => {
@@ -171,7 +184,7 @@ describe("MCP servers screen", () => {
     ];
     secrets["m-9"] = { env: { GITHUB_TOKEN: "kept" }, headers: {} };
     render(McpSettings);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await menuItem(user, "GitHub", "Edit");
     const env = screen.getByLabelText(/Environment variables/) as HTMLTextAreaElement;
     expect(env.value).toBe("");
     expect(env.placeholder).toContain("Saved: GITHUB_TOKEN");
@@ -186,10 +199,10 @@ describe("MCP servers screen", () => {
     });
     expect(secrets["m-9"]!.env.GITHUB_TOKEN).toBe("kept");
 
-    await user.click(await screen.findByRole("button", { name: "Turn off" }));
+    await menuItem(user, "GH", "Turn off");
     await waitFor(() => expect(screen.getByText(/Off/)).toBeTruthy());
     expect(calls.at(-1)!.args.input).toMatchObject({ enabled: false, env: null, headers: null });
-    await user.click(screen.getByRole("button", { name: "Turn on" }));
+    await menuItem(user, "GH", "Turn on");
     await waitFor(() => expect(screen.getByText(/Connected/)).toBeTruthy());
   });
 
@@ -221,13 +234,13 @@ describe("MCP servers screen", () => {
     expect(screen.getByText(/Not working/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Reconnect" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "reconnect_mcp_server")).toBe(true));
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await menuItem(user, "Broken", "Remove");
     expect(calls.some((c) => c.cmd === "remove_mcp_server")).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.getByText("No MCP servers yet.")).toBeTruthy());
+    await menuItem(user, "Broken", "Remove");
+    await waitFor(() => expect(screen.getByText(/No connectors yet/)).toBeTruthy());
     expect(confirm).toHaveBeenCalledTimes(2);
 
-    await user.click(screen.getByRole("button", { name: "Add MCP server" }));
+    await addVia(user, "Local command");
     await user.type(screen.getByLabelText("Name"), "Empty");
     (screen.getByLabelText("Command") as HTMLInputElement).required = false;
     await user.click(screen.getByRole("button", { name: "Save" }));

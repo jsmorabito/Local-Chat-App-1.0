@@ -6,12 +6,12 @@
 <div class="scene" style:--size="{size}px" aria-hidden="true">
   <div class="spin">
     <div class="cube">
-    <span class="face front"></span>
-    <span class="face back"></span>
-    <span class="face right"></span>
-    <span class="face left"></span>
-    <span class="face top"></span>
-    <span class="face bottom"></span>
+      <span class="face front"></span>
+      <span class="face back"></span>
+      <span class="face right"></span>
+      <span class="face left"></span>
+      <span class="face top"></span>
+      <span class="face bottom"></span>
     </div>
   </div>
 </div>
@@ -30,7 +30,7 @@
     transform-style: preserve-3d;
   }
   .spin {
-    animation: spin 10s linear infinite;
+    animation: spin var(--duration-spin) linear infinite;
   }
   /* Tip the cube so one corner points straight up (the body diagonal becomes vertical). */
   .cube {
@@ -40,7 +40,7 @@
     position: absolute;
     inset: 0;
     box-sizing: border-box;
-    border: 1.5px solid var(--color-accent);
+    border: var(--border-width-medium) solid var(--color-accent);
   }
   .front {
     transform: translateZ(calc(var(--size) / 2));
