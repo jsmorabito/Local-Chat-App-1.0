@@ -171,8 +171,11 @@ describe("attachments in the chat view", () => {
     expect(
       await screen.findByText(/llama3.3 can't take images, so “photo.png” wasn't sent/),
     ).toBeTruthy();
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).not.toContain("base64");
+    // A local server is also asked which models it has (a request with no body); that isn't a
+    // message, so only requests that carry one count.
+    const sent = () => bodies.filter((b) => b !== null);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).not.toContain("base64");
     await replyDone();
   });
 

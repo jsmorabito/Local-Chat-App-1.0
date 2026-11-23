@@ -3,12 +3,16 @@
 
 pub mod attachments;
 pub mod chats;
+pub mod claude_code;
+pub mod claude_tools;
 mod fsutil;
 pub mod gate;
 pub mod libraries;
 pub mod links;
 pub mod mcp;
+pub mod mcp_bridge;
 pub mod mcp_import;
+pub mod mcp_oauth;
 pub mod pathguard;
 pub mod process;
 pub mod projects;
@@ -20,6 +24,7 @@ pub mod secrets;
 pub mod settings;
 pub mod shell_tool;
 pub mod vault_tools;
+pub mod voice;
 pub mod watcher;
 
 use libraries::{ChatList, LibraryProblem};
@@ -55,6 +60,10 @@ pub struct AppState {
     search: Mutex<search::SearchIndex>,
     /// Provider requests in flight, by request id, for cancelling.
     requests: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
+    /// Hold-to-talk and the floating quick-chat panel.
+    voice: voice::VoiceState,
+    /// Tool results waiting for the webview to redact them (Claude Code's tool calls), by id.
+    redactions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
 }
 
 /// Event asking the user to approve a tool call (payload: `gate::ApprovalRequest`).
@@ -126,13 +135,18 @@ fn get_settings(state: tauri::State<'_, AppState>) -> Result<SettingsResponse, S
 
 #[tauri::command]
 fn save_settings(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     settings: Settings,
 ) -> Result<Settings, String> {
+    voice::validate(&settings.voice)?;
     let store = lock(&state.settings)?;
     let stored = store.load().map_err(|e| e.to_string())?.settings;
     let merged = settings::merge_ui_update(&stored, settings);
     store.save(&merged)?;
+    drop(store);
+    // Turn hold-to-talk and the panel shortcut on or off to match.
+    voice::apply(&app, &merged.voice);
     Ok(merged)
 }
 
@@ -181,18 +195,56 @@ async fn choose_library_folder(
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
+    register_library(&app, &state, &path).map(Some)
+}
+
+/// Approves `path` as a library, saves settings and restarts the watcher.
+fn register_library(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    path: &std::path::Path,
+) -> Result<Settings, String> {
     let store = lock(&state.settings)?;
     let mut settings = store.load().map_err(|e| e.to_string())?.settings;
     let mut guard = lock(&state.guard)?;
-    let library = libraries::add_library(&mut settings, &mut guard, &path, None)?;
+    let library = libraries::add_library(&mut settings, &mut guard, path, None)?;
     if let Err(e) = store.save(&settings) {
         guard.remove_root(&library.id);
         return Err(e);
     }
     drop(guard);
     drop(store);
-    restart_watcher(&app, &state)?;
-    Ok(Some(settings))
+    restart_watcher(app, state)?;
+    Ok(settings)
+}
+
+/// Where chats go unless the user picks another folder: "Local Chat" in Documents.
+fn default_chat_folder_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let docs = app
+        .path()
+        .document_dir()
+        .map_err(|e| format!("Can't find your Documents folder: {e}"))?;
+    Ok(docs.join("Local Chat"))
+}
+
+#[tauri::command]
+fn default_chat_folder(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(default_chat_folder_path(&app)?
+        .to_string_lossy()
+        .into_owned())
+}
+
+/// Creates the default chat folder if needed and approves it as a library. The path is built
+/// here, never taken from the webview.
+#[tauri::command]
+fn use_default_chat_folder(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Settings, String> {
+    let path = default_chat_folder_path(&app)?;
+    std::fs::create_dir_all(&path).map_err(|e| format!("Can't create {}: {e}", path.display()))?;
+    register_library(&app, &state, &path)
 }
 
 #[tauri::command]
@@ -505,6 +557,89 @@ async fn provider_request(
     Ok(())
 }
 
+/// Runs one reply on the user's own Claude Code (their Claude plan), streaming what it prints
+/// line by line. Only allowed once a Claude Code provider has been added.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn claude_code_request(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    request_id: String,
+    system: String,
+    prompt: String,
+    model: String,
+    chat_key: Option<String>,
+    mode: Option<String>,
+    on_event: tauri::ipc::Channel<provider_http::HttpEvent>,
+) -> Result<(), String> {
+    let configured = {
+        let store = lock(&state.settings)?;
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        settings
+            .providers
+            .iter()
+            .any(|p| p.preset == providers::CLAUDE_CODE)
+    };
+    if !configured {
+        return Err("Add a Claude Code provider in Settings › Providers first.".into());
+    }
+    let claude = tauri::async_runtime::spawn_blocking(claude_code::find_claude)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Claude Code isn't installed, or couldn't be found. Install it from claude.com/claude-code.")?;
+    let work_dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| e.to_string())?
+        .join("claude-code-work");
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    lock(&state.requests)?.insert(request_id.clone(), cancel.clone());
+    claude_code::run(
+        &work_dir,
+        &claude,
+        claude_code::Request {
+            system,
+            prompt,
+            model,
+            // With a chat to belong to, Claude Code gets the app's tools through the gate.
+            tools: chat_key.map(|chat_key| {
+                Arc::new(claude_tools::GateBackend::new(
+                    app.clone(),
+                    chat_key,
+                    mode.as_deref().unwrap_or("manual"),
+                    request_id.clone(),
+                )) as Arc<dyn mcp_bridge::ToolBackend>
+            }),
+        },
+        cancel,
+        |event| {
+            let _ = on_event.send(event);
+        },
+    )
+    .await;
+    lock(&state.requests)?.remove(&request_id);
+    Ok(())
+}
+
+/// The webview's answer to a request to redact a tool result for Claude Code.
+#[tauri::command]
+fn claude_code_redacted(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    text: String,
+) -> Result<(), String> {
+    if let Some(tx) = lock(&state.redactions)?.remove(&id) {
+        let _ = tx.send(text);
+    }
+    Ok(())
+}
+
+/// Whether Claude Code is installed, and where, for Settings › Providers.
+#[tauri::command]
+async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
+    claude_code::status().await
+}
+
 #[tauri::command]
 fn provider_cancel(state: tauri::State<'_, AppState>, request_id: String) -> Result<(), String> {
     if let Some(cancel) = lock(&state.requests)?.remove(&request_id) {
@@ -589,16 +724,14 @@ fn remove_attachment(
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
-/// The tools the model may use (each call still goes through the gate).
-#[tauri::command]
-fn list_tools(state: tauri::State<'_, AppState>) -> Result<Vec<gate::ToolInfo>, String> {
+/// The tools the model may use (the shell only once the user turned it on).
+pub(crate) fn visible_tools(state: &AppState) -> Result<Vec<gate::ToolInfo>, String> {
     let shell = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
         .settings
         .tools
         .shell;
-    // The shell isn't offered to the model until the user turns it on.
     Ok(state
         .gate
         .list()
@@ -607,14 +740,20 @@ fn list_tools(state: tauri::State<'_, AppState>) -> Result<Vec<gate::ToolInfo>, 
         .collect())
 }
 
-/// Run one tool call through the permission gate. Hard limits are checked first in every
-/// mode; calls that need the user's decision emit `tool-approval-requested` and wait here.
+/// The tools the model may use (each call still goes through the gate).
 #[tauri::command]
-async fn tool_call(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+fn list_tools(state: tauri::State<'_, AppState>) -> Result<Vec<gate::ToolInfo>, String> {
+    visible_tools(&state)
+}
+
+/// Runs one tool call through the permission gate. Hard limits are checked first in every mode;
+/// calls that need the user's decision emit `tool-approval-requested` and wait here. Used for
+/// the webview's own tool loop and for Claude Code's calls.
+pub(crate) async fn run_tool_call<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     request: gate::CallRequest,
 ) -> Result<gate::Outcome, String> {
+    let state = app.state::<AppState>();
     let env = {
         let store = lock(&state.settings)?;
         let settings = store.load().map_err(|e| e.to_string())?.settings;
@@ -630,6 +769,7 @@ async fn tool_call(
             shell_enabled: settings.tools.shell,
         }
     };
+    let approval_app = app.clone();
     let review_app = app.clone();
     Ok(state
         .gate
@@ -637,14 +777,23 @@ async fn tool_call(
             &state.guard,
             &env,
             request,
-            |approval| {
-                let _ = app.emit(TOOL_APPROVAL_REQUESTED, approval);
+            move |approval| {
+                let _ = approval_app.emit(TOOL_APPROVAL_REQUESTED, approval);
             },
             Some(move |review: gate::ReviewRequest| {
                 let _ = review_app.emit(TOOL_REVIEW_REQUESTED, review);
             }),
         )
         .await)
+}
+
+/// Run one tool call through the permission gate (the webview's tool loop).
+#[tauri::command]
+async fn tool_call(
+    app: tauri::AppHandle,
+    request: gate::CallRequest,
+) -> Result<gate::Outcome, String> {
+    run_tool_call(&app, request).await
 }
 
 /// The user's answer to an approval prompt.
@@ -769,6 +918,21 @@ fn store_mcp_secrets(
     }
 }
 
+/// The secret store, for the OAuth code that refreshes tokens on its own.
+struct AppSecrets(tauri::AppHandle);
+
+impl mcp_oauth::SecretAccess for AppSecrets {
+    fn get(&self, name: &str) -> Option<String> {
+        self.0.state::<AppState>().secrets.get(name).ok().flatten()
+    }
+    fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        self.0.state::<AppState>().secrets.set(name, value)
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.state::<AppState>().secrets.delete(name)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct McpServerView {
@@ -816,6 +980,12 @@ async fn add_mcp_server(
         values.env.keys().cloned().collect(),
         values.headers.keys().cloned().collect(),
     )?;
+    // Checked before anything is stored: a name already in use would leave this one with no tools.
+    {
+        let store = lock(&state.settings)?;
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        mcp::check_unique_name(&settings.mcp_servers, &id, &config.name)?;
+    }
     store_mcp_secrets(&state.secrets, &id, &values)?;
     {
         let store = lock(&state.settings)?;
@@ -840,13 +1010,19 @@ async fn update_mcp_server(
     let (config, values) = {
         let store = lock(&state.settings)?;
         let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        mcp::check_unique_name(&settings.mcp_servers, &id, input.name.trim())?;
         let slot = settings
             .mcp_servers
             .iter_mut()
             .find(|s| s.id == id)
             .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
         let stored = mcp_secrets(&state.secrets, &id);
+        let old_url = slot.url.clone();
         let (config, values) = mcp::apply_update(slot, &input, stored)?;
+        if config.url != old_url {
+            // Tokens belong to the address they were issued for.
+            state.secrets.delete(&mcp_oauth::oauth_key(&id))?;
+        }
         store_mcp_secrets(&state.secrets, &id, &values)?;
         *slot = config.clone();
         store.save(&settings)?;
@@ -872,6 +1048,7 @@ fn remove_mcp_server(
         store.save(&settings)?;
     }
     state.mcp.forget(&id);
+    state.secrets.delete(&mcp_oauth::oauth_key(&id))?;
     state.secrets.delete(&mcp::env_key(&id))?;
     mcp_view(&state)
 }
@@ -889,6 +1066,42 @@ async fn reconnect_mcp_server(
         .into_iter()
         .find(|s| s.id == id)
         .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
+    let values = mcp_secrets(&state.secrets, &id);
+    state.mcp.connect(&config, &values).await;
+    mcp_view(&state)
+}
+
+/// Sign in to a server reached by URL: opens its sign-in page in the browser, waits for the
+/// redirect, then reconnects with the saved tokens.
+#[tauri::command]
+async fn sign_in_mcp_server(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<McpServerView>, String> {
+    let config = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("There is no MCP server \"{id}\""))?;
+    let url = config
+        .url
+        .clone()
+        .ok_or("Only a server reached by URL can be signed in to")?;
+    let access = state
+        .mcp
+        .secret_access()
+        .ok_or("The secret store isn't ready yet")?;
+    mcp_oauth::sign_in(access, &id, &url, |page| {
+        let page = links::checked_link(page)?;
+        app.opener()
+            .open_url(page, None::<&str>)
+            .map_err(|e| format!("Couldn't open the browser: {e}"))
+    })
+    .await?;
     let values = mcp_secrets(&state.secrets, &id);
     state.mcp.connect(&config, &values).await;
     mcp_view(&state)
@@ -999,6 +1212,35 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_window_event(|window, event| {
+            // The quick-chat panel goes away when you click elsewhere, like Raycast's window.
+            // Coming back to the app (say, after allowing it in System Settings) is the moment to
+            // start listening for the talk key if it couldn't before.
+            if let tauri::WindowEvent::Focused(true) = event {
+                voice::ensure_listener(window.app_handle());
+            }
+            let Some(kind) = voice::panel::Kind::from_label(window.label()) else {
+                return;
+            };
+            match event {
+                // The close button hides the window; it comes back with its shortcut or key.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    voice::panel::hide(window.app_handle(), kind);
+                }
+                // The floating chat goes away when you click elsewhere, like Raycast's window.
+                // The quick action window stays: it may be waiting on your approval.
+                tauri::WindowEvent::Focused(false) if kind == voice::panel::Kind::Chat => {
+                    voice::on_panel_blur(window.app_handle());
+                }
+                // Dragged by the user: remember where.
+                tauri::WindowEvent::Moved(pos) if kind == voice::panel::Kind::Chat => {
+                    voice::panel::on_moved(window.app_handle(), pos.x, pos.y);
+                }
+                _ => {}
+            }
+        })
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let settings = SettingsStore::new(&config_dir);
@@ -1011,6 +1253,7 @@ pub fn run() {
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
             let mcp_manager = mcp::McpManager::new();
+            mcp_manager.set_secret_access(Arc::new(AppSecrets(app.handle().clone())));
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 settings_warnings: Mutex::new(warnings),
@@ -1020,6 +1263,8 @@ pub fn run() {
                 watcher: Mutex::new(None),
                 http: provider_http::client(),
                 requests: Mutex::new(HashMap::new()),
+                voice: voice::VoiceState::default(),
+                redactions: Mutex::new(HashMap::new()),
                 search: Mutex::new(search::SearchIndex::default()),
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
@@ -1037,6 +1282,7 @@ pub fn run() {
             if let Err(e) = restart_watcher(app.handle(), &state) {
                 eprintln!("{e}");
             }
+            voice::init(app.handle());
             // Start the MCP servers in the background; their status shows in Settings.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1063,6 +1309,8 @@ pub fn run() {
             has_api_key,
             delete_api_key,
             choose_library_folder,
+            default_chat_folder,
+            use_default_chat_folder,
             remove_library,
             relabel_library,
             list_chats,
@@ -1074,6 +1322,9 @@ pub fn run() {
             move_chat,
             trash_chat,
             provider_request,
+            claude_code_request,
+            claude_code_status,
+            claude_code_redacted,
             provider_cancel,
             add_provider,
             update_provider,
@@ -1103,19 +1354,43 @@ pub fn run() {
             update_mcp_server,
             remove_mcp_server,
             reconnect_mcp_server,
+            sign_in_mcp_server,
             scan_mcp_imports,
             import_mcp_servers,
-            set_mcp_tool
+            set_mcp_tool,
+            voice::voice_status,
+            voice::voice_request_permission,
+            voice::voice_download_model,
+            voice::voice_delete_model,
+            voice::voice_stop,
+            voice::voice_cancel,
+            voice::quick_show,
+            voice::quick_hide,
+            voice::quick_reset_position,
+            voice::continue_in_floating,
+            voice::quick_set_height,
+            voice::quick_set_pinned,
+            voice::open_in_main_window
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Tauri application")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Quitting stops the MCP servers the app started.
-            if let tauri::RunEvent::Exit = event {
+            tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.mcp.shutdown_all();
                 }
             }
+            // Clicking the Dock icon brings the main window back when it was closed, or when
+            // nothing is showing (the floating windows keep the app running without it).
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } if !has_visible_windows || app.get_webview_window("main").is_none() => {
+                let _ = voice::show_main(app, None);
+            }
+            _ => {}
         });
 }
 

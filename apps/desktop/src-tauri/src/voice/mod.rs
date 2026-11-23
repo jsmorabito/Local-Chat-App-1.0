@@ -1,0 +1,828 @@
+//! Hold-to-talk dictation and the floating quick-chat panel.
+//!
+//! Holding the trigger key (Right Option by default) records the microphone; letting go
+//! transcribes it on this machine and hands the text to the quick-chat panel, which sends it as
+//! a chat message. Audio is kept in memory only: it is never written to disk or sent anywhere.
+
+pub mod audio;
+pub mod engine;
+pub mod keys;
+pub mod models;
+pub mod panel;
+
+use crate::settings::{SpeechEngine, VoiceSettings};
+use crate::{lock, AppState};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Event with the current stage (payload: `StateEvent`).
+pub const VOICE_STATE: &str = "voice-state";
+/// Event telling the floating chat to open a chat (payload: its "<library id>/<path>" key).
+pub const FLOATING_OPEN_CHAT: &str = "floating-open-chat";
+/// Event with the live microphone level, 0 to 1, about 20 times a second while listening.
+pub const VOICE_LEVEL: &str = "voice-level";
+/// Event with finished text, ready to send (payload: `TranscriptEvent`).
+pub const VOICE_TRANSCRIPT: &str = "voice-transcript";
+
+/// A press shorter than this is a tap: it starts hands-free listening instead of push-to-talk.
+const TAP_MAX: Duration = Duration::from_millis(300);
+/// Shorter than this is a stray tap, not speech.
+const MIN_SPEECH: Duration = Duration::from_millis(400);
+/// Quieter than this (RMS) is silence.
+const MIN_LEVEL: f32 = 0.002;
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct StateEvent {
+    /// "idle", "listening", "transcribing" or "error".
+    pub state: &'static str,
+    /// Why it went idle without text ("too-short", "silence", "cancelled"), or the error.
+    pub detail: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct TranscriptEvent {
+    pub text: String,
+}
+
+enum Session {
+    Idle,
+    /// Recording. The flag is true once a quick tap has "latched" it on (hands-free), so it
+    /// keeps going after the key is released.
+    Listening(audio::Recording, Instant, bool),
+    Busy,
+}
+
+pub struct VoiceState {
+    key: keys::SharedKey,
+    listener_running: AtomicBool,
+    listener_error: Mutex<Option<String>>,
+    /// A setup problem to show in Settings (the panel couldn't be created, a shortcut was taken).
+    problem: Mutex<Option<String>>,
+    session: Mutex<Session>,
+    engine: Mutex<Option<(String, Box<dyn engine::Transcriber>)>>,
+    downloading: Mutex<HashSet<String>>,
+    /// Where the app last put the panel, to tell its own moves from the user's.
+    placed: Mutex<Option<(i32, i32)>>,
+    /// Where the user dragged the panel to, if they have.
+    moved: Mutex<Option<(i32, i32)>>,
+    /// The panel stays open when it loses focus.
+    pinned: AtomicBool,
+}
+
+impl Default for VoiceState {
+    fn default() -> Self {
+        Self {
+            key: keys::SharedKey::new(crate::settings::TriggerKey::default()),
+            listener_running: AtomicBool::new(false),
+            listener_error: Mutex::new(None),
+            problem: Mutex::new(None),
+            session: Mutex::new(Session::Idle),
+            engine: Mutex::new(None),
+            downloading: Mutex::new(HashSet::new()),
+            placed: Mutex::new(None),
+            moved: Mutex::new(None),
+            pinned: AtomicBool::new(false),
+        }
+    }
+}
+
+fn voice_state(app: &AppHandle) -> Option<tauri::State<'_, AppState>> {
+    app.try_state::<AppState>()
+}
+
+fn set_problem(app: &AppHandle, message: Option<String>) {
+    if let Some(state) = voice_state(app) {
+        if let Ok(mut p) = state.voice.problem.lock() {
+            *p = message;
+        }
+    }
+}
+
+fn emit_state(app: &AppHandle, state: &'static str, detail: Option<String>) {
+    let _ = app.emit(VOICE_STATE, StateEvent { state, detail });
+}
+
+fn current_settings(app: &AppHandle) -> Option<VoiceSettings> {
+    let state = voice_state(app)?;
+    let store = lock(&state.settings).ok()?;
+    store.load().ok().map(|l| l.settings.voice)
+}
+
+fn config_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok()
+}
+
+/// Checks voice settings before they are saved.
+pub fn validate(voice: &VoiceSettings) -> Result<(), String> {
+    let language_ok = voice.language == "auto"
+        || ((2..=8).contains(&voice.language.len())
+            && voice
+                .language
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    if !language_ok {
+        return Err("The language must be a code such as en, or auto.".into());
+    }
+    if voice.action_prompt.len() > 4000 {
+        return Err(
+            "The quick action instructions are too long (4,000 characters at most).".into(),
+        );
+    }
+    if voice.action_model.chars().count() > 200 || voice.action_model.chars().any(char::is_control)
+    {
+        return Err("A model id must be at most 200 characters, on one line.".into());
+    }
+    if voice
+        .action_provider
+        .as_deref()
+        .is_some_and(|id| id.is_empty() || id.len() > 100 || id.chars().any(char::is_control))
+    {
+        return Err("That isn't a valid provider.".into());
+    }
+    if models::spec(&voice.model).is_none() {
+        return Err("Choose one of the listed speech models.".into());
+    }
+    voice
+        .panel_shortcut
+        .parse::<Shortcut>()
+        .map(|_| ())
+        .map_err(|e| format!("That isn't a valid shortcut: {e}"))
+}
+
+/// Builds the panel window and applies the saved settings. Called once at startup.
+pub fn init(app: &AppHandle) {
+    for kind in [panel::Kind::Chat, panel::Kind::Action] {
+        if let Err(e) = panel::create(app, kind) {
+            set_problem(app, Some(e));
+        }
+    }
+    // Remember where the user left the panel last time.
+    if let (Some(state), Some(spot)) = (voice_state(app), panel::load_position(app)) {
+        if let Ok(mut moved) = state.voice.moved.lock() {
+            *moved = Some(spot);
+        }
+    }
+    if let Some(voice) = current_settings(app) {
+        apply(app, &voice);
+    }
+}
+
+/// Starts or updates the key listener and the panel shortcut to match the settings.
+pub fn apply(app: &AppHandle, voice: &VoiceSettings) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    state.voice.key.set(voice.trigger_key);
+
+    // The panel shortcut.
+    let shortcuts = app.global_shortcut();
+    let _ = shortcuts.unregister_all();
+    if voice.enabled {
+        if let Ok(shortcut) = voice.panel_shortcut.parse::<Shortcut>() {
+            let handle = app.clone();
+            let registered = shortcuts.on_shortcut(shortcut, move |_app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    let _ = panel::toggle(&handle, panel::Kind::Chat);
+                }
+            });
+            set_problem(
+                app,
+                registered
+                    .err()
+                    .map(|e| format!("Couldn't use that shortcut (another app may have it): {e}")),
+            );
+        }
+    }
+
+    preload(app, voice);
+
+    // The hold-to-talk key. With voice on and the permission missing, ask for it now, so macOS
+    // shows its prompt (and lists the app under Input Monitoring) instead of failing silently.
+    if voice.enabled && !keys::permission::granted() {
+        keys::permission::request();
+    }
+    if voice.enabled && !state.voice.listener_running.load(Ordering::SeqCst) {
+        start_listener(app);
+    }
+}
+
+/// Starts the key listener if voice is on and it isn't running. Called whenever a window gains
+/// focus, so allowing the app under Input Monitoring in System Settings and switching back is
+/// enough, without relaunching it. A no-op when it is already running.
+pub fn ensure_listener(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    if state.voice.listener_running.load(Ordering::SeqCst) {
+        return;
+    }
+    if current_settings(app).is_some_and(|v| v.enabled) {
+        start_listener(app);
+    }
+}
+
+fn start_listener(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    let handle = app.clone();
+    let result = keys::start(state.voice.key.clone(), move |edge| {
+        on_edge(&handle, edge);
+    });
+    match result {
+        Ok(()) => {
+            state.voice.listener_running.store(true, Ordering::SeqCst);
+            if let Ok(mut e) = state.voice.listener_error.lock() {
+                *e = None;
+            }
+        }
+        Err(message) => {
+            if let Ok(mut e) = state.voice.listener_error.lock() {
+                *e = Some(message);
+            }
+        }
+    }
+}
+
+fn on_edge(app: &AppHandle, edge: keys::KeyEdge) {
+    let Some(voice) = current_settings(app) else {
+        return;
+    };
+    if !voice.enabled {
+        return;
+    }
+    match (edge, listening_state(app)) {
+        // Tapping the key while hands-free listening is on sends what you said.
+        (keys::KeyEdge::Down, Some((true, _))) => finish(app, voice),
+        (keys::KeyEdge::Down, _) => begin(app, &voice),
+        // Releasing after a quick tap keeps listening (hands-free); after a hold, it sends.
+        (keys::KeyEdge::Up, Some((false, held))) if held < TAP_MAX => latch(app),
+        (keys::KeyEdge::Up, Some((false, _))) => finish(app, voice),
+        (keys::KeyEdge::Up, _) => {}
+        (keys::KeyEdge::Cancel, _) => cancel(app),
+    }
+}
+
+/// While recording: whether it is latched on, and how long it has been going.
+fn listening_state(app: &AppHandle) -> Option<(bool, Duration)> {
+    let state = voice_state(app)?;
+    let session = state.voice.session.lock().ok()?;
+    match &*session {
+        Session::Listening(_, started, latched) => Some((*latched, started.elapsed())),
+        _ => None,
+    }
+}
+
+fn latch(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    let mut recording_level = None;
+    if let Ok(mut session) = state.voice.session.lock() {
+        if let Session::Listening(recording, _, latched) = &mut *session {
+            *latched = true;
+            recording_level = Some(recording.level());
+        }
+    }
+    emit_state(app, "listening", Some("latched".into()));
+    if let Some(level) = recording_level {
+        spawn_latch_timeout(app, level);
+    }
+}
+
+/// Hands-free listening ends by itself after `audio::MAX_SECONDS` (the most audio that is kept),
+/// sending what was heard, so a forgotten tap can't leave the microphone on.
+fn spawn_latch_timeout(app: &AppHandle, level: audio::Level) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(u64::from(audio::MAX_SECONDS));
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_secs(1));
+            let Some(state) = voice_state(&app) else {
+                return;
+            };
+            let still_this_recording = state
+                .voice
+                .session
+                .lock()
+                .map(|s| {
+                    matches!(&*s, Session::Listening(r, _, true) if Arc::ptr_eq(&r.level(), &level))
+                })
+                .unwrap_or(false);
+            if !still_this_recording {
+                return;
+            }
+        }
+        if let Some(voice) = current_settings(&app) {
+            finish(&app, voice);
+        }
+    });
+}
+
+fn begin(app: &AppHandle, voice: &VoiceSettings) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    {
+        let Ok(session) = state.voice.session.lock() else {
+            return;
+        };
+        if !matches!(*session, Session::Idle) {
+            return;
+        }
+    }
+    // Say so before recording if the speech model isn't there yet.
+    if voice.engine == SpeechEngine::Whisper {
+        let ready = config_dir(app)
+            .and_then(|d| models::model_path(&d, &voice.model))
+            .is_some_and(|p| p.is_file());
+        if !ready {
+            let _ = panel::show_inactive(app, panel::Kind::Action);
+            emit_state(
+                app,
+                "error",
+                Some("Download a speech model in Settings › Voice first.".into()),
+            );
+            return;
+        }
+    }
+    match audio::Recording::start() {
+        Ok(recording) => {
+            spawn_level_meter(app, recording.level());
+            if let Ok(mut session) = state.voice.session.lock() {
+                *session = Session::Listening(recording, Instant::now(), false);
+            }
+            let _ = panel::show_inactive(app, panel::Kind::Action);
+            emit_state(app, "listening", None);
+        }
+        Err(message) => {
+            let _ = panel::show_inactive(app, panel::Kind::Action);
+            emit_state(app, "error", Some(message));
+        }
+    }
+}
+
+/// Takes the recording out of the session if one is in progress, leaving `next` in its place.
+/// A transcription still running (`Busy`) is never disturbed.
+fn take_recording(state: &AppState, next: Session) -> Option<(audio::Recording, Instant)> {
+    let mut session = state.voice.session.lock().ok()?;
+    match std::mem::replace(&mut *session, Session::Idle) {
+        Session::Listening(recording, started, _) => {
+            *session = next;
+            Some((recording, started))
+        }
+        other => {
+            *session = other;
+            None
+        }
+    }
+}
+
+/// Sends the microphone level to the panel while this recording is the one in progress.
+fn spawn_level_meter(app: &AppHandle, level: audio::Level) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // The recording joins the session just after this starts; give it a moment.
+        std::thread::sleep(Duration::from_millis(50));
+        loop {
+            let Some(state) = voice_state(&app) else {
+                return;
+            };
+            let mine = state
+                .voice
+                .session
+                .lock()
+                .map(|s| matches!(&*s, Session::Listening(r, _, _) if Arc::ptr_eq(&r.level(), &level)))
+                .unwrap_or(false);
+            if !mine {
+                return;
+            }
+            let _ = app.emit(VOICE_LEVEL, audio::Recording::read_level(&level));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
+fn cancel(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    if let Some((recording, _)) = take_recording(&state, Session::Idle) {
+        std::thread::spawn(move || {
+            let _ = recording.finish();
+        });
+        emit_state(app, "idle", Some("cancelled".into()));
+    }
+}
+
+fn finish(app: &AppHandle, voice: VoiceSettings) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    let Some((recording, started)) = take_recording(&state, Session::Busy) else {
+        return;
+    };
+    let held = started.elapsed();
+    let app = app.clone();
+    emit_state(&app, "transcribing", None);
+    std::thread::spawn(move || {
+        let outcome = recording
+            .finish()
+            .and_then(|samples| transcribe(&app, &voice, held, &samples));
+        if let Some(state) = voice_state(&app) {
+            if let Ok(mut s) = state.voice.session.lock() {
+                *s = Session::Idle;
+            }
+        }
+        match outcome {
+            Ok(Some(text)) => {
+                let _ = panel::show(&app, panel::Kind::Action);
+                let _ = app.emit(VOICE_TRANSCRIPT, TranscriptEvent { text });
+                emit_state(&app, "idle", None);
+            }
+            Ok(None) => emit_state(&app, "idle", Some("silence".into())),
+            Err(message) => emit_state(&app, "error", Some(message)),
+        }
+    });
+}
+
+/// Loads the configured engine into `slot` unless it is already there.
+fn ensure_engine(
+    slot: &mut Option<(String, Box<dyn engine::Transcriber>)>,
+    dir: &std::path::Path,
+    voice: &VoiceSettings,
+) -> Result<(), String> {
+    let key = format!("{:?}:{}", voice.engine, voice.model);
+    if slot.as_ref().map(|(k, _)| k.as_str()) == Some(key.as_str()) {
+        return Ok(());
+    }
+    *slot = None;
+    let loaded = match voice.engine {
+        SpeechEngine::Whisper => {
+            let path = models::model_path(dir, &voice.model)
+                .filter(|p| p.is_file())
+                .ok_or("Download a speech model in Settings › Voice first.")?;
+            engine::load_whisper(&path)?
+        }
+        SpeechEngine::Apple => engine::load_apple()?,
+    };
+    *slot = Some((key, loaded));
+    Ok(())
+}
+
+/// Loads the speech model in the background so the first dictation doesn't wait for it (the
+/// first load compiles GPU code and takes several seconds).
+fn preload(app: &AppHandle, voice: &VoiceSettings) {
+    if !voice.enabled || voice.engine != SpeechEngine::Whisper {
+        return;
+    }
+    let (app, voice) = (app.clone(), voice.clone());
+    std::thread::spawn(move || {
+        let (Some(state), Some(dir)) = (voice_state(&app), config_dir(&app)) else {
+            return;
+        };
+        let guard = state.voice.engine.lock();
+        if let Ok(mut slot) = guard {
+            // A missing model is reported when the user tries to dictate, not here.
+            let _ = ensure_engine(&mut slot, &dir, &voice);
+        }
+    });
+}
+
+/// `Ok(None)` means there was nothing to say.
+fn transcribe(
+    app: &AppHandle,
+    voice: &VoiceSettings,
+    held: Duration,
+    samples: &[f32],
+) -> Result<Option<String>, String> {
+    if held < MIN_SPEECH || samples.len() < (audio::TARGET_RATE as usize) * 2 / 5 {
+        return Ok(None);
+    }
+    if audio::rms(samples) < MIN_LEVEL {
+        return Ok(None);
+    }
+    let state = voice_state(app).ok_or("The app isn't ready.")?;
+    let dir = config_dir(app).ok_or("Couldn't find the app's folder.")?;
+    let mut slot = state
+        .voice
+        .engine
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    ensure_engine(&mut slot, &dir, voice)?;
+    let (_, transcriber) = slot.as_mut().ok_or("The speech engine isn't loaded.")?;
+    let text = transcriber.transcribe(samples, &voice.language)?;
+    Ok((!text.is_empty()).then_some(text))
+}
+
+/// Hides the panel when it loses focus, unless pinned (called from the window's focus event).
+pub fn on_panel_blur(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    if state.voice.pinned.load(Ordering::SeqCst) {
+        return;
+    }
+    let busy = state
+        .voice
+        .session
+        .lock()
+        .map(|s| !matches!(*s, Session::Idle))
+        .unwrap_or(false);
+    if !busy {
+        panel::hide(app, panel::Kind::Chat);
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceStatus {
+    /// This build can listen for the key (macOS only for now).
+    pub supported: bool,
+    pub key_permission: bool,
+    pub listener_running: bool,
+    pub error: Option<String>,
+    pub whisper_built_in: bool,
+    pub models: Vec<models::ModelInfo>,
+    pub downloading: Vec<String>,
+}
+
+fn status(app: &AppHandle) -> Result<VoiceStatus, String> {
+    let state = voice_state(app).ok_or("The app isn't ready.")?;
+    let dir = config_dir(app).ok_or("Couldn't find the app's folder.")?;
+    let error = lock(&state.voice.listener_error)?
+        .clone()
+        .or(lock(&state.voice.problem)?.clone());
+    let downloading = lock(&state.voice.downloading)?.iter().cloned().collect();
+    Ok(VoiceStatus {
+        supported: cfg!(target_os = "macos"),
+        key_permission: keys::permission::granted(),
+        listener_running: state.voice.listener_running.load(Ordering::SeqCst),
+        error,
+        whisper_built_in: cfg!(feature = "whisper"),
+        models: models::list(&dir),
+        downloading,
+    })
+}
+
+#[tauri::command]
+pub fn voice_status(app: AppHandle) -> Result<VoiceStatus, String> {
+    status(&app)
+}
+
+/// Asks macOS to allow watching the trigger key, then tries to start the listener.
+#[tauri::command]
+pub fn voice_request_permission(app: AppHandle) -> Result<VoiceStatus, String> {
+    keys::permission::request();
+    if let Some(state) = voice_state(&app) {
+        if !state.voice.listener_running.load(Ordering::SeqCst) {
+            start_listener(&app);
+        }
+    }
+    status(&app)
+}
+
+#[tauri::command]
+pub async fn voice_download_model(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let dir = config_dir(&app).ok_or("Couldn't find the app's folder.")?;
+    {
+        let mut busy = lock(&state.voice.downloading)?;
+        if !busy.insert(id.clone()) {
+            return Err("That model is already downloading.".into());
+        }
+    }
+    let result = models::download(&app, &state.http, &dir, &id).await;
+    lock(&state.voice.downloading)?.remove(&id);
+    result
+}
+
+#[tauri::command]
+pub fn voice_delete_model(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let dir = config_dir(&app).ok_or("Couldn't find the app's folder.")?;
+    // Unload it first so the file isn't in use.
+    *lock(&state.voice.engine)? = None;
+    models::remove(&dir, &id)
+}
+
+/// Sends what hands-free listening has heard (the panel's Done button).
+#[tauri::command]
+pub fn voice_stop(app: AppHandle) {
+    if let Some(voice) = current_settings(&app) {
+        finish(&app, voice);
+    }
+}
+
+/// Throws away the current recording (the panel's Cancel button and Esc).
+#[tauri::command]
+pub fn voice_cancel(app: AppHandle) {
+    cancel(&app);
+}
+
+#[tauri::command]
+pub fn quick_show(app: AppHandle) -> Result<(), String> {
+    panel::show(&app, panel::Kind::Chat)
+}
+
+/// Hides the window that asked (the floating chat or the quick action window).
+#[tauri::command]
+pub fn quick_hide(app: AppHandle, window: tauri::WebviewWindow) {
+    if let Some(kind) = panel::Kind::from_label(window.label()) {
+        panel::hide(&app, kind);
+    }
+}
+
+/// Puts the floating chat back at the top centre of the screen.
+#[tauri::command]
+pub fn quick_reset_position(app: AppHandle) {
+    panel::reset_position(&app);
+}
+
+/// Fits the asking window's height to its content.
+#[tauri::command]
+pub fn quick_set_height(app: AppHandle, window: tauri::WebviewWindow, height: f64) {
+    if let (true, Some(kind)) = (height.is_finite(), panel::Kind::from_label(window.label())) {
+        panel::set_height(&app, kind, height);
+    }
+}
+
+#[tauri::command]
+pub fn quick_set_pinned(state: tauri::State<'_, AppState>, pinned: bool) {
+    state.voice.pinned.store(pinned, Ordering::SeqCst);
+}
+
+/// A string made safe to drop into a URL path and a script: everything but letters, digits and
+/// `-_.~` becomes `%XX` (the same set `encodeURIComponent` leaves alone).
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// Shows the main window, opening it again if it was closed (the floating windows keep the app
+/// running without it), and optionally on one chat. Used by the floating windows' "open in app"
+/// buttons and by clicking the Dock icon.
+pub fn show_main(app: &AppHandle, chat_key: Option<&str>) -> Result<(), String> {
+    if let Some(main) = app.get_webview_window("main") {
+        main.show().map_err(|e| e.to_string())?;
+        main.unminimize().map_err(|e| e.to_string())?;
+        main.set_focus().map_err(|e| e.to_string())?;
+        if let Some(key) = chat_key {
+            let _ = app.emit_to("main", "open-chat", key);
+        }
+        return Ok(());
+    }
+    // It was closed: make a new one from the app's window settings. A new window can't be told
+    // what to open once it is running, so its first page is set before the app's scripts start.
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or("The main window isn't set up.")?;
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)
+        .map_err(|e| format!("Couldn't reopen the main window: {e}"))?;
+    if let Some(key) = chat_key {
+        builder = builder.initialization_script(format!(
+            "if (!window.location.hash || window.location.hash === '#/') {{ window.location.hash = '#/chat/{}'; }}",
+            percent_encode(key)
+        ));
+    }
+    let main = builder
+        .build()
+        .map_err(|e| format!("Couldn't reopen the main window: {e}"))?;
+    main.set_focus().map_err(|e| e.to_string())
+}
+
+/// Brings the main window forward on a given chat (the "open in app" button).
+#[tauri::command]
+pub fn open_in_main_window(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    chat_key: Option<String>,
+) -> Result<(), String> {
+    show_main(&app, chat_key.as_deref())?;
+    if let Some(kind) = panel::Kind::from_label(window.label()) {
+        panel::hide(&app, kind);
+    }
+    Ok(())
+}
+
+/// The quick action's "Continue in floating chat": closes the quick action window and opens that
+/// chat in the floating chat.
+#[tauri::command]
+pub fn continue_in_floating(app: AppHandle, chat_key: String) -> Result<(), String> {
+    panel::hide(&app, panel::Kind::Action);
+    panel::show(&app, panel::Kind::Chat)?;
+    let _ = app.emit_to(panel::LABEL, FLOATING_OPEN_CHAT, chat_key);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_keys_are_made_safe_for_a_url_and_a_script() {
+        assert_eq!(percent_encode("lib-1/My chat.md"), "lib-1%2FMy%20chat.md");
+        // Nothing that could end a script string or start another statement survives.
+        let evil = percent_encode("x'; alert(1); //\"</script>");
+        assert!(
+            evil.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.~%".contains(c)),
+            "{evil}"
+        );
+        // Non-ASCII is encoded byte by byte, as encodeURIComponent does.
+        assert_eq!(percent_encode("é"), "%C3%A9");
+    }
+
+    #[test]
+    fn default_settings_are_valid() {
+        assert!(validate(&VoiceSettings::default()).is_ok());
+    }
+
+    #[test]
+    fn a_bad_shortcut_is_refused() {
+        let v = VoiceSettings {
+            panel_shortcut: "Banana+Nothing".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&v).is_err());
+    }
+
+    #[test]
+    fn quick_actions_send_right_away_by_default_and_their_notes_are_capped() {
+        let v = VoiceSettings::default();
+        assert!(v.auto_send);
+        assert!(v.action_prompt.is_empty());
+        assert_eq!(v.action_provider, None);
+        assert!(v.action_model.is_empty());
+        let bad_model = VoiceSettings {
+            action_model: "a\nb".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&bad_model).is_err());
+        let chosen = VoiceSettings {
+            action_provider: Some("p-1".into()),
+            action_model: "qwen3:8b".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&chosen).is_ok());
+        let long = VoiceSettings {
+            action_prompt: "x".repeat(4001),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&long).is_err());
+        let ok = VoiceSettings {
+            action_prompt: "x".repeat(4000),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&ok).is_ok());
+    }
+
+    #[test]
+    fn an_unknown_model_is_refused() {
+        let v = VoiceSettings {
+            model: "../evil".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&v).is_err());
+    }
+
+    #[test]
+    fn languages_are_short_codes_or_auto() {
+        for good in ["en", "auto", "pt-BR"] {
+            let v = VoiceSettings {
+                language: good.into(),
+                ..VoiceSettings::default()
+            };
+            assert!(validate(&v).is_ok(), "{good}");
+        }
+        for bad in ["", "e", "english language", "en;rm"] {
+            let v = VoiceSettings {
+                language: bad.into(),
+                ..VoiceSettings::default()
+            };
+            assert!(validate(&v).is_err(), "{bad}");
+        }
+    }
+}

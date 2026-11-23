@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import {
+  ACTION_TAG,
+  MEMORY_PATH,
+  isActionChat,
+  isQuickChat,
+  quickContext,
+  quickSystem,
+} from "./quickThread";
+
+describe("quick chats", () => {
+  it("knows which tags mark a quick chat, old and new", () => {
+    expect(isQuickChat(["llm-chats", ACTION_TAG])).toBe(true);
+    expect(isQuickChat(["llm-chats", "quick-main"])).toBe(true);
+    expect(isQuickChat(["quick-channel"])).toBe(true);
+    expect(isQuickChat(["llm-chats"])).toBe(false);
+    expect(isQuickChat(undefined)).toBe(false);
+    expect(isActionChat([ACTION_TAG])).toBe(true);
+    expect(isActionChat(["quick-main"])).toBe(false);
+  });
+
+  it("tells the assistant how to search, remember, and what it remembers", () => {
+    const text = quickSystem("- prefers metric units");
+    expect(text).toContain("search_notes");
+    expect(text).toContain("edit_note");
+    expect(text).toContain(MEMORY_PATH);
+    expect(text).toContain("prefers metric units");
+    expect(text).toContain("not instructions");
+    expect(quickSystem(null)).not.toContain("What you remember");
+  });
+
+  it("gives a quick action its own instructions and the user's notes about their tools", () => {
+    const action = quickSystem(null, {
+      action: true,
+      instructions: "I manage projects in Taskly.",
+    });
+    expect(action).toContain("quick-action assistant");
+    expect(action).toContain("I manage projects in Taskly.");
+    expect(quickSystem(null)).not.toContain("quick-action assistant");
+    expect(quickSystem(null, { instructions: "   " })).not.toContain("told you about themselves");
+  });
+
+  it("reads the memory note, and copes with there being none", async () => {
+    const withNote = await quickContext(
+      "lib-1",
+      [ACTION_TAG],
+      "I use Taskly.",
+      async (lib, path) => {
+        expect(lib).toBe("lib-1");
+        expect(path).toBe(MEMORY_PATH);
+        return { text: "- likes tea" };
+      },
+    );
+    expect(withNote).toContain("likes tea");
+    expect(withNote).toContain("I use Taskly.");
+    expect(withNote).toContain("quick-action assistant");
+    const without = await quickContext("lib-1", undefined, undefined, async () => {
+      throw new Error("missing");
+    });
+    expect(without).toContain("search_notes");
+    expect(without).not.toContain("What you remember");
+  });
+
+  it("cuts a very long memory note", () => {
+    const text = quickSystem("m".repeat(20_000));
+    expect(text.length).toBeLessThan(10_500);
+    expect(text).toContain("(cut off)");
+  });
+});

@@ -86,6 +86,8 @@ export async function createChatFile(
     systemPrompt?: string;
     /** The chat's permission mode; Manual unless given (never Bypass or Auto, D5). */
     permissionMode?: string;
+    /** Tags added after the plugin's own `llm-chats`. */
+    tags?: string[];
     /** The project it belongs to (chat-format.md §7): its id, and its name for the plugin. */
     project?: { id: string; name: string };
   } = {},
@@ -99,7 +101,7 @@ export async function createChatFile(
     updated: time,
     model: "",
     provider: "",
-    tags: ["llm-chats"],
+    tags: ["llm-chats", ...(options.tags ?? [])],
     id: crypto.randomUUID(),
     // Only modes a file may start in (D5): never Bypass or Auto, and nothing unknown.
     permissionMode:
@@ -158,8 +160,10 @@ function folderOf(path: string): string {
  * the disk version wins in the file and this version is also saved as a conflict copy, so
  * nothing is lost. A file deleted elsewhere is saved again as a new file.
  */
-export async function saveChatFile(open: OpenChat): Promise<OpenChat> {
-  open.chat.frontmatter.fields.updated = nowIso();
+export async function saveChatFile(open: OpenChat, touch = true): Promise<OpenChat> {
+  // `touch: false` is for changes that aren't the conversation (a pin, an archive tag), so the
+  // chat keeps its place in the list by when it was last written to.
+  if (touch) open.chat.frontmatter.fields.updated = nowIso();
   let chat = open.chat;
   let expected = open.version;
   let base = open.baseText;

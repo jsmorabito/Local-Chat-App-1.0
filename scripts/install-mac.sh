@@ -15,6 +15,12 @@ if ! command -v cargo >/dev/null 2>&1 && [ -f "$HOME/.cargo/env" ]; then
   . "$HOME/.cargo/env"
 fi
 
+# Hold-to-talk transcribes with whisper.cpp, which is built with CMake.
+if ! command -v cmake >/dev/null 2>&1; then
+  echo "CMake is needed to build the speech engine. Install it with: brew install cmake" >&2
+  exit 1
+fi
+
 BUILT="apps/desktop/src-tauri/target/release/bundle/macos/Local Chat.app"
 DEST="/Applications/Local Chat.app"
 
@@ -25,6 +31,18 @@ CARGO_PROFILE_RELEASE_LTO=false \
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
   CARGO_PROFILE_RELEASE_INCREMENTAL=true \
   pnpm tauri build --bundles app
+
+# Sign with the same certificate every time so macOS keeps the permissions you granted (Input
+# Monitoring for the talk key, the microphone). Without one the build is ad-hoc signed and each
+# reinstall looks like a new app. Make the certificate once with scripts/setup-mac-signing.sh.
+SIGN_NAME="Local Chat Dev"
+if security find-certificate -c "$SIGN_NAME" >/dev/null 2>&1; then
+  echo "Signing with \"$SIGN_NAME\"…"
+  codesign --force --deep --sign "$SIGN_NAME" --identifier app.localchat.desktop "$BUILT"
+else
+  echo "Note: no \"$SIGN_NAME\" certificate, so macOS will ask for the talk key and microphone"
+  echo "permissions again after every install. Run: bash scripts/setup-mac-signing.sh" >&2
+fi
 
 # Quit the installed app, if it's running, so its files can be replaced. A reply that's still
 # streaming stops and shows as interrupted in its chat.
@@ -41,7 +59,7 @@ if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
   fi
 fi
 
-echo "Installing to $DEST…"
+echo "Installing to ${DEST}…"
 mkdir -p "$DEST"
 # Replace the bundle's contents exactly (files the new build no longer has are removed).
 rsync -a --delete "$BUILT/" "$DEST/"

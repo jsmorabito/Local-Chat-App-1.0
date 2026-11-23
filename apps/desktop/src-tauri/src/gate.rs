@@ -193,6 +193,17 @@ pub fn decide_trusted(mode: Mode, action: &Action, guard: &PathGuard, trusted: b
 
 /// The full decision for one call: hard limits, then the mode. In Auto, the rules engine
 /// (`rules.rs`) decides; what it marks "needs review" is asked until the reviewer exists (7.2).
+/// The note the quick chat assistant keeps as its memory (the TypeScript side names it too:
+/// `MEMORY_PATH` in `quickThread.ts`). Its text goes into the assistant's instructions on every
+/// reply, so a change to it is never made without the user's say-so.
+pub const MEMORY_NOTE: &str = "Quick chat memory.md";
+
+fn is_memory_note(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case(MEMORY_NOTE))
+}
+
 pub fn decide_call(
     mode: Mode,
     action: &Action,
@@ -213,6 +224,15 @@ pub fn decide_call(
         .find(|c| matches!(c, crate::rules::TargetCheck::Refused(_)))
     {
         return Decision::Block(reason.clone());
+    }
+    // Text that reaches the assistant's instructions must not be able to make itself permanent:
+    // modes that would let an edit through unasked (Accept edits, Auto) ask for this note.
+    // Manual already asks, Plan denies, and Bypass is the user's explicit choice.
+    if action.kind != ToolKind::Read
+        && matches!(mode, Mode::AcceptEdits | Mode::Auto)
+        && action.targets.iter().any(|t| is_memory_note(&t.path))
+    {
+        return Decision::Ask;
     }
     if mode == Mode::Auto {
         return match crate::rules::evaluate(crate::rules::Call {
@@ -1440,6 +1460,66 @@ mod tests {
             decide_call(Mode::Auto, &w, &g, false, false),
             Decision::Block(_)
         ));
+    }
+
+    #[test]
+    fn changes_to_the_assistants_memory_note_are_always_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Vault");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut g = PathGuard::new(vec![]);
+        g.add_root("v", &root).unwrap();
+        let write_to = |path: &str| Action {
+            kind: ToolKind::Write,
+            summary: String::new(),
+            details: String::new(),
+            targets: vec![Target {
+                library_id: Some("v".into()),
+                path: path.into(),
+            }],
+        };
+        let memory = write_to("Quick chat memory.md");
+        let other = write_to("Notes/todo.md");
+        // Accept edits lets other writes through, but asks for the memory note.
+        assert_eq!(
+            decide_call(Mode::AcceptEdits, &other, &g, false, false),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_call(Mode::AcceptEdits, &memory, &g, false, false),
+            Decision::Ask
+        );
+        // The same in any folder, whatever the case.
+        assert_eq!(
+            decide_call(
+                Mode::AcceptEdits,
+                &write_to("A/quick CHAT memory.md"),
+                &g,
+                false,
+                false
+            ),
+            Decision::Ask
+        );
+        // Auto asks the user rather than the reviewer; Manual asks anyway; Plan still denies.
+        assert_eq!(
+            decide_call(Mode::Auto, &memory, &g, false, false),
+            Decision::Ask
+        );
+        assert_eq!(
+            decide_call(Mode::Manual, &memory, &g, false, false),
+            Decision::Ask
+        );
+        assert!(matches!(
+            decide_call(Mode::Plan, &memory, &g, false, false),
+            Decision::Deny(_)
+        ));
+        // Reading it is fine.
+        let mut read = write_to("Quick chat memory.md");
+        read.kind = ToolKind::Read;
+        assert_eq!(
+            decide_call(Mode::AcceptEdits, &read, &g, false, false),
+            Decision::Allow
+        );
     }
 
     #[test]

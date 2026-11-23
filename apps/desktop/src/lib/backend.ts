@@ -22,6 +22,29 @@ export interface Library {
   path: string;
 }
 
+export type TriggerKey = "right-option" | "right-command" | "right-control" | "fn";
+export type SpeechEngine = "whisper" | "apple";
+
+export interface VoiceSettings {
+  enabled: boolean;
+  triggerKey: TriggerKey;
+  engine: SpeechEngine;
+  /** A Whisper model id, such as "base.en". */
+  model: string;
+  /** A language code, or "auto". */
+  language: string;
+  /** Global shortcut that shows or hides the floating panel (Tauri accelerator syntax). */
+  panelShortcut: string;
+  /** Send what you said as soon as you stop talking; off shows the text first, to edit. */
+  autoSend: boolean;
+  /** What the quick action assistant should know about you and your tools. */
+  actionPrompt: string;
+  /** The provider quick actions use (its id); none means the one new chats start on. */
+  actionProvider: string | null;
+  /** The model quick actions use; empty means that provider's default model. */
+  actionModel: string;
+}
+
 export interface Settings {
   version: number;
   theme: Theme;
@@ -40,6 +63,8 @@ export interface Settings {
   rendering: { math: boolean; diagrams: boolean };
   /** Optional tools; the shell is off until the user turns it on. */
   tools: { shell: boolean };
+  /** Hold-to-talk and the floating quick-chat panel. */
+  voice: VoiceSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
@@ -60,6 +85,18 @@ export const DEFAULT_SETTINGS: Settings = {
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
   tools: { shell: false },
+  voice: {
+    enabled: false,
+    triggerKey: "right-option",
+    engine: "whisper",
+    model: "base.en",
+    language: "en",
+    panelShortcut: "Alt+Space",
+    autoSend: true,
+    actionPrompt: "",
+    actionProvider: null,
+    actionModel: "",
+  },
 };
 
 export function inTauri(): boolean {
@@ -131,6 +168,20 @@ export async function chooseLibraryFolder(): Promise<Settings | null> {
   if (!inTauri()) throw new Error("Chat folders can only be added in the desktop app");
   const settings = await invoke<Settings | null>("choose_library_folder");
   if (settings) librariesChanged();
+  return settings;
+}
+
+/** Where chats are kept unless the user picks another folder. */
+export async function defaultChatFolder(): Promise<string> {
+  if (!inTauri()) return "~/Documents/Local Chat";
+  return invoke<string>("default_chat_folder");
+}
+
+/** Creates the default chat folder and adds it as a library. */
+export async function useDefaultChatFolder(): Promise<Settings> {
+  if (!inTauri()) throw new Error("Chat folders can only be added in the desktop app");
+  const settings = await invoke<Settings>("use_default_chat_folder");
+  librariesChanged();
   return settings;
 }
 
@@ -618,6 +669,8 @@ export interface McpServerStatus {
   name: string;
   state: "disabled" | "connecting" | "connected" | "failed";
   error?: string;
+  /** The server wants the user to sign in (again) in the browser. */
+  needsAuth?: boolean;
   /** Every tool the server offers, with the user's choices for it. */
   tools: McpToolEntry[];
 }
@@ -676,6 +729,12 @@ export async function updateMcpServer(id: string, input: McpServerInput): Promis
 export async function removeMcpServer(id: string): Promise<McpServer[]> {
   if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
   return invoke("remove_mcp_server", { id });
+}
+
+/** Opens the server's sign-in page in the browser and resolves once the sign-in is done. */
+export async function signInMcpServer(id: string): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  return invoke("sign_in_mcp_server", { id });
 }
 
 export async function reconnectMcpServer(id: string): Promise<McpServer[]> {
@@ -776,4 +835,152 @@ export async function readReferenceFile(
 export async function listLibraryNotes(library: string): Promise<string[]> {
   if (!inTauri()) return [];
   return invoke("list_library_notes", { library });
+}
+
+/** Whether Claude Code (the user's own install, signed in with their Claude plan) is available. */
+export interface ClaudeCodeStatus {
+  path: string | null;
+  version: string | null;
+}
+
+export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
+  if (!inTauri()) return { path: null, version: null };
+  return invoke("claude_code_status");
+}
+
+// --- Voice: hold-to-talk and the floating quick-chat panel ---
+
+export interface VoiceModel {
+  id: string;
+  label: string;
+  megabytes: number;
+  englishOnly: boolean;
+  note: string;
+  downloaded: boolean;
+}
+
+export interface VoiceStatus {
+  /** This system can watch the trigger key (macOS only for now). */
+  supported: boolean;
+  keyPermission: boolean;
+  listenerRunning: boolean;
+  error: string | null;
+  whisperBuiltIn: boolean;
+  models: VoiceModel[];
+  downloading: string[];
+}
+
+export interface VoiceStateEvent {
+  state: "idle" | "listening" | "transcribing" | "error";
+  /** Why it went idle without text ("too-short", "silence", "cancelled"), or the error. */
+  detail: string | null;
+}
+
+export interface ModelProgress {
+  id: string;
+  downloaded: number;
+  total: number | null;
+  phase: "downloading" | "verifying" | "done" | "failed";
+  error: string | null;
+}
+
+const NO_VOICE: VoiceStatus = {
+  supported: false,
+  keyPermission: false,
+  listenerRunning: false,
+  error: null,
+  whisperBuiltIn: false,
+  models: [],
+  downloading: [],
+};
+
+export async function voiceStatus(): Promise<VoiceStatus> {
+  if (!inTauri()) return NO_VOICE;
+  return invoke("voice_status");
+}
+
+/** Asks macOS to allow watching the trigger key, then tries to start listening for it. */
+export async function voiceRequestPermission(): Promise<VoiceStatus> {
+  if (!inTauri()) return NO_VOICE;
+  return invoke("voice_request_permission");
+}
+
+export async function voiceDownloadModel(id: string): Promise<void> {
+  if (!inTauri()) return;
+  return invoke("voice_download_model", { id });
+}
+
+export async function voiceDeleteModel(id: string): Promise<void> {
+  if (!inTauri()) return;
+  return invoke("voice_delete_model", { id });
+}
+
+export async function onModelProgress(handler: (p: ModelProgress) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<ModelProgress>("voice-model-progress", (e) => handler(e.payload));
+}
+
+export async function onVoiceState(handler: (e: VoiceStateEvent) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<VoiceStateEvent>("voice-state", (e) => handler(e.payload));
+}
+
+/** The live microphone level (0 to 1) while listening, about 20 times a second. */
+export async function onVoiceLevel(handler: (level: number) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<number>("voice-level", (e) => handler(e.payload));
+}
+
+/** Text from a finished dictation, ready to send. */
+export async function onVoiceTranscript(handler: (text: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ text: string }>("voice-transcript", (e) => handler(e.payload.text));
+}
+
+/** The floating chat should open this chat (the quick action's "Continue in floating chat"). */
+export async function onFloatingOpenChat(handler: (chatKey: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("floating-open-chat", (e) => handler(e.payload));
+}
+
+/** Close the quick action window and continue that chat in the floating chat. */
+export async function continueInFloating(chatKey: string): Promise<void> {
+  if (inTauri()) await invoke("continue_in_floating", { chatKey });
+}
+
+/** The main window should open this chat (the quick panel's "Open in app"). */
+export async function onOpenChat(handler: (chatKey: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("open-chat", (e) => handler(e.payload));
+}
+
+/** Hands-free listening: send what was heard. */
+export async function voiceStop(): Promise<void> {
+  if (inTauri()) await invoke("voice_stop");
+}
+
+/** Throw away the current recording. */
+export async function voiceCancel(): Promise<void> {
+  if (inTauri()) await invoke("voice_cancel");
+}
+
+/** Put the panel back at the top centre of the screen. */
+export async function quickResetPosition(): Promise<void> {
+  if (inTauri()) await invoke("quick_reset_position");
+}
+
+export async function quickHide(): Promise<void> {
+  if (inTauri()) await invoke("quick_hide");
+}
+
+export async function quickSetHeight(height: number): Promise<void> {
+  if (inTauri()) await invoke("quick_set_height", { height });
+}
+
+export async function quickSetPinned(pinned: boolean): Promise<void> {
+  if (inTauri()) await invoke("quick_set_pinned", { pinned });
+}
+
+export async function openInMainWindow(chatKey: string | null): Promise<void> {
+  if (inTauri()) await invoke("open_in_main_window", { chatKey });
 }

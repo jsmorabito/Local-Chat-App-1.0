@@ -4,6 +4,28 @@
 import type { Chat } from "@local-chat/chat-format";
 import type { ProviderConfig } from "./backend";
 
+/** Providers that run on this computer and can list the models they have. */
+export const LOCAL_PRESETS = ["ollama", "lmstudio", "gpt4all", "claude-code"];
+
+/**
+ * Why a spoken request would have nothing to answer it, or null if it is ready: no provider, or
+ * the first one (the one a new chat starts on) has no default model and can't name one itself.
+ */
+export function quickActionBlocker(
+  providers: ProviderConfig[],
+  /** The provider and model the quick action setting names, if it names any. */
+  chosen?: { providerId: string | null; model: string },
+): string | null {
+  if (providers.length === 0) {
+    return "Add a provider in Settings › Providers so there is a model to answer.";
+  }
+  const picked = chosen?.providerId ? providers.find((p) => p.id === chosen.providerId) : undefined;
+  const provider = picked ?? providers[0]!;
+  if (chosen?.model.trim() && picked) return null;
+  if (provider.defaultModel?.trim() || LOCAL_PRESETS.includes(provider.preset)) return null;
+  return `Set a model for ${provider.label} (here, or its default in Settings › Providers), or quick actions won't know which model to use.`;
+}
+
 export interface Pick {
   providerId: string;
   model: string;
@@ -14,7 +36,12 @@ export interface Pick {
  * configured (matched by id, or by preset for files the old plugin wrote, which store
  * "openai" and the like), otherwise the first provider and its default model.
  */
-export function initialPick(providers: ProviderConfig[], chat: Chat | null): Pick | null {
+export function initialPick(
+  providers: ProviderConfig[],
+  chat: Chat | null,
+  /** Where a chat with no provider of its own starts (the quick action's setting). */
+  preferred?: Pick | null,
+): Pick | null {
   const fields = chat?.frontmatter.fields;
   const savedProvider = fields?.provider?.trim();
   const savedModel = fields?.model?.trim();
@@ -23,6 +50,13 @@ export function initialPick(providers: ProviderConfig[], chat: Chat | null): Pic
       providers.find((p) => p.id === savedProvider) ??
       providers.find((p) => p.preset === savedProvider);
     if (match) return { providerId: match.id, model: savedModel || match.defaultModel || "" };
+  }
+  const wanted = preferred && providers.find((p) => p.id === preferred.providerId);
+  if (preferred && wanted && !savedProvider) {
+    return {
+      providerId: wanted.id,
+      model: preferred.model.trim() || wanted.defaultModel || "",
+    };
   }
   const first = providers[0];
   return first ? { providerId: first.id, model: first.defaultModel ?? "" } : null;

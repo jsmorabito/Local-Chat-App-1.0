@@ -63,7 +63,7 @@ describe("MCP tool switches", () => {
     });
     const user = userEvent.setup();
     render(McpSettings);
-    await user.click(await screen.findByText("Tools"));
+    await user.click(await screen.findByText("GitHub"));
     expect(screen.getByText("Search code")).toBeTruthy();
     expect(screen.getByText(/Always allowed in Accept edits/)).toBeTruthy();
 
@@ -75,7 +75,9 @@ describe("MCP tool switches", () => {
       enabled: false,
       trusted: null,
     });
-    await waitFor(() => expect(screen.getByText(/2 tools\s*\(1 off\)/)).toBeTruthy());
+    await waitFor(() =>
+      expect((screen.getByLabelText("delete_repo on") as HTMLInputElement).checked).toBe(false),
+    );
 
     await user.click(screen.getByRole("button", { name: "Ask again" }));
     await waitFor(() => expect(changes).toHaveLength(2));

@@ -14,6 +14,8 @@ export type HttpEvent =
 
 export interface RustFetchDeps {
   invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** Listens for an event from the backend; resolves to the function that stops listening. */
+  listen?: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;
   /** Creates the channel the backend streams events into. */
   channel: (onEvent: (e: HttpEvent) => void) => unknown;
 }
@@ -105,7 +107,8 @@ export function rustFetch(providerId: string, deps: RustFetchDeps = defaultDeps)
       signal?.addEventListener(
         "abort",
         () => {
-          void deps.invoke("provider_cancel", { requestId });
+          // Stopping is best effort: if the request already ended there is nothing left to cancel.
+          void Promise.resolve(deps.invoke("provider_cancel", { requestId })).catch(() => {});
           if (!started) reject(abortError());
           else push({ error: abortError() });
         },

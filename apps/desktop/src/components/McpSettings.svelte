@@ -3,6 +3,7 @@
     addMcpServer,
     listMcpServers,
     reconnectMcpServer,
+    signInMcpServer,
     setMcpTool,
     removeMcpServer,
     updateMcpServer,
@@ -11,6 +12,13 @@
   } from "../lib/backend";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
   import McpImport from "./McpImport.svelte";
+  import { CONNECTOR_CATALOG, matchesEntry, type CatalogEntry } from "../lib/connectorCatalog";
+
+  let tab = $state<"yours" | "discover">("yours");
+  let query = $state("");
+  let expanded = $state<string | null>(null);
+  let addMenu = $state(false);
+  let formNote = $state<string | null>(null);
 
   let servers = $state<McpServer[]>([]);
   let importing = $state(false);
@@ -52,13 +60,33 @@
   let enabled = $state(true);
   const current = $derived(servers.find((s) => s.id === editing) ?? null);
 
-  function startAdd() {
+  function startAdd(kindToAdd: "command" | "url" = "url", entry?: CatalogEntry) {
     editing = "new";
-    kind = "command";
-    name = command = args = envText = url = headersText = "";
+    kind = entry?.kind ?? kindToAdd;
+    name = entry?.name ?? "";
+    command = entry?.command ?? "";
+    args = (entry?.args ?? []).join("\n");
+    url = entry?.url ?? "";
+    envText = headersText = "";
+    formNote = entry?.note ?? null;
     enabled = true;
     error = null;
+    addMenu = false;
+    tab = "yours";
   }
+
+  const needle = $derived(query.trim().toLowerCase());
+  const shownServers = $derived(
+    servers.filter((s) => !needle || s.name.toLowerCase().includes(needle)),
+  );
+  const shownCatalog = $derived(
+    CONNECTOR_CATALOG.filter(
+      (c) =>
+        !needle ||
+        c.name.toLowerCase().includes(needle) ||
+        c.description.toLowerCase().includes(needle),
+    ),
+  );
 
   function startEdit(s: McpServer) {
     editing = s.id;
@@ -68,6 +96,7 @@
     args = s.args.join("\n");
     url = s.url ?? "";
     envText = headersText = "";
+    formNote = null;
     enabled = s.enabled;
     error = null;
   }
@@ -140,6 +169,38 @@
     };
   }
 
+  /** The "⋯" menu that is open: which connector, and where on the screen it sits. */
+  let menu = $state<{ id: string; x: number; y: number } | null>(null);
+  const menuServer = $derived(menu ? servers.find((s) => s.id === menu!.id) : undefined);
+
+  function openMenu(event: MouseEvent, s: McpServer) {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    // Below the button with the right edges lined up; above it when there isn't room.
+    const room = window.innerHeight - box.bottom;
+    menu =
+      menu?.id === s.id
+        ? null
+        : {
+            id: s.id,
+            x: Math.max(8, box.right - 192),
+            y: room < 220 ? Math.max(8, box.top - 190) : box.bottom + 4,
+          };
+  }
+
+  /** Does what a menu item says to the connector the menu is for, then closes the menu. */
+  function menuAction(what: "edit" | "toggle" | "reconnect" | "remove") {
+    // Closing the menu forgets which connector it was for, so take it first.
+    const s = menuServer;
+    menu = null;
+    if (!s) return;
+    if (what === "edit") startEdit(s);
+    else if (what === "toggle") {
+      void run("Updating…", () => updateMcpServer(s.id, inputFor(s, { enabled: !s.enabled })));
+    } else if (what === "reconnect") {
+      void run("Reconnecting…", () => reconnectMcpServer(s.id));
+    } else void remove(s);
+  }
+
   async function remove(s: McpServer) {
     if (
       !confirm(
@@ -159,9 +220,62 @@
   } as const;
 </script>
 
+<div class="head">
+  <div class="tabs" role="tablist" aria-label="Connectors">
+    <button
+      type="button"
+      role="tab"
+      class:active={tab === "yours"}
+      aria-selected={tab === "yours"}
+      onclick={() => (tab = "yours")}>Yours</button
+    >
+    <button
+      type="button"
+      role="tab"
+      class:active={tab === "discover"}
+      aria-selected={tab === "discover"}
+      onclick={() => (tab = "discover")}>Discover</button
+    >
+  </div>
+  <input
+    class="search"
+    type="search"
+    bind:value={query}
+    placeholder="Search"
+    aria-label="Search connectors"
+  />
+  <div class="add-menu">
+    <button
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={addMenu}
+      onclick={() => (addMenu = !addMenu)}>+ Add ▾</button
+    >
+    {#if addMenu}
+      <div class="menu" role="menu">
+        <button type="button" role="menuitem" onclick={() => startAdd("url")}
+          >Custom connector (URL)</button
+        >
+        <button type="button" role="menuitem" onclick={() => startAdd("command")}
+          >Local command</button
+        >
+        <button
+          type="button"
+          role="menuitem"
+          onclick={() => {
+            importing = true;
+            addMenu = false;
+            tab = "yours";
+          }}>Import from other apps</button
+        >
+      </div>
+    {/if}
+  </div>
+</div>
+
 <p class="hint">
-  MCP servers give the assistant more tools. Each tool call asks you first (except in Bypass), and
-  Plan mode refuses them. A server runs with your account's access, so only add ones you trust.
+  Connectors give the assistant more tools. Each tool call asks you first (except in Bypass), and
+  Plan mode refuses them. A connector runs with your account's access, so only add ones you trust.
 </p>
 
 {#if error}
@@ -170,112 +284,179 @@
 {#if busy}
   <p class="hint" role="status">{busy}</p>
 {/if}
-{#if loaded && servers.length === 0 && editing === null}
-  <p class="hint">No MCP servers yet.</p>
-{/if}
 
-<ul class="servers" aria-label="MCP servers">
-  {#each servers as s (s.id)}
-    <li>
-      <div class="summary">
-        <strong>{s.name}</strong>
-        <span class="meta"
-          >{s.url ?? [s.command, ...s.args].join(" ")}{#if s.envNames.length > 0}
-            · env: {s.envNames.join(", ")}{/if}{#if (s.headerNames ?? []).length > 0}
-            · headers: {s.headerNames!.join(", ")}{/if}</span
-        >
-        <span class="state {s.status?.state ?? 'disabled'}">
-          {stateLabel[s.status?.state ?? (s.enabled ? "connecting" : "disabled")]}
-          {#if s.status?.state === "connected"}
-            · {s.status.tools.length === 1
-              ? "1 tool"
-              : `${s.status.tools.length} tools`}{#if s.status.tools.some((t) => !t.enabled)}
-              ({s.status.tools.filter((t) => !t.enabled).length} off){/if}{/if}
-        </span>
+{#if tab === "discover"}
+  <ul class="servers" aria-label="Available connectors">
+    {#each shownCatalog as c (c.id)}
+      {@const added = servers.some((s) => matchesEntry(c, s))}
+      <li>
+        <div class="summary">
+          <strong>{c.name}</strong>
+          <span class="meta">{c.description}</span>
+        </div>
+        <div class="actions">
+          {#if added}
+            <span class="state connected">Added</span>
+          {:else}
+            <button type="button" onclick={() => startAdd(c.kind, c)}>Add</button>
+          {/if}
+        </div>
+      </li>
+    {:else}
+      <li class="empty">Nothing matches “{query}”.</li>
+    {/each}
+  </ul>
+{:else}
+  {#if loaded && servers.length === 0 && editing === null}
+    <p class="hint">No connectors yet. Pick one in Discover, or use Add.</p>
+  {/if}
+
+  <ul class="servers" aria-label="Connectors">
+    {#each shownServers as s (s.id)}
+      <li class:open={expanded === s.id}>
+        <div class="row">
+          <button
+            type="button"
+            class="name"
+            aria-expanded={expanded === s.id}
+            onclick={() => (expanded = expanded === s.id ? null : s.id)}
+          >
+            <strong>{s.name}</strong>
+            <span class="meta">{s.url ? "Web" : "Local"}</span>
+          </button>
+          <span class="state {s.status?.state ?? 'disabled'}">
+            {#if s.status?.state === "failed"}⚠{:else if s.status?.state === "connected"}✓{/if}
+            {stateLabel[s.status?.state ?? (s.enabled ? "connecting" : "disabled")]}
+            {#if s.status?.state === "connected"}
+              · {s.status.tools.length === 1 ? "1 tool" : `${s.status.tools.length} tools`}{/if}
+          </span>
+          {#if s.enabled && s.status?.needsAuth}
+            <button
+              type="button"
+              disabled={busy !== null}
+              onclick={() =>
+                run("Waiting for you to sign in in your browser…", () => signInMcpServer(s.id))}
+              >Sign in</button
+            >
+          {:else if s.enabled && s.status?.state === "failed"}
+            <button
+              type="button"
+              disabled={busy !== null}
+              onclick={() => run("Reconnecting…", () => reconnectMcpServer(s.id))}>Reconnect</button
+            >
+          {/if}
+          <button
+            type="button"
+            class="more"
+            aria-label={`Actions for ${s.name}`}
+            aria-haspopup="menu"
+            aria-expanded={menu?.id === s.id}
+            onclick={(e) => openMenu(e, s)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+              <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
+                cx="13"
+                cy="8"
+                r="1.3"
+              />
+            </svg>
+          </button>
+        </div>
         {#if s.status?.error}
           <span class="meta error">{s.status.error}</span>
         {/if}
-        {#if s.status?.state === "connected" && s.status.tools.length > 0}
-          <details>
-            <summary>Tools</summary>
-            <ul class="tools">
-              {#each s.status.tools as t (t.name)}
-                <li>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={t.enabled}
-                      disabled={busy !== null}
-                      aria-label={`${t.tool} on`}
-                      onchange={(e) =>
-                        run("Updating…", () =>
-                          setMcpTool(s.id, t.tool, { enabled: e.currentTarget.checked }),
-                        )}
-                    />
-                    <code>{t.tool}</code>
-                  </label>
-                  {#if t.description}<span class="tool-desc">{t.description}</span>{/if}
-                  {#if t.trusted}
-                    <span class="trusted"
-                      >Always allowed in Accept edits
-                      <button
-                        type="button"
-                        class="link"
-                        onclick={() =>
-                          run("Updating…", () => setMcpTool(s.id, t.tool, { trusted: false }))}
-                        >Ask again</button
-                      ></span
-                    >
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          </details>
+        {#if expanded === s.id}
+          <div class="details">
+            <span class="meta"
+              >{s.url ?? [s.command, ...s.args].join(" ")}{#if s.envNames.length > 0}
+                · env: {s.envNames.join(", ")}{/if}{#if (s.headerNames ?? []).length > 0}
+                · headers: {s.headerNames!.join(", ")}{/if}</span
+            >
+            {#if s.status?.state === "connected" && s.status.tools.length > 0}
+              <ul class="tools" aria-label="Tools">
+                {#each s.status.tools as t (t.name)}
+                  <li>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={t.enabled}
+                        disabled={busy !== null}
+                        aria-label={`${t.tool} on`}
+                        onchange={(e) =>
+                          run("Updating…", () =>
+                            setMcpTool(s.id, t.tool, { enabled: e.currentTarget.checked }),
+                          )}
+                      />
+                      <code>{t.tool}</code>
+                    </label>
+                    {#if t.description}<span class="tool-desc">{t.description}</span>{/if}
+                    {#if t.trusted}
+                      <span class="trusted"
+                        >Always allowed in Accept edits
+                        <button
+                          type="button"
+                          class="link"
+                          onclick={() =>
+                            run("Updating…", () => setMcpTool(s.id, t.tool, { trusted: false }))}
+                          >Ask again</button
+                        ></span
+                      >
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
         {/if}
-      </div>
-      <div class="actions">
-        <button type="button" class="secondary" onclick={() => startEdit(s)}>Edit</button>
-        <button
-          type="button"
-          class="secondary"
-          disabled={busy !== null}
-          onclick={() =>
-            run("Updating…", () => updateMcpServer(s.id, inputFor(s, { enabled: !s.enabled })))}
-          >{s.enabled ? "Turn off" : "Turn on"}</button
-        >
-        {#if s.enabled}
-          <button
-            type="button"
-            class="secondary"
-            disabled={busy !== null}
-            onclick={() => run("Reconnecting…", () => reconnectMcpServer(s.id))}>Reconnect</button
-          >
-        {/if}
-        <button type="button" class="secondary danger" onclick={() => remove(s)}>Remove</button>
-      </div>
-    </li>
-  {/each}
-</ul>
+      </li>
+    {/each}
+  </ul>
+{/if}
+
+<svelte:window
+  onclick={(e) => {
+    if (menu && !(e.target as Element).closest(".menu, .more")) menu = null;
+  }}
+  onkeydown={(e) => e.key === "Escape" && (menu = null)}
+/>
+
+{#if menu && menuServer}
+  <div class="menu" role="menu" style:left={`${menu.x}px`} style:top={`${menu.y}px`}>
+    <button type="button" role="menuitem" onclick={() => menuAction("edit")}>Edit</button>
+    <button
+      type="button"
+      role="menuitem"
+      disabled={busy !== null}
+      onclick={() => menuAction("toggle")}
+    >
+      {menuServer.enabled ? "Turn off" : "Turn on"}
+    </button>
+    {#if menuServer.enabled}
+      <button
+        type="button"
+        role="menuitem"
+        disabled={busy !== null}
+        onclick={() => menuAction("reconnect")}>Reconnect</button
+      >
+    {/if}
+    <hr />
+    <button type="button" role="menuitem" class="danger" onclick={() => menuAction("remove")}
+      >Remove</button
+    >
+  </div>
+{/if}
 
 {#if importing}
   <McpImport onImported={(next) => (servers = next)} onClose={() => (importing = false)} />
 {/if}
 
-{#if editing === null}
-  <div class="actions">
-    <button type="button" onclick={startAdd}>Add MCP server</button>
-    {#if !importing}
-      <button type="button" class="secondary" onclick={() => (importing = true)}
-        >Find servers from other apps</button
-      >
-    {/if}
-  </div>
-{:else}
+{#if editing !== null}
   <form
     class="server-form"
     onsubmit={save}
     aria-label={editing === "new" ? "New MCP server" : "Edit MCP server"}
   >
+    {#if formNote}<p class="hint">{formNote}</p>{/if}
     <label>
       <span>Name</span>
       <input bind:value={name} maxlength="60" placeholder="GitHub" required />
@@ -351,6 +532,80 @@
 {/if}
 
 <style>
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .tabs {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .tabs button {
+    color: var(--color-text-muted);
+    background: transparent;
+  }
+  .tabs button.active {
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+  }
+  .search {
+    flex: 1;
+    min-width: var(--space-0);
+  }
+  .add-menu {
+    position: relative;
+  }
+  .menu {
+    position: absolute;
+    right: var(--space-0);
+    z-index: var(--z-above);
+    display: flex;
+    flex-direction: column;
+    min-width: max-content;
+    margin-top: var(--space-1);
+    padding: var(--space-1);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .menu button {
+    color: var(--color-text);
+    text-align: left;
+    background: transparent;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .row .name {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex: 1;
+    padding: var(--space-0);
+    color: var(--color-text);
+    text-align: left;
+    background: transparent;
+  }
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+  .empty {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
   .servers {
     display: flex;
     flex-direction: column;
@@ -361,6 +616,7 @@
   }
   .servers > li {
     display: flex;
+    flex-direction: column;
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
@@ -421,6 +677,74 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-2);
+  }
+  .more {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    opacity: 0;
+    cursor: pointer;
+  }
+  .more svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+  }
+  /* Shown on hover, on keyboard focus, and while its menu is open. */
+  .servers > li:hover .more,
+  .servers > li:focus-within .more,
+  .more[aria-expanded="true"] {
+    opacity: 1;
+  }
+  .more:hover,
+  .more[aria-expanded="true"] {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  .menu {
+    position: fixed;
+    z-index: var(--z-menu);
+    min-width: var(--size-menu-min);
+    padding: var(--space-1);
+    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  .menu button {
+    display: block;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .menu button:hover:not(:disabled),
+  .menu button:focus-visible {
+    background: var(--color-bg-subtle);
+  }
+  .menu button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .menu button.danger {
+    color: var(--color-danger);
+  }
+  .menu hr {
+    margin: var(--space-1) var(--space-0);
+    border: none;
+    border-top: var(--border-width) solid var(--color-border);
   }
   .server-form {
     display: flex;

@@ -71,6 +71,18 @@ export {
   toGeminiContents,
   type GoogleOptions,
 } from "./google.js";
+export {
+  CLAUDE_CODE_MODELS,
+  CLAUDE_CODE_PROVIDER_ID,
+  ClaudeCodeProvider,
+  claudeCodeError,
+  renderTranscript,
+  type ClaudeCodeOptions,
+  type ClaudeCodeRun,
+  type ClaudeCodeRunner,
+  type ClaudeCodeToolContext,
+  toolOutcome,
+} from "./claude-code.js";
 export { isKnownToolModel, parseChatCompletion } from "./openai-compatible.js";
 export {
   Redactor,

@@ -67,6 +67,12 @@ const FOUND: McpImportScan = {
   ],
 };
 
+/** The import dialog lives in the "+ Add" menu. */
+async function openImport(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "+ Add ▾" }));
+  await user.click(screen.getByRole("menuitem", { name: "Import from other apps" }));
+}
+
 describe("finding MCP servers from other apps", () => {
   let imported: string[][];
   let servers: McpServer[];
@@ -115,7 +121,7 @@ describe("finding MCP servers from other apps", () => {
   it("lists what it found with nothing picked, and adds only the picked servers", async () => {
     const user = userEvent.setup();
     render(McpSettings);
-    await user.click(await screen.findByRole("button", { name: "Find servers from other apps" }));
+    await openImport(user);
     const list = await screen.findByRole("list", { name: "Servers found" });
     const boxes = within(list).getAllByRole("checkbox") as HTMLInputElement[];
     expect(boxes.map((b) => b.checked)).toEqual([false, false, false, false]);
@@ -134,7 +140,7 @@ describe("finding MCP servers from other apps", () => {
     await waitFor(() => expect(imported).toEqual([["Claude Desktop/github"]]));
     // The panel closes and the new server is listed.
     await waitFor(() => expect(screen.queryByRole("list", { name: "Servers found" })).toBeNull());
-    expect((await screen.findByRole("list", { name: "MCP servers" })).textContent).toContain(
+    expect((await screen.findByRole("list", { name: "Connectors" })).textContent).toContain(
       "github",
     );
   });
@@ -142,7 +148,7 @@ describe("finding MCP servers from other apps", () => {
   it("can be cancelled without adding anything", async () => {
     const user = userEvent.setup();
     render(McpSettings);
-    await user.click(await screen.findByRole("button", { name: "Find servers from other apps" }));
+    await openImport(user);
     const list = await screen.findByRole("list", { name: "Servers found" });
     await user.click(within(list).getAllByRole("checkbox")[1]!);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -155,7 +161,7 @@ describe("finding MCP servers from other apps", () => {
     SCAN.problems.length = 0;
     const user = userEvent.setup();
     render(McpSettings);
-    await user.click(await screen.findByRole("button", { name: "Find servers from other apps" }));
+    await openImport(user);
     expect(await screen.findByText("No MCP servers found in other apps.")).toBeTruthy();
   });
 });

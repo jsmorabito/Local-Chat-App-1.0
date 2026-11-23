@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use crate::gate::{Action, AsyncJob, Tool, ToolContext, ToolEnv, ToolKind, ToolSource};
+use crate::mcp_oauth::{self, SecretAccess};
 use crate::settings::{McpServerConfig, Settings};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -236,6 +237,21 @@ pub fn apply_update(
     Ok((config, values))
 }
 
+/// Connectors whose names come out the same would share every tool name, and the second would
+/// lose all its tools. So a name can't be used twice (compared the way tool names are built).
+pub fn check_unique_name(servers: &[McpServerConfig], id: &str, name: &str) -> Result<(), String> {
+    let same = |a: &str, b: &str| {
+        qualified_name(a, "tool").to_lowercase() == qualified_name(b, "tool").to_lowercase()
+    };
+    match servers.iter().find(|s| s.id != id && same(&s.name, name)) {
+        Some(other) => Err(format!(
+            "There's already a connector called “{}”. Pick a different name.",
+            other.name
+        )),
+        None => Ok(()),
+    }
+}
+
 /// `mcp__<server>__<tool>`: letters, digits, `_` and `-` only, at most 64 characters.
 pub fn qualified_name(server: &str, tool: &str) -> String {
     fn slug(s: &str) -> String {
@@ -273,6 +289,8 @@ pub struct ServerStatus {
     pub state: ServerState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The server wants the user to sign in (again) in the browser.
+    pub needs_auth: bool,
     /// Every tool the server offers, with the user's choices for it.
     pub tools: Vec<ToolEntry>,
 }
@@ -321,6 +339,8 @@ pub struct McpManager {
     tools: Mutex<BTreeMap<String, Arc<dyn Tool>>>,
     prefs: Mutex<HashMap<String, ToolPrefs>>,
     me: Mutex<Weak<McpManager>>,
+    /// Where signed-in servers' tokens are kept (set at startup).
+    secrets: Mutex<Option<Arc<dyn SecretAccess>>>,
 }
 
 impl McpManager {
@@ -330,6 +350,16 @@ impl McpManager {
             *me = Arc::downgrade(&m);
         }
         m
+    }
+
+    pub fn set_secret_access(&self, access: Arc<dyn SecretAccess>) {
+        if let Ok(mut s) = self.secrets.lock() {
+            *s = Some(access);
+        }
+    }
+
+    pub fn secret_access(&self) -> Option<Arc<dyn SecretAccess>> {
+        self.secrets.lock().ok().and_then(|s| s.clone())
     }
 
     pub fn status(&self) -> Vec<ServerStatus> {
@@ -353,6 +383,9 @@ impl McpManager {
                     id: cfg.id.clone(),
                     name: cfg.name.clone(),
                     state,
+                    needs_auth: error
+                        .as_deref()
+                        .is_some_and(|e| e.starts_with(crate::mcp_oauth::AUTH_NEEDED)),
                     error,
                     tools,
                 },
@@ -571,8 +604,41 @@ impl McpManager {
         let mut config = StreamableHttpClientTransportConfig::with_uri(url.to_string());
         config.custom_headers = headers;
         // rmcp's client never follows redirects, so these headers only go to this URL.
-        let transport = StreamableHttpClientTransport::from_config(config);
-        let service = ().serve(transport).await.map_err(|e| format!("Couldn't reach {url}: {e}"))?;
+        // A server with its own headers is not signed in through the browser.
+        let signed_in = match (cfg.header_names.is_empty(), self.secret_access()) {
+            (true, Some(access)) => mcp_oauth::saved_manager(&access, &cfg.id, url).await,
+            _ => None,
+        };
+        let had_sign_in = signed_in.is_some();
+        let served = match signed_in {
+            Some(manager) => {
+                let client = rmcp::transport::auth::AuthClient::new(
+                    rmcp_reqwest::Client::default(),
+                    manager,
+                );
+                ().serve(StreamableHttpClientTransport::with_client(client, config))
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+            None => {
+                ().serve(StreamableHttpClientTransport::from_config(config))
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        };
+        let service = served.map_err(|e| {
+            let lower = e.to_lowercase();
+            if lower.contains("auth") || lower.contains("401") || lower.contains("unauthorized") {
+                let why = if had_sign_in {
+                    "the saved sign-in no longer works"
+                } else {
+                    "it wants you to sign in"
+                };
+                format!("{}: {why}", mcp_oauth::AUTH_NEEDED)
+            } else {
+                format!("Couldn't reach {url}: {e}")
+            }
+        })?;
         self.register(cfg, service, None).await
     }
 
@@ -594,10 +660,12 @@ impl McpManager {
         let service = Arc::new(service);
         let me = self.me.lock().map(|m| m.clone()).unwrap_or_default();
         let mut entries = Vec::new();
+        let mut skipped = 0usize;
         if let Ok(mut tools) = self.tools.lock() {
             for t in listed {
                 let name = qualified_name(&cfg.name, &t.name);
                 if tools.contains_key(&name) {
+                    skipped += 1;
                     continue; // two servers with the same name and tool: the first one wins
                 }
                 let description = t
@@ -625,6 +693,17 @@ impl McpManager {
                     }),
                 );
             }
+        }
+        // Every tool already belongs to another connector with the same name: this one would
+        // show as connected with nothing to use. Say so instead.
+        if entries.is_empty() && skipped > 0 {
+            if let Some(pid) = pid {
+                kill_group(pid);
+            }
+            return Err(format!(
+                "Another connector is already using the name “{}”, so its {skipped} tools would clash. Rename one of the two to use both.",
+                cfg.name
+            ));
         }
         if let Ok(mut c) = self.connections.lock() {
             c.insert(cfg.id.clone(), Connection { service, pid });
@@ -774,14 +853,22 @@ mod tests {
     /// The fake server from `examples/`, which cargo builds for tests.
     fn fake_server() -> String {
         let exe = std::env::current_exe().unwrap();
-        let dir = exe.parent().unwrap().parent().unwrap();
-        let path = dir.join("examples").join("fake_mcp_server");
+        // Beside the test binary's folders, or in the crate's own target folder (cargo can keep
+        // test binaries in a separate build directory from the examples).
+        let mut roots: Vec<std::path::PathBuf> = exe.ancestors().map(|a| a.to_path_buf()).collect();
+        for profile in ["debug", "release"] {
+            roots.push(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("target")
+                    .join(profile),
+            );
+        }
+        let found = roots
+            .iter()
+            .map(|r| r.join("examples").join("fake_mcp_server"))
+            .find(|p| p.is_file());
         // A full `cargo test` builds it; a filtered one (`cargo test mcp`) doesn't.
-        assert!(
-            path.exists(),
-            "missing {}: run `cargo build --examples` (or the full `cargo test`) first",
-            path.display()
-        );
+        let path = found.expect("missing the fake_mcp_server example: run `cargo build --examples` (or the full `cargo test`) first");
         path.to_string_lossy().into_owned()
     }
 
@@ -1172,6 +1259,44 @@ mod tests {
                 (OutcomeStatus::Ok, false, false)
             );
             assert!(!f.gate.list().iter().any(|t| t.name == "mcp__fake__crash"));
+        });
+    }
+
+    #[test]
+    fn two_connectors_cant_share_a_name() {
+        let servers = vec![cfg("Task App", "npx", &[]), cfg("GitHub", "npx", &[])];
+        // The same name, in any case or spelling that gives the same tool names, is refused.
+        for clash in ["Task App", "task app", "Task_App", "Task App!"] {
+            let r = check_unique_name(&servers, "m-new", clash);
+            assert!(r.is_err(), "{clash}");
+        }
+        assert!(check_unique_name(&servers, "m-new", "Task App (hosted)").is_ok());
+        // A connector may keep its own name when it is edited.
+        assert!(check_unique_name(&servers, "m-Task App", "Task App").is_ok());
+    }
+
+    #[test]
+    fn a_second_connector_with_the_same_name_fails_clearly_instead_of_showing_no_tools() {
+        let f = fx();
+        rt().block_on(async {
+            f.manager
+                .connect(
+                    &cfg("Fake Server", &fake_server(), &[]),
+                    &McpSecrets::default(),
+                )
+                .await;
+            let mut twin = cfg("Fake Server", &fake_server(), &[]);
+            twin.id = "m-twin".into();
+            f.manager.connect(&twin, &McpSecrets::default()).await;
+            let status = f.manager.status();
+            let first = status.iter().find(|s| s.id == "m-Fake Server").unwrap();
+            let second = status.iter().find(|s| s.id == "m-twin").unwrap();
+            assert_eq!(first.state, ServerState::Connected);
+            assert!(!first.tools.is_empty());
+            // Not "connected with 0 tools": a failure that says what to do.
+            assert_eq!(second.state, ServerState::Failed, "{second:?}");
+            let why = second.error.clone().unwrap_or_default();
+            assert!(why.contains("already using the name"), "{why}");
         });
     }
 

@@ -1,7 +1,7 @@
 import { parseChat } from "@local-chat/chat-format";
 import { describe, expect, it } from "vitest";
 import type { ProviderConfig } from "./backend";
-import { initialPick, replyLabel, suggestedModels } from "./replyTarget";
+import { initialPick, quickActionBlocker, replyLabel, suggestedModels } from "./replyTarget";
 
 const WORK: ProviderConfig = {
   id: "p-1",
@@ -81,5 +81,62 @@ describe("choosing the provider and model for a reply", () => {
     expect(replyLabel({ model: "gpt-5", provider: "p-gone" }, undefined, [WORK])).toBe("gpt-5");
     expect(replyLabel(undefined, "Claude Sonnet 4.6", [WORK])).toBe("Claude Sonnet 4.6");
     expect(replyLabel(undefined, undefined, [WORK])).toBeNull();
+  });
+});
+
+describe("quick action readiness", () => {
+  const p = (extra: object) => ({ id: "p", label: "Work", preset: "openai", ...extra });
+
+  it("needs a provider", () => {
+    expect(quickActionBlocker([])).toMatch(/Add a provider/);
+  });
+
+  it("needs the first provider to have a default model, unless it is a local server", () => {
+    expect(quickActionBlocker([p({})])).toMatch(/model for Work/);
+    expect(quickActionBlocker([p({ defaultModel: "  " })])).toMatch(/Set a model/);
+    expect(quickActionBlocker([p({ defaultModel: "gpt-4.1" })])).toBeNull();
+    // A local server can name its own models, so the quick action picks one.
+    expect(quickActionBlocker([p({ preset: "ollama" })])).toBeNull();
+  });
+
+  it("only looks at the provider a new chat starts on", () => {
+    expect(quickActionBlocker([p({}), p({ id: "q", defaultModel: "x" })])).toMatch(/Set a model/);
+  });
+});
+
+describe("the quick action's own provider and model", () => {
+  const a = { id: "a", label: "Local", preset: "ollama", defaultModel: "small" };
+  const b = { id: "b", label: "Cloud", preset: "openai", defaultModel: "gpt-4.1" };
+
+  it("starts a new chat on the chosen provider and model", () => {
+    expect(initialPick([a, b], null, { providerId: "b", model: "gpt-5" })).toEqual({
+      providerId: "b",
+      model: "gpt-5",
+    });
+  });
+
+  it("uses that provider's default model when none is named", () => {
+    expect(initialPick([a, b], null, { providerId: "b", model: "  " })).toEqual({
+      providerId: "b",
+      model: "gpt-4.1",
+    });
+  });
+
+  it("falls back to the first provider if the chosen one is gone, and never overrides a chat's own", () => {
+    expect(initialPick([a, b], null, { providerId: "gone", model: "x" })).toEqual({
+      providerId: "a",
+      model: "small",
+    });
+    expect(initialPick([a, b], null, null)).toEqual({ providerId: "a", model: "small" });
+  });
+
+  it("checks the chosen provider, not just the first, for a model", () => {
+    const bare = { id: "c", label: "Bare", preset: "openai" };
+    // The first is fine, the chosen one has no model anywhere.
+    expect(quickActionBlocker([a, bare], { providerId: "c", model: "" })).toMatch(/model for Bare/);
+    // Naming a model here is enough.
+    expect(quickActionBlocker([a, bare], { providerId: "c", model: "gpt-5" })).toBeNull();
+    // Nothing chosen: the first provider decides, as before.
+    expect(quickActionBlocker([a, bare], { providerId: null, model: "" })).toBeNull();
   });
 });

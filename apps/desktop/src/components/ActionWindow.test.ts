@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+// The quick action window: a spoken request is sent as its own chat, the reply and any approval
+// show here, and you either end it or carry on in the floating chat.
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../lib/backend";
+import { NEW_CHAT, clearDraft } from "../lib/drafts";
+import { fakeFs, type FakeFs } from "../test-support/fake-fs";
+import ActionWindow from "./ActionWindow.svelte";
+
+describe("quick action window", () => {
+  let fs: FakeFs;
+  let hidden: number;
+  let continued: unknown[];
+
+  const PROVIDER = { id: "p1", label: "Test", preset: "openai", defaultModel: "gpt-4.1" };
+
+  function setup(
+    autoSend: boolean,
+    providers: object[] = [PROVIDER],
+    voice: Partial<typeof DEFAULT_SETTINGS.voice> = {},
+  ) {
+    fs = fakeFs(undefined, {
+      settings: {
+        voice: { ...DEFAULT_SETTINGS.voice, autoSend, ...voice },
+        providers: providers as never,
+      },
+      extra: (cmd, args) => {
+        if (cmd === "quick_hide") hidden++;
+        else if (cmd === "continue_in_floating") continued.push(args.chatKey);
+        else if (cmd === "provider_request") throw new Error("no provider");
+        return null;
+      },
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    window.location.hash = "#/action";
+    hidden = 0;
+    continued = [];
+  });
+  afterEach(async () => {
+    cleanup();
+    // A request that couldn't be sent is kept as a draft; don't carry it into the next test.
+    clearDraft(NEW_CHAT);
+    await new Promise((r) => setTimeout(r, 20));
+    clearMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows what the microphone is doing", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-state");
+    expect(screen.getByRole("status").textContent).toBe("Quick action");
+    await emit("voice-state", { state: "listening", detail: "latched" });
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toMatch(/tap the key again/),
+    );
+    await emit("voice-state", { state: "transcribing", detail: null });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Transcribing/));
+  });
+
+  it("sends a spoken request right away as a tagged chat, then offers the two endings", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Create a task for the launch project" });
+    await waitFor(() => expect(fs.files.size).toBe(1));
+    const [text] = [...fs.files.values()];
+    expect(text).toContain("Create a task for the launch project");
+    expect(text).toContain("quick-action");
+    // Once it is sent, the message box goes away and the two choices appear.
+    expect(await screen.findByRole("button", { name: /End chat|Stop and end/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue in floating chat" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull());
+  });
+
+  it("starts on the provider and model chosen for quick actions, not the first provider", async () => {
+    setup(
+      true,
+      [PROVIDER, { id: "p2", label: "Other", preset: "openai", defaultModel: "gpt-4.1" }],
+      {
+        actionProvider: "p2",
+        actionModel: "gpt-5-mini",
+      },
+    );
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Add milk to the list" });
+    await waitFor(() => expect(fs.files.size).toBe(1));
+    const [text] = [...fs.files.values()];
+    // The chat records the provider and model it was answered with.
+    await waitFor(() => expect([...fs.files.values()][0]).toContain('provider: "p2"'));
+    expect([...fs.files.values()][0]).toContain('model: "gpt-5-mini"');
+    expect(text).toContain("Add milk to the list");
+  });
+
+  it("hands the chat to the floating chat", async () => {
+    setup(true);
+    const user = userEvent.setup();
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Remind me to call Sam" });
+    const carryOn = await screen.findByRole("button", { name: "Continue in floating chat" });
+    await waitFor(() => expect((carryOn as HTMLButtonElement).disabled).toBe(false));
+    await user.click(carryOn);
+    await waitFor(() => expect(continued.length).toBe(1));
+    expect(String(continued[0])).toMatch(/^lib-1\/.+\.md$/);
+  });
+
+  it("ends the chat by closing the window and keeps the file", async () => {
+    setup(true);
+    const user = userEvent.setup();
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Add milk to the list" });
+    await user.click(await screen.findByRole("button", { name: /End chat|Stop and end/ }));
+    await waitFor(() => expect(hidden).toBe(1));
+    expect(fs.files.size).toBe(1);
+  });
+
+  it("doesn't send when there is no model to answer, and says so where you can see it", async () => {
+    // A provider with no default model: nothing is created, the words stay in the box, and the
+    // message says what to do (it used to be lost when the window moved on to the new chat).
+    setup(true, [{ id: "p1", label: "Test", preset: "openai" }]);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await screen.findByRole("textbox", { name: "Message" });
+    await emit("voice-transcript", { text: "Create a test task" });
+    expect(await screen.findByText(/Choose a model for Test/)).toBeTruthy();
+    await waitFor(() =>
+      expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe(
+        "Create a test task",
+      ),
+    );
+    expect(fs.files.size).toBe(0);
+  });
+
+  it("says when no provider is set up at all", async () => {
+    setup(true, []);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await screen.findByRole("textbox", { name: "Message" });
+    await emit("voice-transcript", { text: "Create a test task" });
+    expect(await screen.findByText(/Add a provider in Settings/)).toBeTruthy();
+    expect(fs.files.size).toBe(0);
+  });
+
+  it("shows the words first, without sending, when auto-send is off", async () => {
+    setup(false);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await screen.findByRole("textbox", { name: "Message" });
+    await emit("voice-transcript", { text: "Check the build" });
+    // Each spoken request gets a fresh chat view, so look the box up again.
+    await waitFor(() =>
+      expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe(
+        "Check the build",
+      ),
+    );
+    expect(fs.files.size).toBe(0);
+  });
+
+  it("closes itself after a tap or silence when there is nothing to show", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-state");
+    await emit("voice-state", { state: "idle", detail: "too-short" });
+    await waitFor(() => expect(hidden).toBe(1));
+  });
+
+  it("closes on Escape", async () => {
+    setup(true);
+    const user = userEvent.setup();
+    render(ActionWindow);
+    await screen.findByRole("textbox", { name: "Message" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(hidden).toBe(1));
+  });
+});

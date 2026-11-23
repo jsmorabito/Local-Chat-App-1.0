@@ -39,8 +39,15 @@
     aria-controls="system-prompt-panel"
     {disabled}
     onclick={toggle}
+    aria-label="System prompt: {custom ? "this chat's own" : fallback ? 'default' : 'none'}"
+    title="Chat settings: system prompt"
   >
-    System prompt: {custom ? "this chat's own" : fallback ? "default" : "none"}
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path
+        d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+      />
+    </svg>
   </button>
   {#if expanded}
     <div class="panel" id="system-prompt-panel">
@@ -68,29 +75,50 @@
 </div>
 
 <style>
+  /* In the window's title bar, top right, over the chat pane. */
   .system-prompt {
-    max-width: var(--size-content-max);
-    margin: var(--space-0) auto;
-    padding: var(--space-2) var(--space-4) var(--space-0);
+    position: absolute;
+    top: var(--space-0);
+    right: var(--space-0);
+    z-index: var(--z-popover);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    height: max(var(--size-titlebar), 2.5rem);
+    padding: var(--space-0) var(--space-3);
   }
   .toggle {
-    padding: var(--space-0);
-    font: inherit;
-    font-size: var(--font-size-sm);
+    display: inline-flex;
+    padding: var(--space-1);
     color: var(--color-text-muted);
     background: transparent;
     border: none;
     cursor: pointer;
   }
+  .toggle svg {
+    width: var(--size-icon-sm);
+    height: var(--size-icon-sm);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   .toggle:hover {
     color: var(--color-text);
   }
   .panel {
+    position: absolute;
+    top: 100%;
+    right: var(--space-3);
+    z-index: var(--z-raised);
+    width: min(28rem, 90vw);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    margin-top: var(--space-2);
+    margin-top: var(--space-1);
     padding: var(--space-3);
+    background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
   }

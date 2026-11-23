@@ -2,14 +2,18 @@
 // which knows the real base URL and holds the key, so adapters never see either.
 import {
   AnthropicProvider,
+  ClaudeCodeProvider,
   GoogleProvider,
   OpenAICompatibleProvider,
   type OpenAICompatiblePresetName,
   redactRequest,
+  redactText,
+  type ClaudeCodeToolContext,
   type Provider,
   type RedactionOptions,
 } from "@local-chat/providers";
 import type { ProviderConfig } from "./backend";
+import { claudeCodeRunner } from "./claudeCodeRunner";
 import { rustBaseUrl, rustFetch, type RustFetchDeps } from "./rustFetch";
 
 const OPENAI_COMPATIBLE: OpenAICompatiblePresetName[] = [
@@ -27,7 +31,8 @@ export function isSupportedPreset(preset: string): boolean {
   return (
     (OPENAI_COMPATIBLE as string[]).includes(preset) ||
     preset === "anthropic" ||
-    preset === "google"
+    preset === "google" ||
+    preset === "claude-code"
   );
 }
 
@@ -45,15 +50,46 @@ export function withRedaction(provider: Provider, options: RedactionOptions = {}
   };
 }
 
+/** Things only some callers know about a reply. */
+export interface ProviderExtras {
+  /**
+   * For a provider that runs its own tools (Claude Code): the chat the reply belongs to and its
+   * permission mode, so those tool calls go through that chat's gate.
+   */
+  toolContext?: () => Pick<ClaudeCodeToolContext, "chatKey" | "mode"> | null;
+}
+
 export function createProvider(
   config: ProviderConfig,
   deps?: RustFetchDeps,
   redaction: RedactionOptions = {},
+  extras: ProviderExtras = {},
 ): Provider {
-  return withRedaction(createAdapter(config, deps), redaction);
+  return withRedaction(createAdapter(config, deps, redaction, extras), redaction);
 }
 
-function createAdapter(config: ProviderConfig, deps?: RustFetchDeps): Provider {
+function createAdapter(
+  config: ProviderConfig,
+  deps: RustFetchDeps | undefined,
+  redaction: RedactionOptions,
+  extras: ProviderExtras,
+): Provider {
+  // The user's own Claude Code, signed in with their Claude plan: a program, not a server.
+  if (config.preset === "claude-code") {
+    const context = extras.toolContext;
+    return new ClaudeCodeProvider({
+      run: claudeCodeRunner(deps),
+      ...(context
+        ? {
+            toolContext: () => {
+              const chat = context();
+              // Tool results are redacted like everything else before Claude Code sees them.
+              return chat && { ...chat, redact: (text) => redactText(text, redaction).text };
+            },
+          }
+        : {}),
+    });
+  }
   const fetch = rustFetch(config.id, deps);
   const baseUrl = rustBaseUrl(config.id);
   if (config.preset === "anthropic") {

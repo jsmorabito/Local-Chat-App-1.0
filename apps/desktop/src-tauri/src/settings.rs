@@ -89,6 +89,69 @@ pub struct Rendering {
     pub diagrams: bool,
 }
 
+/// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken
+/// for typing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum TriggerKey {
+    #[default]
+    RightOption,
+    RightCommand,
+    RightControl,
+    Fn,
+}
+
+/// Which engine turns speech into text. Both run on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpeechEngine {
+    #[default]
+    Whisper,
+    Apple,
+}
+
+/// Hold-to-talk and the floating chat panel. Off until the user turns it on, because turning it
+/// on asks macOS for the microphone and for permission to see the trigger key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceSettings {
+    pub enabled: bool,
+    pub trigger_key: TriggerKey,
+    pub engine: SpeechEngine,
+    /// A Whisper model id from `voice::models` (for example `base.en`).
+    pub model: String,
+    /// Language code for transcription, or `auto`.
+    pub language: String,
+    /// Global shortcut that shows or hides the floating panel (Tauri accelerator syntax).
+    pub panel_shortcut: String,
+    /// Send what you said as soon as you stop talking. Off shows the text first, to edit.
+    pub auto_send: bool,
+    /// What the quick action assistant should know about you and your tools (for example the
+    /// task app you use). Added to its instructions.
+    pub action_prompt: String,
+    /// The provider quick actions use, by id; none means the same one new chats start on.
+    pub action_provider: Option<String>,
+    /// The model quick actions use with that provider; empty means the provider's default.
+    pub action_model: String,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            trigger_key: TriggerKey::default(),
+            engine: SpeechEngine::default(),
+            model: "base.en".into(),
+            language: "en".into(),
+            panel_shortcut: "Alt+Space".into(),
+            auto_send: true,
+            action_prompt: String::new(),
+            action_provider: None,
+            action_model: String::new(),
+        }
+    }
+}
+
 /// An MCP server the user added (task 6.1). Its environment values are secrets, kept in the
 /// secret store under `mcp.<id>`; only their names are here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +209,8 @@ pub struct Settings {
     pub tools: ToolSettings,
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
+    #[serde(default)]
+    pub voice: VoiceSettings,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -164,12 +229,13 @@ impl Default for Settings {
             rendering: Rendering::default(),
             tools: ToolSettings::default(),
             mcp_servers: Vec::new(),
+            voice: VoiceSettings::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 10] = [
+const KNOWN_KEYS: [&str; 11] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -180,6 +246,7 @@ const KNOWN_KEYS: [&str; 10] = [
     "rendering",
     "tools",
     "mcpServers",
+    "voice",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -237,6 +304,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "mcpServers", &mut warnings) {
         settings.mcp_servers = v;
+    }
+    if let Some(v) = take(&mut map, "voice", &mut warnings) {
+        settings.voice = v;
     }
     for key in KNOWN_KEYS {
         map.remove(key);
@@ -371,6 +441,30 @@ mod tests {
             DefaultPermissionMode::Manual
         );
         assert!(loaded.settings.redaction.api_keys);
+    }
+
+    #[test]
+    fn voice_is_off_until_turned_on_and_read_leniently() {
+        let v = Settings::default().voice;
+        assert!(!v.enabled);
+        assert_eq!(v.trigger_key, TriggerKey::RightOption);
+        assert_eq!(v.engine, SpeechEngine::Whisper);
+        assert_eq!(v.model, "base.en");
+
+        // A partial object keeps the defaults for what's missing.
+        let (s, warnings) = from_value_lenient(json!({
+            "voice": { "enabled": true, "triggerKey": "fn" }
+        }));
+        assert!(warnings.is_empty());
+        assert!(s.voice.enabled);
+        assert_eq!(s.voice.trigger_key, TriggerKey::Fn);
+        assert_eq!(s.voice.model, "base.en");
+
+        // A bad value falls back to the default, with a warning, and is never kept as an extra.
+        let (s, warnings) = from_value_lenient(json!({ "voice": { "triggerKey": "banana" } }));
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(s.voice, VoiceSettings::default());
+        assert!(!s.extra.contains_key("voice"));
     }
 
     #[test]

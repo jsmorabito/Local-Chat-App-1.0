@@ -6,6 +6,10 @@ export type Route =
   /** `project` is `<library id>/<project folder>`, for example `lib-1/AI/Projects/apollo`. */
   | { name: "projects"; project?: string }
   | { name: "styleguide" }
+  /** The floating chat's own window. */
+  | { name: "quick" }
+  /** The quick action window the talk key opens. */
+  | { name: "action" }
   | { name: "not-found"; hash: string };
 
 export function parseRoute(hash: string): Route {
@@ -17,6 +21,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "settings" && parts.length <= 2)
     return parts[1] ? { name: "settings", section: parts[1] } : { name: "settings" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
+  if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
+  if (parts[0] === "action" && parts.length === 1) return { name: "action" };
   if (parts[0] === "projects" && parts.length <= 2)
     return parts[1] ? { name: "projects", project: parts[1] } : { name: "projects" };
   return { name: "not-found", hash };
@@ -30,6 +36,10 @@ export function href(route: Route): string {
       return route.section ? `#/settings/${encodeURIComponent(route.section)}` : "#/settings";
     case "styleguide":
       return "#/styleguide";
+    case "quick":
+      return "#/quick";
+    case "action":
+      return "#/action";
     case "projects":
       return route.project ? `#/projects/${encodeURIComponent(route.project)}` : "#/projects";
     case "not-found":

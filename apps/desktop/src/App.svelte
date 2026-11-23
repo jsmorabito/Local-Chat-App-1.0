@@ -1,8 +1,11 @@
 <script lang="ts">
+  import ChatFolderSetup from "./components/ChatFolderSetup.svelte";
   import ChatView from "./components/ChatView.svelte";
+  import ActionWindow from "./components/ActionWindow.svelte";
+  import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
-  import { getSettings } from "./lib/backend";
+  import { getSettings, onOpenChat } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
@@ -23,11 +26,55 @@
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
 
+  // The quick-chat panel asks the main window to show one of its chats.
+  $effect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    onOpenChat((key) => (location.hash = href({ name: "chat", chatId: key })))
+      .then((fn) => (gone ? fn() : (stop = fn)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
+
   $effect(() => {
     const update = () => (route = parseRoute(location.hash));
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   });
+
+  const COLLAPSE_KEY = "sidebar-collapsed";
+  function loadCollapsed(): boolean {
+    try {
+      return localStorage.getItem(COLLAPSE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  let collapsed = $state(loadCollapsed());
+  // While collapsed, hovering the toggle (or the revealed sidebar) previews it as an overlay.
+  let peek = $state(false);
+  let peekTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function toggleSidebar() {
+    collapsed = !collapsed;
+    peek = false;
+    try {
+      localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
+    } catch {
+      // Not persisted; the sidebar still toggles for this session.
+    }
+  }
+  function showPeek() {
+    clearTimeout(peekTimer);
+    if (collapsed) peek = true;
+  }
+  function hidePeek() {
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => (peek = false), 150);
+  }
 
   function newChat() {
     chatKey++;
@@ -35,16 +82,50 @@
   }
 </script>
 
-<!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
-<div class="titlebar" data-tauri-drag-region></div>
+{#if route.name === "quick"}
+  <!-- The floating chat's window: just the chat, on a see-through page. -->
+  <FloatingChat />
+{:else if route.name === "action"}
+  <!-- The quick action window the talk key opens. -->
+  <ActionWindow />
+{:else}
+  <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
+  <div class="titlebar" data-tauri-drag-region></div>
+  <ChatFolderSetup />
+{/if}
 
-{#if route.name === "settings"}
+{#if route.name === "quick" || route.name === "action"}
+  <!-- nothing else: the window above is everything -->
+{:else if route.name === "settings"}
   <Settings section={route.section} />
 {:else if route.name === "styleguide"}
   <StyleGuide />
 {:else}
-  <div class="shell">
-    <Sidebar {route} onNewChat={newChat} />
+  <div class="shell" class:collapsed>
+    <button
+      type="button"
+      class="sidebar-toggle"
+      aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
+      aria-expanded={!collapsed}
+      onclick={toggleSidebar}
+      onmouseenter={showPeek}
+      onmouseleave={hidePeek}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="3" />
+        <path d="M9 4v16" />
+      </svg>
+    </button>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="sidebar-slot"
+      class:peek
+      inert={collapsed && !peek}
+      onmouseenter={showPeek}
+      onmouseleave={hidePeek}
+    >
+      <Sidebar {route} onNewChat={newChat} />
+    </div>
     {#if route.name === "chat"}
       {#key chatKey + (route.chatId ?? "")}
         <ChatView chatId={route.chatId} />
@@ -66,10 +147,64 @@
   :global(#app) {
     height: 100%;
   }
+  /* The floating panel's window is see-through around the rounded panel. */
+  :global(html.quick-window),
+  :global(html.quick-window body) {
+    background: transparent;
+  }
   .shell {
     display: grid;
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
     height: 100%;
+  }
+  .shell.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sidebar-slot {
+    min-width: 0;
+    height: 100%;
+  }
+  .collapsed .sidebar-slot {
+    position: fixed;
+    inset: var(--space-0) auto var(--space-0) var(--space-0);
+    z-index: var(--z-popover);
+    width: var(--size-sidebar);
+    transform: translateX(-100%);
+    transition: transform var(--duration-slide) ease;
+    box-shadow: none;
+  }
+  .collapsed .sidebar-slot.peek {
+    transform: translateX(0);
+    box-shadow: var(--shadow-sidebar);
+  }
+  .sidebar-toggle {
+    position: fixed;
+    top: calc((var(--size-titlebar) - var(--size-toggle)) / 2);
+    left: var(--size-toggle-left);
+    z-index: var(--z-chrome);
+    display: grid;
+    place-items: center;
+    width: var(--size-toggle);
+    height: var(--size-toggle);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .sidebar-toggle:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+  .sidebar-toggle svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .titlebar {
     position: fixed;

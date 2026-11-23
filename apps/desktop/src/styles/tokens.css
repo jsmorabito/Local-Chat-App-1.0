@@ -15,6 +15,7 @@
   --color-surface: #ffffff;
   --color-surface-raised: #ffffff;
   --color-overlay: rgb(15 15 25 / 0.45);
+  --color-panel-glass: rgb(246 246 248 / 0.7);
 
   /* Colour: lines */
   --color-border: #dcdce2;
@@ -104,12 +105,37 @@
   --size-icon: 16px;
   --size-control: 32px;
   --size-composer-max: 240px;
+  --size-quick-messages-max: 440px;
+  --size-prose-max: 60ch;
+  --size-wave-width: 112px;
+  --size-horse-width: 45px;
+  --size-switch-max: 14rem;
+  --size-quick-bar: 44px;
+  --size-picker-max: 260px;
+  --size-menu-min: 12rem;
+  --z-menu: 50;
+  --z-above: 1;
+  --z-raised: 10;
+  --z-popover: 20;
+  --z-chrome: 30;
+  --size-icon-sm: 1.1rem;
+  --size-toggle: 28px;
+  --size-toggle-left: 84px;
+  --size-menu-compact: 140px;
+  --border-width-medium: 1.5px;
+  --shadow-sidebar: 4px 0 24px rgb(0 0 0 / 0.18);
+  --size-quick-lights: 76px;
+  --size-field-max: 22rem;
   /* Height of the strip under the macOS traffic lights; zero where the native title bar stays. */
   --size-titlebar: 0px;
 
   /* Motion */
   --duration-fast: 120ms;
   --duration-normal: 200ms;
+  --duration-pulse: 1000ms;
+  --duration-pulse-fast: 600ms;
+  --duration-slide: 150ms;
+  --duration-spin: 10s;
 }
 
 /* Dark: every colour and shadow token is redefined here. */
@@ -121,6 +147,7 @@
     --color-surface: #1f1f28;
     --color-surface-raised: #272732;
     --color-overlay: rgb(0 0 0 / 0.6);
+    --color-panel-glass: rgb(28 28 36 / 0.7);
     --color-border: #33333f;
     --color-border-strong: #4a4a58;
     --color-text: #ececf1;
@@ -152,6 +179,7 @@
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.35);
     --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+    --shadow-sidebar: 4px 0 24px rgb(0 0 0 / 0.5);
   }
 }
 
@@ -162,6 +190,7 @@
   --color-surface: #1f1f28;
   --color-surface-raised: #272732;
   --color-overlay: rgb(0 0 0 / 0.6);
+  --color-panel-glass: rgb(28 28 36 / 0.7);
   --color-border: #33333f;
   --color-border-strong: #4a4a58;
   --color-text: #ececf1;
@@ -193,6 +222,7 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+  --shadow-sidebar: 4px 0 24px rgb(0 0 0 / 0.5);
 }
 
 /* macOS draws the traffic lights over the content, so each column starts below them. */
