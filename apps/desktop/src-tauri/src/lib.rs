@@ -1215,6 +1215,11 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|window, event| {
             // The quick-chat panel goes away when you click elsewhere, like Raycast's window.
+            // Coming back to the app (say, after allowing it in System Settings) is the moment to
+            // start listening for the talk key if it couldn't before.
+            if let tauri::WindowEvent::Focused(true) = event {
+                voice::ensure_listener(window.app_handle());
+            }
             let Some(kind) = voice::panel::Kind::from_label(window.label()) else {
                 return;
             };

@@ -202,8 +202,27 @@ pub fn apply(app: &AppHandle, voice: &VoiceSettings) {
 
     preload(app, voice);
 
-    // The hold-to-talk key.
+    // The hold-to-talk key. With voice on and the permission missing, ask for it now, so macOS
+    // shows its prompt (and lists the app under Input Monitoring) instead of failing silently.
+    if voice.enabled && !keys::permission::granted() {
+        keys::permission::request();
+    }
     if voice.enabled && !state.voice.listener_running.load(Ordering::SeqCst) {
+        start_listener(app);
+    }
+}
+
+/// Starts the key listener if voice is on and it isn't running. Called whenever a window gains
+/// focus, so allowing the app under Input Monitoring in System Settings and switching back is
+/// enough, without relaunching it. A no-op when it is already running.
+pub fn ensure_listener(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    if state.voice.listener_running.load(Ordering::SeqCst) {
+        return;
+    }
+    if current_settings(app).is_some_and(|v| v.enabled) {
         start_listener(app);
     }
 }
