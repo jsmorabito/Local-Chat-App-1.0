@@ -51,6 +51,24 @@
   const hasContent = $derived(sendableText(text) !== null || attachments.length > 0);
   let canSend = $derived(!disabled && !sending && !busy && !attaching && hasContent);
 
+  let field: HTMLTextAreaElement | undefined = $state(undefined);
+
+  /** Whether there is anything typed in the box. */
+  export function hasText(): boolean {
+    return text.trim().length > 0;
+  }
+
+  /** Put text in the box (after what is already there) and focus it, ready to edit or send. */
+  export function draftText(added: string) {
+    const trimmed = added.trim();
+    if (!trimmed) return;
+    text = text.trim() ? `${text.trimEnd()} ${trimmed}` : trimmed;
+    onTextChange?.(text);
+    field?.focus();
+    // Put the cursor after the text.
+    queueMicrotask(() => field?.setSelectionRange(text.length, text.length));
+  }
+
   async function send() {
     if (!canSend) return;
     const value = sendableText(text) ?? "";
@@ -122,6 +140,7 @@
       >
     {/if}
     <textarea
+      bind:this={field}
       bind:value={text}
       {onkeydown}
       {onpaste}

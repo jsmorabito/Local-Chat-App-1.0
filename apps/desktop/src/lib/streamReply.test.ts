@@ -206,3 +206,103 @@ describe("stream registry", () => {
     stop();
   });
 });
+
+describe("tools a provider ran itself", () => {
+  let fs: FakeFs;
+  beforeEach(() => (fs = fakeFs()));
+  afterEach(() => clearMocks());
+
+  it("records tools the provider ran itself as tool parts, without running them", async () => {
+    const open = await createChatFile("lib-1", { firstMessage: "Make a task" });
+    const provider = new MockProvider({
+      scripts: [
+        [
+          { type: "text", text: "On it. " },
+          { type: "tool_started", id: "t1", name: "create_issue", input: { title: "Test" } },
+          { type: "tool_finished", id: "t1", status: "ok", result: "Created TSK-1" },
+          { type: "tool_started", id: "t2", name: "edit_note", input: { path: "a.md" } },
+          { type: "tool_finished", id: "t2", status: "denied", reason: "not now" },
+          { type: "text", text: "Done." },
+          { type: "done", stopReason: "end" },
+        ],
+      ],
+    });
+    let executed = 0;
+    const final = await streamReply(
+      open,
+      { provider, providerId: "p1", model: "sonnet" },
+      {
+        saveEveryMs: 0,
+        // If the app ran these itself it would call this; the provider already did.
+        tools: {
+          definitions: async () => [],
+          execute: async () => {
+            executed++;
+            return { status: "ok" };
+          },
+        },
+      },
+    );
+    expect(executed).toBe(0);
+    const reply = lastMessage(fs, final);
+    expect(reply.meta).toMatchObject({ status: "complete" });
+    const parts = reply.parts ?? [];
+    expect(parts.map((p) => p.type)).toEqual(["text", "tool", "tool", "text"]);
+    const tools = parts.filter((p) => p.type === "tool");
+    expect(tools[0]).toMatchObject({
+      name: "create_issue",
+      input: { title: "Test" },
+      result: "Created TSK-1",
+      meta: { id: "t1", status: "ok" },
+    });
+    expect(tools[1]).toMatchObject({
+      name: "edit_note",
+      meta: { id: "t2", status: "denied", reason: "not now" },
+    });
+    expect(reply.text).toContain("On it.");
+  });
+
+  it("hides secrets in a tool result the provider ran itself, as it does for any other", async () => {
+    const open = await createChatFile("lib-1", { firstMessage: "Look it up" });
+    const provider = new MockProvider({
+      scripts: [
+        [
+          { type: "tool_started", id: "t1", name: "read_note", input: {} },
+          { type: "tool_finished", id: "t1", status: "ok", result: `token ${SECRET}` },
+          { type: "done", stopReason: "end" },
+        ],
+      ],
+    });
+    const final = await streamReply(
+      open,
+      { provider, providerId: "p1", model: "sonnet" },
+      { saveEveryMs: 0, redaction: { categories: {} } },
+    );
+    const text = fs.files.get(`${final.ref.libraryId}/${final.ref.path}`)!;
+    expect(text).not.toContain(SECRET);
+  });
+
+  it("records a tool once even if the provider reports it again", async () => {
+    const open = await createChatFile("lib-1", { firstMessage: "Go" });
+    const provider = new MockProvider({
+      scripts: [
+        [
+          { type: "tool_started", id: "t1", name: "create_issue", input: { title: "A" } },
+          // The same call told again, and its result twice: still one call, finished once.
+          { type: "tool_started", id: "t1", name: "create_issue", input: { title: "A" } },
+          { type: "tool_finished", id: "t1", status: "ok", result: "first" },
+          { type: "tool_finished", id: "t1", status: "error", result: "second" },
+          { type: "done", stopReason: "end" },
+        ],
+      ],
+    });
+    const final = await streamReply(
+      open,
+      { provider, providerId: "p1", model: "sonnet" },
+      { saveEveryMs: 0 },
+    );
+    const parts = lastMessage(fs, final).parts ?? [];
+    expect(parts.filter((p) => p.type === "tool")).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ result: "first", meta: { status: "ok" } });
+  });
+});

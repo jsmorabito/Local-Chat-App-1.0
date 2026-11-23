@@ -169,6 +169,38 @@
     };
   }
 
+  /** The "⋯" menu that is open: which connector, and where on the screen it sits. */
+  let menu = $state<{ id: string; x: number; y: number } | null>(null);
+  const menuServer = $derived(menu ? servers.find((s) => s.id === menu!.id) : undefined);
+
+  function openMenu(event: MouseEvent, s: McpServer) {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    // Below the button with the right edges lined up; above it when there isn't room.
+    const room = window.innerHeight - box.bottom;
+    menu =
+      menu?.id === s.id
+        ? null
+        : {
+            id: s.id,
+            x: Math.max(8, box.right - 192),
+            y: room < 220 ? Math.max(8, box.top - 190) : box.bottom + 4,
+          };
+  }
+
+  /** Does what a menu item says to the connector the menu is for, then closes the menu. */
+  function menuAction(what: "edit" | "toggle" | "reconnect" | "remove") {
+    // Closing the menu forgets which connector it was for, so take it first.
+    const s = menuServer;
+    menu = null;
+    if (!s) return;
+    if (what === "edit") startEdit(s);
+    else if (what === "toggle") {
+      void run("Updating…", () => updateMcpServer(s.id, inputFor(s, { enabled: !s.enabled })));
+    } else if (what === "reconnect") {
+      void run("Reconnecting…", () => reconnectMcpServer(s.id));
+    } else void remove(s);
+  }
+
   async function remove(s: McpServer) {
     if (
       !confirm(
@@ -313,6 +345,22 @@
               onclick={() => run("Reconnecting…", () => reconnectMcpServer(s.id))}>Reconnect</button
             >
           {/if}
+          <button
+            type="button"
+            class="more"
+            aria-label={`Actions for ${s.name}`}
+            aria-haspopup="menu"
+            aria-expanded={menu?.id === s.id}
+            onclick={(e) => openMenu(e, s)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+              <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
+                cx="13"
+                cy="8"
+                r="1.3"
+              />
+            </svg>
+          </button>
         </div>
         {#if s.status?.error}
           <span class="meta error">{s.status.error}</span>
@@ -358,35 +406,44 @@
                 {/each}
               </ul>
             {/if}
-            <div class="actions">
-              <button type="button" class="secondary" onclick={() => startEdit(s)}>Edit</button>
-              <button
-                type="button"
-                class="secondary"
-                disabled={busy !== null}
-                onclick={() =>
-                  run("Updating…", () =>
-                    updateMcpServer(s.id, inputFor(s, { enabled: !s.enabled })),
-                  )}>{s.enabled ? "Turn off" : "Turn on"}</button
-              >
-              {#if s.enabled && s.status?.state !== "failed" && !s.status?.needsAuth}
-                <button
-                  type="button"
-                  class="secondary"
-                  disabled={busy !== null}
-                  onclick={() => run("Reconnecting…", () => reconnectMcpServer(s.id))}
-                  >Reconnect</button
-                >
-              {/if}
-              <button type="button" class="secondary danger" onclick={() => remove(s)}
-                >Remove</button
-              >
-            </div>
           </div>
         {/if}
       </li>
     {/each}
   </ul>
+{/if}
+
+<svelte:window
+  onclick={(e) => {
+    if (menu && !(e.target as Element).closest(".menu, .more")) menu = null;
+  }}
+  onkeydown={(e) => e.key === "Escape" && (menu = null)}
+/>
+
+{#if menu && menuServer}
+  <div class="menu" role="menu" style:left={`${menu.x}px`} style:top={`${menu.y}px`}>
+    <button type="button" role="menuitem" onclick={() => menuAction("edit")}>Edit</button>
+    <button
+      type="button"
+      role="menuitem"
+      disabled={busy !== null}
+      onclick={() => menuAction("toggle")}
+    >
+      {menuServer.enabled ? "Turn off" : "Turn on"}
+    </button>
+    {#if menuServer.enabled}
+      <button
+        type="button"
+        role="menuitem"
+        disabled={busy !== null}
+        onclick={() => menuAction("reconnect")}>Reconnect</button
+      >
+    {/if}
+    <hr />
+    <button type="button" role="menuitem" class="danger" onclick={() => menuAction("remove")}
+      >Remove</button
+    >
+  </div>
 {/if}
 
 {#if importing}
@@ -620,6 +677,74 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-2);
+  }
+  .more {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    opacity: 0;
+    cursor: pointer;
+  }
+  .more svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+  }
+  /* Shown on hover, on keyboard focus, and while its menu is open. */
+  .servers > li:hover .more,
+  .servers > li:focus-within .more,
+  .more[aria-expanded="true"] {
+    opacity: 1;
+  }
+  .more:hover,
+  .more[aria-expanded="true"] {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  .menu {
+    position: fixed;
+    z-index: var(--z-menu);
+    min-width: var(--size-menu-min);
+    padding: var(--space-1);
+    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  .menu button {
+    display: block;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .menu button:hover:not(:disabled),
+  .menu button:focus-visible {
+    background: var(--color-bg-subtle);
+  }
+  .menu button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .menu button.danger {
+    color: var(--color-danger);
+  }
+  .menu hr {
+    margin: var(--space-1) var(--space-0);
+    border: none;
+    border-top: var(--border-width) solid var(--color-border);
   }
   .server-form {
     display: flex;

@@ -45,13 +45,21 @@
   } from "../lib/messageParts";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
-  import { initialPick, replyLabel, suggestedModels, type Pick } from "../lib/replyTarget";
+  import {
+    LOCAL_PRESETS,
+    initialPick,
+    replyLabel,
+    suggestedModels,
+    type Pick,
+  } from "../lib/replyTarget";
   import { href } from "../lib/router";
   import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
   import Markdown from "./Markdown.svelte";
   import SystemPrompt from "./SystemPrompt.svelte";
+  import Thinking from "./Thinking.svelte";
+  import { isQuickChat, quickContext } from "../lib/quickThread";
   import ToolCall from "./ToolCall.svelte";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
@@ -79,8 +87,113 @@
   interface Props {
     /** Route key "<library id>/<path>"; absent for a new, unsaved chat. */
     chatId?: string;
+    /** The floating quick-chat panel: no title bar, project or prompt controls, and the view
+     *  tells its parent which chat it created instead of changing the page. */
+    quick?: boolean;
+    onChatKey?: (key: string) => void;
+    /** For a new chat made here: its title and extra tags (the panel's main thread and channels). */
+    newChat?: { title?: string; tags?: string[] };
+    /** The quick action window: once a request is sent, the message box and pickers go away,
+     *  leaving the reply and any approval. */
+    action?: boolean;
+    /** The provider and model a new chat here starts on (the quick action's setting). */
+    preferred?: Pick | null;
+    /** Told whenever a reply is being written or a tool call is waiting on the user. */
+    onBusy?: (busy: boolean) => void;
   }
-  let { chatId }: Props = $props();
+  let {
+    chatId,
+    quick = false,
+    onChatKey,
+    newChat,
+    action = false,
+    preferred,
+    onBusy,
+  }: Props = $props();
+
+  let composer = $state<Composer | undefined>(undefined);
+
+  /** Whether the message box has anything typed in it. */
+  export function hasDraft(): boolean {
+    return composer?.hasText() ?? false;
+  }
+
+  /**
+   * A local server with no model chosen: use the first one it reports, so a spoken request
+   * doesn't fail only because nobody picked one. The choice shows in the model box.
+   */
+  async function fillLocalModel() {
+    const config = pickedProvider;
+    if (!config || !pick || pick.model.trim() || !LOCAL_PRESETS.includes(config.preset)) return;
+    let first = fetchedModels[config.id]?.[0];
+    if (!first) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 3000);
+      try {
+        const list = await createProvider(config).listModels({ signal: ctl.signal });
+        first = list.map((m) => m.id).sort((a, b) => a.localeCompare(b))[0];
+      } catch {
+        // The server isn't answering; replyReady() explains what is missing.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (first && pick && !pick.model.trim()) pick = { ...pick, model: first };
+  }
+
+  /** Whether a reply can be asked for now. If not, says why in a notice, before anything is sent. */
+  function replyReady(): boolean {
+    const config = providers.find((p) => p.id === pick?.providerId);
+    if (!config) {
+      setNotice("Add a provider in Settings › Providers to get replies.", "providers");
+      return false;
+    }
+    if (!pick?.model.trim()) {
+      setNotice(
+        `Choose a model for ${config.label} below, or set a default in Settings › Providers.`,
+        "providers",
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /** Send text as if typed (a spoken request). Returns false if it couldn't be sent. */
+  export async function sendText(text: string): Promise<boolean> {
+    if (streaming) {
+      setNotice("Wait for the current reply to finish, then try again.");
+      return false;
+    }
+    // The window can get text before the settings (and so the chat folder) have loaded.
+    if (!settings) {
+      try {
+        settings = (await getSettings()).settings;
+      } catch (e) {
+        error = String(e);
+        return false;
+      }
+    }
+    // Check there is a model first: once the chat file exists the window moves on to it, and a
+    // notice shown here would be lost with this view.
+    await fillLocalModel();
+    if (!replyReady()) return false;
+    return send(text);
+  }
+
+  /** Stop the reply in progress, if any. */
+  export function stopReply() {
+    stop();
+  }
+
+  /** Whether a reply is being written. */
+  export function isReplying(): boolean {
+    return streaming;
+  }
+
+  /** Put dictated text in the message box, ready to edit and send. */
+  export function draftText(text: string) {
+    composer?.draftText(text);
+  }
 
   let open = $state<OpenChat | null>(null);
   let settings = $state<Settings | null>(null);
@@ -110,13 +223,16 @@
   // Local servers cost nothing to ask, so list their models; cloud providers stay manual (Settings).
   $effect(() => {
     const config = pickedProvider;
-    if (!config || !["ollama", "lmstudio", "gpt4all"].includes(config.preset)) return;
+    if (!config || !LOCAL_PRESETS.includes(config.preset)) return;
     const id = config.id;
     const ctl = new AbortController();
     createProvider(config)
       .listModels({ signal: ctl.signal })
       .then((list) => {
-        fetchedModels = { ...fetchedModels, [id]: list.map((m) => m.id).sort((a, b) => a.localeCompare(b)) };
+        fetchedModels = {
+          ...fetchedModels,
+          [id]: list.map((m) => m.id).sort((a, b) => a.localeCompare(b)),
+        };
       })
       .catch(() => {});
     return () => ctl.abort();
@@ -132,7 +248,7 @@
       pickedFor = key;
       return;
     }
-    pick = initialPick(list, open?.chat ?? null);
+    pick = initialPick(list, open?.chat ?? null, preferred);
     pickedFor = key;
   });
 
@@ -210,6 +326,11 @@
     return null;
   }
 
+  // Tell the quick windows when the chat is working or waiting for an answer.
+  $effect(() => {
+    onBusy?.(streaming || approvals.length > 0 || held.length > 0);
+  });
+
   // Live reload: when Obsidian or the plugin edits this chat's file, show the new contents.
   $effect(() => {
     let stop: (() => void) | undefined;
@@ -254,7 +375,8 @@
   });
 
   function go(key: string) {
-    location.hash = href({ name: "chat", chatId: key });
+    if (quick) onChatKey?.(key);
+    else location.hash = href({ name: "chat", chatId: key });
   }
 
   function setNotice(text: string | null, link: "libraries" | "providers" | null = null) {
@@ -279,7 +401,13 @@
     }
     let provider;
     try {
-      provider = createProvider(config, undefined, { categories: settings?.redaction ?? {} });
+      provider = createProvider(
+        config,
+        undefined,
+        { categories: settings?.redaction ?? {} },
+        // Claude Code runs its own tool loop: its calls go through this chat's gate, in its mode.
+        { toolContext: () => ({ chatKey: keyOf(o.ref), mode }) },
+      );
     } catch (e) {
       setNotice(e instanceof Error ? e.message : String(e), "providers");
       return;
@@ -335,6 +463,13 @@
    */
   async function projectContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
     const fields = o.chat.frontmatter.fields;
+    // The quick chat's threads carry its assistant instructions and memory note.
+    if (isQuickChat(fields.tags)) {
+      return {
+        text: await quickContext(o.ref.libraryId, fields.tags, settings?.voice.actionPrompt),
+        notices: [],
+      };
+    }
     // Most chats have no project: don't scan the libraries for them.
     if (!fields.projectId && !fields.project && !projectFolderOf(o.ref.path))
       return { text: "", notices: [] };
@@ -824,6 +959,8 @@
       const created = await createChatFile(library.id, {
         permissionMode: mode,
         firstMessage: text,
+        ...(newChat?.title ? { title: newChat.title } : {}),
+        ...(newChat?.tags ? { tags: newChat.tags } : {}),
         ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
       });
       pendingPrompt = null;
@@ -903,9 +1040,10 @@
   class="chat"
   class:headed={!!open}
   class:centered={!loading && messages.length === 0}
+  class:quick
   aria-label="Chat"
 >
-  {#if open}
+  {#if open && !quick}
     <header>
       <input
         class="title"
@@ -959,20 +1097,22 @@
     </header>
   {/if}
 
-  <ProjectPicker
-    projects={projectList}
-    current={currentProject}
-    missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
-    disabled={!open || readOnly || streaming || loading}
-    onChange={chooseProject}
-  />
+  {#if !quick}
+    <ProjectPicker
+      projects={projectList}
+      current={currentProject}
+      missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
+      disabled={!open || readOnly || streaming || loading}
+      onChange={chooseProject}
+    />
 
-  <SystemPrompt
-    value={chatPrompt}
-    fallback={settings?.defaultSystemPrompt ?? null}
-    disabled={readOnly || streaming || loading}
-    onSave={saveSystemPrompt}
-  />
+    <SystemPrompt
+      value={chatPrompt}
+      fallback={settings?.defaultSystemPrompt ?? null}
+      disabled={readOnly || streaming || loading}
+      onSave={saveSystemPrompt}
+    />
+  {/if}
 
   {#if readOnly}
     <p class="notice warning" role="status">
@@ -994,18 +1134,22 @@
     </p>
   {/if}
 
-  {#if !loading && messages.length === 0}
+  {#if !loading && messages.length === 0 && !quick}
     <GlyphBackground />
   {/if}
   <div class="messages" role="log" aria-live="polite">
     {#if loading}
       <p class="empty-hint">Loading…</p>
     {:else if messages.length === 0}
-      <div class="empty">
-        <div class="cube-wrap"><SpinningCube /></div>
-        <h1>{chatId ? title : "New chat"}</h1>
-        <p>Messages appear here.</p>
-      </div>
+      {#if quick}
+        <p class="empty-hint">Type or hold your talk key to start.</p>
+      {:else}
+        <div class="empty">
+          <div class="cube-wrap"><SpinningCube /></div>
+          <h1>{chatId ? title : "New chat"}</h1>
+          <p>Messages appear here.</p>
+        </div>
+      {/if}
     {:else}
       {#each messages as message, i (message.meta?.id ?? i)}
         {@const label = statusLabel(message, i === messages.length - 1)}
@@ -1049,6 +1193,9 @@
                 <ToolCall {part} />
               {/if}
             {/each}
+          {:else if message.role === "assistant" && streaming && i === messages.length - 1 && !messageText(message).trim()}
+            <!-- The model hasn't said anything yet. -->
+            <Thinking />
           {:else if message.role === "assistant"}
             <Markdown
               text={messageText(message)}
@@ -1106,7 +1253,7 @@
           {#if label}
             <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
           {/if}
-          {#if canBranch && editingIndex !== i && message.meta?.status !== "streaming"}
+          {#if canBranch && !action && editingIndex !== i && message.meta?.status !== "streaming"}
             <div class="actions">
               {#if message.role === "user"}
                 <button type="button" onclick={() => startEdit(i)}>Edit</button>
@@ -1144,66 +1291,69 @@
           void answerApproval(request.invocationId, allow, reason, always)}
       />
     {/each}
-    {#if providers.length > 0 && pick}
-      <div class="model-bar">
-        <select
-          aria-label="Permission mode"
-          class="mode"
-          class:bypass={mode === "bypass"}
-          value={mode}
-          disabled={streaming}
-          title={MODES.find((m) => m.id === mode)?.hint}
-          onchange={(e) => {
-            const next = e.currentTarget.value as PermissionMode;
-            e.currentTarget.value = mode;
-            void chooseMode(next);
-          }}
-        >
-          {#each MODES as m (m.id)}
-            <option value={m.id}>{m.label} (Alt+{m.key})</option>
-          {/each}
-        </select>
-        <select
-          aria-label="Provider"
-          value={pick.providerId}
-          disabled={streaming}
-          onchange={(e) => chooseProvider(e.currentTarget.value)}
-        >
-          {#each providers as p (p.id)}
-            <option value={p.id}>{p.label}</option>
-          {/each}
-        </select>
-        <input
-          aria-label="Model"
-          list="chat-models"
-          value={pick.model}
-          disabled={streaming}
-          placeholder="Model id"
-          autocomplete="off"
-          spellcheck="false"
-          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
-        />
-        <datalist id="chat-models">
-          {#each modelOptions as m (m)}
-            <option value={m}></option>
-          {/each}
-        </datalist>
-      </div>
+    {#if !(action && (messages.length > 0 || chatId))}
+      {#if providers.length > 0 && pick}
+        <div class="model-bar">
+          <select
+            aria-label="Permission mode"
+            class="mode"
+            class:bypass={mode === "bypass"}
+            value={mode}
+            disabled={streaming}
+            title={MODES.find((m) => m.id === mode)?.hint}
+            onchange={(e) => {
+              const next = e.currentTarget.value as PermissionMode;
+              e.currentTarget.value = mode;
+              void chooseMode(next);
+            }}
+          >
+            {#each MODES as m (m.id)}
+              <option value={m.id}>{m.label} (Alt+{m.key})</option>
+            {/each}
+          </select>
+          <select
+            aria-label="Provider"
+            value={pick.providerId}
+            disabled={streaming}
+            onchange={(e) => chooseProvider(e.currentTarget.value)}
+          >
+            {#each providers as p (p.id)}
+              <option value={p.id}>{p.label}</option>
+            {/each}
+          </select>
+          <input
+            aria-label="Model"
+            list="chat-models"
+            value={pick.model}
+            disabled={streaming}
+            placeholder="Model id"
+            autocomplete="off"
+            spellcheck="false"
+            oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+          />
+          <datalist id="chat-models">
+            {#each modelOptions as m (m)}
+              <option value={m}></option>
+            {/each}
+          </datalist>
+        </div>
+      {/if}
+      <Composer
+        bind:this={composer}
+        onSend={send}
+        disabled={readOnly || loading}
+        busy={streaming}
+        onStop={stop}
+        initialText={getDraft(draftKey).text}
+        onTextChange={onDraftText}
+        attachments={pending}
+        onAttach={readOnly ? undefined : attach}
+        onPasteFiles={readOnly ? undefined : pasteFiles}
+        onRemoveAttachment={removePending}
+        {attaching}
+        redaction={{ categories: settings?.redaction ?? {} }}
+      />
     {/if}
-    <Composer
-      onSend={send}
-      disabled={readOnly || loading}
-      busy={streaming}
-      onStop={stop}
-      initialText={getDraft(draftKey).text}
-      onTextChange={onDraftText}
-      attachments={pending}
-      onAttach={readOnly ? undefined : attach}
-      onPasteFiles={readOnly ? undefined : pasteFiles}
-      onRemoveAttachment={removePending}
-      {attaching}
-      redaction={{ categories: settings?.redaction ?? {} }}
-    />
   </div>
 </section>
 
@@ -1234,6 +1384,22 @@
   }
   .chat.centered .input {
     padding-bottom: var(--space-0);
+  }
+  /* The floating panel sizes itself to its content (the window follows), so nothing here fills
+     the height; the message list scrolls past a cap instead. */
+  .chat.quick {
+    height: auto;
+    padding-top: var(--space-0);
+    justify-content: flex-start;
+  }
+  .chat.quick .messages {
+    flex: none;
+    max-height: var(--size-quick-messages-max);
+    padding: var(--space-3) var(--space-4);
+    overflow-y: auto;
+  }
+  .chat.quick .empty-hint {
+    margin: var(--space-1) auto;
   }
   header {
     display: flex;

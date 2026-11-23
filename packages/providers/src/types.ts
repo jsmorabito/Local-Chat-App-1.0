@@ -115,6 +115,18 @@ export type StreamEvent =
   | ({ type: "tool_call" } & Omit<ToolCallBlock, "type">)
   | { type: "fallback"; from: string; to: string }
   | { type: "usage"; usage: Usage }
+  /**
+   * A tool the provider itself ran during this response (Claude Code, which runs its own tool
+   * loop). Shown to the user, but never run by the app and never sent back to the model.
+   */
+  | { type: "tool_started"; id: string; name: string; input: unknown }
+  | {
+      type: "tool_finished";
+      id: string;
+      status: "ok" | "error" | "denied" | "blocked" | "cancelled";
+      result?: string;
+      reason?: string;
+    }
   | { type: "done"; stopReason: StopReason };
 
 export interface ModelInfo {

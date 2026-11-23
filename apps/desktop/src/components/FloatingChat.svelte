@@ -1,0 +1,417 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import ChatView from "./ChatView.svelte";
+  import {
+    listChats,
+    onChatFileChanged,
+    onFloatingOpenChat,
+    openInMainWindow,
+    quickHide,
+    quickResetPosition,
+    quickSetHeight,
+    quickSetPinned,
+  } from "../lib/backend";
+  import { isArchived } from "../lib/chatActions";
+  import { sidebarItems, type SidebarItem } from "../lib/chatList";
+
+  /** The chat being shown ("<library id>/<path>"); none means a new chat. */
+  let chatKey = $state<string | undefined>(undefined);
+  /** Remounts the chat view when another chat is opened. */
+  let generation = $state(0);
+  /** Every chat, so the open one still has its title if it was archived since. */
+  let all = $state<SidebarItem[]>([]);
+  /** The chats to choose from: archived ones stay out, as in the sidebar. */
+  const items = $derived(all.filter((i) => !isArchived(i)));
+  let listOpen = $state(false);
+  let query = $state("");
+  let pinned = $state(false);
+  /** Something that went wrong (say, the main window couldn't be opened), shown under the bar. */
+  let problem = $state<string | null>(null);
+  let root: HTMLElement | undefined = $state(undefined);
+  let search: HTMLInputElement | undefined = $state(undefined);
+
+  const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
+  const shown = $derived(
+    items.filter((i) => i.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40),
+  );
+
+  async function refresh() {
+    try {
+      all = sidebarItems(await listChats());
+    } catch {
+      // Not in the app, or the libraries can't be read: the list stays as it was.
+    }
+  }
+
+  function open(key: string | undefined) {
+    chatKey = key;
+    generation++;
+    listOpen = false;
+    query = "";
+  }
+
+  function toggleList() {
+    listOpen = !listOpen;
+    if (listOpen) {
+      void refresh();
+      queueMicrotask(() => search?.focus());
+    }
+  }
+
+  function onChatKey(key: string) {
+    // The view made a chat for the first message; follow it so later messages continue it.
+    chatKey = key;
+    void refresh();
+  }
+
+  async function openInApp() {
+    problem = null;
+    try {
+      await openInMainWindow(chatKey ?? null);
+    } catch (e) {
+      problem = `Couldn't open the main window: ${String(e)}`;
+    }
+  }
+
+  function togglePin() {
+    pinned = !pinned;
+    void quickSetPinned(pinned);
+  }
+
+  onMount(() => {
+    const stops: Array<() => void> = [];
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const keep = (p: Promise<() => void>) =>
+      p.then((stop) => (gone ? stop() : stops.push(stop))).catch(() => {});
+    // A quick action handed its chat over ("Continue in floating chat").
+    keep(
+      onFloatingOpenChat((key) => {
+        open(key);
+        void refresh();
+      }),
+    );
+    // Chats change from any window (and the assistant), so keep the list current.
+    keep(
+      onChatFileChanged(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void refresh(), 600);
+      }),
+    );
+    void refresh();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+      for (const stop of stops) stop();
+    };
+  });
+
+  // Make the window as tall as the content.
+  $effect(() => {
+    if (!root) return;
+    const el = root;
+    const fit = () => void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    fit();
+    return () => observer.disconnect();
+  });
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      // Esc closes the chat list first, then the window.
+      if (listOpen) listOpen = false;
+      else void quickHide();
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") {
+      event.preventDefault();
+      open(undefined);
+    }
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="panel" bind:this={root}>
+  <div class="bar" data-tauri-drag-region="deep">
+    <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
+    <span class="lights" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="chooser"
+      aria-haspopup="listbox"
+      aria-expanded={listOpen}
+      aria-label="Choose a chat"
+      onclick={toggleList}
+    >
+      <span class="name">{title}</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+    </button>
+    <span class="spacer" data-tauri-drag-region></span>
+    <div class="pill" role="toolbar" aria-label="Window actions">
+      <button
+        type="button"
+        class="icon"
+        aria-label="New chat"
+        title="New chat (⌘N)"
+        onclick={() => open(undefined)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+      </button>
+      <button
+        type="button"
+        class="icon"
+        aria-label="Reset position"
+        title="Move the window back to the top centre"
+        onclick={() => quickResetPosition()}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="3.5" /><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="icon"
+        aria-label="Open in app"
+        title="Open this chat in the main window"
+        onclick={openInApp}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
+      </button>
+      <button
+        type="button"
+        class="icon"
+        class:on={pinned}
+        aria-label="Pin"
+        aria-pressed={pinned}
+        title="Keep open when you click elsewhere"
+        onclick={togglePin}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 2.5h4l-.5 4 2 2.5H4.5l2-2.5zM8 9v4.5" />
+        </svg>
+      </button>
+    </div>
+  </div>
+  {#if problem}
+    <p class="problem" role="alert">
+      {problem}
+      <button type="button" onclick={() => (problem = null)}>Dismiss</button>
+    </p>
+  {/if}
+  {#if listOpen}
+    <div class="picker">
+      <input
+        bind:this={search}
+        bind:value={query}
+        type="search"
+        placeholder="Search chats"
+        aria-label="Search chats"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <ul role="listbox" aria-label="Chats">
+        <li>
+          <button
+            type="button"
+            role="option"
+            aria-selected={chatKey === undefined}
+            onclick={() => open(undefined)}
+          >
+            ＋ New chat
+          </button>
+        </li>
+        {#each shown as item (item.key)}
+          <li>
+            <button
+              type="button"
+              role="option"
+              aria-selected={item.key === chatKey}
+              class:current={item.key === chatKey}
+              onclick={() => open(item.key)}
+            >
+              <span class="t">{item.title}</span>
+              <span class="when">{new Date(item.updated).toLocaleDateString()}</span>
+            </button>
+          </li>
+        {:else}
+          <li class="none">No chats match.</li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+  {#key `${generation}:${chatKey ?? ""}`}
+    <ChatView chatId={chatKey} quick {onChatKey} />
+  {/key}
+</div>
+
+<style>
+  .panel {
+    overflow: hidden;
+    background: var(--color-panel-glass);
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--size-quick-bar);
+    padding: var(--space-0) var(--space-3);
+    border-bottom: var(--border-width) solid var(--color-border);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .lights {
+    flex: none;
+    width: var(--size-quick-lights);
+    align-self: stretch;
+  }
+  .spacer {
+    flex: 1;
+    align-self: stretch;
+  }
+  .chooser {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: var(--size-switch-max);
+    padding: var(--space-1) var(--space-2);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text);
+    background: none;
+    border: var(--border-width) solid transparent;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .chooser:hover,
+  .chooser[aria-expanded="true"] {
+    background: var(--color-bg-subtle);
+  }
+  .chooser .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chooser svg {
+    flex: none;
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .pill {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-full);
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .icon:hover {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  .icon.on {
+    color: var(--color-accent);
+    background: var(--color-accent-subtle);
+  }
+  .icon svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .problem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: var(--space-0);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-danger);
+    background: var(--color-danger-subtle);
+  }
+  .problem button {
+    font: inherit;
+    font-size: var(--font-size-xs);
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  .picker {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+  .picker input {
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .picker ul {
+    max-height: var(--size-picker-max);
+    margin: var(--space-2) var(--space-0) var(--space-0);
+    padding: var(--space-0);
+    overflow-y: auto;
+    list-style: none;
+  }
+  .picker li button {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .picker li button:hover,
+  .picker li button.current {
+    background: var(--color-bg-subtle);
+  }
+  .picker .t {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .picker .when {
+    flex: none;
+    color: var(--color-text-faint);
+  }
+  .picker .none {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+</style>

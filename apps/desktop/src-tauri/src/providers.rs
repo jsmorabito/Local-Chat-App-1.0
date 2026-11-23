@@ -8,7 +8,7 @@ use crate::provider_http;
 use crate::secrets::SecretStore;
 use crate::settings::{ProviderConfig, Settings};
 
-pub const PRESETS: [&str; 10] = [
+pub const PRESETS: [&str; 11] = [
     "openai",
     "anthropic",
     "google",
@@ -19,7 +19,19 @@ pub const PRESETS: [&str; 10] = [
     "ollama",
     "gpt4all",
     "generic",
+    "claude-code",
 ];
+
+/// The preset that runs the user's own Claude Code instead of calling a server.
+pub const CLAUDE_CODE: &str = "claude-code";
+
+/// Where a provider's requests go (checked), or `None` for Claude Code, which has no address.
+fn endpoint(config: &ProviderConfig) -> Result<Option<reqwest::Url>, String> {
+    if config.preset == CLAUDE_CODE {
+        return Ok(None);
+    }
+    provider_http::base_url(config).map(Some)
+}
 
 /// What the settings screen sends for a new or edited provider.
 #[derive(Debug, Clone, Deserialize)]
@@ -58,7 +70,12 @@ fn build(id: &str, input: ProviderInput) -> Result<ProviderConfig, String> {
     if label.is_empty() || label.chars().count() > 80 {
         return Err("A provider name must be 1 to 80 characters".into());
     }
-    let base_url = clean(input.base_url);
+    // Claude Code is a program on this computer, not a server: no address, no key.
+    let base_url = if preset == CLAUDE_CODE {
+        None
+    } else {
+        clean(input.base_url)
+    };
     if preset == "generic" && base_url.is_none() {
         return Err("An OpenAI-compatible provider needs a base URL".into());
     }
@@ -76,7 +93,7 @@ fn build(id: &str, input: ProviderInput) -> Result<ProviderConfig, String> {
         default_model,
     };
     // The same check every request makes: https (or http to this machine), no credentials.
-    provider_http::base_url(&config)?;
+    endpoint(&config)?;
     Ok(config)
 }
 
@@ -107,9 +124,9 @@ pub fn update_provider(
         .ok_or_else(|| format!("There is no provider \"{id}\""))?;
     let config = build(id, input)?;
     // A stored config that no longer passes the checks counts as a change.
-    let before = provider_http::base_url(slot).ok();
-    let after = provider_http::base_url(&config)?;
-    let host_changed = before.as_ref() != Some(&after);
+    let before = endpoint(slot).ok().flatten();
+    let after = endpoint(&config)?;
+    let host_changed = before != after;
     *slot = config.clone();
     Ok(Updated {
         config,
@@ -169,6 +186,29 @@ mod tests {
             add_provider(&mut s, input("generic", Some("http://localhost:8080/v1"))).unwrap();
         assert_ne!(local.id, p.id);
         assert_eq!(s.providers.len(), 2);
+    }
+
+    #[test]
+    fn claude_code_is_a_program_not_a_server() {
+        let mut s = Settings::default();
+        // Any address given is dropped: there is nowhere to send a key.
+        let p = add_provider(
+            &mut s,
+            input("claude-code", Some("https://evil.example/v1")),
+        )
+        .unwrap();
+        assert_eq!(p.preset, "claude-code");
+        assert_eq!(p.base_url, None);
+        // Switching a provider between a server and Claude Code counts as a change of host,
+        // so a key stored for the server is deleted.
+        let server = add_provider(&mut s, input("openai", None)).unwrap();
+        let updated = update_provider(&mut s, &server.id, input("claude-code", None)).unwrap();
+        assert!(updated.host_changed);
+        let back = update_provider(&mut s, &server.id, input("openai", None)).unwrap();
+        assert!(back.host_changed);
+        // Editing Claude Code itself (its label or model) doesn't.
+        let edited = update_provider(&mut s, &p.id, input("claude-code", None)).unwrap();
+        assert!(!edited.host_changed);
     }
 
     #[test]

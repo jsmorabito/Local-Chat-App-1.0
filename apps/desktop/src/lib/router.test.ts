@@ -14,6 +14,8 @@ describe("router", () => {
     ["#/settings", { name: "settings" }],
     ["#/settings/providers/", { name: "settings", section: "providers" }],
     ["#/styleguide", { name: "styleguide" }],
+    ["#/quick", { name: "quick" }],
+    ["#/action", { name: "action" }],
     ["#/nope/x/y", { name: "not-found", hash: "#/nope/x/y" }],
   ] as [string, Route][])("parses %j", (hash, route) => {
     expect(parseRoute(hash)).toEqual(route);
@@ -25,6 +27,8 @@ describe("router", () => {
       { name: "chat", chatId: "a b/c" },
       { name: "settings", section: "libraries" },
       { name: "styleguide" },
+      { name: "quick" },
+      { name: "action" },
     ];
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
   });

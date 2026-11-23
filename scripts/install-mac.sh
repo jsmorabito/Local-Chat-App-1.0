@@ -15,6 +15,12 @@ if ! command -v cargo >/dev/null 2>&1 && [ -f "$HOME/.cargo/env" ]; then
   . "$HOME/.cargo/env"
 fi
 
+# Hold-to-talk transcribes with whisper.cpp, which is built with CMake.
+if ! command -v cmake >/dev/null 2>&1; then
+  echo "CMake is needed to build the speech engine. Install it with: brew install cmake" >&2
+  exit 1
+fi
+
 BUILT="apps/desktop/src-tauri/target/release/bundle/macos/Local Chat.app"
 DEST="/Applications/Local Chat.app"
 

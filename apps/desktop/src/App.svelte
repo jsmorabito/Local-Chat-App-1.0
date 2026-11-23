@@ -1,9 +1,11 @@
 <script lang="ts">
   import ChatFolderSetup from "./components/ChatFolderSetup.svelte";
   import ChatView from "./components/ChatView.svelte";
+  import ActionWindow from "./components/ActionWindow.svelte";
+  import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
-  import { getSettings } from "./lib/backend";
+  import { getSettings, onOpenChat } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
@@ -23,6 +25,19 @@
   let route = $state(parseRoute(location.hash));
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
+
+  // The quick-chat panel asks the main window to show one of its chats.
+  $effect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    onOpenChat((key) => (location.hash = href({ name: "chat", chatId: key })))
+      .then((fn) => (gone ? fn() : (stop = fn)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
 
   $effect(() => {
     const update = () => (route = parseRoute(location.hash));
@@ -67,11 +82,21 @@
   }
 </script>
 
-<!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
-<div class="titlebar" data-tauri-drag-region></div>
-<ChatFolderSetup />
+{#if route.name === "quick"}
+  <!-- The floating chat's window: just the chat, on a see-through page. -->
+  <FloatingChat />
+{:else if route.name === "action"}
+  <!-- The quick action window the talk key opens. -->
+  <ActionWindow />
+{:else}
+  <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
+  <div class="titlebar" data-tauri-drag-region></div>
+  <ChatFolderSetup />
+{/if}
 
-{#if route.name === "settings"}
+{#if route.name === "quick" || route.name === "action"}
+  <!-- nothing else: the window above is everything -->
+{:else if route.name === "settings"}
   <Settings section={route.section} />
 {:else if route.name === "styleguide"}
   <StyleGuide />
@@ -121,6 +146,11 @@
   :global(body),
   :global(#app) {
     height: 100%;
+  }
+  /* The floating panel's window is see-through around the rounded panel. */
+  :global(html.quick-window),
+  :global(html.quick-window body) {
+    background: transparent;
   }
   .shell {
     display: grid;

@@ -14,6 +14,8 @@ export type HttpEvent =
 
 export interface RustFetchDeps {
   invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** Listens for an event from the backend; resolves to the function that stops listening. */
+  listen?: (event: string, handler: (payload: unknown) => void) => Promise<() => void>;
   /** Creates the channel the backend streams events into. */
   channel: (onEvent: (e: HttpEvent) => void) => unknown;
 }

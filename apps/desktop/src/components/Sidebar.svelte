@@ -1,9 +1,17 @@
 <script lang="ts">
-  import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats, onChatFileChanged } from "../lib/backend";
+  import {
+    CHATS_CHANGED,
+    LIBRARIES_CHANGED,
+    getSettings,
+    listChats,
+    onChatFileChanged,
+  } from "../lib/backend";
   import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
   import { loadProjects, type LoadedProject } from "../lib/projects";
   import { href, type Route } from "../lib/router";
   import { groupByProject, projectOptions as toProjectOptions } from "../lib/sidebarGroups";
+  import { splitChats } from "../lib/chatActions";
+  import ChatRow, { type ChatChange } from "./ChatRow.svelte";
   import SearchPanel from "./SearchPanel.svelte";
 
   interface Props {
@@ -18,12 +26,17 @@
   let error = $state<string | null>(null);
 
   let projects = $state<LoadedProject[]>([]);
+  /** Every library, with or without chats, for "Move to" in a chat's menu. */
+  let allLibraries = $state<{ id: string; label: string }[]>([]);
 
   async function refresh() {
     // Projects are only for grouping: without them, the list still works.
     void loadProjects()
       .then((r) => (projects = r.projects))
       .catch(() => (projects = []));
+    void getSettings()
+      .then((r) => (allLibraries = r.settings.libraries.map((l) => ({ id: l.id, label: l.label }))))
+      .catch(() => {});
     try {
       const list = await listChats();
       items = sidebarItems(list);
@@ -73,7 +86,18 @@
     })),
   );
   const projectOptions = $derived(toProjectOptions(projects, items));
-  const grouped = $derived(groupByProject(items, projects));
+  const sections = $derived(splitChats(items));
+  const grouped = $derived(groupByProject(sections.rest, projects));
+  let showArchived = $state(false);
+
+  /** A chat was pinned, archived, renamed, moved or deleted: refresh, and follow it if it's open. */
+  function changed(change: ChatChange) {
+    if (activeKey === change.from) {
+      if (change.to) location.hash = href({ name: "chat", chatId: change.to });
+      else if (change.kind === "deleted" || change.kind === "archived") onNewChat();
+    }
+    void refresh();
+  }
 </script>
 
 <nav class="sidebar" aria-label="Chats">
@@ -116,20 +140,24 @@
       <p class="empty">No chats yet.</p>
     {/if}
     {#snippet chatItem(item: SidebarItem)}
-      <li>
-        <a
-          href={href({ name: "chat", chatId: item.key })}
-          aria-current={activeKey === item.key ? "page" : undefined}
-          title={item.path}
-        >
-          <span class="title" class:unreadable={item.unreadable}>{item.title}</span>
-          <span class="meta">
-            <span class="library">{item.libraryLabel}</span>
-            {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span>{/if}
-          </span>
-        </a>
-      </li>
+      <ChatRow
+        {item}
+        active={activeKey === item.key}
+        libraries={allLibraries}
+        onChanged={changed}
+        onError={(message) => (error = message)}
+      />
     {/snippet}
+    {#if sections.pinned.length > 0}
+      <details class="group" open>
+        <summary><span class="group-name">Pinned</span></summary>
+        <ul aria-label="Pinned chats">
+          {#each sections.pinned as item (item.key)}
+            {@render chatItem(item)}
+          {/each}
+        </ul>
+      </details>
+    {/if}
     {#each grouped.groups as g (g.key)}
       <details class="group" open>
         <summary>
@@ -151,6 +179,23 @@
         {@render chatItem(item)}
       {/each}
     </ul>
+    {#if sections.archived.length > 0}
+      <button
+        type="button"
+        class="archived-toggle"
+        aria-expanded={showArchived}
+        onclick={() => (showArchived = !showArchived)}
+      >
+        {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
+      </button>
+      {#if showArchived}
+        <ul aria-label="Archived chats">
+          {#each sections.archived as item (item.key)}
+            {@render chatItem(item)}
+          {/each}
+        </ul>
+      {/if}
+    {/if}
   </div>
 
   <div class="bottom">
@@ -217,42 +262,6 @@
     margin: var(--space-0);
     padding: var(--space-0);
   }
-  .chats a {
-    display: block;
-    padding: var(--space-2);
-    border-radius: var(--radius-md);
-    color: var(--color-text);
-    text-decoration: none;
-  }
-  .chats a:hover {
-    background: var(--color-surface);
-  }
-  .chats a[aria-current="page"] {
-    background: var(--color-accent-subtle);
-  }
-  .title {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--font-size-sm);
-  }
-  .title.unreadable {
-    color: var(--color-text-faint);
-    font-style: italic;
-  }
-  .meta {
-    display: flex;
-    gap: var(--space-2);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-faint);
-  }
-  .library {
-    padding: var(--space-0) var(--space-1);
-    background: var(--color-bg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
-  }
   .problem {
     margin: var(--space-0) var(--space-0) var(--space-2);
     padding: var(--space-2);
@@ -287,6 +296,19 @@
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
     text-decoration: none;
+  }
+  .archived-toggle {
+    margin-top: var(--space-3);
+    padding: var(--space-1) var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  .archived-toggle:hover {
+    color: var(--color-text);
   }
   .bottom {
     display: flex;

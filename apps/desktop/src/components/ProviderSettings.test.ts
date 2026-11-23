@@ -46,6 +46,8 @@ describe("providers screen", () => {
         ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
       });
       switch (cmd) {
+        case "claude_code_status":
+          return { path: "/Users/me/.nvm/bin/claude", version: "2.1.328 (Claude Code)" };
         case "has_api_key":
           return keys.has(a.name as string);
         case "set_api_key":
@@ -218,5 +220,101 @@ describe("providers screen", () => {
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     await user.click(screen.getByRole("button", { name: "Fetch models" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't fetch models/);
+  });
+
+  it("lets you set the default model right from the provider's row", async () => {
+    const user = userEvent.setup();
+    settings.providers = [{ id: "p-1", label: "Work", preset: "openai" }];
+    mount();
+    // No model yet: the row has a box for one, and typing it saves without opening the form.
+    const box = (await screen.findByLabelText("Default model for Work")) as HTMLInputElement;
+    expect(box.value).toBe("");
+    await user.type(box, "gpt-4.1");
+    await user.tab();
+    await waitFor(() => expect(current.providers[0]?.defaultModel).toBe("gpt-4.1"));
+    expect(screen.queryByRole("form")).toBeNull();
+    const update = calls.find((c) => c.cmd === "update_provider")!;
+    expect(update.args).toMatchObject({ id: "p-1", input: { defaultModel: "gpt-4.1" } });
+  });
+
+  it("offers the server's models as a list once they are fetched, and saves the pick", async () => {
+    const user = userEvent.setup();
+    settings.providers = [{ id: "p-1", label: "Work", preset: "openai" }];
+    modelsReply = [
+      { type: "head", status: 200, headers: [["content-type", "application/json"]] },
+      { type: "chunk", data: JSON.stringify({ data: [{ id: "gpt-5" }, { id: "gpt-4.1" }] }) },
+      { type: "end" },
+    ];
+    mount();
+    await user.click(await screen.findByRole("button", { name: "List models" }));
+    const select = (await screen.findByRole("combobox", {
+      name: "Default model for Work",
+    })) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["", "gpt-4.1", "gpt-5"]);
+    await user.selectOptions(select, "gpt-5");
+    await waitFor(() => expect(current.providers[0]?.defaultModel).toBe("gpt-5"));
+  });
+
+  it("fills in a local server's models by itself", async () => {
+    settings.providers = [{ id: "p-1", label: "Ollama", preset: "ollama" }];
+    modelsReply = [
+      { type: "head", status: 200, headers: [["content-type", "application/json"]] },
+      { type: "chunk", data: JSON.stringify({ data: [{ id: "qwen3:8b" }] }) },
+      { type: "end" },
+    ];
+    mount();
+    const select = (await screen.findByRole("combobox", {
+      name: "Default model for Ollama",
+    })) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["", "qwen3:8b"]);
+    expect(select.value).toBe("");
+  });
+
+  it("adds Claude Code with no address or key, and says where it found it", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+    await user.selectOptions(screen.getByLabelText("Type"), "claude-code");
+    // It's a program on this Mac: nothing to type for an address or a key.
+    expect(screen.queryByLabelText(/Base URL/)).toBeNull();
+    expect(screen.queryByLabelText(/API key/)).toBeNull();
+    expect(await screen.findByText(/Found Claude Code/)).toBeTruthy();
+    expect(screen.getByText("/Users/me/.nvm/bin/claude")).toBeTruthy();
+    expect(screen.getByText(/It can use your tools/)).toBeTruthy();
+    expect(screen.queryByText(/text only/i)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(current.providers).toHaveLength(1));
+    expect(current.providers[0]).toMatchObject({ preset: "claude-code" });
+    const add = calls.find((c) => c.cmd === "add_provider")!;
+    expect((add.args.input as { baseUrl: unknown }).baseUrl).toBeNull();
+    expect(calls.some((c) => c.cmd === "set_api_key")).toBe(false);
+    expect((await screen.findAllByText(/uses your Claude login/)).length).toBeGreaterThan(0);
+  });
+
+  it("points an Anthropic key at the Console and at Claude Code for the plan's own limits", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+    await user.selectOptions(screen.getByLabelText("Type"), "anthropic");
+    expect(screen.getByText(/console\.anthropic\.com/)).toBeTruthy();
+    expect(screen.getByText(/monthly API\s+credits/)).toBeTruthy();
+  });
+
+  it("marks the provider new chats start on, once there is more than one", async () => {
+    settings.providers = [
+      { id: "p-1", label: "Local", preset: "ollama", defaultModel: "small" },
+      { id: "p-2", label: "Cloud", preset: "openai", defaultModel: "gpt-4.1" },
+    ];
+    mount();
+    const badges = await screen.findAllByText("Default for new chats");
+    expect(badges).toHaveLength(1);
+    expect(badges[0]!.closest("li")?.textContent).toContain("Local");
+  });
+
+  it("shows no badge when there is only one provider", async () => {
+    settings.providers = [OPENAI];
+    mount();
+    await screen.findByText("Work");
+    expect(screen.queryByText("Default for new chats")).toBeNull();
   });
 });

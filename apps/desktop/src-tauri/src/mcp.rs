@@ -237,6 +237,21 @@ pub fn apply_update(
     Ok((config, values))
 }
 
+/// Connectors whose names come out the same would share every tool name, and the second would
+/// lose all its tools. So a name can't be used twice (compared the way tool names are built).
+pub fn check_unique_name(servers: &[McpServerConfig], id: &str, name: &str) -> Result<(), String> {
+    let same = |a: &str, b: &str| {
+        qualified_name(a, "tool").to_lowercase() == qualified_name(b, "tool").to_lowercase()
+    };
+    match servers.iter().find(|s| s.id != id && same(&s.name, name)) {
+        Some(other) => Err(format!(
+            "There's already a connector called “{}”. Pick a different name.",
+            other.name
+        )),
+        None => Ok(()),
+    }
+}
+
 /// `mcp__<server>__<tool>`: letters, digits, `_` and `-` only, at most 64 characters.
 pub fn qualified_name(server: &str, tool: &str) -> String {
     fn slug(s: &str) -> String {
@@ -645,10 +660,12 @@ impl McpManager {
         let service = Arc::new(service);
         let me = self.me.lock().map(|m| m.clone()).unwrap_or_default();
         let mut entries = Vec::new();
+        let mut skipped = 0usize;
         if let Ok(mut tools) = self.tools.lock() {
             for t in listed {
                 let name = qualified_name(&cfg.name, &t.name);
                 if tools.contains_key(&name) {
+                    skipped += 1;
                     continue; // two servers with the same name and tool: the first one wins
                 }
                 let description = t
@@ -676,6 +693,17 @@ impl McpManager {
                     }),
                 );
             }
+        }
+        // Every tool already belongs to another connector with the same name: this one would
+        // show as connected with nothing to use. Say so instead.
+        if entries.is_empty() && skipped > 0 {
+            if let Some(pid) = pid {
+                kill_group(pid);
+            }
+            return Err(format!(
+                "Another connector is already using the name “{}”, so its {skipped} tools would clash. Rename one of the two to use both.",
+                cfg.name
+            ));
         }
         if let Ok(mut c) = self.connections.lock() {
             c.insert(cfg.id.clone(), Connection { service, pid });
@@ -1223,6 +1251,44 @@ mod tests {
                 (OutcomeStatus::Ok, false, false)
             );
             assert!(!f.gate.list().iter().any(|t| t.name == "mcp__fake__crash"));
+        });
+    }
+
+    #[test]
+    fn two_connectors_cant_share_a_name() {
+        let servers = vec![cfg("Task App", "npx", &[]), cfg("GitHub", "npx", &[])];
+        // The same name, in any case or spelling that gives the same tool names, is refused.
+        for clash in ["Task App", "task app", "Task_App", "Task App!"] {
+            let r = check_unique_name(&servers, "m-new", clash);
+            assert!(r.is_err(), "{clash}");
+        }
+        assert!(check_unique_name(&servers, "m-new", "Task App (hosted)").is_ok());
+        // A connector may keep its own name when it is edited.
+        assert!(check_unique_name(&servers, "m-Task App", "Task App").is_ok());
+    }
+
+    #[test]
+    fn a_second_connector_with_the_same_name_fails_clearly_instead_of_showing_no_tools() {
+        let f = fx();
+        rt().block_on(async {
+            f.manager
+                .connect(
+                    &cfg("Fake Server", &fake_server(), &[]),
+                    &McpSecrets::default(),
+                )
+                .await;
+            let mut twin = cfg("Fake Server", &fake_server(), &[]);
+            twin.id = "m-twin".into();
+            f.manager.connect(&twin, &McpSecrets::default()).await;
+            let status = f.manager.status();
+            let first = status.iter().find(|s| s.id == "m-Fake Server").unwrap();
+            let second = status.iter().find(|s| s.id == "m-twin").unwrap();
+            assert_eq!(first.state, ServerState::Connected);
+            assert!(!first.tools.is_empty());
+            // Not "connected with 0 tools": a failure that says what to do.
+            assert_eq!(second.state, ServerState::Failed, "{second:?}");
+            let why = second.error.clone().unwrap_or_default();
+            assert!(why.contains("already using the name"), "{why}");
         });
     }
 

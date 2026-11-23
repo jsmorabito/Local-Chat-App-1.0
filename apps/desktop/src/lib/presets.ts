@@ -15,6 +15,12 @@ export const PRESETS: PresetInfo[] = [
   { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", local: false },
   { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com", local: false },
   {
+    id: "claude-code",
+    label: "Claude Code (your Claude plan)",
+    baseUrl: "",
+    local: true,
+  },
+  {
     id: "google",
     label: "Google Gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",

@@ -6,7 +6,16 @@ export interface Token {
 }
 
 export type TokenGroup =
-  "color" | "font" | "space" | "radius" | "border" | "shadow" | "size" | "duration" | "other";
+  | "color"
+  | "font"
+  | "space"
+  | "radius"
+  | "border"
+  | "shadow"
+  | "size"
+  | "duration"
+  | "layer"
+  | "other";
 
 export const TOKEN_GROUPS: { group: TokenGroup; prefix: string; label: string }[] = [
   { group: "color", prefix: "--color-", label: "Colour" },
@@ -18,6 +27,7 @@ export const TOKEN_GROUPS: { group: TokenGroup; prefix: string; label: string }[
   { group: "shadow", prefix: "--shadow-", label: "Shadows" },
   { group: "size", prefix: "--size-", label: "Sizes" },
   { group: "duration", prefix: "--duration-", label: "Motion" },
+  { group: "layer", prefix: "--z-", label: "Layers" },
 ];
 
 export function groupOf(name: string): TokenGroup {

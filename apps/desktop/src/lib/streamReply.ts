@@ -19,6 +19,8 @@ import { readAttachment } from "./backend";
 import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
 import { combineSystem } from "./projectContext";
+import { QUICK_LIMITS, windowConversation } from "./contextWindow";
+import { isQuickChat } from "./quickThread";
 import {
   DEFAULT_MAX_TOOL_STEPS,
   resultForModel,
@@ -89,7 +91,7 @@ export async function streamReply(
 ): Promise<OpenChat> {
   const fields = open.chat.frontmatter.fields;
   const project = options.projectContext ? await options.projectContext() : null;
-  const system = combineSystem(
+  let system = combineSystem(
     project?.text ?? "",
     fields.systemPrompt ?? options.defaultSystemPrompt ?? undefined,
   );
@@ -101,6 +103,16 @@ export async function streamReply(
       options.loadAttachment ??
       ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
   });
+  // The quick chat's long-running threads keep every message in the file but send only the
+  // newest ones; the model is told, and where the rest is, so it can look things up.
+  if (isQuickChat(fields.tags)) {
+    const windowed = windowConversation(built.messages, QUICK_LIMITS);
+    if (windowed.dropped > 0) {
+      built.messages = windowed.messages;
+      const note = `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_notes or open with read_note.`;
+      system = system ? `${system}\n\n${note}` : note;
+    }
+  }
   const notices = [...(project?.notices ?? []), ...built.notices];
   if (notices.length > 0) options.onNotice?.(notices);
   const { request, redactor } = redactRequest(
@@ -196,6 +208,37 @@ export async function streamReply(
           if (Date.now() - lastSave >= every) await save();
         } else if (event.type === "tool_call") {
           calls.push({ ...event, type: "tool_call" });
+        } else if (event.type === "tool_started") {
+          // A tool the provider runs itself (Claude Code, through the permission gate): shown
+          // as it starts and as it finishes, never run here. Told twice, it is still one call.
+          if (segments.some((p) => p.type === "tool" && p.meta.id === event.id)) continue;
+          segments.push({
+            type: "tool",
+            name: event.name,
+            meta: { id: event.id, status: "pending", time: nowIso() },
+            input: event.input,
+          });
+          options.onUpdate?.(open);
+          await save();
+        } else if (event.type === "tool_finished") {
+          const at = segments.findIndex((p) => p.type === "tool" && p.meta.id === event.id);
+          const started = segments[at];
+          // Only a call that is still pending finishes; a repeated report changes nothing.
+          if (started?.type === "tool" && started.meta.status === "pending") {
+            segments[at] = capToolResult({
+              ...started,
+              meta: {
+                ...started.meta,
+                status: event.status,
+                ...(event.reason ? { reason: event.reason } : {}),
+              },
+              ...(event.result !== undefined
+                ? { result: redactText(event.result, options.redaction).text }
+                : {}),
+            });
+          }
+          options.onUpdate?.(open);
+          await save();
         } else if (event.type === "done") {
           stopReason = event.stopReason;
         }

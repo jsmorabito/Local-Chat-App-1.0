@@ -1,0 +1,516 @@
+//! Connects Claude Code's tool calls to the permission gate. This is the [`ToolBackend`] the
+//! bridge uses: every call Claude Code makes runs through the same gate as a call from any other
+//! provider, for the chat it belongs to, in that chat's permission mode. So hard limits, approvals
+//! (shown in the app), plan mode and bypass all behave as they do everywhere else.
+//!
+//! One thing differs: with other providers the app passes each result through its secret
+//! redaction before the model sees it. Claude Code would otherwise receive results directly, so
+//! each result goes to the webview for redaction first, and is withheld if that can't be done.
+
+use crate::gate;
+use crate::mcp_bridge::{ToolBackend, ToolReply, ToolSpec};
+use crate::AppState;
+use async_trait::async_trait;
+use serde::Serialize;
+use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+/// Event asking the webview to redact a tool result (payload: `RedactRequest`).
+pub const REDACT_REQUESTED: &str = "claude-code-redact";
+/// How long the window has to redact a result before it is withheld.
+const REDACT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How a denial and a block read to Claude Code. The app reads them back to show the right
+/// status on the call (`claudeCode*` in `packages/providers/src/claude-code.ts`).
+pub const DENIED: &str = "Denied by the user";
+pub const BLOCKED: &str = "Blocked by Local Chat's safety rules";
+pub const CANCELLED: &str = "Cancelled.";
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct RedactRequest {
+    request_id: String,
+    id: String,
+    text: String,
+}
+
+/// Modes a call may run in. Auto needs the app's own reviewer, which only the chat window runs,
+/// so it runs as Manual here; anything unknown is Manual too.
+pub fn safe_mode(mode: &str) -> &str {
+    match mode {
+        "manual" | "accept-edits" | "plan" | "bypass" => mode,
+        _ => "manual",
+    }
+}
+
+/// What Claude Code is told about the gate's decision.
+pub fn reply_for(outcome: gate::Outcome) -> ToolReply {
+    let said = |prefix: &str, reason: Option<String>| match reason.filter(|r| !r.trim().is_empty())
+    {
+        Some(r) => format!("{prefix}: {r}"),
+        None => format!("{prefix}."),
+    };
+    match outcome.status {
+        gate::OutcomeStatus::Ok => ToolReply {
+            text: outcome.result.unwrap_or_default(),
+            is_error: false,
+        },
+        gate::OutcomeStatus::Error => ToolReply {
+            text: outcome
+                .result
+                .or(outcome.reason)
+                .unwrap_or_else(|| "The tool failed.".into()),
+            is_error: true,
+        },
+        gate::OutcomeStatus::Denied => ToolReply {
+            text: said(DENIED, outcome.reason),
+            is_error: true,
+        },
+        gate::OutcomeStatus::Blocked => ToolReply {
+            text: said(BLOCKED, outcome.reason),
+            is_error: true,
+        },
+        gate::OutcomeStatus::Cancelled => ToolReply {
+            text: CANCELLED.into(),
+            is_error: true,
+        },
+    }
+}
+
+pub struct GateBackend<R: Runtime = tauri::Wry> {
+    app: AppHandle<R>,
+    chat_key: String,
+    mode: String,
+    request_id: String,
+    /// Every call this reply made, so the ones still waiting can be cancelled.
+    issued: Mutex<Vec<String>>,
+    count: AtomicU64,
+    redact_timeout: Duration,
+}
+
+impl<R: Runtime> GateBackend<R> {
+    pub fn new(app: AppHandle<R>, chat_key: String, mode: &str, request_id: String) -> Self {
+        Self {
+            app,
+            chat_key,
+            mode: safe_mode(mode).to_string(),
+            request_id,
+            issued: Mutex::new(Vec::new()),
+            count: AtomicU64::new(0),
+            redact_timeout: REDACT_TIMEOUT,
+        }
+    }
+
+    /// Asks the webview to redact `text` and waits briefly for the answer.
+    async fn redact(&self, text: String) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let id = format!(
+            "{}-r{}",
+            self.request_id,
+            self.count.fetch_add(1, Ordering::SeqCst)
+        );
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        state
+            .redactions
+            .lock()
+            .map_err(|_| "internal lock poisoned".to_string())?
+            .insert(id.clone(), tx);
+        let sent = self.app.emit(
+            REDACT_REQUESTED,
+            RedactRequest {
+                request_id: self.request_id.clone(),
+                id: id.clone(),
+                text,
+            },
+        );
+        if let Err(e) = sent {
+            let _ = state.redactions.lock().map(|mut m| m.remove(&id));
+            return Err(e.to_string());
+        }
+        match tokio::time::timeout(self.redact_timeout, rx).await {
+            Ok(Ok(redacted)) => Ok(redacted),
+            _ => {
+                let _ = state.redactions.lock().map(|mut m| m.remove(&id));
+                Err("no answer from the window".into())
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl<R: Runtime> ToolBackend for GateBackend<R> {
+    async fn list(&self) -> Vec<ToolSpec> {
+        let state = self.app.state::<AppState>();
+        crate::visible_tools(&state)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| ToolSpec {
+                name: t.name,
+                description: t.description,
+                input_schema: t.input_schema,
+            })
+            .collect()
+    }
+
+    async fn call(&self, name: &str, input: Value) -> ToolReply {
+        let n = self.count.fetch_add(1, Ordering::SeqCst);
+        let invocation_id = format!("cc-{}-{n}", self.request_id);
+        if let Ok(mut issued) = self.issued.lock() {
+            issued.push(invocation_id.clone());
+        }
+        let outcome = crate::run_tool_call(
+            &self.app,
+            gate::CallRequest {
+                invocation_id,
+                chat_key: self.chat_key.clone(),
+                mode: self.mode.clone(),
+                name: name.to_string(),
+                input,
+            },
+        )
+        .await;
+        let mut reply = match outcome {
+            Ok(o) => reply_for(o),
+            Err(e) => {
+                return ToolReply {
+                    text: e,
+                    is_error: true,
+                }
+            }
+        };
+        if !reply.text.is_empty() {
+            match self.redact(std::mem::take(&mut reply.text)).await {
+                Ok(text) => reply.text = text,
+                Err(why) => {
+                    return ToolReply {
+                        text: format!(
+                            "Local Chat couldn't check this result for secrets, so it wasn't shared ({why})."
+                        ),
+                        is_error: true,
+                    }
+                }
+            }
+        }
+        reply
+    }
+
+    fn cancel_all(&self) {
+        let state = self.app.state::<AppState>();
+        if let Ok(issued) = self.issued.lock() {
+            for id in issued.iter() {
+                state.gate.cancel(id);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gate::{Outcome, OutcomeStatus};
+
+    fn outcome(status: OutcomeStatus, result: Option<&str>, reason: Option<&str>) -> Outcome {
+        Outcome {
+            status,
+            result: result.map(str::to_string),
+            reason: reason.map(str::to_string),
+            review: None,
+            fallback: false,
+        }
+    }
+
+    #[test]
+    fn only_the_four_modes_a_chat_can_choose_pass_through() {
+        for m in ["manual", "accept-edits", "plan", "bypass"] {
+            assert_eq!(safe_mode(m), m);
+        }
+        // Auto needs the chat window's reviewer, so it runs as Manual; so does anything odd.
+        for m in ["auto", "", "BYPASS", "manual; rm"] {
+            assert_eq!(safe_mode(m), "manual", "{m}");
+        }
+    }
+
+    #[test]
+    fn each_gate_decision_tells_claude_code_what_happened() {
+        let ok = reply_for(outcome(OutcomeStatus::Ok, Some("done"), None));
+        assert_eq!((ok.text.as_str(), ok.is_error), ("done", false));
+        let err = reply_for(outcome(OutcomeStatus::Error, Some("no such note"), None));
+        assert_eq!((err.text.as_str(), err.is_error), ("no such note", true));
+        let denied = reply_for(outcome(OutcomeStatus::Denied, None, Some("not now")));
+        assert_eq!(denied.text, "Denied by the user: not now");
+        assert!(denied.is_error);
+        let denied_bare = reply_for(outcome(OutcomeStatus::Denied, None, None));
+        assert_eq!(denied_bare.text, "Denied by the user.");
+        let blocked = reply_for(outcome(
+            OutcomeStatus::Blocked,
+            None,
+            Some("it's in .obsidian"),
+        ));
+        assert_eq!(
+            blocked.text,
+            "Blocked by Local Chat's safety rules: it's in .obsidian"
+        );
+        let cancelled = reply_for(outcome(OutcomeStatus::Cancelled, None, None));
+        assert_eq!(cancelled.text, CANCELLED);
+        assert!(cancelled.is_error);
+        // A tool with nothing to say still succeeds.
+        assert_eq!(reply_for(outcome(OutcomeStatus::Ok, None, None)).text, "");
+    }
+
+    // The glue to the permission gate, with a mock app standing in for the window.
+    use crate::mcp::McpManager;
+    use crate::pathguard::PathGuard;
+    use crate::secrets::SecretStore;
+    use crate::settings::{Library, Settings, SettingsStore};
+    use serde_json::json;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use tauri::test::{mock_app, MockRuntime};
+    use tauri::Listener;
+
+    struct World {
+        app: tauri::App<MockRuntime>,
+        /// Keeps the folders alive.
+        tmp: tempfile::TempDir,
+        library: PathBuf,
+    }
+
+    fn world() -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("config");
+        let library = tmp.path().join("Vault");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(library.join(".obsidian")).unwrap();
+        std::fs::write(library.join("Launch.md"), "The launch code is ALPHA-9.").unwrap();
+        std::fs::write(library.join(".obsidian/app.json"), "{}").unwrap();
+        let store = SettingsStore::new(&config);
+        let mut settings = Settings::default();
+        settings.libraries.push(Library {
+            id: "v".into(),
+            label: "Vault".into(),
+            path: library.to_string_lossy().into_owned(),
+        });
+        store.save(&settings).unwrap();
+        let mut guard = PathGuard::new(vec![config.clone()]);
+        guard.add_root("v", &library).unwrap();
+        let mcp = McpManager::new();
+        let mut gate = gate::Gate::default();
+        gate.set_dynamic(mcp.clone());
+        for tool in crate::vault_tools::vault_tools() {
+            gate.register(tool);
+        }
+        let app = mock_app();
+        app.manage(AppState {
+            settings: Mutex::new(store),
+            settings_warnings: Mutex::new(vec![]),
+            secrets: SecretStore::choose(Err("test".into()), &config),
+            guard: Mutex::new(guard),
+            library_problems: Mutex::new(vec![]),
+            watcher: Mutex::new(None),
+            http: crate::provider_http::client(),
+            gate,
+            mcp,
+            mcp_found: Mutex::new(Default::default()),
+            search: Mutex::new(Default::default()),
+            requests: Mutex::new(Default::default()),
+            voice: crate::voice::VoiceState::default(),
+            redactions: Mutex::new(Default::default()),
+        });
+        World { app, tmp, library }
+    }
+
+    fn backend(w: &World, mode: &str) -> GateBackend<MockRuntime> {
+        GateBackend::new(
+            w.app.handle().clone(),
+            "v/chat.md".into(),
+            mode,
+            "req".into(),
+        )
+    }
+
+    /// The window: redacts what it is asked to, the way the chat's redaction would.
+    fn window_redacts(w: &World, hide: &'static str) {
+        let handle = w.app.handle().clone();
+        w.app.listen(REDACT_REQUESTED, move |event| {
+            let v: Value = serde_json::from_str(event.payload()).unwrap();
+            let id = v["id"].as_str().unwrap().to_string();
+            let text = v["text"].as_str().unwrap().replace(hide, "[hidden]");
+            let state = handle.state::<AppState>();
+            let tx = state.redactions.lock().unwrap().remove(&id);
+            if let Some(tx) = tx {
+                let _ = tx.send(text);
+            }
+        });
+    }
+
+    #[test]
+    fn auto_runs_as_manual_for_claude_code() {
+        let w = world();
+        assert_eq!(backend(&w, "auto").mode, "manual");
+        assert_eq!(backend(&w, "accept-edits").mode, "accept-edits");
+    }
+
+    #[tokio::test]
+    async fn lists_the_gates_tools_without_the_shell_until_it_is_turned_on() {
+        let w = world();
+        let names: Vec<String> = backend(&w, "manual")
+            .list()
+            .await
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        for expected in ["read_note", "search_notes", "create_note", "edit_note"] {
+            assert!(
+                names.contains(&expected.to_string()),
+                "{expected} in {names:?}"
+            );
+        }
+        assert!(!names.contains(&"run_command".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_call_runs_through_the_gate_and_the_window_redacts_its_result() {
+        let w = world();
+        window_redacts(&w, "ALPHA-9");
+        let reply = backend(&w, "manual")
+            .call("read_note", json!({"path": "Launch"}))
+            .await;
+        assert!(!reply.is_error, "{}", reply.text);
+        assert!(reply.text.contains("[hidden]"), "{}", reply.text);
+        assert!(
+            !reply.text.contains("ALPHA-9"),
+            "the secret reached Claude Code: {}",
+            reply.text
+        );
+    }
+
+    #[tokio::test]
+    async fn a_result_is_withheld_if_the_window_does_not_redact_it() {
+        let w = world();
+        let mut b = backend(&w, "manual");
+        b.redact_timeout = Duration::from_millis(150);
+        // Nobody is listening, so the result can't be checked.
+        let reply = b.call("read_note", json!({"path": "Launch"})).await;
+        assert!(reply.is_error);
+        assert!(
+            reply
+                .text
+                .contains("couldn't check this result for secrets"),
+            "{}",
+            reply.text
+        );
+        assert!(
+            !reply.text.contains("ALPHA-9"),
+            "withheld means withheld: {}",
+            reply.text
+        );
+        // And nothing waits around for an answer that will never come.
+        let state = w.app.state::<AppState>();
+        assert!(state.redactions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_hard_limits_hold_for_claude_code_too() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let reply = backend(&w, "bypass")
+            .call("read_note", json!({"path": ".obsidian/app"}))
+            .await;
+        assert!(reply.is_error);
+        assert!(reply.text.starts_with(BLOCKED), "{}", reply.text);
+        let outside = backend(&w, "bypass")
+            .call(
+                "create_note",
+                json!({"path": "../escape.md", "content": "x"}),
+            )
+            .await;
+        assert!(outside.text.starts_with(BLOCKED), "{}", outside.text);
+        assert!(!w.tmp.path().join("escape.md").exists());
+    }
+
+    #[tokio::test]
+    async fn plan_mode_refuses_writes() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let reply = backend(&w, "plan")
+            .call("create_note", json!({"path": "New", "content": "hi"}))
+            .await;
+        assert!(reply.is_error);
+        assert!(reply.text.starts_with(DENIED), "{}", reply.text);
+        assert!(!w.library.join("New.md").exists());
+    }
+
+    #[tokio::test]
+    async fn a_write_in_manual_mode_waits_for_the_user_and_runs_when_allowed() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        // The user, in the window, approves the prompt when it appears.
+        let handle = w.app.handle().clone();
+        w.app.listen(crate::TOOL_APPROVAL_REQUESTED, move |event| {
+            let v: Value = serde_json::from_str(event.payload()).unwrap();
+            let id = v["invocationId"].as_str().unwrap().to_string();
+            handle
+                .state::<AppState>()
+                .gate
+                .answer(&id, gate::Answer::Allow)
+                .unwrap();
+        });
+        let reply = backend(&w, "manual")
+            .call("create_note", json!({"path": "Made", "content": "hello"}))
+            .await;
+        assert!(!reply.is_error, "{}", reply.text);
+        assert_eq!(
+            std::fs::read_to_string(w.library.join("Made.md")).unwrap(),
+            "hello"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_denied_write_changes_nothing_and_says_so() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let handle = w.app.handle().clone();
+        w.app.listen(crate::TOOL_APPROVAL_REQUESTED, move |event| {
+            let v: Value = serde_json::from_str(event.payload()).unwrap();
+            let id = v["invocationId"].as_str().unwrap().to_string();
+            handle
+                .state::<AppState>()
+                .gate
+                .answer(&id, gate::Answer::Deny(Some("not now".into())))
+                .unwrap();
+        });
+        let reply = backend(&w, "manual")
+            .call("create_note", json!({"path": "Nope", "content": "x"}))
+            .await;
+        assert!(reply.is_error);
+        assert_eq!(reply.text, "Denied by the user: not now");
+        assert!(!w.library.join("Nope.md").exists());
+    }
+
+    #[tokio::test]
+    async fn ending_the_reply_cancels_a_call_still_waiting_for_approval() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let b = Arc::new(backend(&w, "manual"));
+        let waiting = {
+            let b = b.clone();
+            tokio::spawn(async move {
+                b.call("create_note", json!({"path": "Late", "content": "x"}))
+                    .await
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!waiting.is_finished(), "it should be waiting for the user");
+        b.cancel_all();
+        let reply = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("the call was left waiting")
+            .unwrap();
+        assert!(reply.is_error);
+        assert_eq!(reply.text, CANCELLED);
+        assert!(!w.library.join("Late.md").exists());
+    }
+}
