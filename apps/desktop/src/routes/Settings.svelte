@@ -124,6 +124,24 @@
     }
   }
 
+  /** The mode new chats start in, and optionally a different one for quick chats. */
+  async function setDefaultMode(which: "chats" | "quick", value: string) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    if (which === "chats") next.defaultPermissionMode = value as Settings["defaultPermissionMode"];
+    else
+      next.voice = {
+        ...next.voice,
+        quickPermissionMode: (value || null) as Settings["voice"]["quickPermissionMode"],
+      };
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   /** Auto mode's reviewer (task 7.2): a provider and model, or none. */
   async function setReviewer(providerId: string, model: string) {
     if (!settings) return;
@@ -321,9 +339,45 @@
     {:else if section === "permissions"}
       <h1>Permissions</h1>
       <p class="hint">
-        New chats start in <strong>Manual</strong> mode: the app asks before every write, delete or shell
-        command.
+        New chats start in the mode below (<strong>Manual</strong> unless you change it): the app asks
+        before every write, delete, shell command or MCP tool call. You can still switch any chat's
+        mode from the menu above its message box.
       </p>
+      <fieldset class="stacked">
+        <legend>Starting mode</legend>
+        <label>
+          <span>New chats</span>
+          <select
+            value={settings?.defaultPermissionMode ?? "manual"}
+            disabled={!settings}
+            onchange={(e) => setDefaultMode("chats", e.currentTarget.value)}
+          >
+            <option value="manual">Manual</option>
+            <option value="accept-edits">Accept edits</option>
+            <option value="plan">Plan</option>
+            <option value="auto">Auto</option>
+          </select>
+        </label>
+        <label>
+          <span>Quick chats</span>
+          <select
+            value={settings?.voice?.quickPermissionMode ?? ""}
+            disabled={!settings}
+            onchange={(e) => setDefaultMode("quick", e.currentTarget.value)}
+          >
+            <option value="">Same as new chats</option>
+            <option value="manual">Manual</option>
+            <option value="accept-edits">Accept edits</option>
+            <option value="plan">Plan</option>
+            <option value="auto">Auto</option>
+          </select>
+        </label>
+        <p class="hint">
+          Quick chats are the talk-key action window and the floating panel. Auto needs a reviewer
+          below; without one it asks you like Manual. Bypass can't be a starting mode: turn it on
+          per chat, behind its warning.
+        </p>
+      </fieldset>
       <fieldset class="stacked">
         <legend>Commands</legend>
         <label>

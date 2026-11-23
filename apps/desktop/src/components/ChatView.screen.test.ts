@@ -6,6 +6,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { autoChats } from "../lib/modes";
 import { resetApprovals } from "../lib/approvals";
 import { resetHeld } from "../lib/heldResults";
 import { resetReviews } from "../lib/reviews";
@@ -73,6 +74,7 @@ describe("held results in the chat view", () => {
   let results: string[];
 
   beforeEach(() => {
+    autoChats.clear();
     requests = [];
     modes = [];
     results = [EVIL, "Second note"];

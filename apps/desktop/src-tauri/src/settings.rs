@@ -24,8 +24,9 @@ pub enum Theme {
     Dark,
 }
 
-/// The mode new chats start in. Bypass and Auto can never be the default: they are switched on
-/// per chat, behind a warning (build plan section 4).
+/// The mode new chats start in. Bypass can never be the default: it is switched on per chat,
+/// behind a warning (build plan section 4, D5). Auto can be: it still asks you when its reviewer
+/// can't decide and falls back to Manual after repeated denials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum DefaultPermissionMode {
@@ -33,6 +34,7 @@ pub enum DefaultPermissionMode {
     Manual,
     AcceptEdits,
     Plan,
+    Auto,
 }
 
 /// A configured AI provider. Its key lives in the secret store under `provider.<id>`.
@@ -133,6 +135,9 @@ pub struct VoiceSettings {
     pub action_provider: Option<String>,
     /// The model quick actions use with that provider; empty means the provider's default.
     pub action_model: String,
+    /// The mode new quick chats start in (the talk-key window and the floating panel); none
+    /// means the same mode as new chats elsewhere. Never Bypass.
+    pub quick_permission_mode: Option<DefaultPermissionMode>,
 }
 
 impl Default for VoiceSettings {
@@ -148,6 +153,7 @@ impl Default for VoiceSettings {
             action_prompt: String::new(),
             action_provider: None,
             action_model: String::new(),
+            quick_permission_mode: None,
         }
     }
 }
@@ -528,8 +534,8 @@ mod tests {
     }
 
     #[test]
-    fn auto_and_bypass_can_never_be_the_default_mode() {
-        for mode in ["bypass", "auto"] {
+    fn bypass_can_never_be_the_default_mode() {
+        for mode in ["bypass"] {
             let (settings, warnings) = from_value_lenient(json!({ "defaultPermissionMode": mode }));
             assert_eq!(
                 settings.default_permission_mode,
@@ -562,10 +568,10 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_file_cant_make_bypass_or_auto_the_default() {
-        // Security review (9.4): new chats start in Manual unless the user picks Accept edits
-        // or Plan; Bypass and Auto can't be defaults, however the file is edited.
-        for mode in ["bypass", "auto", "Bypass", "", "nonsense"] {
+    fn a_settings_file_cant_make_bypass_the_default() {
+        // Security review (9.4): new chats start in Manual unless the user picks Accept edits,
+        // Plan or Auto; Bypass can't be a default, however the file is edited.
+        for mode in ["bypass", "Bypass", "", "nonsense"] {
             let (settings, warnings) =
                 from_value_lenient(json!({ "version": 1, "defaultPermissionMode": mode }));
             assert_eq!(
@@ -581,6 +587,32 @@ mod tests {
             settings.default_permission_mode,
             DefaultPermissionMode::Plan
         );
+        let (settings, warnings) =
+            from_value_lenient(json!({ "version": 1, "defaultPermissionMode": "auto" }));
+        assert_eq!(
+            settings.default_permission_mode,
+            DefaultPermissionMode::Auto
+        );
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn the_quick_chat_mode_is_optional_and_never_bypass() {
+        let (settings, _) = from_value_lenient(json!({ "version": 1 }));
+        assert_eq!(settings.voice.quick_permission_mode, None);
+        let (settings, warnings) = from_value_lenient(
+            json!({ "version": 1, "voice": { "quickPermissionMode": "auto" } }),
+        );
+        assert_eq!(
+            settings.voice.quick_permission_mode,
+            Some(DefaultPermissionMode::Auto)
+        );
+        assert!(warnings.is_empty());
+        let (settings, warnings) = from_value_lenient(
+            json!({ "version": 1, "voice": { "quickPermissionMode": "bypass" } }),
+        );
+        assert_eq!(settings.voice.quick_permission_mode, None);
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]
