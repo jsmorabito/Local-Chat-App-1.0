@@ -155,6 +155,7 @@
   .shell {
     display: grid;
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
   }
   .shell.collapsed {
@@ -162,6 +163,7 @@
   }
   .sidebar-slot {
     min-width: 0;
+    min-height: 0;
     height: 100%;
   }
   .collapsed .sidebar-slot {

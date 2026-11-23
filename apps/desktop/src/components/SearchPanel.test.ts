@@ -78,6 +78,7 @@ describe("searching chats from the sidebar", () => {
   it("shows results with highlighted snippets in place of the chat list", async () => {
     const user = userEvent.setup();
     show();
+    await user.click(screen.getByRole("button", { name: "Search" }));
     const list = await screen.findByRole("list", { name: "Chat list" });
     await waitFor(() => expect(list.textContent).toContain("Saturn V"));
     await user.type(screen.getByLabelText("Search chats"), "three stages");
@@ -99,6 +100,7 @@ describe("searching chats from the sidebar", () => {
   it("filters by library and project, and clears back to the chat list", async () => {
     const user = userEvent.setup();
     show();
+    await user.click(screen.getByRole("button", { name: "Search" }));
     await screen.findByText("Saturn V");
     await user.type(screen.getByLabelText("Search chats"), "three");
     await waitFor(() => expect(screen.getByText("2 chats")).toBeTruthy());
@@ -118,6 +120,7 @@ describe("searching chats from the sidebar", () => {
   it("says when nothing matches, and searches again when chats change", async () => {
     const user = userEvent.setup();
     show();
+    await user.click(screen.getByRole("button", { name: "Search" }));
     await screen.findByText("Saturn V");
     await user.type(screen.getByLabelText("Search chats"), "gnocchi");
     expect(await screen.findByText("No chats match.")).toBeTruthy();
@@ -136,6 +139,7 @@ describe("searching chats from the sidebar", () => {
   it("closes the search with Escape", async () => {
     const user = userEvent.setup();
     show();
+    await user.click(screen.getByRole("button", { name: "Search" }));
     await screen.findByText("Saturn V");
     const box = screen.getByLabelText("Search chats");
     await user.type(box, "saturn");

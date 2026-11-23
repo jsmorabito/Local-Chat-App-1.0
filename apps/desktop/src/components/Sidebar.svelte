@@ -79,6 +79,7 @@
 
   const activeKey = $derived(route.name === "chat" ? route.chatId : undefined);
   let searching = $state(false);
+  let searchOpen = $state(false);
   const libraryOptions = $derived(
     [...new Map(items.map((i) => [i.libraryId, i.libraryLabel])).entries()].map(([id, label]) => ({
       id,
@@ -101,107 +102,129 @@
 </script>
 
 <nav class="sidebar" aria-label="Chats">
-  <SearchPanel
-    libraries={libraryOptions}
-    projects={projectOptions}
-    {activeKey}
-    onActiveChange={(a) => (searching = a)}
-  />
-
-  <div class="nav">
-    <button type="button" class="nav-item" onclick={onNewChat}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-      New chat
-    </button>
-    <a
-      class="nav-item"
-      href={href({ name: "projects" })}
-      aria-current={route.name === "projects" ? "page" : undefined}
-    >
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
-        />
-      </svg>
-      Projects
-    </a>
-  </div>
-
-  <div class="chats" hidden={searching}>
-    {#each problems as problem (problem.libraryId)}
-      <p class="problem" role="status">{problem.message}</p>
-    {/each}
-    {#if error}
-      <p class="problem" role="alert">{error}</p>
-    {/if}
-    {#if loaded && items.length === 0}
-      <p class="empty">No chats yet.</p>
-    {/if}
-    {#snippet chatItem(item: SidebarItem)}
-      <ChatRow
-        {item}
-        active={activeKey === item.key}
-        libraries={allLibraries}
-        onChanged={changed}
-        onError={(message) => (error = message)}
-      />
-    {/snippet}
-    {#if sections.pinned.length > 0}
-      <details class="group" open>
-        <summary><span class="group-name">Pinned</span></summary>
-        <ul aria-label="Pinned chats">
-          {#each sections.pinned as item (item.key)}
-            {@render chatItem(item)}
-          {/each}
-        </ul>
-      </details>
-    {/if}
-    {#each grouped.groups as g (g.key)}
-      <details class="group" open>
-        <summary>
-          <span class="group-name">{g.project.name}</span>
-          <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
-        </summary>
-        <ul aria-label={`Chats in ${g.project.name}`}>
-          {#each g.items as item (item.key)}
-            {@render chatItem(item)}
-          {/each}
-        </ul>
-      </details>
-    {/each}
-    {#if grouped.groups.length > 0 && grouped.rest.length > 0}
-      <p class="group-name rest">Other chats</p>
-    {/if}
-    <ul aria-label="Chat list">
-      {#each grouped.rest as item (item.key)}
-        {@render chatItem(item)}
-      {/each}
-    </ul>
-    {#if sections.archived.length > 0}
+  <div class="scroll">
+    <div class="nav">
+      <button type="button" class="nav-item" onclick={onNewChat}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        New chat
+      </button>
       <button
         type="button"
-        class="archived-toggle"
-        aria-expanded={showArchived}
-        onclick={() => (showArchived = !showArchived)}
+        class="nav-item"
+        aria-expanded={searchOpen}
+        onclick={() => (searchOpen = !searchOpen)}
       >
-        {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" />
+        </svg>
+        Search
       </button>
-      {#if showArchived}
-        <ul aria-label="Archived chats">
-          {#each sections.archived as item (item.key)}
-            {@render chatItem(item)}
-          {/each}
-        </ul>
-      {/if}
+      <a
+        class="nav-item"
+        href={href({ name: "projects" })}
+        aria-current={route.name === "projects" ? "page" : undefined}
+      >
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
+          />
+        </svg>
+        Projects
+      </a>
+    </div>
+
+    {#if searchOpen}
+      <SearchPanel
+        libraries={libraryOptions}
+        projects={projectOptions}
+        {activeKey}
+        onActiveChange={(a) => (searching = a)}
+      />
     {/if}
+
+    <div class="chats" hidden={searching}>
+      {#each problems as problem (problem.libraryId)}
+        <p class="problem" role="status">{problem.message}</p>
+      {/each}
+      {#if error}
+        <p class="problem" role="alert">{error}</p>
+      {/if}
+      {#if loaded && items.length === 0}
+        <p class="empty">No chats yet.</p>
+      {/if}
+      {#snippet chatItem(item: SidebarItem)}
+        <ChatRow
+          {item}
+          active={activeKey === item.key}
+          libraries={allLibraries}
+          onChanged={changed}
+          onError={(message) => (error = message)}
+        />
+      {/snippet}
+      {#if sections.pinned.length > 0}
+        <details class="group" open>
+          <summary><span class="group-name">Pinned</span></summary>
+          <ul aria-label="Pinned chats">
+            {#each sections.pinned as item (item.key)}
+              {@render chatItem(item)}
+            {/each}
+          </ul>
+        </details>
+      {/if}
+      {#each grouped.groups as g (g.key)}
+        <details class="group" open>
+          <summary>
+            <span class="group-name">{g.project.name}</span>
+            <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
+          </summary>
+          <ul aria-label={`Chats in ${g.project.name}`}>
+            {#each g.items as item (item.key)}
+              {@render chatItem(item)}
+            {/each}
+          </ul>
+        </details>
+      {/each}
+      {#if grouped.groups.length > 0 && grouped.rest.length > 0}
+        <p class="group-name rest">Other chats</p>
+      {/if}
+      <ul aria-label="Chat list">
+        {#each grouped.rest as item (item.key)}
+          {@render chatItem(item)}
+        {/each}
+      </ul>
+      {#if sections.archived.length > 0}
+        <button
+          type="button"
+          class="archived-toggle"
+          aria-expanded={showArchived}
+          onclick={() => (showArchived = !showArchived)}
+        >
+          {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
+        </button>
+        {#if showArchived}
+          <ul aria-label="Archived chats">
+            {#each sections.archived as item (item.key)}
+              {@render chatItem(item)}
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+    </div>
   </div>
 
   <div class="bottom">
     <a
+      class="nav-item"
       href={href({ name: "settings" })}
-      aria-current={route.name === "settings" ? "page" : undefined}>Settings</a
+      aria-current={route.name === "settings" ? "page" : undefined}
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+        />
+      </svg>
+      Settings</a
     >
   </div>
 </nav>
@@ -218,7 +241,7 @@
   .nav {
     display: flex;
     flex-direction: column;
-    padding: var(--space-2) var(--space-4) var(--space-0);
+    padding: var(--space-2) var(--space-4);
   }
   .nav-item {
     display: flex;
@@ -252,9 +275,12 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .chats {
+  .scroll {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+  }
+  .chats {
     padding: var(--space-2) var(--space-4);
   }
   .chats ul {
@@ -311,18 +337,8 @@
     color: var(--color-text);
   }
   .bottom {
-    display: flex;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-4);
+    flex-shrink: 0;
+    padding: var(--space-2) var(--space-4);
     border-top: var(--border-width) solid var(--color-border);
-  }
-  .bottom a {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-    text-decoration: none;
-  }
-  .bottom a[aria-current="page"],
-  .bottom a:hover {
-    color: var(--color-text);
   }
 </style>
