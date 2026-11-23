@@ -853,14 +853,22 @@ mod tests {
     /// The fake server from `examples/`, which cargo builds for tests.
     fn fake_server() -> String {
         let exe = std::env::current_exe().unwrap();
-        let dir = exe.parent().unwrap().parent().unwrap();
-        let path = dir.join("examples").join("fake_mcp_server");
+        // Beside the test binary's folders, or in the crate's own target folder (cargo can keep
+        // test binaries in a separate build directory from the examples).
+        let mut roots: Vec<std::path::PathBuf> = exe.ancestors().map(|a| a.to_path_buf()).collect();
+        for profile in ["debug", "release"] {
+            roots.push(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("target")
+                    .join(profile),
+            );
+        }
+        let found = roots
+            .iter()
+            .map(|r| r.join("examples").join("fake_mcp_server"))
+            .find(|p| p.is_file());
         // A full `cargo test` builds it; a filtered one (`cargo test mcp`) doesn't.
-        assert!(
-            path.exists(),
-            "missing {}: run `cargo build --examples` (or the full `cargo test`) first",
-            path.display()
-        );
+        let path = found.expect("missing the fake_mcp_server example: run `cargo build --examples` (or the full `cargo test`) first");
         path.to_string_lossy().into_owned()
     }
 
