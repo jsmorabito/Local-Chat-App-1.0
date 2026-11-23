@@ -3,10 +3,13 @@
   import type { SidebarItem } from "../lib/chatList";
   import {
     isArchived,
+    isChannel,
+    isMain,
     isPinned,
     moveChat,
     renameChat,
     setArchived,
+    setChannel,
     setPinned,
     trashChat,
   } from "../lib/chatActions";
@@ -14,7 +17,7 @@
 
   /** What happened to a chat, so the sidebar can refresh and follow it if it is the open one. */
   export interface ChatChange {
-    kind: "pinned" | "archived" | "renamed" | "moved" | "deleted";
+    kind: "pinned" | "archived" | "channel" | "renamed" | "moved" | "deleted";
     /** The chat's key before. */
     from: string;
     /** Its key after, when that changed (a rename or move). */
@@ -23,13 +26,17 @@
 
   interface Props {
     item: SidebarItem;
+    /** Shown instead of the title (the main thread is shown as "Everything"). */
+    label?: string | undefined;
+    /** A channel row: a # icon, and a library tag or branch count only when they say something. */
+    nested?: boolean;
     active: boolean;
     /** Libraries a chat can be moved to (every library, with its label). */
     libraries: { id: string; label: string }[];
     onChanged: (change: ChatChange) => void;
     onError: (message: string) => void;
   }
-  let { item, active, libraries, onChanged, onError }: Props = $props();
+  let { item, label, nested = false, active, libraries, onChanged, onError }: Props = $props();
 
   let menuOpen = $state(false);
   let at = $state({ x: 0, y: 0 });
@@ -41,6 +48,9 @@
 
   const pinned = $derived(isPinned(item));
   const archived = $derived(isArchived(item));
+  const channel = $derived(isChannel(item));
+  /** The main thread ("Everything"): it stays, so it can't be a channel, renamed or archived. */
+  const main = $derived(isMain(item));
   const targets = $derived(libraries.filter((l) => l.id !== item.libraryId));
   const ref = $derived({ libraryId: item.libraryId, path: item.path });
 
@@ -74,6 +84,12 @@
     run(async () => {
       await setPinned(ref, !pinned);
       return { kind: "pinned", from: item.key };
+    });
+
+  const toggleChannel = () =>
+    run(async () => {
+      await setChannel(ref, !channel);
+      return { kind: "channel", from: item.key };
     });
 
   const toggleArchive = () =>
@@ -132,9 +148,10 @@
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
-    if (key === "p" && !archived) void togglePin();
-    else if (key === "r") startRename();
-    else if (key === "a") void toggleArchive();
+    if (key === "p" && !archived && !channel && !main) void togglePin();
+    else if (key === "c" && !archived && !main) void toggleChannel();
+    else if (key === "r" && !main) startRename();
+    else if (key === "a" && !main) void toggleArchive();
     else if (key === "d") void remove();
     else return;
     event.preventDefault();
@@ -148,7 +165,7 @@
   }}
 />
 
-<li class="row" class:open={menuOpen} bind:this={row}>
+<li class="row" class:open={menuOpen} class:nested bind:this={row}>
   {#if renaming}
     <input
       class="rename"
@@ -170,11 +187,16 @@
       aria-current={active ? "page" : undefined}
       title={item.path}
     >
-      <span class="title" class:unreadable={item.unreadable}>{item.title}</span>
-      <span class="meta">
-        <span class="library">{item.libraryLabel}</span>
-        {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span>{/if}
-      </span>
+      {#if nested}
+        <svg class="hash" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" />
+        </svg>
+      {/if}
+      <span class="title" class:unreadable={item.unreadable}>{label ?? item.title}</span>
+      {#if !nested || item.branchCount > 1 || libraries.length > 1}<span class="meta">
+          {#if !nested || libraries.length > 1}<span class="library">{item.libraryLabel}</span>{/if}
+          {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span>{/if}
+        </span>{/if}
     </a>
     <button
       type="button"
@@ -195,15 +217,22 @@
   {/if}
   {#if menuOpen}
     <div class="menu" role="menu" style:left={`${at.x}px`} style:top={`${at.y}px`}>
-      {#if !archived}
+      {#if !archived && !channel && !main}
         <button type="button" role="menuitem" onclick={togglePin}>
           {pinned ? "Unpin" : "Pin"}<kbd>P</kbd>
         </button>
       {/if}
-      <button type="button" role="menuitem" onclick={startRename}>Rename<kbd>R</kbd></button>
-      <button type="button" role="menuitem" onclick={toggleArchive}>
-        {archived ? "Unarchive" : "Archive"}<kbd>A</kbd>
-      </button>
+      {#if !archived && !main}
+        <button type="button" role="menuitem" onclick={toggleChannel}>
+          {channel ? "Remove from channels" : "Make channel"}<kbd>C</kbd>
+        </button>
+      {/if}
+      {#if !main}
+        <button type="button" role="menuitem" onclick={startRename}>Rename<kbd>R</kbd></button>
+        <button type="button" role="menuitem" onclick={toggleArchive}>
+          {archived ? "Unarchive" : "Archive"}<kbd>A</kbd>
+        </button>
+      {/if}
       {#if targets.length > 0}
         <hr />
         <p class="label">Move to</p>
@@ -249,6 +278,24 @@
   .title.unreadable {
     color: var(--color-text-faint);
     font-style: italic;
+  }
+  .row.nested a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .hash {
+    flex: none;
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: var(--color-text-muted);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+  }
+  .row.nested .title {
+    flex: 1;
+    min-width: 0;
   }
   .meta {
     display: flex;

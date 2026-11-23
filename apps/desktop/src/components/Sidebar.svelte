@@ -11,6 +11,8 @@
   import { href, type Route } from "../lib/router";
   import { groupByProject, projectOptions as toProjectOptions } from "../lib/sidebarGroups";
   import { splitChats } from "../lib/chatActions";
+  import { MAIN_TAG, TOPIC_TAG } from "../lib/quickThread";
+  import { createChatFile, keyOf } from "../lib/chats";
   import ChatRow, { type ChatChange } from "./ChatRow.svelte";
   import SearchPanel from "./SearchPanel.svelte";
 
@@ -89,7 +91,50 @@
   const projectOptions = $derived(toProjectOptions(projects, items));
   const sections = $derived(splitChats(items));
   const grouped = $derived(groupByProject(sections.rest, projects));
+  const channelGroups = $derived(groupByProject(sections.channels, projects));
   let showArchived = $state(false);
+
+  // Making a channel: a name typed in place, then a new chat file tagged as a channel.
+  let naming = $state(false);
+  let channelName = $state("");
+  let nameField: HTMLInputElement | undefined = $state(undefined);
+  $effect(() => {
+    if (naming) nameField?.focus();
+  });
+
+  /** The main thread is made the first time it is opened, then it is always there. */
+  let creatingMain = false;
+  async function openMain() {
+    if (sections.main || creatingMain) return;
+    creatingMain = true;
+    try {
+      const library = allLibraries[0]?.id ?? items[0]?.libraryId;
+      if (!library) throw new Error("Add a chat folder in Settings first");
+      const open = await createChatFile(library, { title: "Main", tags: [MAIN_TAG] });
+      await refresh();
+      location.hash = href({ name: "chat", chatId: keyOf(open.ref) });
+    } catch (e) {
+      error = `Couldn't create the main thread: ${String(e)}`;
+    } finally {
+      creatingMain = false;
+    }
+  }
+
+  async function createChannel() {
+    const name = channelName.trim();
+    naming = false;
+    channelName = "";
+    if (!name) return;
+    try {
+      const library = allLibraries[0]?.id ?? items[0]?.libraryId;
+      if (!library) throw new Error("Add a chat folder in Settings first");
+      const open = await createChatFile(library, { title: name, tags: [TOPIC_TAG] });
+      await refresh();
+      location.hash = href({ name: "chat", chatId: keyOf(open.ref) });
+    } catch (e) {
+      error = `Couldn't create the channel: ${String(e)}`;
+    }
+  }
 
   /** A chat was pinned, archived, renamed, moved or deleted: refresh, and follow it if it's open. */
   function changed(change: ChatChange) {
@@ -152,63 +197,131 @@
       {#if loaded && items.length === 0}
         <p class="empty">No chats yet.</p>
       {/if}
-      {#snippet chatItem(item: SidebarItem)}
+      {#snippet chatItem(item: SidebarItem, label?: string, nested = false)}
         <ChatRow
           {item}
+          {label}
+          {nested}
           active={activeKey === item.key}
           libraries={allLibraries}
           onChanged={changed}
           onError={(message) => (error = message)}
         />
       {/snippet}
-      {#if sections.pinned.length > 0}
-        <details class="group" open>
-          <summary><span class="group-name">Pinned</span></summary>
-          <ul aria-label="Pinned chats">
-            {#each sections.pinned as item (item.key)}
-              {@render chatItem(item)}
-            {/each}
+      <!-- Like Claude Duet: "Everything" is the main thread, with channels nested under it and
+           project folders holding their own channels. -->
+      <details class="group duet" open>
+        <summary><span class="group-name">Channels</span></summary>
+        {#if sections.main}
+          <ul class="everything" aria-label="Everything">
+            {@render chatItem(sections.main, "Everything", true)}
           </ul>
-        </details>
-      {/if}
-      {#each grouped.groups as g (g.key)}
-        <details class="group" open>
-          <summary>
-            <span class="group-name">{g.project.name}</span>
-            <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
-          </summary>
-          <ul aria-label={`Chats in ${g.project.name}`}>
-            {#each g.items as item (item.key)}
-              {@render chatItem(item)}
-            {/each}
-          </ul>
-        </details>
-      {/each}
-      {#if grouped.groups.length > 0 && grouped.rest.length > 0}
-        <p class="group-name rest">Other chats</p>
-      {/if}
-      <ul aria-label="Chat list">
-        {#each grouped.rest as item (item.key)}
-          {@render chatItem(item)}
-        {/each}
-      </ul>
-      {#if sections.archived.length > 0}
-        <button
-          type="button"
-          class="archived-toggle"
-          aria-expanded={showArchived}
-          onclick={() => (showArchived = !showArchived)}
-        >
-          {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
-        </button>
-        {#if showArchived}
-          <ul aria-label="Archived chats">
-            {#each sections.archived as item (item.key)}
-              {@render chatItem(item)}
-            {/each}
-          </ul>
+        {:else}
+          <button type="button" class="nav-item everything-start" onclick={openMain}>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" />
+            </svg>
+            Everything
+          </button>
         {/if}
-      {/if}
+        <ul class="nested-list" aria-label="Channels">
+          {#each channelGroups.rest as item (item.key)}
+            {@render chatItem(item, undefined, true)}
+          {/each}
+        </ul>
+        {#each channelGroups.groups as g (g.key)}
+          <details class="folder" open>
+            <summary>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
+                />
+              </svg>
+              <span class="folder-name">{g.project.name}</span>
+            </summary>
+            <ul class="nested-list" aria-label={`Channels in ${g.project.name}`}>
+              {#each g.items as item (item.key)}
+                {@render chatItem(item, undefined, true)}
+              {/each}
+            </ul>
+          </details>
+        {/each}
+        {#if naming}
+          <input
+            class="channel-name"
+            aria-label="Channel name"
+            placeholder="Channel name"
+            bind:this={nameField}
+            bind:value={channelName}
+            onblur={createChannel}
+            onkeydown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              else if (e.key === "Escape") {
+                channelName = "";
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        {:else}
+          <button type="button" class="nav-item new-channel" onclick={() => (naming = true)}>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
+              ><path d="M12 5v14M5 12h14" /></svg
+            >
+            Add channel
+          </button>
+        {/if}
+      </details>
+      <details class="group" open>
+        <summary><span class="group-name">Chats</span></summary>
+        {#if sections.pinned.length > 0}
+          <details class="group" open>
+            <summary><span class="group-name">Pinned</span></summary>
+            <ul aria-label="Pinned chats">
+              {#each sections.pinned as item (item.key)}
+                {@render chatItem(item)}
+              {/each}
+            </ul>
+          </details>
+        {/if}
+        {#each grouped.groups as g (g.key)}
+          <details class="group" open>
+            <summary>
+              <span class="group-name">{g.project.name}</span>
+              <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
+            </summary>
+            <ul aria-label={`Chats in ${g.project.name}`}>
+              {#each g.items as item (item.key)}
+                {@render chatItem(item)}
+              {/each}
+            </ul>
+          </details>
+        {/each}
+        {#if grouped.groups.length > 0 && grouped.rest.length > 0}
+          <p class="group-name rest">Other chats</p>
+        {/if}
+        <ul aria-label="Chat list">
+          {#each grouped.rest as item (item.key)}
+            {@render chatItem(item)}
+          {/each}
+        </ul>
+        {#if sections.archived.length > 0}
+          <button
+            type="button"
+            class="archived-toggle"
+            aria-expanded={showArchived}
+            onclick={() => (showArchived = !showArchived)}
+          >
+            {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
+          </button>
+          {#if showArchived}
+            <ul aria-label="Archived chats">
+              {#each sections.archived as item (item.key)}
+                {@render chatItem(item)}
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      </details>
     </div>
   </div>
 
@@ -313,6 +426,32 @@
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
     color: var(--color-text-muted);
+  }
+  .duet {
+    padding-bottom: var(--space-2);
+  }
+  .folder summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+  }
+  .new-channel {
+    color: var(--color-text-muted);
+  }
+  .channel-name {
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: var(--space-1);
+    padding: var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
   }
   .rest {
     margin: var(--space-2) var(--space-0) var(--space-1);

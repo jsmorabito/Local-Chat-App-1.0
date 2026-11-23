@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   ACTION_TAG,
   MEMORY_PATH,
+  channelMemory,
   isActionChat,
   isQuickChat,
+  isTopicChannel,
   quickContext,
   quickSystem,
 } from "./quickThread";
@@ -65,5 +67,15 @@ describe("quick chats", () => {
     const text = quickSystem("m".repeat(20_000));
     expect(text.length).toBeLessThan(10_500);
     expect(text).toContain("(cut off)");
+  });
+
+  it("gives channels the memory note without the quick assistant's instructions", async () => {
+    const block = await channelMemory("lib-1", async () => ({ text: "- likes tea" }));
+    expect(block).toContain("likes tea");
+    expect(block).not.toContain("quick-action assistant");
+    expect(await channelMemory("lib-1", async () => Promise.reject(new Error("none")))).toBe("");
+    // A channel is not a quick chat: it keeps its own project context and full history.
+    expect(isQuickChat(["llm-chats", "channel"])).toBe(false);
+    expect(isTopicChannel(["channel"])).toBe(true);
   });
 });
