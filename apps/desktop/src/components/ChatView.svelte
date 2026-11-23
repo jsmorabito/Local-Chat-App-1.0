@@ -190,6 +190,11 @@
     return streaming;
   }
 
+  /** Move the keyboard to the message box. */
+  export function focusComposer() {
+    composer?.focus();
+  }
+
   /** Put dictated text in the message box, ready to edit and send. */
   export function draftText(text: string) {
     composer?.draftText(text);
@@ -329,6 +334,15 @@
   // Tell the quick windows when the chat is working or waiting for an answer.
   $effect(() => {
     onBusy?.(streaming || approvals.length > 0 || held.length > 0);
+  });
+
+  // In the quick action window, hand the keyboard to the message box once the reply is done, so
+  // a reply can be typed (or dictated with the talk key) straight away.
+  let wasBusy = false;
+  $effect(() => {
+    const busyNow = streaming || approvals.length > 0 || held.length > 0;
+    if (action && wasBusy && !busyNow) queueMicrotask(() => composer?.focus());
+    wasBusy = busyNow;
   });
 
   // Live reload: when Obsidian or the plugin edits this chat's file, show the new contents.
@@ -1291,69 +1305,67 @@
           void answerApproval(request.invocationId, allow, reason, always)}
       />
     {/each}
-    {#if !(action && (messages.length > 0 || chatId))}
-      {#if providers.length > 0 && pick}
-        <div class="model-bar">
-          <select
-            aria-label="Permission mode"
-            class="mode"
-            class:bypass={mode === "bypass"}
-            value={mode}
-            disabled={streaming}
-            title={MODES.find((m) => m.id === mode)?.hint}
-            onchange={(e) => {
-              const next = e.currentTarget.value as PermissionMode;
-              e.currentTarget.value = mode;
-              void chooseMode(next);
-            }}
-          >
-            {#each MODES as m (m.id)}
-              <option value={m.id}>{m.label} (Alt+{m.key})</option>
-            {/each}
-          </select>
-          <select
-            aria-label="Provider"
-            value={pick.providerId}
-            disabled={streaming}
-            onchange={(e) => chooseProvider(e.currentTarget.value)}
-          >
-            {#each providers as p (p.id)}
-              <option value={p.id}>{p.label}</option>
-            {/each}
-          </select>
-          <input
-            aria-label="Model"
-            list="chat-models"
-            value={pick.model}
-            disabled={streaming}
-            placeholder="Model id"
-            autocomplete="off"
-            spellcheck="false"
-            oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
-          />
-          <datalist id="chat-models">
-            {#each modelOptions as m (m)}
-              <option value={m}></option>
-            {/each}
-          </datalist>
-        </div>
-      {/if}
-      <Composer
-        bind:this={composer}
-        onSend={send}
-        disabled={readOnly || loading}
-        busy={streaming}
-        onStop={stop}
-        initialText={getDraft(draftKey).text}
-        onTextChange={onDraftText}
-        attachments={pending}
-        onAttach={readOnly ? undefined : attach}
-        onPasteFiles={readOnly ? undefined : pasteFiles}
-        onRemoveAttachment={removePending}
-        {attaching}
-        redaction={{ categories: settings?.redaction ?? {} }}
-      />
+    {#if providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
+      <div class="model-bar">
+        <select
+          aria-label="Permission mode"
+          class="mode"
+          class:bypass={mode === "bypass"}
+          value={mode}
+          disabled={streaming}
+          title={MODES.find((m) => m.id === mode)?.hint}
+          onchange={(e) => {
+            const next = e.currentTarget.value as PermissionMode;
+            e.currentTarget.value = mode;
+            void chooseMode(next);
+          }}
+        >
+          {#each MODES as m (m.id)}
+            <option value={m.id}>{m.label} (Alt+{m.key})</option>
+          {/each}
+        </select>
+        <select
+          aria-label="Provider"
+          value={pick.providerId}
+          disabled={streaming}
+          onchange={(e) => chooseProvider(e.currentTarget.value)}
+        >
+          {#each providers as p (p.id)}
+            <option value={p.id}>{p.label}</option>
+          {/each}
+        </select>
+        <input
+          aria-label="Model"
+          list="chat-models"
+          value={pick.model}
+          disabled={streaming}
+          placeholder="Model id"
+          autocomplete="off"
+          spellcheck="false"
+          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+        />
+        <datalist id="chat-models">
+          {#each modelOptions as m (m)}
+            <option value={m}></option>
+          {/each}
+        </datalist>
+      </div>
     {/if}
+    <Composer
+      bind:this={composer}
+      onSend={send}
+      disabled={readOnly || loading}
+      busy={streaming}
+      onStop={stop}
+      initialText={getDraft(draftKey).text}
+      onTextChange={onDraftText}
+      attachments={pending}
+      onAttach={readOnly ? undefined : attach}
+      onPasteFiles={readOnly ? undefined : pasteFiles}
+      onRemoveAttachment={removePending}
+      {attaching}
+      redaction={{ categories: settings?.redaction ?? {} }}
+    />
   </div>
 </section>
 
