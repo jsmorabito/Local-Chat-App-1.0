@@ -111,6 +111,7 @@ describe("projects in the sidebar", () => {
   it("filters search by project, by name", async () => {
     const user = userEvent.setup();
     show();
+    await user.click(screen.getByRole("button", { name: "Search" }));
     await screen.findByRole("list", { name: "Chats in Apollo research" });
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.selectOptions(screen.getByLabelText("Project"), "Apollo research");
