@@ -61,7 +61,7 @@ describe("app shell", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "General" })).toBeTruthy());
     go("#/settings/permissions");
     await waitFor(() => expect(screen.getByRole("heading", { name: "Permissions" })).toBeTruthy());
-    expect(screen.getByText("Manual")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "New chats" })).toBeTruthy();
     go("#/");
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy());
   });

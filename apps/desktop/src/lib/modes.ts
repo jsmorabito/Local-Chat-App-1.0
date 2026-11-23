@@ -43,6 +43,13 @@ export function modeFromFile(value: string | undefined): PermissionMode {
   return MODES.some((m) => m.id === value) ? (value as PermissionMode) : "manual";
 }
 
+/**
+ * Chats made in Auto during this session. Their file says Manual (D5), so a view that reopens
+ * one (the page remounts after a new chat's first send) restores Auto from here, never from the
+ * file. Kept in memory only: a restart opens them in Manual.
+ */
+export const autoChats = new Set<string>();
+
 /** Alt+1…5 (by physical key, since Alt changes the character on macOS). */
 export function modeForShortcut(event: {
   altKey: boolean;

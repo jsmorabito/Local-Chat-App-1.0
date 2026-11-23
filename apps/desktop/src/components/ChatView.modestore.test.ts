@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetApprovals } from "../lib/approvals";
+import { DEFAULT_SETTINGS } from "../lib/backend";
 import { buildBranch } from "../lib/branches";
 import type { HttpEvent } from "../lib/rustFetch";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
@@ -34,12 +35,13 @@ describe("the permission mode in the chat file", () => {
   let fs: FakeFs;
   let confirmed: Set<string>;
 
-  function setup(defaultPermissionMode = "manual") {
+  function setup(defaultPermissionMode = "manual", quickPermissionMode: string | null = null) {
     confirmed = new Set();
     fs = fakeFs(undefined, {
       settings: {
         providers: [{ id: "p-1", label: "Work", preset: "openai", defaultModel: "gpt-4.1" }],
         defaultPermissionMode: defaultPermissionMode as "manual",
+        voice: { ...DEFAULT_SETTINGS.voice, quickPermissionMode: quickPermissionMode as "auto" },
       },
       extra: (cmd, a) => {
         switch (cmd) {
@@ -139,6 +141,30 @@ describe("the permission mode in the chat file", () => {
     );
     const key = [...fs.files.keys()].find((k) => k.startsWith("lib-1/plan-a-trip"))!;
     expect(stored(key)).toBe("plan");
+  });
+
+  it("starts new chats in Auto when that is the default, and a file for it says Manual", async () => {
+    setup("auto");
+    const user = userEvent.setup();
+    render(ChatView, {});
+    const select = await modeSelect();
+    await waitFor(() => expect(select.value).toBe("auto"));
+    await user.type(screen.getByLabelText("Message"), "Book a flight{Enter}");
+    await waitFor(() =>
+      expect([...fs.files.keys()].some((k) => k.startsWith("lib-1/book-a-flight"))).toBe(true),
+    );
+    const key = [...fs.files.keys()].find((k) => k.startsWith("lib-1/book-a-flight"))!;
+    expect(stored(key)).toBe("manual");
+    expect(select.value).toBe("auto");
+  });
+
+  it("starts quick chats in their own mode, and other chats are unaffected", async () => {
+    setup("manual", "auto");
+    render(ChatView, { quick: true });
+    await waitFor(async () => expect((await modeSelect()).value).toBe("auto"));
+    cleanup();
+    render(ChatView, {});
+    await waitFor(async () => expect((await modeSelect()).value).toBe("manual"));
   });
 
   it("starts new chats in Manual by default", async () => {

@@ -81,6 +81,7 @@
     MODES,
     modeForShortcut,
     modeFromFile,
+    autoChats,
     type PermissionMode,
   } from "../lib/modes";
 
@@ -665,6 +666,11 @@
     const key = openKey;
     if (!key || modeFor === key) return;
     modeFor = key;
+    // A chat made in Auto this session keeps it when the view reopens it; its file says Manual (D5).
+    if (autoChats.has(key)) {
+      mode = "auto";
+      return;
+    }
     const raw = untrack(() => open?.chat.frontmatter.fields.permissionMode);
     const wanted = modeFromFile(raw);
     if (raw === "auto") {
@@ -694,6 +700,7 @@
   function fellBack(key: string) {
     if (openKey !== key || mode !== "auto") return;
     mode = "manual";
+    autoChats.delete(key);
     fellBackPending = true;
     setNotice(FELL_BACK);
   }
@@ -713,6 +720,10 @@
     }
     if (next === "plan") beforePlan = mode === "bypass" ? "manual" : mode;
     mode = next;
+    if (key) {
+      if (next === "auto") autoChats.add(key);
+      else autoChats.delete(key);
+    }
     await saveMode(next);
   }
 
@@ -731,11 +742,15 @@
   }
 
   // A new chat starts in the default mode from Settings (Manual unless changed there).
+  // Quick chats can have their own default (Settings › Permissions). Auto is allowed as a
+  // default, so it's kept in memory when the chat file is created (the file itself says Manual).
   let defaultApplied = false;
   $effect(() => {
     if (defaultApplied || chatId || !settings) return;
     defaultApplied = true;
-    mode = modeFromFile(settings.defaultPermissionMode);
+    const wanted =
+      (quick ? settings.voice?.quickPermissionMode : null) ?? settings.defaultPermissionMode;
+    mode = wanted === "auto" ? "auto" : modeFromFile(wanted);
   });
 
   async function approvePlan() {
@@ -852,6 +867,7 @@
       ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
     });
     pendingPrompt = null;
+    if (mode === "auto") autoChats.add(keyOf(created.ref));
     chatsChanged();
     return created;
   }
@@ -978,6 +994,7 @@
         ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
       });
       pendingPrompt = null;
+      if (mode === "auto") autoChats.add(keyOf(created.ref));
       chatsChanged();
       reply(created);
       go(keyOf(created.ref));

@@ -5,7 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 import type { ChatList } from "./chatList";
 import type { Theme } from "./theme";
 
-export type DefaultPermissionMode = "manual" | "accept-edits" | "plan";
+/** Bypass can never be a default (D5); Auto can. */
+export type DefaultPermissionMode = "manual" | "accept-edits" | "plan" | "auto";
 
 export interface ProviderConfig {
   id: string;
@@ -43,6 +44,8 @@ export interface VoiceSettings {
   actionProvider: string | null;
   /** The model quick actions use; empty means that provider's default model. */
   actionModel: string;
+  /** The mode new quick chats start in; null means the same as new chats elsewhere. */
+  quickPermissionMode: DefaultPermissionMode | null;
 }
 
 export interface Settings {
@@ -96,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
     actionPrompt: "",
     actionProvider: null,
     actionModel: "",
+    quickPermissionMode: null,
   },
 };
 

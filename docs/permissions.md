@@ -26,9 +26,16 @@ assistant is told why.
 ## Permission modes
 
 Choose the mode in the menu above the message box, or with Alt+1 to Alt+5. Each chat keeps its
-own mode. **New chats start in Manual.** The default can be changed to Accept edits or Plan with
-`defaultPermissionMode` in the settings file (there's no control for it in Settings yet); Bypass
-and Auto can never be the default.
+own mode. **New chats start in Manual** unless you change it in **Settings › Permissions ›
+Starting mode**, which has two pickers:
+
+- **New chats:** Manual, Accept edits, Plan or Auto.
+- **Quick chats** (the talk-key action window and the floating panel): the same choices, or
+  "Same as new chats". Stored as `voice.quickPermissionMode`; the global one is
+  `defaultPermissionMode`.
+
+Bypass can never be a starting mode. A new chat that starts in Auto stays in Auto until you
+switch it or quit the app; its file says Manual (D5), so after a restart it opens in Manual.
 
 | Mode                     | Reading and searching notes | Changing notes | Commands and MCP tools |
 | ------------------------ | --------------------------- | -------------- | ---------------------- |

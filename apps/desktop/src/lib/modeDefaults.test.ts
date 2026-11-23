@@ -16,6 +16,10 @@ describe("Manual by default", () => {
     expect(DEFAULT_SETTINGS.defaultPermissionMode).toBe("manual");
   });
 
+  it("has no separate quick chat mode until one is picked", () => {
+    expect(DEFAULT_SETTINGS.voice.quickPermissionMode).toBeNull();
+  });
+
   it("is what a new chat file gets, and Bypass or Auto can't be asked for", async () => {
     const fs = fakeFs();
     for (const asked of [undefined, "bypass", "auto", "nonsense"]) {
