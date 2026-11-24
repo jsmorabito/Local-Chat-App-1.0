@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Runs the same checks as CI (.github/workflows/ci.yml) so a red build is caught
+# before it's pushed. Skip in an emergency with: git push --no-verify
+set -e
+
+echo "pre-push: running lint, tests, typecheck (same as CI)..."
+pnpm lint
+pnpm test
+pnpm typecheck

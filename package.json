@@ -10,6 +10,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "build": "pnpm -r --if-present run build",
     "test": "vitest run --passWithNoTests && pnpm --filter @local-chat/desktop run test:rust",
     "test:watch": "vitest",

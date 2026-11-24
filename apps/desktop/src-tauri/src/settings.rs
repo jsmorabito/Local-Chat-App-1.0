@@ -535,14 +535,12 @@ mod tests {
 
     #[test]
     fn bypass_can_never_be_the_default_mode() {
-        for mode in ["bypass"] {
-            let (settings, warnings) = from_value_lenient(json!({ "defaultPermissionMode": mode }));
-            assert_eq!(
-                settings.default_permission_mode,
-                DefaultPermissionMode::Manual
-            );
-            assert_eq!(warnings.len(), 1);
-        }
+        let (settings, warnings) = from_value_lenient(json!({ "defaultPermissionMode": "bypass" }));
+        assert_eq!(
+            settings.default_permission_mode,
+            DefaultPermissionMode::Manual
+        );
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]
@@ -600,9 +598,8 @@ mod tests {
     fn the_quick_chat_mode_is_optional_and_never_bypass() {
         let (settings, _) = from_value_lenient(json!({ "version": 1 }));
         assert_eq!(settings.voice.quick_permission_mode, None);
-        let (settings, warnings) = from_value_lenient(
-            json!({ "version": 1, "voice": { "quickPermissionMode": "auto" } }),
-        );
+        let (settings, warnings) =
+            from_value_lenient(json!({ "version": 1, "voice": { "quickPermissionMode": "auto" } }));
         assert_eq!(
             settings.voice.quick_permission_mode,
             Some(DefaultPermissionMode::Auto)
