@@ -23,6 +23,10 @@
     attaching?: boolean;
     /** Which secrets get hidden before sending, to say so while typing. */
     redaction?: RedactionOptions;
+    /** While dictating: live microphone levels, drawn as a spectrum in place of the text. */
+    voiceLevels?: number[] | null;
+    /** Ends the dictation; the button while listening. */
+    onVoiceStop?: () => void;
   }
   let {
     onSend,
@@ -37,6 +41,8 @@
     onRemoveAttachment,
     attaching = false,
     redaction,
+    voiceLevels = null,
+    onVoiceStop,
   }: Props = $props();
 
   // svelte-ignore state_referenced_locally
@@ -52,6 +58,8 @@
   let canSend = $derived(!disabled && !sending && !busy && !attaching && hasContent);
 
   let field: HTMLTextAreaElement | undefined = $state(undefined);
+  /** The newest levels that fit across the box. */
+  const SPECTRUM_BARS = 40;
 
   /** Whether there is anything typed in the box. */
   export function hasText(): boolean {
@@ -144,7 +152,22 @@
         onclick={onAttach}>{attaching ? "…" : "+"}</button
       >
     {/if}
+    {#if voiceLevels}
+      <svg
+        class="spectrum"
+        viewBox="0 0 {SPECTRUM_BARS * 4} 16"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Listening"
+      >
+        {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
+          {@const h = 2 + level * 14}
+          <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
+        {/each}
+      </svg>
+    {/if}
     <textarea
+      hidden={voiceLevels !== null}
       bind:this={field}
       bind:value={text}
       {onkeydown}
@@ -154,7 +177,9 @@
       placeholder="Message"
       aria-label="Message"
       {disabled}></textarea>
-    {#if busy && onStop}
+    {#if voiceLevels && onVoiceStop}
+      <button type="button" class="stop" onclick={onVoiceStop}>Done</button>
+    {:else if busy && onStop}
       <button type="button" class="stop" onclick={onStop}>Stop</button>
     {:else}
       <button type="submit" class="send" disabled={!canSend}>Send</button>
@@ -221,6 +246,12 @@
     padding: var(--space-1) var(--space-3);
     font-size: var(--font-size-lg);
   }
+  .spectrum {
+    flex: 1;
+    min-width: var(--space-0);
+    height: var(--size-icon);
+    fill: var(--color-text-muted);
+  }
   .will-hide {
     margin: var(--space-0);
     padding: var(--space-0) var(--space-2);
@@ -253,5 +284,47 @@
     padding: var(--space-0) var(--space-1);
     color: var(--color-text-muted);
     background: transparent;
+  }
+  /* In the quick windows the composer is a soft pill, like Claude Duet's. */
+  :global(html.quick-window) .composer {
+    padding: var(--space-1) var(--space-2);
+    /* Frosted glass, so the messages scrolling underneath are blurred out. */
+    background: var(--color-orb-glass);
+    backdrop-filter: blur(16px) saturate(1.6);
+    border-color: transparent;
+    border-radius: var(--radius-full);
+    box-shadow: none;
+  }
+  /* The blinking cursor is enough of a focus cue here. */
+  :global(html.quick-window) .composer:focus-within {
+    border-color: transparent;
+  }
+  :global(html.quick-window) .row {
+    align-items: center;
+  }
+  :global(html.quick-window) button.attach {
+    padding: var(--space-0);
+    width: var(--size-control);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-full);
+  }
+  :global(html.quick-window) button.send {
+    width: var(--size-control);
+    padding: var(--space-0);
+    font-size: 0;
+    border-radius: var(--radius-full);
+  }
+  :global(html.quick-window) button.send::after {
+    content: "↑";
+    font-size: var(--font-size-lg);
+  }
+  :global(html.quick-window) button.send:disabled {
+    background: var(--color-message-assistant);
+    color: var(--color-text-faint);
+  }
+  :global(html.quick-window) button.stop {
+    border-radius: var(--radius-full);
   }
 </style>

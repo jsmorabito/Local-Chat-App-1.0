@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
+  import { refreshQuickScreenHeight } from "../lib/quickScreen";
+  import HorseOrb from "./HorseOrb.svelte";
   import {
     continueInFloating,
     getSettings,
@@ -23,15 +25,26 @@
   /** The reply is being written, or a tool call is waiting for you. */
   let busy = $state(false);
   let voice = $state<VoiceStateEvent>({ state: "idle", detail: null });
-  const BARS = 28;
+  const BARS = 56;
   let levels = $state<number[]>(Array(BARS).fill(0));
   let root: HTMLElement | undefined = $state(undefined);
   /** The provider and model the quick action setting names, read fresh for each request. */
   let preferred = $state<{ providerId: string; model: string } | null>(null);
   /** A spoken request waiting for the chat view to be ready for it. */
   let pending = $state<{ text: string; send: boolean } | null>(null);
+  /** A request has been made, so the full chat shows; until then only the compact listening card. */
+  let started = $state(false);
+  /** The key that talks, as its keycap, for the card's Stop hint. */
+  let keycap = $state("⌥");
+  const KEYCAPS: Record<string, string> = {
+    "right-option": "⌥",
+    "right-command": "⌘",
+    "right-control": "⌃",
+    fn: "fn",
+  };
 
   async function deliver(text: string) {
+    started = true;
     let send = true;
     let chosen: { providerId: string; model: string } | null = null;
     try {
@@ -88,6 +101,7 @@
     chatKey = undefined;
     busy = false;
     pending = null;
+    started = false;
     generation++;
   }
 
@@ -114,6 +128,9 @@
   function onVoice(event: VoiceStateEvent) {
     if (event.state === "listening" && voice.state !== "listening") {
       levels = Array(BARS).fill(0);
+      void getSettings()
+        .then(({ settings }) => (keycap = KEYCAPS[settings.voice.triggerKey] ?? "⌥"))
+        .catch(() => {});
     }
     voice = event;
     clearTimeout(errorTimer);
@@ -152,7 +169,11 @@
   $effect(() => {
     if (!root) return;
     const el = root;
-    const fit = () => void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
+    const fit = () => {
+      // The window may now be on a different screen, which changes how tall its lists can be.
+      refreshQuickScreenHeight();
+      void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
+    };
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
@@ -185,65 +206,206 @@
 <svelte:window {onkeydown} />
 
 <div class="window" bind:this={root}>
-  <div class="bar" data-tauri-drag-region="deep">
-    <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
-    <span class="lights" aria-hidden="true"></span>
-    {#if voice.state === "listening"}
-      <svg class="wave" viewBox="0 0 {BARS * 4} 16" aria-hidden="true">
-        {#each levels as level, i (i)}
-          {@const h = 2 + level * 14}
-          <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
-        {/each}
-      </svg>
-    {:else if voice.state === "transcribing" || voice.state === "error"}
-      <span
-        class="dot"
-        class:busy={voice.state === "transcribing"}
-        class:bad={voice.state === "error"}
-        aria-hidden="true"
-      ></span>
-    {/if}
-    <span class="status" role="status">{status ?? "Quick action"}</span>
-    <span class="spacer" data-tauri-drag-region></span>
-    {#if voice.state === "listening" && voice.detail === "latched"}
-      <button type="button" class="tool on" onclick={() => voiceStop()}>Done</button>
-      <button type="button" class="tool" onclick={() => voiceCancel()}>Cancel</button>
-    {/if}
-  </div>
-  {#key `${generation}:${chatKey ?? ""}`}
-    <ChatView
-      bind:this={view}
-      chatId={chatKey}
-      quick
-      action
-      {onChatKey}
-      {newChat}
-      {preferred}
-      onBusy={(b) => (busy = b)}
-    />
-  {/key}
-  {#if chatKey}
-    <div class="footer">
-      <button type="button" class="end" onclick={end}>{busy ? "Stop and end" : "End chat"}</button>
-      <button type="button" class="primary" disabled={busy} onclick={carryOn}
-        >Continue in floating chat</button
-      >
+  {#if !started}
+    <!-- Just the voice, like a dictation pill: the chat appears once a request is made. -->
+    <div class="card" data-tauri-drag-region="deep">
+      <div class="stage" data-tauri-drag-region>
+        {#if voice.state === "listening"}
+          <svg class="big-wave" viewBox="0 0 {BARS * 4} 48" aria-hidden="true">
+            {#each levels as level, i (i)}
+              {@const h = 3 + level * 42}
+              <rect x={i * 4 + 0.5} y={24 - h / 2} width="2.5" height={h} rx="1.25" />
+            {/each}
+          </svg>
+        {/if}
+        <span
+          class="message"
+          class:caption={voice.state === "listening"}
+          class:busy={voice.state === "transcribing"}
+          role="status">{status ?? "Quick action"}</span
+        >
+      </div>
+      <div class="strip">
+        <span class="mode"
+          ><svg viewBox="0 0 24 24" aria-hidden="true"
+            ><path
+              d="M12 3C6.5 3 2 6.6 2 11c0 2.3 1.2 4.4 3.200 5.800-.2 1.500-.9 2.800-1.900 3.700 2.200-.1 4.100-.9 5.400-1.900.9.2 1.900.4 3.300.4 5.500 0 10-3.600 10-8S17.500 3 12 3z"
+            /></svg
+          >Default</span
+        >
+        <span class="spacer" data-tauri-drag-region></span>
+        {#if voice.state === "listening"}
+          <button type="button" class="action" onclick={() => voiceStop()}
+            >Stop <kbd>{keycap}</kbd></button
+          >
+          <button type="button" class="action" onclick={() => voiceCancel()}
+            >Cancel <kbd>esc</kbd></button
+          >
+        {:else}
+          <button type="button" class="action" onclick={end}>Close <kbd>esc</kbd></button>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="bar" data-tauri-drag-region="deep">
+      <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
+      <span class="lights" aria-hidden="true"></span>
+      {#if voice.state === "transcribing" || voice.state === "error"}
+        <span
+          class="dot"
+          class:busy={voice.state === "transcribing"}
+          class:bad={voice.state === "error"}
+          aria-hidden="true"
+        ></span>
+      {/if}
+      <!-- Always present, so changes to it are announced. -->
+      <span class="status" role="status">{status ?? ""}</span>
+      <span class="spacer" data-tauri-drag-region></span>
+      {#if voice.state === "idle"}
+        <span class="orb-slot"><HorseOrb working={busy} /></span>
+      {/if}
+      {#if voice.state === "listening" && voice.detail === "latched"}
+        <button type="button" class="tool on" onclick={() => voiceStop()}>Done</button>
+        <button type="button" class="tool" onclick={() => voiceCancel()}>Cancel</button>
+      {/if}
+      {#if chatKey}
+        <button
+          type="button"
+          class="expand"
+          aria-label="Continue in floating chat"
+          title="Continue in floating chat"
+          disabled={busy}
+          onclick={carryOn}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
+        </button>
+      {/if}
     </div>
   {/if}
+  <div class="chat" hidden={!started}>
+    {#key `${generation}:${chatKey ?? ""}`}
+      <ChatView
+        bind:this={view}
+        chatId={chatKey}
+        quick
+        action
+        {onChatKey}
+        {newChat}
+        {preferred}
+        onBusy={(b) => (busy = b)}
+        voiceLevels={voice.state === "listening" ? levels : null}
+        onVoiceStop={() => voiceStop()}
+      />
+    {/key}
+  </div>
 </div>
 
 <style>
   .window {
+    position: relative;
     overflow: hidden;
     background: var(--color-panel-glass);
   }
+  /* The horse sits in the middle of the bar. */
+  .orb-slot {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  .chat[hidden] {
+    display: none;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+  .stage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    min-height: var(--size-listen-stage);
+    /* Keep clear of the traffic lights in the corner. */
+    padding: var(--space-3) var(--size-quick-lights);
+  }
+  .big-wave {
+    width: 100%;
+    height: var(--size-wave-big);
+    fill: var(--color-text);
+    opacity: 0.8;
+  }
+  .message {
+    font-size: var(--font-size-md);
+    color: var(--color-text-muted);
+  }
+  .message.caption {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
+  .message.busy {
+    animation: pulse var(--duration-pulse-fast) ease-in-out infinite;
+  }
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-md);
+    color: var(--color-text-muted);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-lg);
+  }
+  .mode {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .mode svg {
+    width: var(--size-icon-md);
+    height: var(--size-icon-md);
+    fill: var(--color-text-faint);
+  }
+  .action {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .action:hover {
+    color: var(--color-text);
+  }
+  kbd {
+    padding: 0 var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-normal);
+    color: var(--color-text-muted);
+    background: var(--color-surface);
+    border-radius: var(--radius-sm);
+  }
+  /* The header floats over the top of the chat with nothing behind it: the messages scroll
+     beneath it, fading out at the edge. */
   .bar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: var(--z-raised);
     display: flex;
     align-items: center;
     gap: var(--space-2);
     min-height: var(--size-quick-bar);
     padding: var(--space-0) var(--space-3);
-    border-bottom: var(--border-width) solid var(--color-border);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
@@ -255,11 +417,6 @@
   .spacer {
     flex: 1;
     align-self: stretch;
-  }
-  .wave {
-    width: var(--size-wave-width);
-    height: var(--size-icon);
-    fill: var(--color-danger);
   }
   .dot {
     width: var(--space-2);
@@ -273,6 +430,34 @@
   }
   .dot.bad {
     background: var(--color-warning);
+  }
+  /* A round frosted button at the right of the header, like the horse orb. */
+  .expand {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--size-orb);
+    height: var(--size-orb);
+    padding: var(--space-0);
+    color: var(--color-text);
+    background: var(--color-orb-glass);
+    backdrop-filter: blur(16px) saturate(1.6);
+    border: none;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .expand:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .expand svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .tool {
     padding: var(--space-1) var(--space-2);
@@ -292,39 +477,14 @@
     color: var(--color-accent);
     background: var(--color-accent-subtle);
   }
-  .footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .footer button {
-    padding: var(--space-2) var(--space-4);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  .footer button.primary {
-    color: var(--color-on-accent);
-    background: var(--color-accent);
-    border-color: var(--color-accent);
-  }
-  .footer button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
   @keyframes pulse {
     50% {
       opacity: 0.35;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .dot.busy {
+    .dot.busy,
+    .message.busy {
       animation: none;
     }
   }

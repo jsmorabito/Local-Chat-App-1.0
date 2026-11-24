@@ -1223,6 +1223,10 @@ pub fn run() {
             let Some(kind) = voice::panel::Kind::from_label(window.label()) else {
                 return;
             };
+            // The traffic lights show only while the window has focus.
+            if let tauri::WindowEvent::Focused(focused) = event {
+                voice::panel::show_lights(window.app_handle(), window.label(), *focused);
+            }
             match event {
                 // The close button hides the window; it comes back with its shortcut or key.
                 tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -1368,6 +1372,7 @@ pub fn run() {
             voice::quick_hide,
             voice::quick_reset_position,
             voice::continue_in_floating,
+            voice::open_in_floating,
             voice::quick_set_height,
             voice::quick_set_pinned,
             voice::open_in_main_window
@@ -1400,7 +1405,11 @@ mod tests {
 
     #[test]
     fn version_matches_cargo_manifest() {
-        assert_eq!(app_version(), "0.0.0");
+        // Compare against tauri.conf.json rather than a literal, so a version bump
+        // can't break CI, while the two files still can't drift apart.
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["version"], app_version());
     }
 
     #[test]

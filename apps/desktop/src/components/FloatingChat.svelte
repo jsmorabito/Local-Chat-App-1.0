@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
+  import { refreshQuickScreenHeight } from "../lib/quickScreen";
   import {
     listChats,
     onChatFileChanged,
@@ -110,7 +111,11 @@
   $effect(() => {
     if (!root) return;
     const el = root;
-    const fit = () => void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
+    const fit = () => {
+      // The window may now be on a different screen, which changes how tall its lists can be.
+      refreshQuickScreenHeight();
+      void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
+    };
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
@@ -132,10 +137,11 @@
 
 <svelte:window {onkeydown} />
 
-<div class="panel" bind:this={root}>
+<div class="panel" class:dropped={problem || listOpen} bind:this={root}>
   <div class="bar" data-tauri-drag-region="deep">
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
+    <span class="spacer" data-tauri-drag-region></span>
     <button
       type="button"
       class="chooser"
@@ -162,7 +168,7 @@
         type="button"
         class="icon"
         aria-label="Reset position"
-        title="Move the window back to the top centre"
+        title="Move the window back to the lower right"
         onclick={() => quickResetPosition()}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -193,51 +199,55 @@
       </button>
     </div>
   </div>
-  {#if problem}
-    <p class="problem" role="alert">
-      {problem}
-      <button type="button" onclick={() => (problem = null)}>Dismiss</button>
-    </p>
-  {/if}
-  {#if listOpen}
-    <div class="picker">
-      <input
-        bind:this={search}
-        bind:value={query}
-        type="search"
-        placeholder="Search chats"
-        aria-label="Search chats"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <ul role="listbox" aria-label="Chats">
-        <li>
-          <button
-            type="button"
-            role="option"
-            aria-selected={chatKey === undefined}
-            onclick={() => open(undefined)}
-          >
-            ＋ New chat
-          </button>
-        </li>
-        {#each shown as item (item.key)}
-          <li>
-            <button
-              type="button"
-              role="option"
-              aria-selected={item.key === chatKey}
-              class:current={item.key === chatKey}
-              onclick={() => open(item.key)}
-            >
-              <span class="t">{item.title}</span>
-              <span class="when">{new Date(item.updated).toLocaleDateString()}</span>
-            </button>
-          </li>
-        {:else}
-          <li class="none">No chats match.</li>
-        {/each}
-      </ul>
+  {#if problem || listOpen}
+    <div class="drop">
+      {#if problem}
+        <p class="problem" role="alert">
+          {problem}
+          <button type="button" onclick={() => (problem = null)}>Dismiss</button>
+        </p>
+      {/if}
+      {#if listOpen}
+        <div class="picker">
+          <input
+            bind:this={search}
+            bind:value={query}
+            type="search"
+            placeholder="Search chats"
+            aria-label="Search chats"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <ul role="listbox" aria-label="Chats">
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected={chatKey === undefined}
+                onclick={() => open(undefined)}
+              >
+                ＋ New chat
+              </button>
+            </li>
+            {#each shown as item (item.key)}
+              <li>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={item.key === chatKey}
+                  class:current={item.key === chatKey}
+                  onclick={() => open(item.key)}
+                >
+                  <span class="t">{item.title}</span>
+                  <span class="when">{new Date(item.updated).toLocaleDateString()}</span>
+                </button>
+              </li>
+            {:else}
+              <li class="none">No chats match.</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
     </div>
   {/if}
   {#key `${generation}:${chatKey ?? ""}`}
@@ -247,16 +257,23 @@
 
 <style>
   .panel {
+    position: relative;
     overflow: hidden;
     background: var(--color-panel-glass);
   }
+  /* The header floats over the top of the chat with nothing behind it: the messages scroll
+     beneath it, fading out at the edge. */
   .bar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: var(--z-raised);
     display: flex;
     align-items: center;
     gap: var(--space-2);
     min-height: var(--size-quick-bar);
     padding: var(--space-0) var(--space-3);
-    border-bottom: var(--border-width) solid var(--color-border);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
@@ -359,6 +376,14 @@
     border: none;
     cursor: pointer;
     text-decoration: underline;
+  }
+  /* The error banner and chat list sit below the floating header, pushing the messages down; the
+     list then doesn't need its own room for the header. */
+  .drop {
+    margin-top: var(--size-quick-bar);
+  }
+  .panel.dropped {
+    --quick-header-room: var(--size-none);
   }
   .picker {
     padding: var(--space-2) var(--space-3);

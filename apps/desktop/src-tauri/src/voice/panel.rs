@@ -17,7 +17,8 @@ use tauri::{
 pub const LABEL: &str = "quick";
 /// The quick action window's label.
 pub const ACTION_LABEL: &str = "action";
-const MAX_HEIGHT: f64 = 640.0;
+/// Space kept free around the windows, in logical pixels.
+const EDGE_GAP: f64 = 20.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -53,19 +54,12 @@ impl Kind {
     }
     fn width(self) -> f64 {
         match self {
-            Kind::Chat => 720.0,
-            Kind::Action => 560.0,
+            Kind::Chat => 400.0,
+            Kind::Action => 400.0,
         }
     }
     fn start_height(self) -> f64 {
         132.0
-    }
-    /// Where on the screen it first appears, as a fraction of the screen's height.
-    fn top(self) -> f64 {
-        match self {
-            Kind::Chat => 0.18,
-            Kind::Action => 0.22,
-        }
     }
 }
 
@@ -106,8 +100,37 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .build()
         .map_err(|e| format!("Couldn't create the {} window: {e}", kind.title()))?;
     raise_above_everything(&window);
+    show_lights(app, kind.label(), false);
     Ok(window)
 }
+
+/// Shows the window's traffic lights only while it has focus, as Raycast's notes window does
+/// (otherwise they sit there greyed out).
+#[cfg(target_os = "macos")]
+pub fn show_lights(app: &AppHandle, label: &str, visible: bool) {
+    use objc2_app_kit::{NSWindow, NSWindowButton};
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    let Ok(ptr) = window.ns_window() else { return };
+    let ptr = ptr as usize;
+    let _ = window.run_on_main_thread(move || {
+        // SAFETY: Tauri hands out the window's own NSWindow, used here on the main thread.
+        let ns = unsafe { &*(ptr as *const NSWindow) };
+        for which in [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ] {
+            if let Some(button) = ns.standardWindowButton(which) {
+                button.setHidden(!visible);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn show_lights(_app: &AppHandle, _label: &str, _visible: bool) {}
 
 /// Window level and Space behaviour that "always on top" alone doesn't give: above full-screen
 /// apps, on every Space, and not part of window cycling.
@@ -179,9 +202,7 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
         .voice
         .placed
         .lock()
-        .ok()
-        .and_then(|p| *p)
-        .is_some_and(|(px, py)| (px - x).abs() <= 2 && (py - y).abs() <= 2);
+        .is_ok_and(|placed| is_ours(&placed, (x, y)));
     if ours {
         return;
     }
@@ -198,8 +219,8 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
     }
 }
 
-/// Forgets where the user put the floating chat, so it goes back to the top centre. (The quick
-/// action window always opens at its own spot.)
+/// Forgets where the user put the floating chat, so it goes back to the lower right. (The quick
+/// action window always opens in the lower right.)
 pub fn reset_position(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         if let Ok(mut moved) = state.voice.moved.lock() {
@@ -214,8 +235,8 @@ pub fn reset_position(app: &AppHandle) {
     }
 }
 
-/// Puts the window where the user left it, or else near the top centre of the screen the
-/// pointer is on, as Raycast does.
+/// Puts the window where the user left it, or else the lower right of the screen the
+/// pointer is on.
 fn place(window: &WebviewWindow, app: &AppHandle, kind: Kind) {
     let state = app.try_state::<AppState>();
     let remembered = state
@@ -234,12 +255,65 @@ fn place(window: &WebviewWindow, app: &AppHandle, kind: Kind) {
         .or_else(|| window.primary_monitor().ok().flatten());
     let Some(monitor) = monitor else { return };
     let scale = monitor.scale_factor();
-    let size = monitor.size();
-    let origin = monitor.position();
-    let width = kind.width() * scale;
-    let x = f64::from(origin.x) + (f64::from(size.width) - width) / 2.0;
-    let y = f64::from(origin.y) + f64::from(size.height) * kind.top();
-    set_spot(window, app, kind, x.round() as i32, y.round() as i32);
+    let height = window
+        .outer_size()
+        .map_or(kind.start_height() * scale, |s| f64::from(s.height));
+    let (x, y) = bottom_right_spot(&monitor, kind, height);
+    set_spot(window, app, kind, x, y);
+}
+
+/// The default spot for both windows: the lower right of the screen's usable area (clear of the
+/// Dock and menu bar). `height` is in physical pixels.
+fn bottom_right_spot(monitor: &tauri::Monitor, kind: Kind, height: f64) -> (i32, i32) {
+    const MARGIN: f64 = 20.0;
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    lower_right_origin(
+        (
+            area.position.x,
+            area.position.y,
+            area.size.width,
+            area.size.height,
+        ),
+        kind.width() * scale,
+        height,
+        MARGIN * scale,
+    )
+}
+
+/// The top-left corner that puts a window of `width` by `height` in the lower right of `area`
+/// (x, y, width, height), `margin` in from its edges. All physical pixels; `area` may sit at a
+/// negative origin on a secondary screen.
+fn lower_right_origin(
+    area: (i32, i32, u32, u32),
+    width: f64,
+    height: f64,
+    margin: f64,
+) -> (i32, i32) {
+    let right = f64::from(area.0) + f64::from(area.2);
+    let bottom = f64::from(area.1) + f64::from(area.3);
+    (
+        (right - width - margin).round() as i32,
+        (bottom - height - margin).round() as i32,
+    )
+}
+
+/// How many of the app's own recent moves to remember.
+const PLACED_HISTORY: usize = 16;
+
+/// Whether a move to `at` is one the app made (within a couple of pixels of a recent spot).
+fn is_ours(placed: &[(i32, i32)], at: (i32, i32)) -> bool {
+    placed
+        .iter()
+        .any(|&(px, py)| (px - at.0).abs() <= 2 && (py - at.1).abs() <= 2)
+}
+
+/// Remembers a spot the app moved the window to, forgetting the oldest past the limit.
+fn note_placed(placed: &mut Vec<(i32, i32)>, spot: (i32, i32)) {
+    placed.push(spot);
+    if placed.len() > PLACED_HISTORY {
+        placed.remove(0);
+    }
 }
 
 /// Moves the window and notes that this move was ours, not the user's.
@@ -248,7 +322,7 @@ fn set_spot(window: &WebviewWindow, app: &AppHandle, kind: Kind, x: i32, y: i32)
     if kind == Kind::Chat {
         if let Some(state) = app.try_state::<AppState>() {
             if let Ok(mut placed) = state.voice.placed.lock() {
-                *placed = Some((x, y));
+                note_placed(&mut placed, (x, y));
             }
         }
     }
@@ -293,8 +367,37 @@ pub fn toggle(app: &AppHandle, kind: Kind) -> Result<(), String> {
 /// Resizes the window's height to fit its content (the width stays fixed).
 pub fn set_height(app: &AppHandle, kind: Kind, height: f64) {
     if let Some(window) = app.get_webview_window(kind.label()) {
-        let h = height.clamp(80.0, MAX_HEIGHT);
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| window.primary_monitor().ok().flatten());
+        // As tall as the screen's usable area allows (the page scrolls past that), so a long
+        // approval prompt isn't cut off.
+        let most = monitor.as_ref().map_or(640.0, |m| {
+            (f64::from(m.work_area().size.height) / m.scale_factor() - EDGE_GAP * 2.0).max(200.0)
+        });
+        let h = height.clamp(80.0, most);
+        // The page reports its height on every change (each streamed line); when the window
+        // is already that tall there is nothing to resize or move.
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let unchanged = window
+            .outer_size()
+            .is_ok_and(|size| (f64::from(size.height) - h * scale).abs() < 1.0);
+        if unchanged && window.is_visible().unwrap_or(false) {
+            return;
+        }
         let _ = window.set_size(tauri::LogicalSize::new(kind.width(), h));
+        // In its default corner, keep the bottom edge put so the window grows upwards.
+        let moved = app
+            .try_state::<AppState>()
+            .is_some_and(|s| s.voice.moved.lock().ok().and_then(|m| *m).is_some());
+        if (kind == Kind::Action || !moved) && window.is_visible().unwrap_or(false) {
+            if let Some(monitor) = monitor {
+                let (x, y) = bottom_right_spot(&monitor, kind, h * monitor.scale_factor());
+                set_spot(&window, app, kind, x, y);
+            }
+        }
     }
 }
 
@@ -320,6 +423,48 @@ mod tests {
         }
         assert_eq!(Kind::from_label("main"), None);
         assert_ne!(Kind::Chat.label(), Kind::Action.label());
+    }
+
+    #[test]
+    fn the_lower_right_spot_keeps_a_margin_from_the_usable_area() {
+        // A 1000x800 usable area at the origin; a 400x300 window with a 20px margin.
+        assert_eq!(
+            lower_right_origin((0, 0, 1000, 800), 400.0, 300.0, 20.0),
+            (580, 480)
+        );
+        // A secondary screen to the left of the main one has a negative origin.
+        assert_eq!(
+            lower_right_origin((-1000, 25, 1000, 775), 400.0, 300.0, 20.0),
+            (-420, 480)
+        );
+        // Retina: the same logical window is twice the pixels, margin included.
+        assert_eq!(
+            lower_right_origin((0, 50, 2000, 1550), 800.0, 600.0, 40.0),
+            (1160, 960)
+        );
+    }
+
+    #[test]
+    fn the_apps_own_recent_moves_are_not_mistaken_for_a_drag() {
+        let mut placed = Vec::new();
+        note_placed(&mut placed, (100, 500));
+        note_placed(&mut placed, (100, 470));
+        // A move event for the earlier spot arriving late is still ours.
+        assert!(is_ours(&placed, (100, 500)));
+        assert!(is_ours(&placed, (101, 471)));
+        // Somewhere the app never put it is the user's.
+        assert!(!is_ours(&placed, (300, 200)));
+    }
+
+    #[test]
+    fn only_the_most_recent_spots_are_remembered() {
+        let mut placed = Vec::new();
+        for i in 0..(PLACED_HISTORY as i32 + 5) {
+            note_placed(&mut placed, (i * 10, 0));
+        }
+        assert_eq!(placed.len(), PLACED_HISTORY);
+        assert!(!is_ours(&placed, (0, 0)));
+        assert!(is_ours(&placed, ((PLACED_HISTORY as i32 + 4) * 10, 0)));
     }
 
     #[test]

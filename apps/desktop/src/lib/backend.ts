@@ -952,6 +952,11 @@ export async function continueInFloating(chatKey: string): Promise<void> {
   if (inTauri()) await invoke("continue_in_floating", { chatKey });
 }
 
+/** Show a chat in the floating chat, leaving the quick action window as it is. */
+export async function openInFloating(chatKey: string): Promise<void> {
+  if (inTauri()) await invoke("open_in_floating", { chatKey });
+}
+
 /** The main window should open this chat (the quick panel's "Open in app"). */
 export async function onOpenChat(handler: (chatKey: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};

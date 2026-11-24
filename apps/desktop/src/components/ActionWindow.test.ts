@@ -80,9 +80,8 @@ describe("quick action window", () => {
     const [text] = [...fs.files.values()];
     expect(text).toContain("Create a task for the launch project");
     expect(text).toContain("quick-action");
-    // Once it is sent, the two choices appear, with a message box left for a reply.
-    expect(await screen.findByRole("button", { name: /End chat|Stop and end/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Continue in floating chat" })).toBeTruthy();
+    // Once it is sent, the way into the floating chat appears, with a message box left for a reply.
+    expect(await screen.findByRole("button", { name: "Continue in floating chat" })).toBeTruthy();
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
     // The provider pickers don't come back for a reply.
     expect(screen.queryByRole("combobox", { name: "Provider" })).toBeNull();
@@ -134,13 +133,15 @@ describe("quick action window", () => {
     expect(String(continued[0])).toMatch(/^lib-1\/.+\.md$/);
   });
 
-  it("ends the chat by closing the window and keeps the file", async () => {
+  it("ends the chat with Escape, closing the window and keeping the file", async () => {
     setup(true);
     const user = userEvent.setup();
     render(ActionWindow);
     await fs.listening("voice-transcript");
     await emit("voice-transcript", { text: "Add milk to the list" });
-    await user.click(await screen.findByRole("button", { name: /End chat|Stop and end/ }));
+    await waitFor(() => expect(fs.files.size).toBe(1));
+    await screen.findByRole("button", { name: "Continue in floating chat" });
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(hidden).toBe(1));
     expect(fs.files.size).toBe(1);
   });
@@ -151,7 +152,7 @@ describe("quick action window", () => {
     setup(true, [{ id: "p1", label: "Test", preset: "openai" }]);
     render(ActionWindow);
     await fs.listening("voice-transcript");
-    await screen.findByRole("textbox", { name: "Message" });
+    await screen.findByRole("textbox", { name: "Message", hidden: true });
     await emit("voice-transcript", { text: "Create a test task" });
     expect(await screen.findByText(/Choose a model for Test/)).toBeTruthy();
     await waitFor(() =>
@@ -166,7 +167,7 @@ describe("quick action window", () => {
     setup(true, []);
     render(ActionWindow);
     await fs.listening("voice-transcript");
-    await screen.findByRole("textbox", { name: "Message" });
+    await screen.findByRole("textbox", { name: "Message", hidden: true });
     await emit("voice-transcript", { text: "Create a test task" });
     expect(await screen.findByText(/Add a provider in Settings/)).toBeTruthy();
     expect(fs.files.size).toBe(0);
@@ -176,7 +177,7 @@ describe("quick action window", () => {
     setup(false);
     render(ActionWindow);
     await fs.listening("voice-transcript");
-    await screen.findByRole("textbox", { name: "Message" });
+    await screen.findByRole("textbox", { name: "Message", hidden: true });
     await emit("voice-transcript", { text: "Check the build" });
     // Each spoken request gets a fresh chat view, so look the box up again.
     await waitFor(() =>
@@ -199,7 +200,8 @@ describe("quick action window", () => {
     setup(true);
     const user = userEvent.setup();
     render(ActionWindow);
-    await screen.findByRole("textbox", { name: "Message" });
+    // The chat is mounted but hidden until something is asked.
+    await screen.findByRole("textbox", { name: "Message", hidden: true });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(hidden).toBe(1));
   });

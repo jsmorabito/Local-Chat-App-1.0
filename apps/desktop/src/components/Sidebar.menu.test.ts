@@ -29,11 +29,13 @@ describe("chat menu in the sidebar", () => {
   let fs: FakeFs;
   let moved: unknown[];
   let trashed: unknown[];
+  let floated: unknown[];
 
   beforeEach(() => {
     window.location.hash = "";
     moved = [];
     trashed = [];
+    floated = [];
     fs = fakeFs(
       [
         { id: "lib-1", label: "App Chats", path: "/x/App" },
@@ -45,6 +47,10 @@ describe("chat menu in the sidebar", () => {
           if (cmd === "move_chat") {
             moved.push(args);
             return args.path;
+          }
+          if (cmd === "open_in_floating") {
+            floated.push(args.chatKey);
+            return null;
           }
           if (cmd === "trash_chat") {
             trashed.push(args);
@@ -78,6 +84,16 @@ describe("chat menu in the sidebar", () => {
     expect(screen.getByRole("button", { name: "Actions for Beta" })).toBeTruthy();
     expect(screen.queryByText("Old news")).toBeNull();
     expect(screen.getByRole("button", { name: "Show archived (1)" })).toBeTruthy();
+  });
+
+  it("opens a chat in the floating window from its menu", async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    const menu = await menuFor(user, "Beta");
+    await user.click(within(menu).getByRole("menuitem", { name: /^Open in floating window/ }));
+    await waitFor(() => expect(floated).toEqual(["lib-1/beta.md"]));
+    // The menu closes behind it.
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("pins a chat into a Pinned section without changing when it was last updated", async () => {

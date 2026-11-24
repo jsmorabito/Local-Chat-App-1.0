@@ -11,3 +11,4 @@ packages/providers/test/fixtures
 apps/desktop/src-tauri/target
 apps/desktop/src-tauri/gen
 apps/desktop/src-tauri/icons
+.claude

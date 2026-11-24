@@ -59,6 +59,8 @@
   import Markdown from "./Markdown.svelte";
   import SystemPrompt from "./SystemPrompt.svelte";
   import Thinking from "./Thinking.svelte";
+  import TypingDots from "./TypingDots.svelte";
+  import { followBottom } from "../lib/followBottom";
   import { channelMemory, isQuickChat, isTopicChannel, quickContext } from "../lib/quickThread";
   import ToolCall from "./ToolCall.svelte";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
@@ -101,6 +103,10 @@
     preferred?: Pick | null;
     /** Told whenever a reply is being written or a tool call is waiting on the user. */
     onBusy?: (busy: boolean) => void;
+    /** While dictating: the live microphone levels, shown as a spectrum in the message box. */
+    voiceLevels?: number[] | null;
+    /** Ends the dictation (the message box's button while listening). */
+    onVoiceStop?: () => void;
   }
   let {
     chatId,
@@ -110,6 +116,8 @@
     action = false,
     preferred,
     onBusy,
+    voiceLevels = null,
+    onVoiceStop,
   }: Props = $props();
 
   let composer = $state<Composer | undefined>(undefined);
@@ -212,6 +220,21 @@
   let saving = false;
   /** A reply is streaming into this chat. */
   let streaming = $state(false);
+  /** The scrolling message list. */
+  let list: HTMLElement | undefined = $state(undefined);
+  /** The small windows keep the newest text in view, unless you've scrolled up to read. */
+  let messageCount = 0;
+  $effect(() => {
+    if (!quick || !list) return;
+    messageCount = untrack(() => messages.length);
+    // Sending your own message brings you back to the bottom; the assistant's dots and streaming
+    // text don't pull you away from what you're reading.
+    return followBottom(list, () => {
+      const added = messages.length > messageCount;
+      messageCount = messages.length;
+      return added && messages.at(-1)?.role === "user";
+    });
+  });
   /** Provider and model for the next reply; starts from the chat's own, can be switched. */
   let pick = $state<Pick | null>(null);
   /** The chat the pick was made for, so opening another chat starts from that chat's own. */
@@ -1176,7 +1199,7 @@
   {#if !loading && messages.length === 0 && !quick}
     <GlyphBackground />
   {/if}
-  <div class="messages" role="log" aria-live="polite">
+  <div class="messages" role="log" aria-live="polite" bind:this={list}>
     {#if loading}
       <p class="empty-hint">Loading…</p>
     {:else if messages.length === 0}
@@ -1233,8 +1256,12 @@
               {/if}
             {/each}
           {:else if message.role === "assistant" && streaming && i === messages.length - 1 && !messageText(message).trim()}
-            <!-- The model hasn't said anything yet. -->
-            <Thinking />
+            <!-- The model hasn't said anything yet; the small windows show typing dots. -->
+            {#if quick}
+              <TypingDots />
+            {:else}
+              <Thinking />
+            {/if}
           {:else if message.role === "assistant"}
             <Markdown
               text={messageText(message)}
@@ -1390,6 +1417,8 @@
       onRemoveAttachment={removePending}
       {attaching}
       redaction={{ categories: settings?.redaction ?? {} }}
+      {voiceLevels}
+      {onVoiceStop}
     />
   </div>
 </section>
@@ -1426,13 +1455,40 @@
      the height; the message list scrolls past a cap instead. */
   .chat.quick {
     height: auto;
+    font-size: var(--font-size-quick);
+    line-height: var(--line-height-normal);
     padding-top: var(--space-0);
     justify-content: flex-start;
   }
   .chat.quick .messages {
     flex: none;
-    max-height: var(--size-quick-messages-max);
-    padding: var(--space-3) var(--space-4);
+    max-height: min(var(--size-quick-messages-max), calc(var(--quick-screen-h, 800px) * 0.38));
+    /* The header floats over the top of the list and the composer over the bottom, so the
+       first and last messages rest clear of them. */
+    padding: calc(var(--quick-header-room, var(--size-quick-bar)) + var(--space-3)) var(--space-4)
+      calc(var(--size-quick-composer) + var(--space-2));
+    overflow-y: auto;
+    mask-image: var(--size-fade-edges);
+  }
+  /* Each message is its own frosted card floating on the window's blur. */
+  .chat.quick .message {
+    width: fit-content;
+    max-width: var(--size-bubble-max);
+    margin: var(--space-0) auto var(--space-2) var(--space-0);
+    border-radius: var(--radius-card);
+  }
+  /* Like a phone chat: yours on the right, hugging its text; the assistant's on the left. */
+  .chat.quick .message.user {
+    margin-left: auto;
+    margin-right: var(--space-0);
+  }
+  /* Long approval prompts scroll instead of pushing the window past the screen. */
+  .chat.quick .input {
+    position: relative;
+    z-index: var(--z-raised);
+    /* Floats over the bottom of the message list. */
+    margin-top: calc(var(--size-quick-composer) * -1);
+    max-height: calc(var(--quick-screen-h, 800px) * 0.38);
     overflow-y: auto;
   }
   .chat.quick .empty-hint {
