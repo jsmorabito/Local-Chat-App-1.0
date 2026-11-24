@@ -57,8 +57,37 @@ function diagramBlock(code: string): string {
   return `<div class="diagram" data-diagram=""><pre class="diagram-source"><code>${escapeHtml(code)}</code></pre></div>`;
 }
 
+/** The last part of a path without `.md`: what a wikilink with no alias reads as. */
+function linkName(target: string): string {
+  const last = target.split("/").filter(Boolean).at(-1) ?? target;
+  return last.replace(/\.md$/i, "");
+}
+
+// Obsidian wikilinks, `[[path#heading|label]]`: an inert link carrying its target, which the view
+// turns into a chip when it names a saved chat (and leaves as plain text otherwise).
+function wikilinks(md: MarkdownIt) {
+  md.inline.ruler.before("link", "wikilink", (state, silent) => {
+    const { src, pos } = state;
+    if (src.charCodeAt(pos) !== 0x5b || src.charCodeAt(pos + 1) !== 0x5b) return false;
+    const end = src.indexOf("]]", pos + 2);
+    if (end < 0) return false;
+    const inner = src.slice(pos + 2, end);
+    if (!inner.trim() || /[\n[\]]/.test(inner)) return false;
+    if (!silent) state.push("wikilink", "", 0).content = inner;
+    state.pos = end + 2;
+    return true;
+  });
+  md.renderer.rules.wikilink = (tokens, idx) => {
+    const [targetPart = "", ...alias] = tokens[idx]!.content.split("|");
+    const target = targetPart.split("#")[0]!.trim();
+    const label = alias.join("|").trim() || linkName(target) || target;
+    return `<a class="wikilink" data-wikilink="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
+  };
+}
+
 function build(options: RenderOptions): MarkdownIt {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
+  wikilinks(md);
   md.renderer.rules.fence = (tokens, idx) => {
     const t = tokens[idx]!;
     if (options.diagrams && t.info.trim().split(/\s+/)[0]?.toLowerCase() === "mermaid")
@@ -152,6 +181,7 @@ export function renderMarkdown(text: string, options: RenderOptions = {}): strin
       "data-math",
       "data-diagram",
       "data-external",
+      "data-wikilink",
       "rel",
       "start",
       "align",

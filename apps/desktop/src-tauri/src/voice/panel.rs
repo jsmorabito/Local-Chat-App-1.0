@@ -8,6 +8,7 @@
 
 use crate::AppState;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use tauri::window::{Effect, EffectsBuilder};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -19,6 +20,21 @@ pub const LABEL: &str = "quick";
 pub const ACTION_LABEL: &str = "action";
 /// Space kept free around the windows, in logical pixels.
 const EDGE_GAP: f64 = 20.0;
+/// The floating chat's height until you resize it (logical pixels): room for a few exchanges
+/// under the header and above the composer without covering most of a laptop screen.
+pub const CHAT_DEFAULT_HEIGHT: f64 = 560.0;
+/// The quick action window's height once a request is made, until you resize it: one request and
+/// its reply, so a little shorter than the floating chat.
+pub const ACTION_DEFAULT_HEIGHT: f64 = 480.0;
+/// The shortest either window can be dragged: the header, a couple of messages and the composer
+/// still fit.
+pub const MIN_HEIGHT: f64 = 360.0;
+/// No cap of our own on how tall they can be dragged; macOS keeps them on the screen.
+const MAX_HEIGHT: f64 = 10_000.0;
+/// How narrow and wide either window can be dragged. Linear's chat panel goes from about 1 to
+/// 1.67 times its narrowest; the same span from just under the 400pt default.
+pub const MIN_WIDTH: f64 = 360.0;
+pub const MAX_WIDTH: f64 = 600.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -52,6 +68,7 @@ impl Kind {
             Kind::Action => "Quick action",
         }
     }
+    /// The width each window opens at until you resize it (and the listening card's width).
     fn width(self) -> f64 {
         match self {
             Kind::Chat => 400.0,
@@ -59,7 +76,18 @@ impl Kind {
         }
     }
     fn start_height(self) -> f64 {
-        132.0
+        match self {
+            Kind::Chat => CHAT_DEFAULT_HEIGHT,
+            // The listening card fits its content; the chat phase gets its own height.
+            Kind::Action => 132.0,
+        }
+    }
+    /// The height the window is resizable from, until the user drags it to another.
+    fn default_height(self) -> f64 {
+        match self {
+            Kind::Chat => CHAT_DEFAULT_HEIGHT,
+            Kind::Action => ACTION_DEFAULT_HEIGHT,
+        }
     }
 }
 
@@ -77,13 +105,22 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .minimizable(false)
         .transparent(true)
         .shadow(true)
-        .resizable(false)
         .maximizable(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
         .visible(false)
         .focused(false);
+    // The floating chat keeps the size you drag it to (any edge, within limits), like Linear's
+    // chat panel. The quick action window starts as a listening card that fits its
+    // content, and becomes resizable the same way once a request is made (see `set_expanded`).
+    let builder = match kind {
+        Kind::Chat => builder
+            .resizable(true)
+            .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
+            .max_inner_size(MAX_WIDTH, MAX_HEIGHT),
+        Kind::Action => builder.resizable(false),
+    };
     // macOS only: the title bar sits over the page, with the traffic lights in their own spot.
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -162,6 +199,272 @@ fn position_file(app: &AppHandle) -> Option<PathBuf> {
         .app_config_dir()
         .ok()
         .map(|d| d.join("quick-panel.json"))
+}
+
+/// The sizes the user last gave the two windows, kept across launches (apart from the floating
+/// chat's position, so "Reset position" keeps its size).
+fn size_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("quick-panel-size.json"))
+}
+
+impl Kind {
+    /// The key a window's size is saved under.
+    fn size_key(self) -> &'static str {
+        match self {
+            Kind::Chat => "chat",
+            Kind::Action => "action",
+        }
+    }
+    /// The size the window is resizable from, until the user drags it to another.
+    fn default_size(self) -> PanelSize {
+        PanelSize {
+            width: self.width(),
+            height: self.default_height(),
+        }
+    }
+}
+
+/// A resizable window's size, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Where the app keeps the size the user gave this window, while it runs.
+fn size_slot(state: &AppState, kind: Kind) -> &std::sync::Mutex<Option<PanelSize>> {
+    match kind {
+        Kind::Chat => &state.voice.chat_size,
+        Kind::Action => &state.voice.action_size,
+    }
+}
+
+fn saved_size(app: &AppHandle, kind: Kind) -> Option<PanelSize> {
+    let state = app.try_state::<AppState>()?;
+    let size = size_slot(&state, kind).lock().ok().and_then(|s| *s);
+    size
+}
+
+/// The saved size of a window, if there is a sensible one.
+pub fn load_size(app: &AppHandle, kind: Kind) -> Option<PanelSize> {
+    let text = std::fs::read_to_string(size_file(app)?).ok()?;
+    parse_size(&serde_json::from_str(&text).ok()?, kind)
+}
+
+/// A window's size from the size file: `{"chat": {"width", "height"}, "action": {...}}`. Early
+/// builds saved only a height, as `{"chat": 560}` or (the floating chat alone) `{"height": 560}`;
+/// those keep their height at the default width. Out-of-range values are brought within limits.
+fn parse_size(v: &serde_json::Value, kind: Kind) -> Option<PanelSize> {
+    let entry = v.get(kind.size_key());
+    let (width, height) = match entry {
+        Some(e) if e.is_object() => (e.get("width")?.as_f64()?, e.get("height")?.as_f64()?),
+        Some(e) => (kind.width(), e.as_f64()?),
+        None if kind == Kind::Chat => (kind.width(), v.get("height")?.as_f64()?),
+        None => return None,
+    };
+    (width.is_finite() && height.is_finite()).then_some(PanelSize {
+        width: width.clamp(MIN_WIDTH, MAX_WIDTH),
+        height: height.max(MIN_HEIGHT),
+    })
+}
+
+/// The size file's contents with these windows' sizes written in. Anything else already there
+/// (the other window's size) is kept; a file in an older shape, or unreadable, is replaced.
+fn merge_sizes(
+    existing: Option<serde_json::Value>,
+    sizes: &[(Kind, PanelSize)],
+) -> serde_json::Value {
+    let mut v = existing
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(map) = v.as_object_mut() {
+        // The first build's top-level height is now kept under "chat".
+        map.remove("height");
+        for (kind, size) in sizes {
+            map.insert(
+                kind.size_key().into(),
+                serde_json::json!({ "width": size.width.round(), "height": size.height.round() }),
+            );
+        }
+        // An entry left in an older shape would hide the other window's real one.
+        map.retain(|_, entry| entry.is_object());
+    }
+    v
+}
+
+/// Writes both windows' sizes, keeping whichever hasn't been resized as it was on disk.
+fn save_sizes(app: &AppHandle) {
+    let Some(file) = size_file(app) else { return };
+    let existing = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let sizes: Vec<(Kind, PanelSize)> = [Kind::Chat, Kind::Action]
+        .into_iter()
+        .filter_map(|kind| saved_size(app, kind).map(|size| (kind, size)))
+        .collect();
+    let _ = std::fs::write(file, merge_sizes(existing, &sizes).to_string());
+}
+
+/// The sizes the app recently gave this window itself (physical pixels), to tell them from the
+/// user's drags: resize events arrive late, so several recent ones count.
+fn sized_slot(state: &AppState, kind: Kind) -> &std::sync::Mutex<Vec<(i32, i32)>> {
+    match kind {
+        Kind::Chat => &state.voice.chat_sized,
+        Kind::Action => &state.voice.action_sized,
+    }
+}
+
+/// Resizes the window (logical pixels) and notes that this size was the app's, not the user's.
+/// `target_scale` is the scale of the screen it is about to be moved to, if that differs.
+fn resize(
+    window: &WebviewWindow,
+    app: &AppHandle,
+    kind: Kind,
+    width: f64,
+    height: f64,
+    target_scale: Option<f64>,
+) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut sized) = sized_slot(&state, kind).lock() {
+            let current = window.scale_factor().unwrap_or(1.0);
+            for scale in std::iter::once(current).chain(target_scale) {
+                let physical = (
+                    (width * scale).round() as i32,
+                    (height * scale).round() as i32,
+                );
+                note_placed(&mut sized, physical);
+            }
+        };
+    }
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+}
+
+/// Remembers the size a window was loaded with at startup.
+pub fn remember_size(app: &AppHandle, kind: Kind, size: PanelSize) {
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut slot) = size_slot(&state, kind).lock() {
+            *slot = Some(size);
+        };
+    }
+}
+
+/// The user resized a window (its resize event). Sizes the app set itself (fitting a window to a
+/// smaller screen, the listening card fitting its content) don't count, even when their events
+/// arrive after the window is shown or has switched to its chat.
+pub fn on_resized(app: &AppHandle, kind: Kind, width: u32, height: u32) {
+    let Some(window) = app.get_webview_window(kind.label()) else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if kind == Kind::Action && !state.voice.action_expanded.load(Ordering::SeqCst) {
+        return;
+    }
+    let ours = sized_slot(&state, kind)
+        .lock()
+        .is_ok_and(|sized| is_ours(&sized, (width as i32, height as i32)));
+    let scale = window.scale_factor().unwrap_or(1.0);
+    // Nothing the user can drag to is shorter than the minimum: a smaller size is the card's.
+    if ours || f64::from(height) / scale < MIN_HEIGHT - 1.0 {
+        return;
+    }
+    if let Ok(mut slot) = size_slot(&state, kind).lock() {
+        *slot = Some(PanelSize {
+            width: f64::from(width) / scale,
+            height: f64::from(height) / scale,
+        });
+    };
+}
+
+/// Switches the quick action window between its listening card, which fits its content, and its
+/// chat, which keeps the size you drag it to (the user's last, or the default) like the floating
+/// chat. The window stays in the lower right.
+pub fn set_expanded(app: &AppHandle, expanded: bool) {
+    let Some(window) = app.get_webview_window(ACTION_LABEL) else {
+        return;
+    };
+    if let Some(state) = app.try_state::<AppState>() {
+        state
+            .voice
+            .action_expanded
+            .store(expanded, Ordering::SeqCst);
+    }
+    let kind = Kind::Action;
+    if !expanded {
+        // Back to fitting the card at its own width: the page reports its height next.
+        let _ = window.set_min_size(None::<tauri::Size>);
+        let _ = window.set_max_size(None::<tauri::Size>);
+        let _ = window.set_resizable(false);
+        if let Ok(h) = window.inner_size() {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let height = f64::from(h.height) / scale;
+            resize(&window, app, kind, kind.width(), height, None);
+            // Back in the lower right, as the card always is (set_size keeps the top-left put).
+            if window.is_visible().unwrap_or(false) {
+                if let Some(monitor) = window.current_monitor().ok().flatten() {
+                    let scale = monitor.scale_factor();
+                    let (x, y) = bottom_right_spot(&monitor, kind.width() * scale, height * scale);
+                    set_spot(&window, app, kind, x, y);
+                }
+            }
+        }
+        return;
+    }
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let size = monitor
+        .as_ref()
+        .map_or(kind.default_size(), |m| size_on(app, kind, m));
+    let _ = window.set_resizable(true);
+    resize(&window, app, kind, size.width, size.height, None);
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(MIN_WIDTH, MIN_HEIGHT)));
+    let _ = window.set_max_size(Some(tauri::LogicalSize::new(MAX_WIDTH, MAX_HEIGHT)));
+    if let (Some(monitor), true) = (monitor, window.is_visible().unwrap_or(false)) {
+        let scale = monitor.scale_factor();
+        let (x, y) = bottom_right_spot(&monitor, size.width * scale, size.height * scale);
+        set_spot(&window, app, kind, x, y);
+    }
+}
+
+/// The tallest a window can be on `monitor` (logical pixels), leaving a gap above and below.
+fn usable_height(monitor: &tauri::Monitor) -> f64 {
+    (f64::from(monitor.work_area().size.height) / monitor.scale_factor() - EDGE_GAP * 2.0)
+        .max(200.0)
+}
+
+/// The widest a window can be on `monitor` (logical pixels), leaving a gap at each side.
+fn usable_width(monitor: &tauri::Monitor) -> f64 {
+    (f64::from(monitor.work_area().size.width) / monitor.scale_factor() - EDGE_GAP * 2.0).max(200.0)
+}
+
+/// The size a resizable window opens at on `monitor`: the user's, or the default, never bigger
+/// than the screen allows.
+fn size_on(app: &AppHandle, kind: Kind, monitor: &tauri::Monitor) -> PanelSize {
+    let wanted = saved_size(app, kind).unwrap_or(kind.default_size());
+    PanelSize {
+        width: fit_width(wanted.width, usable_width(monitor)),
+        height: fit_height(wanted.height, usable_height(monitor)),
+    }
+}
+
+/// `wanted`, kept between the width limits and `most` (`most` wins on a very narrow screen).
+fn fit_width(wanted: f64, most: f64) -> f64 {
+    wanted.clamp(MIN_WIDTH, MAX_WIDTH).min(most)
+}
+
+/// `wanted`, kept between the minimum and `most` (`most` wins on a screen too short for both).
+fn fit_height(wanted: f64, most: f64) -> f64 {
+    wanted.max(MIN_HEIGHT).min(most)
 }
 
 /// The saved position, if it is still on a connected screen (a monitor may have been unplugged).
@@ -243,28 +546,62 @@ fn place(window: &WebviewWindow, app: &AppHandle, kind: Kind) {
         .as_ref()
         .filter(|_| kind == Kind::Chat)
         .and_then(|s| s.voice.moved.lock().ok().and_then(|m| *m));
-    if let Some((x, y)) = remembered {
-        set_spot(window, app, kind, x, y);
-        return;
+    let monitor = match remembered {
+        Some((x, y)) => window
+            .monitor_from_point(f64::from(x), f64::from(y))
+            .ok()
+            .flatten(),
+        None => window
+            .cursor_position()
+            .ok()
+            .and_then(|p| window.monitor_from_point(p.x, p.y).ok().flatten()),
     }
-    let monitor = window
-        .cursor_position()
-        .ok()
-        .and_then(|p| window.monitor_from_point(p.x, p.y).ok().flatten())
-        .or_else(|| window.current_monitor().ok().flatten())
-        .or_else(|| window.primary_monitor().ok().flatten());
-    let Some(monitor) = monitor else { return };
+    .or_else(|| window.current_monitor().ok().flatten())
+    .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        if let Some((x, y)) = remembered {
+            set_spot(window, app, kind, x, y);
+        }
+        return;
+    };
     let scale = monitor.scale_factor();
-    let height = window
-        .outer_size()
-        .map_or(kind.start_height() * scale, |s| f64::from(s.height));
-    let (x, y) = bottom_right_spot(&monitor, kind, height);
+    // The floating chat opens at the size you left it, fitted to this screen.
+    let (width, height) = if kind == Kind::Chat {
+        let size = size_on(app, kind, &monitor);
+        resize(window, app, kind, size.width, size.height, Some(scale));
+        (size.width * scale, size.height * scale)
+    } else {
+        window
+            .outer_size()
+            .map_or((kind.width() * scale, kind.start_height() * scale), |s| {
+                (f64::from(s.width), f64::from(s.height))
+            })
+    };
+    let (x, y) = match remembered {
+        // Where you left it, nudged in if it would now hang off the screen's right or bottom.
+        Some(spot) => {
+            let area = monitor.work_area();
+            keep_on_screen(
+                spot,
+                (
+                    area.position.x,
+                    area.position.y,
+                    area.size.width,
+                    area.size.height,
+                ),
+                width,
+                height,
+                EDGE_GAP * scale,
+            )
+        }
+        None => bottom_right_spot(&monitor, width, height),
+    };
     set_spot(window, app, kind, x, y);
 }
 
 /// The default spot for both windows: the lower right of the screen's usable area (clear of the
-/// Dock and menu bar). `height` is in physical pixels.
-fn bottom_right_spot(monitor: &tauri::Monitor, kind: Kind, height: f64) -> (i32, i32) {
+/// Dock and menu bar). `width` and `height` are in physical pixels.
+fn bottom_right_spot(monitor: &tauri::Monitor, width: f64, height: f64) -> (i32, i32) {
     const MARGIN: f64 = 20.0;
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
@@ -275,7 +612,7 @@ fn bottom_right_spot(monitor: &tauri::Monitor, kind: Kind, height: f64) -> (i32,
             area.size.width,
             area.size.height,
         ),
-        kind.width() * scale,
+        width,
         height,
         MARGIN * scale,
     )
@@ -295,6 +632,23 @@ fn lower_right_origin(
     (
         (right - width - margin).round() as i32,
         (bottom - height - margin).round() as i32,
+    )
+}
+
+/// `spot` (a window's top-left) moved just enough that a window of `width` by `height` stays inside
+/// `area` (x, y, width, height), `margin` in from its right and bottom edges. All physical pixels.
+/// The top-left corner wins on a screen too small for the window.
+fn keep_on_screen(
+    spot: (i32, i32),
+    area: (i32, i32, u32, u32),
+    width: f64,
+    height: f64,
+    margin: f64,
+) -> (i32, i32) {
+    let (furthest_x, lowest_y) = lower_right_origin(area, width, height, margin);
+    (
+        spot.0.min(furthest_x).max(area.0),
+        spot.1.min(lowest_y).max(area.1),
     )
 }
 
@@ -349,6 +703,8 @@ pub fn hide(app: &AppHandle, kind: Kind) {
             save_position(app, spot);
         }
     }
+    // And the height you gave it.
+    save_sizes(app);
     if let Some(window) = app.get_webview_window(kind.label()) {
         let _ = window.hide();
     }
@@ -364,8 +720,16 @@ pub fn toggle(app: &AppHandle, kind: Kind) -> Result<(), String> {
     }
 }
 
-/// Resizes the window's height to fit its content (the width stays fixed).
+/// Resizes the quick action window's listening card to fit its content (at the card's own width).
+/// The floating chat, and the quick action window once it shows its chat, keep the size the user
+/// gives them, so they ignore this.
 pub fn set_height(app: &AppHandle, kind: Kind, height: f64) {
+    let expanded = app
+        .try_state::<AppState>()
+        .is_some_and(|s| s.voice.action_expanded.load(Ordering::SeqCst));
+    if kind == Kind::Chat || expanded {
+        return;
+    }
     if let Some(window) = app.get_webview_window(kind.label()) {
         let monitor = window
             .current_monitor()
@@ -374,9 +738,7 @@ pub fn set_height(app: &AppHandle, kind: Kind, height: f64) {
             .or_else(|| window.primary_monitor().ok().flatten());
         // As tall as the screen's usable area allows (the page scrolls past that), so a long
         // approval prompt isn't cut off.
-        let most = monitor.as_ref().map_or(640.0, |m| {
-            (f64::from(m.work_area().size.height) / m.scale_factor() - EDGE_GAP * 2.0).max(200.0)
-        });
+        let most = monitor.as_ref().map_or(640.0, usable_height);
         let h = height.clamp(80.0, most);
         // The page reports its height on every change (each streamed line); when the window
         // is already that tall there is nothing to resize or move.
@@ -387,14 +749,15 @@ pub fn set_height(app: &AppHandle, kind: Kind, height: f64) {
         if unchanged && window.is_visible().unwrap_or(false) {
             return;
         }
-        let _ = window.set_size(tauri::LogicalSize::new(kind.width(), h));
+        resize(&window, app, kind, kind.width(), h, None);
         // In its default corner, keep the bottom edge put so the window grows upwards.
         let moved = app
             .try_state::<AppState>()
             .is_some_and(|s| s.voice.moved.lock().ok().and_then(|m| *m).is_some());
         if (kind == Kind::Action || !moved) && window.is_visible().unwrap_or(false) {
             if let Some(monitor) = monitor {
-                let (x, y) = bottom_right_spot(&monitor, kind, h * monitor.scale_factor());
+                let scale = monitor.scale_factor();
+                let (x, y) = bottom_right_spot(&monitor, kind.width() * scale, h * scale);
                 set_spot(&window, app, kind, x, y);
             }
         }
@@ -441,6 +804,116 @@ mod tests {
         assert_eq!(
             lower_right_origin((0, 50, 2000, 1550), 800.0, 600.0, 40.0),
             (1160, 960)
+        );
+    }
+
+    #[test]
+    fn the_chat_height_stays_between_the_minimum_and_the_screen() {
+        assert_eq!(fit_height(560.0, 900.0), 560.0);
+        assert_eq!(fit_height(100.0, 900.0), MIN_HEIGHT);
+        assert_eq!(fit_height(2000.0, 900.0), 900.0);
+        // A screen too short for the minimum still gets a window that fits on it.
+        assert_eq!(fit_height(560.0, 300.0), 300.0);
+    }
+
+    #[test]
+    fn the_width_stays_between_its_limits_and_the_screen() {
+        assert_eq!(fit_width(480.0, 1400.0), 480.0);
+        assert_eq!(fit_width(200.0, 1400.0), MIN_WIDTH);
+        assert_eq!(fit_width(900.0, 1400.0), MAX_WIDTH);
+        assert_eq!(fit_width(500.0, 400.0), 400.0);
+    }
+
+    #[test]
+    fn a_remembered_spot_is_kept_on_the_screen() {
+        let area = (0, 25, 1440, 875);
+        // Fits: left where it was.
+        assert_eq!(
+            keep_on_screen((600, 200), area, 400.0, 500.0, 20.0),
+            (600, 200)
+        );
+        // Too far right for a wider window, and too low for a taller one: nudged in.
+        assert_eq!(
+            keep_on_screen((1200, 600), area, 600.0, 400.0, 20.0),
+            (820, 480)
+        );
+        // Off the top-left of a secondary screen at a negative origin: pulled onto it.
+        let left = (-1920, 0, 1920, 1080);
+        assert_eq!(
+            keep_on_screen((-2000, -50), left, 400.0, 500.0, 20.0),
+            (-1920, 0)
+        );
+    }
+
+    #[test]
+    fn sizes_are_read_from_the_current_and_older_files() {
+        let v = serde_json::json!({
+            "chat": { "width": 520, "height": 700 },
+            "action": { "width": 900, "height": 100 },
+        });
+        assert_eq!(
+            parse_size(&v, Kind::Chat),
+            Some(PanelSize {
+                width: 520.0,
+                height: 700.0
+            })
+        );
+        // Out of range: brought within the limits.
+        assert_eq!(
+            parse_size(&v, Kind::Action),
+            Some(PanelSize {
+                width: MAX_WIDTH,
+                height: MIN_HEIGHT
+            })
+        );
+        // Height-only files from earlier builds keep their height at the default width.
+        let first = serde_json::json!({ "height": 640 });
+        assert_eq!(
+            parse_size(&first, Kind::Chat),
+            Some(PanelSize {
+                width: 400.0,
+                height: 640.0
+            })
+        );
+        assert_eq!(parse_size(&first, Kind::Action), None);
+        let second = serde_json::json!({ "chat": 610, "action": 500 });
+        assert_eq!(
+            parse_size(&second, Kind::Action),
+            Some(PanelSize {
+                width: 400.0,
+                height: 500.0
+            })
+        );
+        assert_eq!(
+            parse_size(&serde_json::json!({ "chat": "tall" }), Kind::Chat),
+            None
+        );
+    }
+
+    #[test]
+    fn saving_one_window_keeps_the_others_size() {
+        let existing = serde_json::json!({ "action": { "width": 450, "height": 520 } });
+        let chat = PanelSize {
+            width: 500.4,
+            height: 600.6,
+        };
+        let v = merge_sizes(Some(existing), &[(Kind::Chat, chat)]);
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "chat": { "width": 500.0, "height": 601.0 },
+                "action": { "width": 450, "height": 520 },
+            })
+        );
+        // Older shapes and unreadable files are replaced.
+        let old = serde_json::json!({ "height": 640, "action": 500 });
+        assert_eq!(
+            merge_sizes(Some(old), &[(Kind::Chat, chat)]),
+            serde_json::json!({ "chat": { "width": 500.0, "height": 601.0 } })
+        );
+        assert_eq!(
+            merge_sizes(Some(serde_json::json!([1])), &[]),
+            serde_json::json!({})
         );
     }
 

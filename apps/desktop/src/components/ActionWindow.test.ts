@@ -15,6 +15,7 @@ describe("quick action window", () => {
   let fs: FakeFs;
   let hidden: number;
   let continued: unknown[];
+  let expanded: boolean[];
 
   const PROVIDER = { id: "p1", label: "Test", preset: "openai", defaultModel: "gpt-4.1" };
 
@@ -31,6 +32,7 @@ describe("quick action window", () => {
       extra: (cmd, args) => {
         if (cmd === "quick_hide") hidden++;
         else if (cmd === "continue_in_floating") continued.push(args.chatKey);
+        else if (cmd === "quick_set_expanded") expanded.push(args.expanded as boolean);
         else if (cmd === "provider_request") throw new Error("no provider");
         return null;
       },
@@ -48,6 +50,7 @@ describe("quick action window", () => {
     window.location.hash = "#/action";
     hidden = 0;
     continued = [];
+    expanded = [];
   });
   afterEach(async () => {
     cleanup();
@@ -71,6 +74,28 @@ describe("quick action window", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/Transcribing/));
   });
 
+  it("shows the words as they're heard, then drops them for the finished text", async () => {
+    setup(true);
+    const { container } = render(ActionWindow);
+    await fs.listening("voice-partial");
+    await emit("voice-state", { state: "listening", detail: null });
+    await emit("voice-partial", { text: "Create a" });
+    await waitFor(() =>
+      expect(container.querySelector(".card .live em")?.textContent).toBe("Create a"),
+    );
+    await emit("voice-partial", { text: "Create a task" });
+    await waitFor(() =>
+      expect(container.querySelector(".card .live em")?.textContent).toBe("Create a task"),
+    );
+    // Still shown while the final text is worked out; a late preview after that is ignored.
+    await emit("voice-state", { state: "transcribing", detail: null });
+    await emit("voice-partial", { text: "Create a task for" });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(container.querySelector(".card .live em")?.textContent).toBe("Create a task");
+    await emit("voice-state", { state: "idle", detail: "silence" });
+    await waitFor(() => expect(container.querySelector(".card .live")).toBeNull());
+  });
+
   it("sends a spoken request right away as a tagged chat, then offers the two endings", async () => {
     setup(true);
     render(ActionWindow);
@@ -85,6 +110,66 @@ describe("quick action window", () => {
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
     // The provider pickers don't come back for a reply.
     expect(screen.queryByRole("combobox", { name: "Provider" })).toBeNull();
+  });
+
+  it("turns resizable once a request is made, and back to a fitted card when it ends", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    // The listening card fits its content.
+    await waitFor(() => expect(expanded).toEqual([false]));
+    await emit("voice-transcript", { text: "Create a task" });
+    // The chat keeps the height you drag the window to.
+    await waitFor(() => expect(expanded.at(-1)).toBe(true));
+    const carryOn = await screen.findByRole("button", { name: "Continue in floating chat" });
+    await waitFor(() => expect((carryOn as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.setup().click(carryOn);
+    await waitFor(() => expect(expanded.at(-1)).toBe(false));
+  });
+
+  it("switches card and chat in order when a request is ended right away", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await waitFor(() => expect(expanded).toEqual([false]));
+    await emit("voice-transcript", { text: "Create a task" });
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(expanded).toEqual([false, true, false]));
+  });
+
+  it("closes when the model asks to, and starts the next action clean", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Create a task" });
+    const carryOn = await screen.findByRole("button", { name: "Continue in floating chat" });
+    await waitFor(() => expect((carryOn as HTMLButtonElement).disabled).toBe(false));
+    await emit("quick-close-requested", "quick");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(hidden).toBe(0);
+    await emit("quick-close-requested", "action");
+    await waitFor(() => expect(hidden).toBe(1));
+    // Back to the listening card for the next action.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Continue in floating chat" })).toBeNull(),
+    );
+    expect(screen.getByRole("status").textContent).toBe("Quick action");
+  });
+
+  it("sends what's typed in the box along with a spoken reply, as the box showed it", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("voice-transcript");
+    await emit("voice-transcript", { text: "Create a task" });
+    await waitFor(() => expect(fs.files.size).toBe(1));
+    const carryOn = await screen.findByRole("button", { name: "Continue in floating chat" });
+    await waitFor(() => expect((carryOn as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.setup().type(screen.getByRole("textbox", { name: "Message" }), "Also:");
+    await emit("voice-transcript", { text: "put it under Growth" });
+    await waitFor(() => expect([...fs.files.values()][0]).toContain("Also: put it under Growth"));
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe(
+      "",
+    );
   });
 
   it("sends a spoken reply into the same chat instead of starting another", async () => {

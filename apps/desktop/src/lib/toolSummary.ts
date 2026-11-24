@@ -1,0 +1,164 @@
+// How a reply's tool calls read in the chat: each run of calls folds into one line ("Worked for 8
+// seconds", or what it's doing now), and each call is said in plain words ("Deleted Apollo")
+// rather than by its tool name. The calls themselves, input and result, stay one click away.
+import type { Part, ToolPart } from "@local-chat/chat-format";
+
+/** A reply's parts with each run of tool calls gathered into one group. */
+export type ReplyItem =
+  { kind: "text"; key: number; text: string } | { kind: "tools"; key: number; calls: ToolPart[] };
+
+/**
+ * Groups consecutive tool calls. Blank text between two calls doesn't split them; text with words
+ * in it does. `key` is the index of the item's first part, so a group keeps its place (and stays
+ * open) while a reply streams in.
+ */
+export function groupReply(parts: Part[]): ReplyItem[] {
+  const items: ReplyItem[] = [];
+  parts.forEach((part, i) => {
+    const last = items.at(-1);
+    if (part.type === "tool") {
+      if (last?.kind === "tools") last.calls.push(part);
+      else items.push({ kind: "tools", key: i, calls: [part] });
+    } else if (part.type === "text" && part.text.trim()) {
+      items.push({ kind: "text", key: i, text: part.text });
+    }
+  });
+  return items;
+}
+
+/** A path's last part without `.md`: "Notes/Apollo 11.md" reads "Apollo 11". */
+function noteName(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  const last = text.split("/").filter(Boolean).at(-1) ?? text;
+  return last.replace(/\.md$/i, "") || "a note";
+}
+
+function field(input: unknown, key: string): unknown {
+  return input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
+}
+
+function short(text: string, max = 48): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+/** What a call does, in plain words, as done ("Deleted Apollo") or under way ("Deleting Apollo"). */
+export function describeCall(call: ToolPart, underWay = false): string {
+  const say = (doing: string, done: string, what = "") =>
+    `${underWay ? doing : done}${what ? ` ${what}` : ""}`;
+  const input = call.input;
+  switch (call.name) {
+    case "search_notes": {
+      const query = field(input, "query");
+      return say(
+        "Searching notes",
+        "Searched notes",
+        typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
+      );
+    }
+    case "read_note":
+      return say("Reading", "Read", noteName(field(input, "path")));
+    case "list_notes": {
+      const folder = field(input, "folder");
+      return say(
+        "Listing notes",
+        "Listed notes",
+        typeof folder === "string" && folder.trim() ? `in ${noteName(folder)}` : "",
+      );
+    }
+    case "create_note":
+      return say("Creating", "Created", noteName(field(input, "path")));
+    case "edit_note":
+      return say("Editing", "Edited", noteName(field(input, "path")));
+    case "move_note":
+      return say(
+        "Moving",
+        "Moved",
+        `${noteName(field(input, "from"))} to ${noteName(field(input, "to"))}`,
+      );
+    case "delete_note":
+      return say("Deleting", "Deleted", noteName(field(input, "path")));
+    case "run_command": {
+      const command = field(input, "command");
+      return say("Running", "Ran", typeof command === "string" ? `“${short(command)}”` : "");
+    }
+    case "close_window":
+      return say("Closing the window", "Closed the window");
+    default:
+      // An MCP tool or one this list doesn't know: its name, in words.
+      return say("Using", "Used", call.name.replace(/[_-]+/g, " ").trim());
+  }
+}
+
+/**
+ * While a reply streams: its tools are done and it hasn't written anything since, so the model is
+ * thinking (a running call says so in its own line instead).
+ */
+export function thinkingAfterTools(parts: Part[]): boolean {
+  if (parts.some((p) => p.type === "tool" && (p.meta.status ?? "pending") === "pending"))
+    return false;
+  const last = parts.at(-1);
+  return !(last?.type === "text" && last.text.trim());
+}
+
+/** What a call acts on, to tell a retry from a different call: its note (by name, so a corrected
+ * folder still counts), or else its whole input. */
+function target(call: ToolPart): string {
+  const path = field(call.input, "path") ?? field(call.input, "from");
+  if (typeof path === "string" && path.trim()) return `note:${noteName(path).toLowerCase()}`;
+  return `input:${JSON.stringify(call.input ?? null)}`;
+}
+
+/** A failed call the model then tried again and got right: the same tool on the same thing,
+ * later in the run. A success on something else doesn't hide the failure. */
+export function wasRetried(calls: ToolPart[], index: number): boolean {
+  const call = calls[index];
+  if (call?.meta.status !== "error") return false;
+  const what = target(call);
+  return calls
+    .slice(index + 1)
+    .some((c) => c.name === call.name && c.meta.status === "ok" && target(c) === what);
+}
+
+const PROBLEMS: Array<[string, string]> = [
+  ["error", "failed"],
+  ["denied", "denied"],
+  ["blocked", "blocked"],
+  ["cancelled", "cancelled"],
+];
+
+function seconds(calls: ToolPart[]): number | null {
+  const starts = calls.map((c) => Date.parse(String(c.meta.time ?? "")));
+  const ends = calls.map((c) => Date.parse(String(c.meta.ended ?? "")));
+  if (starts.some(Number.isNaN) || ends.some(Number.isNaN)) return null;
+  const span = (Math.max(...ends) - Math.min(...starts)) / 1000;
+  return span >= 0 ? Math.max(1, Math.round(span)) : null;
+}
+
+/**
+ * The run's one line. Under way: what it's doing now. Finished: how long it took (or how many
+ * calls, for chats saved before calls had an end time), plus anything that went wrong and stayed
+ * wrong, so a problem isn't hidden inside the fold.
+ */
+export function summarize(calls: ToolPart[]): { text: string; problems: string; working: boolean } {
+  const pending = calls.filter((c) => (c.meta.status ?? "pending") === "pending");
+  const counts = new Map<string, number>();
+  calls.forEach((c, i) => {
+    const status = String(c.meta.status ?? "");
+    if (wasRetried(calls, i)) return;
+    const word = PROBLEMS.find(([s]) => s === status)?.[1];
+    if (word) counts.set(word, (counts.get(word) ?? 0) + 1);
+  });
+  const flagged = calls.filter((c) => c.meta.flagged).length;
+  if (flagged) counts.set("flagged", flagged);
+  const problems = [...counts].map(([word, n]) => `${n} ${word}`).join(" · ");
+  if (pending.length > 0) {
+    return { text: `${describeCall(pending.at(-1)!, true)}…`, problems, working: true };
+  }
+  const took = seconds(calls);
+  const text =
+    took !== null
+      ? `Worked for ${took} second${took === 1 ? "" : "s"}`
+      : `Used ${calls.length} tool${calls.length === 1 ? "" : "s"}`;
+  return { text, problems, working: false };
+}

@@ -233,6 +233,8 @@ Each tool call, together with its result, is one collapsed callout:
   | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `id`        | the provider's tool-call ID, or a generated one when the provider has none                                                                                      |
   | `status`    | `ok`, `error`, `denied` (the user or the permission gate refused), `blocked` (a hard limit refused), `cancelled` or `pending` (waiting for approval when saved) |
+  | `time`      | when the call started (ISO 8601)                                                                                                                                |
+  | `ended`     | when it finished (ISO 8601); with `time`, how long a run of calls took. Absent while `pending` and in files written before it was added                          |
   | `server`    | MCP server name, for MCP tools                                                                                                                                  |
   | `reason`    | why it was `denied` or `blocked`, or the Auto-mode reviewer's reason                                                                                            |
   | `truncated` | `true` when the result was cut (see below)                                                                                                                      |

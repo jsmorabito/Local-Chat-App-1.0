@@ -57,16 +57,23 @@ describe("tool calls in the chat view", () => {
     clearMocks();
   });
 
-  it("shows each call with its status, input and result, between the text", async () => {
+  it("folds the calls into one line, each in plain words with its input and result", async () => {
     const fs = fakeFs();
     fs.files.set("lib-1/tools.md", CHAT);
     render(ChatView, { chatId: "lib-1/tools.md" });
     const log = await screen.findByRole("log");
     await waitFor(() => expect(log.textContent).toContain("You have one note"));
+    // One line for the run, with the denial kept in view.
+    const groups = [...log.querySelectorAll("details.tools")];
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.querySelector("summary")!.textContent!.replace(/\s+/g, " ").trim()).toBe(
+      "Used 2 tools · 1 denied",
+    );
     const calls = [...log.querySelectorAll("details.tool")];
     expect(
       calls.map((d) => d.querySelector("summary")!.textContent!.replace(/\s+/g, " ").trim()),
-    ).toEqual(["obsidian_search done", "obsidian_delete denied"]);
+    ).toEqual(["Used obsidian search", "Used obsidian delete denied"]);
+    expect(calls[0]!.textContent).toContain("obsidian_search");
     expect(calls[0]!.textContent).toContain('{"query":"apollo"}');
     expect(calls[0]!.textContent).toContain("Notes/Apollo Program.md");
     expect(calls[1]!.textContent).toContain("You chose Deny");

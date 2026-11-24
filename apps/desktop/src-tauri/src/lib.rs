@@ -725,25 +725,37 @@ fn remove_attachment(
 }
 
 /// The tools the model may use (the shell only once the user turned it on).
-pub(crate) fn visible_tools(state: &AppState) -> Result<Vec<gate::ToolInfo>, String> {
+/// A chat shown in a small window also gets the tool to close that window.
+pub(crate) fn visible_tools<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    chat_key: Option<&str>,
+) -> Result<Vec<gate::ToolInfo>, String> {
+    let state = app.state::<AppState>();
     let shell = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
         .settings
         .tools
         .shell;
-    Ok(state
+    let mut tools: Vec<gate::ToolInfo> = state
         .gate
         .list()
         .into_iter()
         .filter(|t| shell || t.name != "run_command")
-        .collect())
+        .collect();
+    if chat_key.is_some_and(|key| voice::window_showing(app, key).is_some()) {
+        tools.push(voice::close_window_tool());
+    }
+    Ok(tools)
 }
 
-/// The tools the model may use (each call still goes through the gate).
+/// The tools the model may use in this chat (each call still goes through the gate).
 #[tauri::command]
-fn list_tools(state: tauri::State<'_, AppState>) -> Result<Vec<gate::ToolInfo>, String> {
-    visible_tools(&state)
+fn list_tools(
+    app: tauri::AppHandle,
+    chat_key: Option<String>,
+) -> Result<Vec<gate::ToolInfo>, String> {
+    visible_tools(&app, chat_key.as_deref())
 }
 
 /// Runs one tool call through the permission gate. Hard limits are checked first in every mode;
@@ -753,6 +765,10 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     request: gate::CallRequest,
 ) -> Result<gate::Outcome, String> {
+    // Closing the small window touches nothing but the screen, so it skips the gate.
+    if request.name == voice::CLOSE_WINDOW_TOOL {
+        return Ok(voice::request_close(app, &request.chat_key));
+    }
     let state = app.state::<AppState>();
     let env = {
         let store = lock(&state.settings)?;
@@ -1242,6 +1258,10 @@ pub fn run() {
                 tauri::WindowEvent::Moved(pos) if kind == voice::panel::Kind::Chat => {
                     voice::panel::on_moved(window.app_handle(), pos.x, pos.y);
                 }
+                // Resized by the user: remember the size for next time.
+                tauri::WindowEvent::Resized(size) => {
+                    voice::panel::on_resized(window.app_handle(), kind, size.width, size.height);
+                }
                 _ => {}
             }
         })
@@ -1374,6 +1394,9 @@ pub fn run() {
             voice::continue_in_floating,
             voice::open_in_floating,
             voice::quick_set_height,
+            voice::quick_set_expanded,
+            voice::quick_showing,
+            voice::open_route_in_main_window,
             voice::quick_set_pinned,
             voice::open_in_main_window
         ])

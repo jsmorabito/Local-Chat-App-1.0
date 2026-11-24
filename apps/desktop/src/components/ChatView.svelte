@@ -8,6 +8,7 @@
     listChats,
     onChatFileChanged,
     readChat,
+    quickShowing,
     CHATS_CHANGED,
     addPastedAttachment,
     bypassEnabled,
@@ -62,7 +63,8 @@
   import TypingDots from "./TypingDots.svelte";
   import { followBottom } from "../lib/followBottom";
   import { channelMemory, isQuickChat, isTopicChannel, quickContext } from "../lib/quickThread";
-  import ToolCall from "./ToolCall.svelte";
+  import ToolGroup from "./ToolGroup.svelte";
+  import { groupReply, thinkingAfterTools } from "../lib/toolSummary";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
   import { gateHost } from "../lib/gateHost";
@@ -107,6 +109,8 @@
     voiceLevels?: number[] | null;
     /** Ends the dictation (the message box's button while listening). */
     onVoiceStop?: () => void;
+    /** While dictating: what has been heard so far, shown in the message box until it's final. */
+    voiceText?: string | null;
   }
   let {
     chatId,
@@ -118,6 +122,7 @@
     onBusy,
     voiceLevels = null,
     onVoiceStop,
+    voiceText = null,
   }: Props = $props();
 
   let composer = $state<Composer | undefined>(undefined);
@@ -202,6 +207,11 @@
   /** Move the keyboard to the message box. */
   export function focusComposer() {
     composer?.focus();
+  }
+
+  /** Take what's typed in the message box (it's left empty), to send it with dictated text. */
+  export function takeDraft(): string {
+    return composer?.takeText() ?? "";
   }
 
   /** Put dictated text in the message box, ready to edit and send. */
@@ -412,6 +422,12 @@
     };
   });
 
+  // A small window tells the app which chat it shows, so the model there can close the window.
+  $effect(() => {
+    // Best effort: without it, the model just isn't offered the close tool.
+    if (quick) void quickShowing(open ? keyOf(open.ref) : null).catch(() => {});
+  });
+
   function go(key: string) {
     if (quick) onChatKey?.(key);
     else location.hash = href({ name: "chat", chatId: key });
@@ -450,6 +466,9 @@
       setNotice(e instanceof Error ? e.message : String(e), "providers");
       return;
     }
+    // In a small window, the app learns which chat it shows before the model asks for its tools
+    // (sent first, so it is handled before the reply asks for them).
+    if (quick) void quickShowing(keyOf(o.ref)).catch(() => {});
     startStream(
       keyOf(o.ref),
       o,
@@ -1242,19 +1261,26 @@
           aria-busy={label === null && message.meta?.status === "streaming"}
         >
           {#if message.role === "assistant" && message.parts?.some((p) => p.type === "tool")}
-            {#each message.parts as part, j (j)}
-              {#if part.type === "text"}
-                {#if part.text.trim()}
-                  <Markdown
-                    text={part.text}
-                    rendering={settings?.rendering}
-                    streaming={streaming && i === messages.length - 1}
-                  />
-                {/if}
-              {:else if part.type === "tool"}
-                <ToolCall {part} />
+            <!-- Each run of tool calls folds into one line between the text. -->
+            {#each groupReply(message.parts ?? []) as item (item.key)}
+              {#if item.kind === "text"}
+                <Markdown
+                  text={item.text}
+                  rendering={settings?.rendering}
+                  streaming={streaming && i === messages.length - 1}
+                />
+              {:else}
+                <ToolGroup calls={item.calls} />
               {/if}
             {/each}
+            {#if streaming && i === messages.length - 1 && thinkingAfterTools(message.parts ?? [])}
+              <!-- The tools are done and the model hasn't written more yet: it's thinking. -->
+              {#if quick}
+                <TypingDots />
+              {:else}
+                <Thinking />
+              {/if}
+            {/if}
           {:else if message.role === "assistant" && streaming && i === messages.length - 1 && !messageText(message).trim()}
             <!-- The model hasn't said anything yet; the small windows show typing dots. -->
             {#if quick}
@@ -1333,7 +1359,7 @@
       {/each}
     {/if}
   </div>
-  <div class="input">
+  <div class="input" class:asking={approvals.length > 0 || held.length > 0}>
     {#if mode === "bypass"}
       <p class="bypass-banner" role="status">
         <strong>Bypass is on.</strong> The assistant changes notes, runs commands and uses MCP tools
@@ -1419,6 +1445,7 @@
       redaction={{ categories: settings?.redaction ?? {} }}
       {voiceLevels}
       {onVoiceStop}
+      {voiceText}
     />
   </div>
 </section>
@@ -1451,18 +1478,20 @@
   .chat.centered .input {
     padding-bottom: var(--space-0);
   }
-  /* The floating panel sizes itself to its content (the window follows), so nothing here fills
-     the height; the message list scrolls past a cap instead. */
+  /* The small windows keep the size you drag them to, so the message list fills whatever the
+     header and composer leave. */
   .chat.quick {
+    flex: 1;
     height: auto;
+    min-height: var(--space-0);
     font-size: var(--font-size-quick);
     line-height: var(--line-height-normal);
     padding-top: var(--space-0);
     justify-content: flex-start;
   }
   .chat.quick .messages {
-    flex: none;
-    max-height: min(var(--size-quick-messages-max), calc(var(--quick-screen-h, 800px) * 0.38));
+    flex: 1;
+    min-height: var(--space-0);
     /* The header floats over the top of the list and the composer over the bottom, so the
        first and last messages rest clear of them. */
     padding: calc(var(--quick-header-room, var(--size-quick-bar)) + var(--space-3)) var(--space-4)
@@ -1488,8 +1517,13 @@
     z-index: var(--z-raised);
     /* Floats over the bottom of the message list. */
     margin-top: calc(var(--size-quick-composer) * -1);
-    max-height: calc(var(--quick-screen-h, 800px) * 0.38);
+    max-height: var(--size-quick-input-max);
     overflow-y: auto;
+  }
+  /* A permission prompt may use nearly the whole window, so it shows in full with its buttons
+     (the messages above give way); it scrolls only when the window is too short for it. */
+  .chat.quick .input.asking {
+    max-height: var(--size-quick-input-asking-max);
   }
   .chat.quick .empty-hint {
     margin: var(--space-1) auto;

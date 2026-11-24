@@ -19,8 +19,25 @@ type Opened = (cpal::Stream, Arc<Mutex<Vec<f32>>>, u32);
 /// A recording in progress. `finish` ends it and returns the audio.
 pub struct Recording {
     level: Level,
+    so_far: SoFar,
     stop: Sender<()>,
     thread: JoinHandle<Result<Vec<f32>, String>>,
+}
+
+/// The audio a recording has captured so far, readable from another thread while it runs (for a
+/// live transcript).
+#[derive(Clone)]
+pub struct SoFar {
+    buffer: Arc<Mutex<Vec<f32>>>,
+    rate: u32,
+}
+
+impl SoFar {
+    /// Everything captured until now, as mono 16 kHz samples.
+    pub fn read(&self) -> Vec<f32> {
+        let raw = self.buffer.lock().map(|b| b.clone()).unwrap_or_default();
+        resample(&raw, self.rate, TARGET_RATE)
+    }
 }
 
 /// How loud the last bit of audio was (0 to 1), updated by the microphone thread, for a live
@@ -38,6 +55,11 @@ impl Recording {
         self.level.clone()
     }
 
+    /// A handle for reading the audio captured so far while recording.
+    pub fn so_far(&self) -> SoFar {
+        self.so_far.clone()
+    }
+
     pub fn read_level(level: &Level) -> f32 {
         f32::from_bits(level.load(Ordering::Relaxed))
     }
@@ -46,7 +68,7 @@ impl Recording {
     /// denied access, so the caller can say so.
     pub fn start() -> Result<Recording, String> {
         let (stop, stopped) = mpsc::channel::<()>();
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<SoFar, String>>();
         let level: Level = Arc::new(AtomicU32::new(0));
         let thread_level = level.clone();
         let thread = std::thread::Builder::new()
@@ -54,8 +76,9 @@ impl Recording {
             .spawn(move || capture(stopped, ready_tx, thread_level))
             .map_err(|e| format!("Couldn't start recording: {e}"))?;
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(Recording {
+            Ok(Ok(so_far)) => Ok(Recording {
                 level,
+                so_far,
                 stop,
                 thread,
             }),
@@ -77,7 +100,7 @@ impl Recording {
 
 fn capture(
     stopped: Receiver<()>,
-    ready: Sender<Result<(), String>>,
+    ready: Sender<Result<SoFar, String>>,
     level: Level,
 ) -> Result<Vec<f32>, String> {
     // Set by the stream if the device fails mid-recording (for example it is unplugged).
@@ -169,7 +192,10 @@ fn capture(
             Err(message)
         }
         Ok((stream, buffer, rate)) => {
-            let _ = ready.send(Ok(()));
+            let _ = ready.send(Ok(SoFar {
+                buffer: buffer.clone(),
+                rate,
+            }));
             // Wait for the stop signal (or for the sender to drop).
             let _ = stopped.recv();
             drop(stream);

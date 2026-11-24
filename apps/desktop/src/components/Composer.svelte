@@ -27,6 +27,9 @@
     voiceLevels?: number[] | null;
     /** Ends the dictation; the button while listening. */
     onVoiceStop?: () => void;
+    /** While dictating: what has been heard so far (empty before the first words), shown in
+     * italics after anything already typed until the finished text replaces it. */
+    voiceText?: string | null;
   }
   let {
     onSend,
@@ -43,7 +46,10 @@
     redaction,
     voiceLevels = null,
     onVoiceStop,
+    voiceText = null,
   }: Props = $props();
+  /** Dictating: the box shows the live transcript instead of the editable text. */
+  const dictating = $derived(voiceLevels !== null || voiceText !== null);
 
   // svelte-ignore state_referenced_locally
   let text = $state(initialText);
@@ -69,6 +75,14 @@
   /** Move the keyboard to the box. */
   export function focus() {
     field?.focus();
+  }
+
+  /** What's typed in the box, trimmed; the box is left empty. */
+  export function takeText(): string {
+    const typed = text.trim();
+    text = "";
+    onTextChange?.("");
+    return typed;
   }
 
   /** Put text in the box (after what is already there) and focus it, ready to edit or send. */
@@ -152,22 +166,33 @@
         onclick={onAttach}>{attaching ? "…" : "+"}</button
       >
     {/if}
-    {#if voiceLevels}
-      <svg
-        class="spectrum"
-        viewBox="0 0 {SPECTRUM_BARS * 4} 16"
-        preserveAspectRatio="none"
-        role="img"
-        aria-label="Listening"
-      >
-        {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
-          {@const h = 2 + level * 14}
-          <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
-        {/each}
-      </svg>
+    {#if dictating}
+      <!-- What you typed stays as it is; what's being said follows in italics until it's final,
+           with the waveform under it while listening. -->
+      <div class="dictation">
+        <p class="live" aria-live="polite">
+          {#if text.trim()}<span class="typed">{text.trim()}</span>{" "}{/if}{#if voiceText}<em
+              >{voiceText}</em
+            >{:else}<em class="waiting">{voiceLevels ? "Listening…" : "Transcribing…"}</em>{/if}
+        </p>
+        {#if voiceLevels}
+          <svg
+            class="spectrum"
+            viewBox="0 0 {SPECTRUM_BARS * 4} 16"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label="Listening"
+          >
+            {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
+              {@const h = 2 + level * 14}
+              <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
+            {/each}
+          </svg>
+        {/if}
+      </div>
     {/if}
     <textarea
-      hidden={voiceLevels !== null}
+      hidden={dictating}
       bind:this={field}
       bind:value={text}
       {onkeydown}
@@ -246,11 +271,33 @@
     padding: var(--space-1) var(--space-3);
     font-size: var(--font-size-lg);
   }
-  .spectrum {
+  /* The words, then the waveform under them, side by side with the buttons. */
+  .dictation {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: var(--space-1);
     min-width: var(--space-0);
+    padding: var(--space-1) var(--space-2);
+  }
+  .spectrum {
+    width: var(--size-wave-width);
+    max-width: 100%;
     height: var(--size-icon);
     fill: var(--color-text-muted);
+  }
+  .live {
+    max-height: var(--size-composer-max);
+    margin: var(--space-0);
+    overflow-y: auto;
+    line-height: var(--line-height-normal);
+    overflow-wrap: anywhere;
+  }
+  .live em {
+    color: var(--color-text-muted);
+  }
+  .live .waiting {
+    color: var(--color-text-faint);
   }
   .will-hide {
     margin: var(--space-0);

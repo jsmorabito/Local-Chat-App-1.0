@@ -13,7 +13,7 @@ pub mod panel;
 use crate::settings::{SpeechEngine, VoiceSettings};
 use crate::{lock, AppState};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +28,18 @@ pub const FLOATING_OPEN_CHAT: &str = "floating-open-chat";
 pub const VOICE_LEVEL: &str = "voice-level";
 /// Event with finished text, ready to send (payload: `TranscriptEvent`).
 pub const VOICE_TRANSCRIPT: &str = "voice-transcript";
+/// Event asking a small window to close itself (payload: its label).
+pub const QUICK_CLOSE: &str = "quick-close-requested";
+/// The tool that lets the model close the small window its chat is in.
+pub const CLOSE_WINDOW_TOOL: &str = "close_window";
+
+/// Event with a live transcript of what has been said so far, while listening (payload:
+/// `TranscriptEvent`). Each one replaces the last; the finished text comes as `VOICE_TRANSCRIPT`.
+pub const VOICE_PARTIAL: &str = "voice-partial";
+/// How long to wait between live transcripts (after each one finishes).
+const PREVIEW_GAP: Duration = Duration::from_millis(800);
+/// The most recent audio a live transcript covers (one Whisper window).
+const PREVIEW_SECONDS: u32 = 25;
 
 /// A press shorter than this is a tap: it starts hands-free listening instead of push-to-talk.
 const TAP_MAX: Duration = Duration::from_millis(300);
@@ -72,8 +84,19 @@ pub struct VoiceState {
     placed: Mutex<Vec<(i32, i32)>>,
     /// Where the user dragged the panel to, if they have.
     moved: Mutex<Option<(i32, i32)>>,
+    /// The size the user dragged the floating chat to, if they have.
+    chat_size: Mutex<Option<panel::PanelSize>>,
+    /// The size the user dragged the quick action window's chat to, if they have.
+    action_size: Mutex<Option<panel::PanelSize>>,
+    /// The sizes the app recently gave each window itself, to tell its resizes from the user's.
+    chat_sized: Mutex<Vec<(i32, i32)>>,
+    action_sized: Mutex<Vec<(i32, i32)>>,
+    /// The quick action window shows its chat (resizable) rather than its listening card.
+    action_expanded: AtomicBool,
     /// The panel stays open when it loses focus.
     pinned: AtomicBool,
+    /// The chat each small window shows, by window label, so the model in that chat can close it.
+    showing: Mutex<HashMap<String, String>>,
 }
 
 impl Default for VoiceState {
@@ -88,7 +111,13 @@ impl Default for VoiceState {
             downloading: Mutex::new(HashSet::new()),
             placed: Mutex::new(Vec::new()),
             moved: Mutex::new(None),
+            chat_size: Mutex::new(None),
+            action_size: Mutex::new(None),
+            chat_sized: Mutex::new(Vec::new()),
+            action_sized: Mutex::new(Vec::new()),
+            action_expanded: AtomicBool::new(false),
             pinned: AtomicBool::new(false),
+            showing: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -167,6 +196,12 @@ pub fn init(app: &AppHandle) {
     if let (Some(state), Some(spot)) = (voice_state(app), panel::load_position(app)) {
         if let Ok(mut moved) = state.voice.moved.lock() {
             *moved = Some(spot);
+        }
+    }
+    // And the sizes they gave both windows.
+    for kind in [panel::Kind::Chat, panel::Kind::Action] {
+        if let Some(size) = panel::load_size(app, kind) {
+            panel::remember_size(app, kind, size);
         }
     }
     if let Some(voice) = current_settings(app) {
@@ -356,6 +391,7 @@ fn begin(app: &AppHandle, voice: &VoiceSettings) {
     match audio::Recording::start() {
         Ok(recording) => {
             spawn_level_meter(app, recording.level());
+            spawn_preview(app, voice.clone(), recording.level(), recording.so_far());
             if let Ok(mut session) = state.voice.session.lock() {
                 *session = Session::Listening(recording, Instant::now(), false);
             }
@@ -406,6 +442,68 @@ fn spawn_level_meter(app: &AppHandle, level: audio::Level) {
             }
             let _ = app.emit(VOICE_LEVEL, audio::Recording::read_level(&level));
             std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
+/// Whether the recording with this level handle is still the one in progress.
+fn is_current(app: &AppHandle, level: &audio::Level) -> bool {
+    voice_state(app).is_some_and(|state| {
+        state.voice.session.lock().is_ok_and(
+            |s| matches!(&*s, Session::Listening(r, _, _) if Arc::ptr_eq(&r.level(), level)),
+        )
+    })
+}
+
+/// Transcribes what has been said so far, again and again while this recording runs, and sends
+/// each result to the window as a live preview. It never holds up the final transcript: a pass
+/// starts only when the engine is free, and nothing is sent once the recording has ended.
+fn spawn_preview(app: &AppHandle, voice: VoiceSettings, level: audio::Level, so_far: audio::SoFar) {
+    if voice.engine != SpeechEngine::Whisper {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let (Some(state), Some(dir)) = (voice_state(&app), config_dir(&app)) else {
+            return;
+        };
+        loop {
+            std::thread::sleep(PREVIEW_GAP);
+            if !is_current(&app, &level) {
+                return;
+            }
+            let mut samples = so_far.read();
+            // Only the last stretch is transcribed again, so each pass stays quick however long
+            // you talk (and the final transcript, which waits for a pass in progress, isn't held
+            // up); earlier words show as "…" until the final text replaces them.
+            let tail = (audio::TARGET_RATE * PREVIEW_SECONDS) as usize;
+            let cut = samples.len() > tail;
+            if cut {
+                samples.drain(..samples.len() - tail);
+            }
+            // Too little, or too quiet, to be speech yet.
+            if samples.len() < (audio::TARGET_RATE as usize) / 2 || audio::rms(&samples) < MIN_LEVEL
+            {
+                continue;
+            }
+            let text = {
+                let Ok(mut slot) = state.voice.engine.try_lock() else {
+                    continue;
+                };
+                if ensure_engine(&mut slot, &dir, &voice).is_err() {
+                    return;
+                }
+                match slot.as_mut() {
+                    Some((_, t)) => t.transcribe(&samples, &voice.language),
+                    None => return,
+                }
+            };
+            if let (Ok(text), true) = (text, is_current(&app, &level)) {
+                if !text.is_empty() {
+                    let text = if cut { format!("… {text}") } else { text };
+                    let _ = app.emit(VOICE_PARTIAL, TranscriptEvent { text });
+                }
+            }
         }
     });
 }
@@ -652,11 +750,101 @@ pub fn quick_reset_position(app: AppHandle) {
     panel::reset_position(&app);
 }
 
-/// Fits the asking window's height to its content.
+/// The quick action window switches between its listening card (fitted to its content) and its
+/// chat (resizable, at the size you last gave it).
+#[tauri::command]
+pub fn quick_set_expanded(app: AppHandle, expanded: bool) {
+    panel::set_expanded(&app, expanded);
+}
+
+/// Fits the quick action window's listening card to its content (the floating chat, and the
+/// quick action's chat, keep the size you give them).
 #[tauri::command]
 pub fn quick_set_height(app: AppHandle, window: tauri::WebviewWindow, height: f64) {
     if let (true, Some(kind)) = (height.is_finite(), panel::Kind::from_label(window.label())) {
         panel::set_height(&app, kind, height);
+    }
+}
+
+/// The asking small window now shows this chat (none: a new chat not saved yet).
+#[tauri::command]
+pub fn quick_showing(
+    state: tauri::State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    chat_key: Option<String>,
+) {
+    if panel::Kind::from_label(window.label()).is_none() {
+        return;
+    }
+    if let Ok(mut showing) = state.voice.showing.lock() {
+        match chat_key {
+            Some(key) => showing.insert(window.label().to_string(), key),
+            None => showing.remove(window.label()),
+        };
+    }
+}
+
+/// The label of the small window showing this chat, if one is on screen. A hidden window still
+/// remembers its chat, but there's nothing to close, and the chat may be open in the main window.
+pub fn window_showing<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    chat_key: &str,
+) -> Option<String> {
+    let state = app.try_state::<AppState>()?;
+    let label = {
+        let showing = state.voice.showing.lock().ok()?;
+        showing
+            .iter()
+            .find(|(_, key)| key.as_str() == chat_key)
+            .map(|(label, _)| label.clone())?
+    };
+    let visible = app
+        .get_webview_window(&label)
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    visible.then_some(label)
+}
+
+/// The close-window tool, offered only to a chat that a small window shows. It needs no approval:
+/// it changes nothing but what's on screen, and the chat stays saved.
+pub fn close_window_tool() -> crate::gate::ToolInfo {
+    crate::gate::ToolInfo {
+        name: CLOSE_WINDOW_TOOL.into(),
+        description: "Close the small window this chat is open in (the floating chat or the quick action window). Use it when the user asks you to close the window or says they're done. The chat stays saved, and the window comes back with its shortcut or the talk key.".into(),
+        input_schema: serde_json::json!({ "type": "object", "properties": {} }),
+        kind: crate::gate::ToolKind::Read,
+    }
+}
+
+/// Asks the small window showing this chat to close; what the model is told.
+pub fn request_close<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    chat_key: &str,
+) -> crate::gate::Outcome {
+    let label = window_showing(app, chat_key);
+    let (status, text) = match label {
+        Some(label) => {
+            let _ = app.emit(QUICK_CLOSE, label.clone());
+            let which = if label == panel::ACTION_LABEL {
+                "quick action window"
+            } else {
+                "floating chat"
+            };
+            (
+                crate::gate::OutcomeStatus::Ok,
+                format!("Closed the {which}. This chat is saved; you can finish your reply, which the user can read when they open it again."),
+            )
+        }
+        None => (
+            crate::gate::OutcomeStatus::Error,
+            "This chat isn't open in the floating chat or the quick action window, so there's no window to close.".to_string(),
+        ),
+    };
+    crate::gate::Outcome {
+        status,
+        result: Some(text),
+        reason: None,
+        review: None,
+        fallback: false,
     }
 }
 
@@ -722,6 +910,25 @@ pub fn open_in_main_window(
     chat_key: Option<String>,
 ) -> Result<(), String> {
     show_main(&app, chat_key.as_deref())?;
+    if let Some(kind) = panel::Kind::from_label(window.label()) {
+        panel::hide(&app, kind);
+    }
+    Ok(())
+}
+
+/// A small window's link to another page of the app (a settings section): shown in the main
+/// window, with the small window hidden. `route` is the page's hash, as the app writes it.
+#[tauri::command]
+pub fn open_route_in_main_window(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    route: String,
+) -> Result<(), String> {
+    if !route.starts_with("#/") {
+        return Err("That isn't a page of the app.".into());
+    }
+    show_main(&app, None)?;
+    let _ = app.emit_to("main", "open-route", route);
     if let Some(kind) = panel::Kind::from_label(window.label()) {
         panel::hide(&app, kind);
     }

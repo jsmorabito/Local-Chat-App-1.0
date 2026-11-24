@@ -26,7 +26,7 @@ export function gateHost(chatKey: string, mode: string, review?: ReviewHandler):
       current = "manual";
       reviewer = undefined;
     },
-    definitions: async () => (await listTools()).map(toDefinition),
+    definitions: async () => (await listTools(chatKey)).map(toDefinition),
     execute: async (call, signal): Promise<ToolOutcome> => {
       const id = invocationId();
       await ensureListening();

@@ -230,6 +230,7 @@ export async function streamReply(
               meta: {
                 ...started.meta,
                 status: event.status,
+                ended: nowIso(),
                 ...(event.reason ? { reason: event.reason } : {}),
               },
               ...(event.result !== undefined
@@ -298,6 +299,7 @@ export async function streamReply(
           meta: {
             ...part.meta,
             status: outcome.status,
+            ended: nowIso(),
             ...(outcome.reason ? { reason: outcome.reason } : {}),
             ...(outcome.server ? { server: outcome.server } : {}),
             ...(outcome.review ? { review: outcome.review } : {}),

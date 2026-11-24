@@ -1,15 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
-  import { refreshQuickScreenHeight } from "../lib/quickScreen";
   import {
     listChats,
     onChatFileChanged,
     onFloatingOpenChat,
+    onQuickClose,
     openInMainWindow,
     quickHide,
     quickResetPosition,
-    quickSetHeight,
     quickSetPinned,
   } from "../lib/backend";
   import { isArchived } from "../lib/chatActions";
@@ -28,7 +27,6 @@
   let pinned = $state(false);
   /** Something that went wrong (say, the main window couldn't be opened), shown under the bar. */
   let problem = $state<string | null>(null);
-  let root: HTMLElement | undefined = $state(undefined);
   let search: HTMLInputElement | undefined = $state(undefined);
 
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
@@ -92,6 +90,12 @@
         void refresh();
       }),
     );
+    // The model in this chat closed the window (its close_window tool).
+    keep(
+      onQuickClose((label) => {
+        if (label === "quick") void quickHide();
+      }),
+    );
     // Chats change from any window (and the assistant), so keep the list current.
     keep(
       onChatFileChanged(() => {
@@ -105,21 +109,6 @@
       clearTimeout(timer);
       for (const stop of stops) stop();
     };
-  });
-
-  // Make the window as tall as the content.
-  $effect(() => {
-    if (!root) return;
-    const el = root;
-    const fit = () => {
-      // The window may now be on a different screen, which changes how tall its lists can be.
-      refreshQuickScreenHeight();
-      void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(el);
-    fit();
-    return () => observer.disconnect();
   });
 
   function onkeydown(event: KeyboardEvent) {
@@ -137,7 +126,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="panel" class:dropped={problem || listOpen} bind:this={root}>
+<div class="panel">
   <div class="bar" data-tauri-drag-region="deep">
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
@@ -256,8 +245,12 @@
 </div>
 
 <style>
+  /* Fills the window, whose size you set by dragging its edges. */
   .panel {
     position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     overflow: hidden;
     background: var(--color-panel-glass);
   }
@@ -377,13 +370,18 @@
     cursor: pointer;
     text-decoration: underline;
   }
-  /* The error banner and chat list sit below the floating header, pushing the messages down; the
-     list then doesn't need its own room for the header. */
+  /* The error banner and chat list drop down over the chat from under the floating header, so
+     the message box stays put however short you make the window; they scroll within it. */
   .drop {
-    margin-top: var(--size-quick-bar);
-  }
-  .panel.dropped {
-    --quick-header-room: var(--size-none);
+    position: absolute;
+    top: var(--size-quick-bar);
+    right: var(--space-0);
+    left: var(--space-0);
+    z-index: var(--z-popover);
+    max-height: calc(100% - var(--size-quick-bar));
+    overflow-y: auto;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-md);
   }
   .picker {
     padding: var(--space-2) var(--space-3);
