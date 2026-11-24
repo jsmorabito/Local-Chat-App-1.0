@@ -5,7 +5,13 @@
   import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
-  import { getSettings, onOpenChat } from "./lib/backend";
+  import {
+    getSettings,
+    onOpenChat,
+    onOpenRoute,
+    openInMainWindow,
+    openRouteInMainWindow,
+  } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
@@ -23,24 +29,52 @@
     });
 
   let route = $state(parseRoute(location.hash));
+  /** A small window's own page (the floating chat, the quick action window); null in the main
+   * window. A small window never leaves it: anything else it's asked to show opens in the main
+   * window instead. */
+  const firstPage = parseRoute(location.hash).name;
+  const smallWindowHash = firstPage === "quick" || firstPage === "action" ? location.hash : null;
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
 
-  // The quick-chat panel asks the main window to show one of its chats.
+  // The quick-chat panel asks the main window to show one of its chats. The event reaches every
+  // window, so the small ones leave it to the main one.
   $effect(() => {
-    let stop: (() => void) | undefined;
+    if (smallWindowHash) return;
+    const stops: Array<() => void> = [];
     let gone = false;
-    onOpenChat((key) => (location.hash = href({ name: "chat", chatId: key })))
-      .then((fn) => (gone ? fn() : (stop = fn)))
-      .catch(() => {});
+    const keep = (p: Promise<() => void>) =>
+      p.then((fn) => (gone ? fn() : stops.push(fn))).catch(() => {});
+    keep(onOpenChat((key) => (location.hash = href({ name: "chat", chatId: key }))));
+    // A small window's link to another page (a settings section).
+    keep(
+      onOpenRoute((hash) => {
+        const target = parseRoute(hash);
+        if (target.name !== "quick" && target.name !== "action") location.hash = href(target);
+      }),
+    );
     return () => {
       gone = true;
-      stop?.();
+      for (const stop of stops) stop();
     };
   });
 
   $effect(() => {
-    const update = () => (route = parseRoute(location.hash));
+    const update = () => {
+      const next = parseRoute(location.hash);
+      if (smallWindowHash && next.name !== route.name) {
+        // A link in a small window (a branch arrow, "Open Providers"): show it in the main
+        // window, and stay on this page.
+        const opening =
+          next.name === "chat"
+            ? openInMainWindow(next.chatId ?? null)
+            : openRouteInMainWindow(href(next));
+        void opening.catch(() => {});
+        history.replaceState(null, "", smallWindowHash);
+        return;
+      }
+      route = next;
+    };
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   });

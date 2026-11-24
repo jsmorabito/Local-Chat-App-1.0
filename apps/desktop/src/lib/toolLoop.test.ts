@@ -75,7 +75,9 @@ describe("the tool loop", () => {
 
     const text = onDisk(fs, final);
     expect(text).toContain("> [!tool]- lookup · ok");
-    expect(text).toMatch(/> <!-- chat:tool \{"id":"call_1","status":"ok","time":"[^"]+"\} -->/);
+    expect(text).toMatch(
+      /> <!-- chat:tool \{"id":"call_1","status":"ok","time":"[^"]+","ended":"[^"]+"\} -->/,
+    );
     expect(text).toContain('> {"q":"apollo"}');
     expect(text).toContain("> Notes/Apollo 11.md");
     const m = reply(fs, final);

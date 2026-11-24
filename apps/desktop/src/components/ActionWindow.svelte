@@ -1,15 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
-  import { refreshQuickScreenHeight } from "../lib/quickScreen";
   import HorseOrb from "./HorseOrb.svelte";
   import {
     continueInFloating,
     getSettings,
     onVoiceLevel,
+    onQuickClose,
+    onVoicePartial,
     onVoiceState,
     onVoiceTranscript,
     quickHide,
+    quickSetExpanded,
     quickSetHeight,
     voiceCancel,
     voiceStop,
@@ -27,7 +29,16 @@
   let voice = $state<VoiceStateEvent>({ state: "idle", detail: null });
   const BARS = 56;
   let levels = $state<number[]>(Array(BARS).fill(0));
+  /** What has been heard so far while dictating ("" before the first words); null otherwise. */
+  let partial = $state<string | null>(null);
+  /** The live transcript in the card: its last words, as the card stays small. */
+  const LIVE_CHARS = 280;
+  const cardPartial = $derived(
+    partial && partial.length > LIVE_CHARS ? `…${partial.slice(-LIVE_CHARS)}` : partial,
+  );
   let root: HTMLElement | undefined = $state(undefined);
+  /** The last request to switch the window between card and chat, so the next waits for it. */
+  let expanding: Promise<void> = Promise.resolve();
   /** The provider and model the quick action setting names, read fresh for each request. */
   let preferred = $state<{ providerId: string; model: string } | null>(null);
   /** A spoken request waiting for the chat view to be ready for it. */
@@ -44,6 +55,7 @@
   };
 
   async function deliver(text: string) {
+    partial = null;
     started = true;
     let send = true;
     let chosen: { providerId: string; model: string } | null = null;
@@ -64,8 +76,11 @@
         current.focusComposer();
         return;
       }
-      void current.sendText(text).then((ok) => {
-        if (!ok) current.draftText(text);
+      // Anything already typed in the box goes with what you said, as the box showed it.
+      const typed = current.takeDraft();
+      const message = typed ? `${typed} ${text}` : text;
+      void current.sendText(message).then((ok) => {
+        if (!ok) current.draftText(message);
       });
       return;
     }
@@ -112,6 +127,21 @@
     reset();
   }
 
+  /** The model closed the window: it goes now, and the next action starts clean once the reply
+   * that closed it has finished (ending it now would cut off its last words). */
+  let closing = $state(false);
+  function closeFromModel() {
+    void quickHide();
+    if (busy) closing = true;
+    else reset();
+  }
+  $effect(() => {
+    if (closing && !busy) {
+      closing = false;
+      reset();
+    }
+  });
+
   function carryOn() {
     if (!chatKey || busy) return;
     const key = chatKey;
@@ -128,12 +158,21 @@
   function onVoice(event: VoiceStateEvent) {
     if (event.state === "listening" && voice.state !== "listening") {
       levels = Array(BARS).fill(0);
+      partial = "";
+      // The model closed the window and its reply is still finishing: this is a new action, so
+      // start it clean now (the old reply carries on and is saved) rather than wiping it later.
+      if (closing) {
+        closing = false;
+        reset();
+      }
       void getSettings()
         .then(({ settings }) => (keycap = KEYCAPS[settings.voice.triggerKey] ?? "⌥"))
         .catch(() => {});
     }
     voice = event;
     clearTimeout(errorTimer);
+    // Transcribing keeps the live text up until the finished text replaces it.
+    if (event.state === "idle" || event.state === "error") partial = null;
     // The talk key opens this window without focus, so a tap, silence or a failure that leaves
     // nothing to show has to close it from here.
     if (
@@ -157,7 +196,18 @@
       p.then((stop) => (gone ? stop() : stops.push(stop))).catch(() => {});
     keep(onVoiceState(onVoice));
     keep(onVoiceTranscript((text) => void deliver(text)));
+    keep(
+      onQuickClose((label) => {
+        if (label === "action") closeFromModel();
+      }),
+    );
     keep(onVoiceLevel((level) => (levels = [...levels.slice(1), level])));
+    // A late preview after the recording ended would bring back text that's already final.
+    keep(
+      onVoicePartial((text) => {
+        if (voice.state === "listening") partial = text;
+      }),
+    );
     return () => {
       gone = true;
       clearTimeout(errorTimer);
@@ -165,19 +215,26 @@
     };
   });
 
-  // Make the window as tall as the content.
+  // The listening card makes the window as tall as its content. Once a request is made the window
+  // shows the chat at the size you last dragged it to, like the floating chat, and keeps it.
   $effect(() => {
     if (!root) return;
     const el = root;
+    const expanded = started;
+    let live = true;
     const fit = () => {
-      // The window may now be on a different screen, which changes how tall its lists can be.
-      refreshQuickScreenHeight();
-      void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
+      if (live && !expanded) void quickSetHeight(Math.ceil(el.getBoundingClientRect().height));
     };
     const observer = new ResizeObserver(fit);
     observer.observe(el);
-    fit();
-    return () => observer.disconnect();
+    // Switch the window over first, so the card's height isn't ignored as the chat's. The switches
+    // go one after another, so a quick start-then-end can't land in the wrong order.
+    expanding = expanding.then(() => quickSetExpanded(expanded)).catch(() => {});
+    void expanding.finally(fit);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
   });
 
   function onkeydown(event: KeyboardEvent) {
@@ -205,7 +262,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="window" bind:this={root}>
+<div class="window" class:expanded={started} bind:this={root}>
   {#if !started}
     <!-- Just the voice, like a dictation pill: the chat appears once a request is made. -->
     <div class="card" data-tauri-drag-region="deep">
@@ -218,9 +275,13 @@
             {/each}
           </svg>
         {/if}
+        {#if cardPartial}
+          <!-- What's been heard so far, in italics until it's final. -->
+          <p class="live" aria-live="polite"><em>{cardPartial}</em></p>
+        {/if}
         <span
           class="message"
-          class:caption={voice.state === "listening"}
+          class:caption={voice.state === "listening" || !!cardPartial}
           class:busy={voice.state === "transcribing"}
           role="status">{status ?? "Quick action"}</span
         >
@@ -294,6 +355,7 @@
         {preferred}
         onBusy={(b) => (busy = b)}
         voiceLevels={voice.state === "listening" ? levels : null}
+        voiceText={partial}
         onVoiceStop={() => voiceStop()}
       />
     {/key}
@@ -305,6 +367,18 @@
     position: relative;
     overflow: hidden;
     background: var(--color-panel-glass);
+  }
+  /* With the chat showing, the page fills the window, whose size you set by dragging its edges. */
+  .window.expanded {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .window.expanded > .chat:not([hidden]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: var(--space-0);
   }
   /* The horse sits in the middle of the bar. */
   .orb-slot {
@@ -342,6 +416,14 @@
   .message {
     font-size: var(--font-size-md);
     color: var(--color-text-muted);
+  }
+  .live {
+    margin: var(--space-0);
+    font-size: var(--font-size-md);
+    line-height: var(--line-height-normal);
+    color: var(--color-text-muted);
+    text-align: center;
+    overflow-wrap: anywhere;
   }
   .message.caption {
     font-size: var(--font-size-xs);

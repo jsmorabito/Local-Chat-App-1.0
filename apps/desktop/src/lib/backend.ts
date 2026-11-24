@@ -577,9 +577,10 @@ export interface GateOutcome {
 export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
 export const TOOL_REVIEW_REQUESTED = "tool-review-requested";
 
-export async function listTools(): Promise<ToolInfo[]> {
+/** The tools the model may use in this chat (a chat in a small window can also close it). */
+export async function listTools(chatKey?: string): Promise<ToolInfo[]> {
   if (!inTauri()) return [];
-  return invoke("list_tools");
+  return invoke("list_tools", { chatKey: chatKey ?? null });
 }
 
 export async function toolCall(request: {
@@ -941,6 +942,23 @@ export async function onVoiceTranscript(handler: (text: string) => void): Promis
   return listen<{ text: string }>("voice-transcript", (e) => handler(e.payload.text));
 }
 
+/** This small window now shows this chat (null: a new chat not saved yet). */
+export async function quickShowing(chatKey: string | null): Promise<void> {
+  if (inTauri()) await invoke("quick_showing", { chatKey });
+}
+
+/** The model asked a small window to close (payload: that window's label, "quick" or "action"). */
+export async function onQuickClose(handler: (label: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("quick-close-requested", (e) => handler(e.payload));
+}
+
+/** A live transcript of what has been said so far, while listening; each replaces the last. */
+export async function onVoicePartial(handler: (text: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ text: string }>("voice-partial", (e) => handler(e.payload.text));
+}
+
 /** The floating chat should open this chat (the quick action's "Continue in floating chat"). */
 export async function onFloatingOpenChat(handler: (chatKey: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
@@ -986,10 +1004,26 @@ export async function quickSetHeight(height: number): Promise<void> {
   if (inTauri()) await invoke("quick_set_height", { height });
 }
 
+/** The quick action window shows its chat (resizable) rather than its listening card. */
+export async function quickSetExpanded(expanded: boolean): Promise<void> {
+  if (inTauri()) await invoke("quick_set_expanded", { expanded });
+}
+
 export async function quickSetPinned(pinned: boolean): Promise<void> {
   if (inTauri()) await invoke("quick_set_pinned", { pinned });
 }
 
 export async function openInMainWindow(chatKey: string | null): Promise<void> {
   if (inTauri()) await invoke("open_in_main_window", { chatKey });
+}
+
+/** A small window's link to another page (a settings section): open it in the main window. */
+export async function openRouteInMainWindow(route: string): Promise<void> {
+  if (inTauri()) await invoke("open_route_in_main_window", { route });
+}
+
+/** The main window should show this page (payload: its hash, like "#/settings/providers"). */
+export async function onOpenRoute(handler: (route: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("open-route", (e) => handler(e.payload));
 }

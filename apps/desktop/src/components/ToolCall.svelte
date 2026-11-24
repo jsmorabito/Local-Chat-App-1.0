@@ -1,11 +1,17 @@
 <script lang="ts">
-  // One `[!tool]` part (chat-format.md §4): name, status, the exact input and the result.
+  // One `[!tool]` part (chat-format.md §4): name, status, the exact input and the result. In a
+  // tool group it's one quiet row in plain words ("Deleted Apollo"), its status said only when
+  // something went wrong.
   import type { ToolPart } from "@local-chat/chat-format";
 
   interface Props {
     part: ToolPart;
+    /** What the call did, in plain words; shown as a row of a tool group instead of the name. */
+    label?: string;
+    /** It failed, but the model tried again and got it right. */
+    retried?: boolean;
   }
-  let { part }: Props = $props();
+  let { part, label: plain, retried = false }: Props = $props();
 
   const status = $derived(part.meta.status ?? "pending");
   const label: Record<string, string> = {
@@ -23,10 +29,19 @@
   );
 </script>
 
-<details class="tool {status}">
+<details class="tool {status}" class:row={plain !== undefined} class:retried>
   <summary>
-    <span class="name">{part.name}</span>
-    <span class="status">{label[status] ?? status}</span>
+    {#if plain !== undefined}
+      <span class="plain">{plain}</span>
+      {#if retried}
+        <span class="status">failed, then retried</span>
+      {:else if status !== "ok" && status !== "pending"}
+        <span class="status">{label[status] ?? status}</span>
+      {/if}
+    {:else}
+      <span class="name">{part.name}</span>
+      <span class="status">{label[status] ?? status}</span>
+    {/if}
     {#if part.meta.server}<span class="server">{part.meta.server}</span>{/if}
     {#if review}
       <span class="review {review.decision}" title={review.reason}
@@ -40,6 +55,7 @@
     {/if}
   </summary>
   <div class="body">
+    {#if plain !== undefined}<p class="heading">Tool: <code>{part.name}</code></p>{/if}
     <p class="heading">Input</p>
     <pre><code>{input}</code></pre>
     {#if review}
@@ -70,6 +86,26 @@
     font-size: var(--font-size-sm);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
+  }
+  /* A row in a tool group: no box, just the words. */
+  .tool.row {
+    margin: var(--space-0);
+    border: none;
+  }
+  .tool.row summary {
+    padding: var(--space-1) var(--space-0);
+  }
+  .tool.row .body {
+    padding: var(--space-0) var(--space-0) var(--space-2);
+  }
+  .tool.row.retried .status {
+    color: var(--color-text-faint);
+  }
+  .plain {
+    min-width: var(--space-0);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   summary {
     display: flex;

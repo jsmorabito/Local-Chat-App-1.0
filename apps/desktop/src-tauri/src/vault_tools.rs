@@ -249,7 +249,7 @@ impl Tool for ListNotes {
         "list_notes"
     }
     fn description(&self) -> &str {
-        "List the notes in a library (a chat folder or Obsidian vault the user approved), or in one folder of it. Without a library, when there are several, lists the libraries."
+        "List the notes in a library (a chat folder or Obsidian vault the user approved), or in one folder of it. Without a library, when there are several, lists the libraries. When you mention a note or chat from the results, link it as [[path|title]] (for example [[LLM Chats/Trip planning.md|Trip planning]]) so the user can open it."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -344,7 +344,7 @@ impl Tool for ReadNote {
         "read_note"
     }
     fn description(&self) -> &str {
-        "Read a note by path (\"Notes/Saturn V.md\") or by name, as in a wikilink (\"Saturn V\"). Returns its links and tags, then the full text including frontmatter."
+        "Read a note by path (\"Notes/Saturn V.md\") or by name, as in a wikilink (\"Saturn V\"). Returns its links and tags, then the full text including frontmatter. When you mention the note or a chat to the user, link it as [[path|title]] so they can open it."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -441,7 +441,7 @@ impl Tool for SearchNotes {
         "search_notes"
     }
     fn description(&self) -> &str {
-        "Search notes for words (all must appear), \"exact phrases\" and #tags. Searches every library unless one is named. Returns matching notes with the lines that match."
+        "Search notes for words (all must appear), \"exact phrases\" and #tags. Searches every library unless one is named. Returns matching notes with the lines that match. When you mention a note or chat from the results, link it as [[path|title]] (for example [[LLM Chats/Trip planning.md|Trip planning]]) so the user can open it."
     }
     fn input_schema(&self) -> Value {
         json!({

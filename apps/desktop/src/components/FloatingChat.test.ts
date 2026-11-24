@@ -101,11 +101,13 @@ describe("floating chat", () => {
     vi.unstubAllGlobals();
   });
 
-  it("starts on a new chat and sizes its window to its content", async () => {
+  it("starts on a new chat and leaves its window the height you gave it", async () => {
     render(FloatingChat);
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Choose a chat" }).textContent).toContain("New chat");
-    await waitFor(() => expect(heights.length).toBeGreaterThan(0));
+    // The window is resized by dragging its edge, not fitted to what's in it.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(heights).toEqual([]);
   });
 
   it("lists every chat, filters them, and opens one to continue it", async () => {
@@ -123,6 +125,16 @@ describe("floating chat", () => {
       "Saturn V stages",
     );
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("closes when the model in it asks to, and not for the other window", async () => {
+    render(FloatingChat);
+    await fs.listening("quick-close-requested");
+    await emit("quick-close-requested", "action");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(hidden).toBe(0);
+    await emit("quick-close-requested", "quick");
+    await waitFor(() => expect(hidden).toBe(1));
   });
 
   it("opens the chat a quick action hands over", async () => {

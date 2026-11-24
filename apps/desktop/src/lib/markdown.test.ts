@@ -8,6 +8,26 @@ const dom = (html: string) => {
   return div;
 };
 
+describe("wikilinks", () => {
+  it("become inert links carrying their target, read as their label or name", () => {
+    const d = dom(
+      renderMarkdown("See [[LLM Chats/Trip.md#Plans|Trip planning]] and [[Notes/Apollo 11]]."),
+    );
+    const links = [...d.querySelectorAll("a.wikilink")];
+    expect(links.map((a) => [a.getAttribute("data-wikilink"), a.textContent])).toEqual([
+      ["LLM Chats/Trip.md", "Trip planning"],
+      ["Notes/Apollo 11", "Apollo 11"],
+    ]);
+    expect(links.every((a) => !a.hasAttribute("href"))).toBe(true);
+  });
+
+  it("are left alone in code, and can't carry markup", () => {
+    const d = dom(renderMarkdown('`[[x]]` and [[a"><img src=x onerror=alert(1)>|b]]'));
+    expect(d.querySelector("code")?.textContent).toBe("[[x]]");
+    expect(d.querySelector("img")).toBeNull();
+  });
+});
+
 describe("markdown rendering", () => {
   it("renders common markdown", () => {
     const d = dom(

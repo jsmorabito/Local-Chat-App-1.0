@@ -1,6 +1,15 @@
 <script lang="ts">
-  import { openLink } from "../lib/backend";
+  import { openInMainWindow, openLink } from "../lib/backend";
+  import type { SidebarItem } from "../lib/chatList";
+  import {
+    chatIndex,
+    chatIndexAge,
+    forgetChatIndex,
+    freshChats,
+    resolveChat,
+  } from "../lib/chatLinks";
   import { renderMarkdown } from "../lib/markdown";
+  import { href } from "../lib/router";
   import { renderDiagrams, renderMath } from "../lib/richRender";
 
   interface Props {
@@ -22,7 +31,94 @@
     if (!root) return;
     if (math) void renderMath(root).catch(() => {});
     if (diagrams && !streaming) void renderDiagrams(root).catch(() => {});
+    // The chip under the pointer was just replaced, and a removed element never says the pointer
+    // left; the card would stay up.
+    card = null;
+    void chipChats(root);
   });
+
+  /** Chats by key, for the hover card. */
+  let chats = new Map<string, SidebarItem>();
+  const CHAT_ICON =
+    '<svg class="chip-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z"/></svg>';
+
+  /** A link the chat list didn't know is re-checked against a fresh list once it's this old (a
+   * chat made a moment ago). */
+  const RECHECK_MS = 1000;
+
+  /** Links to saved chats become chips that open them; other wikilinks read as plain text. */
+  async function chipChats(el: HTMLElement) {
+    const links = [...el.querySelectorAll<HTMLAnchorElement>("a[data-wikilink]")];
+    if (links.length === 0) return;
+    // Drawn at once from a fresh list, so a streaming reply's chips don't flash as plain text.
+    const missed = chip(links, freshChats() ?? (await chatIndex()));
+    if (missed.length > 0 && chatIndexAge() > RECHECK_MS) {
+      forgetChatIndex();
+      chip(missed, await chatIndex());
+    }
+  }
+
+  /** Turns the links that name saved chats into chips; returns the ones that don't. */
+  function chip(links: HTMLAnchorElement[], items: SidebarItem[]): HTMLAnchorElement[] {
+    const missed: HTMLAnchorElement[] = [];
+    for (const link of links) {
+      if (!link.isConnected) continue;
+      const chat = resolveChat(link.dataset.wikilink ?? "", items);
+      if (!chat) {
+        missed.push(link);
+        continue;
+      }
+      chats.set(chat.key, chat);
+      link.dataset.chatKey = chat.key;
+      link.classList.add("chat-chip");
+      link.setAttribute("role", "link");
+      link.setAttribute("tabindex", "0");
+      link.setAttribute("aria-label", `Open chat: ${chat.title}`);
+      const title = document.createElement("span");
+      title.className = "chip-title";
+      title.textContent = chat.title;
+      link.innerHTML = CHAT_ICON;
+      link.append(title);
+    }
+    return missed;
+  }
+
+  const inQuickWindow = () => document.documentElement.classList.contains("quick-window");
+
+  function openChat(key: string) {
+    card = null;
+    // The small windows hand the chat to the main window; the main window just goes there.
+    if (inQuickWindow()) void openInMainWindow(key).catch(() => {});
+    else location.hash = href({ name: "chat", chatId: key });
+  }
+
+  /** The chat under the pointer (or keyboard focus), and where to show its card. */
+  let card = $state<{ chat: SidebarItem; x: number; y: number; above: boolean } | null>(null);
+  const CARD_WIDTH = 260;
+  const CARD_ROOM = 120;
+
+  function showCard(chip: HTMLElement) {
+    const chat = chats.get(chip.dataset.chatKey ?? "");
+    if (!chat) return;
+    const r = chip.getBoundingClientRect();
+    const x = Math.max(8, Math.min(r.left, window.innerWidth - CARD_WIDTH - 8));
+    const above = r.bottom + CARD_ROOM > window.innerHeight && r.top > CARD_ROOM;
+    card = { chat, x, y: above ? r.top - 6 : r.bottom + 6, above };
+  }
+
+  function chipAt(event: Event): HTMLElement | null {
+    return (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-chat-key]") ?? null;
+  }
+
+  const when = (ms: number) =>
+    ms
+      ? new Date(ms).toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : "";
 
   async function copy(button: HTMLElement) {
     const code = button.closest(".code-block")?.querySelector("code")?.textContent ?? "";
@@ -44,6 +140,12 @@
       void copy(button);
       return;
     }
+    const chip = target?.closest<HTMLElement>("[data-chat-key]");
+    if (chip) {
+      event.preventDefault();
+      openChat(chip.dataset.chatKey!);
+      return;
+    }
     const link = target?.closest("a");
     if (link) {
       // Never navigate the app window; open web links in the browser.
@@ -54,12 +156,125 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="markdown" bind:this={root} {onclick}>
+<div
+  class="markdown"
+  bind:this={root}
+  {onclick}
+  onmouseover={(e) => {
+    const chip = chipAt(e);
+    if (chip) showCard(chip);
+  }}
+  onmouseout={(e) => {
+    if (chipAt(e) && !chipAt({ target: e.relatedTarget } as Event)) card = null;
+  }}
+  onfocusin={(e) => {
+    const chip = chipAt(e);
+    if (chip) showCard(chip);
+  }}
+  onfocusout={() => (card = null)}
+  onkeydown={(e) => {
+    const chip = chipAt(e);
+    if (chip && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      openChat(chip.dataset.chatKey!);
+    }
+  }}
+>
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in renderMarkdown -->
   {@html html}
 </div>
+{#if card}
+  <!-- Like Linear's issue card: what the chip opens, before you click. -->
+  <div
+    class="chat-card"
+    class:above={card.above}
+    role="tooltip"
+    style:left="{card.x}px"
+    style:top="{card.y}px"
+  >
+    <p class="card-meta">{card.chat.libraryLabel}</p>
+    <p class="card-title">{card.chat.title}</p>
+    <p class="card-foot">
+      {#if card.chat.updated}<span>Updated {when(card.chat.updated)}</span>{/if}
+      <span>{inQuickWindow() ? "Click to open in the main window" : "Click to open"}</span>
+    </p>
+  </div>
+{/if}
 
 <style>
+  /* A chat the reply links to: a soft chip, like Linear's issue references. */
+  .markdown :global(.chat-chip) {
+    display: inline;
+    padding: var(--size-chip-pad);
+    color: var(--color-text);
+    text-decoration: none;
+    background: var(--color-bg-subtle);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .markdown :global(.chat-chip:hover),
+  .markdown :global(.chat-chip:focus-visible) {
+    border-color: var(--color-border-strong);
+    outline: none;
+  }
+  .markdown :global(.chip-icon) {
+    display: inline-block;
+    width: var(--size-chip-icon);
+    height: var(--size-chip-icon);
+    margin-right: var(--size-chip-gap);
+    vertical-align: -0.12em;
+    fill: none;
+    stroke: var(--color-text-muted);
+    stroke-width: 1.4;
+    stroke-linejoin: round;
+  }
+  /* A wikilink to anything but a chat reads as its words. */
+  .markdown :global(a.wikilink:not(.chat-chip)) {
+    color: inherit;
+    text-decoration: none;
+  }
+  .chat-card {
+    position: fixed;
+    z-index: var(--z-popover);
+    width: var(--size-chat-card);
+    padding: var(--space-3);
+    font-size: var(--font-size-sm);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    pointer-events: none;
+  }
+  .chat-card.above {
+    transform: translateY(-100%);
+  }
+  .chat-card p {
+    margin: var(--space-0);
+  }
+  .card-meta {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
+  .card-title {
+    margin-top: var(--space-1) !important;
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+  }
+  .card-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-2) !important;
+    padding-top: var(--space-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    border-top: var(--border-width) solid var(--color-border);
+  }
   .markdown {
     line-height: var(--line-height-normal);
     overflow-wrap: anywhere;

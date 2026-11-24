@@ -106,7 +106,16 @@
   --size-icon: 16px;
   --size-control: 32px;
   --size-composer-max: 240px;
-  --size-quick-messages-max: 440px;
+  /* The most of a small window's height a long message or approval in the composer takes (the
+     viewport is the window, and unlike a percentage it needs no definite parent height). */
+  --size-quick-input-max: 50vh;
+  /* A chat chip in a reply (sized to the text around it) and its hover card. */
+  --size-chip-pad: 0.1em 0.4em;
+  --size-chip-icon: 0.95em;
+  --size-chip-gap: 0.3em;
+  --size-chat-card: 260px;
+  /* While a permission prompt shows: all of the window below its header, less a little air. */
+  --size-quick-input-asking-max: calc(100vh - var(--size-quick-bar) - var(--space-4));
   --size-prose-max: 60ch;
   --size-wave-width: 112px;
   --size-wave-big: 48px;

@@ -143,8 +143,7 @@ impl<R: Runtime> GateBackend<R> {
 #[async_trait]
 impl<R: Runtime> ToolBackend for GateBackend<R> {
     async fn list(&self) -> Vec<ToolSpec> {
-        let state = self.app.state::<AppState>();
-        crate::visible_tools(&state)
+        crate::visible_tools(&self.app, Some(&self.chat_key))
             .unwrap_or_default()
             .into_iter()
             .map(|t| ToolSpec {
