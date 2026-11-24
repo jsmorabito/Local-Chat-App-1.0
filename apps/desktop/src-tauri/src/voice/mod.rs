@@ -67,8 +67,9 @@ pub struct VoiceState {
     session: Mutex<Session>,
     engine: Mutex<Option<(String, Box<dyn engine::Transcriber>)>>,
     downloading: Mutex<HashSet<String>>,
-    /// Where the app last put the panel, to tell its own moves from the user's.
-    placed: Mutex<Option<(i32, i32)>>,
+    /// The spots the app recently put the panel at, to tell its own moves from the user's. Move
+    /// events arrive late, so several recent spots count, not just the last.
+    placed: Mutex<Vec<(i32, i32)>>,
     /// Where the user dragged the panel to, if they have.
     moved: Mutex<Option<(i32, i32)>>,
     /// The panel stays open when it loses focus.
@@ -85,7 +86,7 @@ impl Default for VoiceState {
             session: Mutex::new(Session::Idle),
             engine: Mutex::new(None),
             downloading: Mutex::new(HashSet::new()),
-            placed: Mutex::new(None),
+            placed: Mutex::new(Vec::new()),
             moved: Mutex::new(None),
             pinned: AtomicBool::new(false),
         }
@@ -732,6 +733,13 @@ pub fn open_in_main_window(
 #[tauri::command]
 pub fn continue_in_floating(app: AppHandle, chat_key: String) -> Result<(), String> {
     panel::hide(&app, panel::Kind::Action);
+    open_in_floating(app, chat_key)
+}
+
+/// Shows a chat in the floating chat (from the sidebar's menu). Leaves the quick action window
+/// alone, since it may be waiting on an approval.
+#[tauri::command]
+pub fn open_in_floating(app: AppHandle, chat_key: String) -> Result<(), String> {
     panel::show(&app, panel::Kind::Chat)?;
     let _ = app.emit_to(panel::LABEL, FLOATING_OPEN_CHAT, chat_key);
     Ok(())

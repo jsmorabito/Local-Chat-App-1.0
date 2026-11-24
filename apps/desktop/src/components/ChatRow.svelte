@@ -14,6 +14,7 @@
     trashChat,
   } from "../lib/chatActions";
   import { keyOf } from "../lib/chats";
+  import { openInFloating } from "../lib/backend";
 
   /** What happened to a chat, so the sidebar can refresh and follow it if it is the open one. */
   export interface ChatChange {
@@ -116,6 +117,14 @@
     });
   };
 
+  /** Shows the chat in the floating window, over everything else. */
+  function openFloating() {
+    menuOpen = false;
+    openInFloating(item.key).catch((e) =>
+      onError(`Couldn't open “${item.title}” in the floating window: ${String(e)}`),
+    );
+  }
+
   function startRename() {
     menuOpen = false;
     draft = item.title;
@@ -148,7 +157,8 @@
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
-    if (key === "p" && !archived && !channel && !main) void togglePin();
+    if (key === "f") openFloating();
+    else if (key === "p" && !archived && !channel && !main) void togglePin();
     else if (key === "c" && !archived && !main) void toggleChannel();
     else if (key === "r" && !main) startRename();
     else if (key === "a" && !main) void toggleArchive();
@@ -217,6 +227,10 @@
   {/if}
   {#if menuOpen}
     <div class="menu" role="menu" style:left={`${at.x}px`} style:top={`${at.y}px`}>
+      <button type="button" role="menuitem" onclick={openFloating}>
+        Open in floating window<kbd>F</kbd>
+      </button>
+      <hr />
       {#if !archived && !channel && !main}
         <button type="button" role="menuitem" onclick={togglePin}>
           {pinned ? "Unpin" : "Pin"}<kbd>P</kbd>

@@ -61,6 +61,7 @@
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
+  --font-size-quick: 0.9375rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.375rem;
   --font-size-2xl: 1.75rem;
@@ -108,6 +109,24 @@
   --size-quick-messages-max: 440px;
   --size-prose-max: 60ch;
   --size-wave-width: 112px;
+  --size-wave-big: 48px;
+  --size-bubble-max: 88%;
+  --size-none: 0px;
+  --size-orb: 2.5rem;
+  /* How much of the list's bottom the floating composer covers. */
+  --size-quick-composer: 4rem;
+  /* Soft fades at the top and bottom of the small windows' message list, so text seems to slide
+     under the floating header and composer. */
+  --size-fade-edges: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0) var(--size-quick-bar),
+    rgb(0 0 0) calc(100% - var(--size-quick-composer) - var(--space-4)),
+    transparent calc(100% - var(--space-4))
+  );
+  --size-orb-icon: 1.75rem;
+  --size-listen-stage: 72px;
+  --size-icon-md: 1.25rem;
   --size-horse-width: 45px;
   --size-switch-max: 14rem;
   --size-quick-bar: 44px;
@@ -228,4 +247,29 @@
 /* macOS draws the traffic lights over the content, so each column starts below them. */
 :root.titlebar-overlay {
   --size-titlebar: 38px;
+}
+
+/* The floating chat and quick action windows are rounded glass, like Raycast's notes window:
+   macOS blurs what is behind them, so their own background is only a light tint, and each
+   message is a soft translucent bubble. Kept last so it wins over the dark themes. */
+:root.quick-window {
+  --color-panel-glass: rgb(246 246 248 / 0.4);
+  --color-orb-glass: rgb(246 246 248 / 0.62);
+  --color-message-assistant: rgb(120 120 128 / 0.16);
+  --color-message-user: rgb(120 130 255 / 0.18);
+  --radius-card: 14px;
+}
+:root.quick-window[data-theme="dark"] {
+  --color-panel-glass: rgb(28 28 36 / 0.45);
+  --color-orb-glass: rgb(44 44 54 / 0.6);
+  --color-message-assistant: rgb(255 255 255 / 0.08);
+  --color-message-user: rgb(110 120 255 / 0.22);
+}
+@media (prefers-color-scheme: dark) {
+  :root.quick-window:not([data-theme="light"]) {
+    --color-panel-glass: rgb(28 28 36 / 0.45);
+    --color-orb-glass: rgb(44 44 54 / 0.6);
+    --color-message-assistant: rgb(255 255 255 / 0.08);
+    --color-message-user: rgb(110 120 255 / 0.22);
+  }
 }
