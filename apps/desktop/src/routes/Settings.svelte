@@ -340,8 +340,8 @@
       <h1>Permissions</h1>
       <p class="hint">
         New chats start in the mode below (<strong>Manual</strong> unless you change it): the app asks
-        before every write, delete, shell command or MCP tool call. You can still switch any chat's
-        mode from the menu above its message box.
+        before every write, delete, shell command or MCP tool call. You can still switch any chat's mode
+        from the menu above its message box.
       </p>
       <fieldset class="stacked">
         <legend>Starting mode</legend>
