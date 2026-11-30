@@ -13,6 +13,7 @@ pub mod libraries;
 pub mod links;
 pub mod mcp;
 pub mod mcp_bridge;
+pub mod mcp_http;
 pub mod mcp_import;
 pub mod mcp_oauth;
 pub mod pathguard;
