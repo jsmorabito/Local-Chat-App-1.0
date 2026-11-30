@@ -282,9 +282,10 @@
     color: var(--color-text);
     background: var(--color-surface);
   }
+  /* The open chat: a neutral fill, a step stronger than the hover's. */
   .row a[aria-current="page"] {
     color: var(--color-text);
-    background: var(--color-accent-subtle);
+    background: var(--color-border);
   }
   .title {
     display: block;

@@ -15,8 +15,10 @@ Changelog.
   puts the text in the box to edit or send.
 - **A help menu.** The corner of the sidebar opens Settings (⌘,), Keyboard shortcuts (⌘/), this
   changelog and the style guide.
-- **A quieter sidebar.** Chats are grey until you point at them, and the library tag under each
-  one is gone (every chat is on this computer for now).
+- **A quieter sidebar.** Chats are grey until you point at them, the open chat is marked in grey
+  rather than indigo, and the library tag under each one is gone (every chat is on this computer
+  for now). A chat's ⋯ menu sits right after its title, and reply buttons line up with the
+  message text.
 - **System prompts moved.** A chat's system prompt is in its ⋯ menu, or under the message box
   before a new chat is saved.
 - **Connect services from the chat.** The assistant can walk you through connecting a service,

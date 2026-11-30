@@ -1716,12 +1716,14 @@
     gap: var(--space-2);
     box-sizing: border-box;
     min-height: max(var(--size-titlebar), 2.5rem);
-    padding: var(--space-0) calc(var(--space-3) + 2.2rem) var(--space-0) var(--space-4);
+    padding: var(--space-0) var(--space-4);
     border-bottom: var(--border-width) solid var(--color-border);
   }
+  /* As wide as the title, so the ⋯ menu sits right after it. */
   .title {
-    flex: 1;
-    min-width: var(--space-0);
+    field-sizing: content;
+    min-width: var(--size-model-min);
+    max-width: 100%;
     padding: var(--space-1) var(--space-2);
     font: inherit;
     font-weight: var(--font-weight-semibold);
@@ -1751,15 +1753,24 @@
   .menu-wrap {
     position: relative;
   }
+  /* The ⋯ button: no border, a soft fill on hover. */
   button.icon {
     display: flex;
     align-items: center;
     padding: var(--space-1);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+  }
+  button.icon:hover,
+  button.icon[aria-expanded="true"] {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
   }
   .menu {
     position: absolute;
     top: 100%;
-    right: 0;
+    left: 0;
     z-index: var(--z-raised);
     min-width: var(--size-menu-compact);
     margin-top: var(--space-1);
@@ -1886,11 +1897,14 @@
     padding: var(--space-0) var(--space-2);
     color: var(--color-text-faint);
   }
+  /* The same column and inset as the messages, so the replies start where their text does. */
   .suggested {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    margin: var(--space-0) var(--space-0) var(--space-3);
+    max-width: var(--size-content-max);
+    margin: var(--space-0) auto var(--space-3);
+    padding: var(--space-0) var(--space-4);
   }
   .suggested button {
     padding: var(--space-1) var(--space-3);
