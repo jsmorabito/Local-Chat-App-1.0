@@ -46,6 +46,8 @@ export interface VoiceSettings {
   actionModel: string;
   /** The mode new quick chats start in; null means the same as new chats elsewhere. */
   quickPermissionMode: DefaultPermissionMode | null;
+  /** Type what you said into another app's focused text field instead of opening the quick chat. */
+  typeIntoFields: boolean;
 }
 
 export interface Settings {
@@ -100,6 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
     actionProvider: null,
     actionModel: "",
     quickPermissionMode: null,
+    typeIntoFields: true,
   },
 };
 
@@ -873,6 +876,8 @@ export interface VoiceStatus {
   whisperBuiltIn: boolean;
   /** Permission for Apple speech recognition; "unsupported" off macOS. */
   appleSpeech: "authorized" | "denied" | "restricted" | "not-determined" | "unsupported";
+  /** Allowed to see which text field has focus and type into it (macOS Accessibility). */
+  accessibility: boolean;
   models: VoiceModel[];
   downloading: string[];
 }
@@ -898,6 +903,7 @@ const NO_VOICE: VoiceStatus = {
   error: null,
   whisperBuiltIn: false,
   appleSpeech: "unsupported",
+  accessibility: false,
   models: [],
   downloading: [],
 };
@@ -911,6 +917,12 @@ export async function voiceStatus(): Promise<VoiceStatus> {
 export async function voiceRequestPermission(): Promise<VoiceStatus> {
   if (!inTauri()) return NO_VOICE;
   return invoke("voice_request_permission");
+}
+
+/** Asks macOS to let the app see the focused text field and type into it (Accessibility). */
+export async function voiceRequestAccessibility(): Promise<VoiceStatus> {
+  if (!inTauri()) return NO_VOICE;
+  return invoke("voice_request_accessibility");
 }
 
 /** Asks macOS to allow Apple speech recognition, and waits for the answer. */

@@ -139,6 +139,9 @@ pub struct VoiceSettings {
     /// The mode new quick chats start in (the talk-key window and the floating panel); none
     /// means the same mode as new chats elsewhere. Never Bypass.
     pub quick_permission_mode: Option<DefaultPermissionMode>,
+    /// When a text field in another app has the keyboard, type what you said there instead of
+    /// opening the quick action chat. Needs the Accessibility permission.
+    pub type_into_fields: bool,
 }
 
 impl Default for VoiceSettings {
@@ -155,6 +158,7 @@ impl Default for VoiceSettings {
             action_provider: None,
             action_model: String::new(),
             quick_permission_mode: None,
+            type_into_fields: true,
         }
     }
 }

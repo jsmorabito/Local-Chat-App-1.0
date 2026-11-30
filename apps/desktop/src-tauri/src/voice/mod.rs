@@ -3,6 +3,7 @@
 //! Holding the trigger key (Right Option by default) records the microphone; letting go
 //! transcribes it on this machine and hands the text to the quick-chat panel, which sends it as
 //! a chat message. Audio is kept in memory only: it is never written to disk or sent anywhere.
+//! When a text field in another app has the keyboard, the text is typed there instead.
 
 #[cfg(target_os = "macos")]
 pub mod apple;
@@ -11,6 +12,7 @@ pub mod engine;
 pub mod keys;
 pub mod models;
 pub mod panel;
+pub mod typing;
 
 use crate::settings::{SpeechEngine, VoiceSettings};
 use crate::{lock, AppState};
@@ -95,6 +97,12 @@ pub struct VoiceState {
     action_sized: Mutex<Vec<(i32, i32)>>,
     /// The quick action window shows its chat (resizable) rather than its listening card.
     action_expanded: AtomicBool,
+    /// The quick action window was already on screen when this recording started, so typing
+    /// into another app leaves it up rather than hiding it.
+    action_was_visible: AtomicBool,
+    /// The text field in another app that had the keyboard when this recording started, if any:
+    /// where the words are typed instead of going to the quick action chat.
+    target: Mutex<Option<typing::Target>>,
     /// The panel stays open when it loses focus (on until the user unpins it; the floating chat
     /// sends its remembered choice when it loads).
     pinned: AtomicBool,
@@ -119,6 +127,8 @@ impl Default for VoiceState {
             chat_sized: Mutex::new(Vec::new()),
             action_sized: Mutex::new(Vec::new()),
             action_expanded: AtomicBool::new(false),
+            action_was_visible: AtomicBool::new(false),
+            target: Mutex::new(None),
             pinned: AtomicBool::new(true),
             showing: Mutex::new(HashMap::new()),
         }
@@ -398,12 +408,26 @@ fn begin(app: &AppHandle, voice: &VoiceSettings) {
             return;
         }
     }
+    let was_visible = app
+        .get_webview_window(panel::ACTION_LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    state
+        .voice
+        .action_was_visible
+        .store(was_visible, Ordering::SeqCst);
+    if let Ok(mut target) = state.voice.target.lock() {
+        *target = None;
+    }
     match audio::Recording::start() {
         Ok(recording) => {
             spawn_level_meter(app, recording.level());
             spawn_preview(app, voice.clone(), recording.level(), recording.so_far());
+            let level = recording.level();
             if let Ok(mut session) = state.voice.session.lock() {
                 *session = Session::Listening(recording, Instant::now(), false);
+            }
+            if voice.type_into_fields {
+                spawn_capture_target(app, level);
             }
             let _ = panel::show_inactive(app, panel::Kind::Action);
             emit_state(app, "listening", None);
@@ -545,12 +569,26 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
         let outcome = recording
             .finish()
             .and_then(|samples| transcribe(&app, &voice, held, &samples));
+        // Typing happens while the session is still busy, so the talk key can't start another
+        // recording until it's done (its events would land out of order).
+        let typed = match &outcome {
+            Ok(Some(text)) if voice.type_into_fields => type_into_target(&app, &voice, text),
+            _ => false,
+        };
         if let Some(state) = voice_state(&app) {
             if let Ok(mut s) = state.voice.session.lock() {
                 *s = Session::Idle;
             }
         }
         match outcome {
+            Ok(Some(_)) if typed => {
+                emit_state(&app, "idle", Some("typed".into()));
+                let was_visible = voice_state(&app)
+                    .is_some_and(|s| s.voice.action_was_visible.load(Ordering::SeqCst));
+                if !was_visible {
+                    panel::hide(&app, panel::Kind::Action);
+                }
+            }
             Ok(Some(text)) => {
                 let _ = panel::show(&app, panel::Kind::Action);
                 let _ = app.emit(VOICE_TRANSCRIPT, TranscriptEvent { text });
@@ -560,6 +598,40 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
             Err(message) => emit_state(&app, "error", Some(message)),
         }
     });
+}
+
+/// Notes which text field in another app has the keyboard as the talk key goes down (off the
+/// key listener's thread, since asking another app can take a moment).
+fn spawn_capture_target(app: &AppHandle, level: audio::Level) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let target = typing::Target::capture();
+        if !is_current(&app, &level) {
+            return;
+        }
+        if let Some(state) = voice_state(&app) {
+            if let Ok(mut slot) = state.voice.target.lock() {
+                *slot = target;
+            }
+        }
+    });
+}
+
+/// Types the text into the field that had the keyboard when you started talking, if it still
+/// has it. False when there's no such field or typing failed, so the text goes to the quick
+/// action chat instead and nothing is lost.
+fn type_into_target(app: &AppHandle, voice: &VoiceSettings, text: &str) -> bool {
+    let Some(target) = voice_state(app).and_then(|s| s.voice.target.lock().ok()?.take()) else {
+        return false;
+    };
+    let Some(before) = target.still_focused() else {
+        return false;
+    };
+    // Hands-free listening is sent by pressing the talk key; let it go up first so the text
+    // can't be read as a shortcut with that modifier.
+    let (_, mask) = keys::key_spec(voice.trigger_key);
+    typing::wait_for_release(mask, Duration::from_secs(2));
+    typing::type_text(&typing::with_spacing(text, before)).is_ok()
 }
 
 /// Loads the configured engine into `slot` unless it is already there.
@@ -662,6 +734,8 @@ pub struct VoiceStatus {
     /// Apple speech recognition permission: "authorized", "denied", "restricted",
     /// "not-determined", or "unsupported" off macOS.
     pub apple_speech: String,
+    /// Allowed to see which text field has focus and type into it (Accessibility).
+    pub accessibility: bool,
     pub models: Vec<models::ModelInfo>,
     pub downloading: Vec<String>,
 }
@@ -680,6 +754,7 @@ fn status(app: &AppHandle) -> Result<VoiceStatus, String> {
         error,
         whisper_built_in: cfg!(feature = "whisper"),
         apple_speech: apple_authorization().into(),
+        accessibility: typing::trusted(),
         models: models::list(&dir),
         downloading,
     })
@@ -699,6 +774,15 @@ pub fn voice_request_permission(app: AppHandle) -> Result<VoiceStatus, String> {
             start_listener(&app);
         }
     }
+    status(&app)
+}
+
+/// Asks macOS to let the app see the focused text field and type into it (Accessibility). macOS
+/// shows its prompt, which leads to System Settings; the answer comes later, so this returns the
+/// status as it is now.
+#[tauri::command]
+pub fn voice_request_accessibility(app: AppHandle) -> Result<VoiceStatus, String> {
+    typing::request();
     status(&app)
 }
 

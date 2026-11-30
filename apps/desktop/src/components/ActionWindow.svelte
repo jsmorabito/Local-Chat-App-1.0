@@ -180,7 +180,7 @@
     if (
       event.state === "idle" &&
       event.detail &&
-      ["cancelled", "silence", "too-short"].includes(event.detail) &&
+      ["cancelled", "silence", "too-short", "typed"].includes(event.detail) &&
       !chatKey
     ) {
       void quickHide();

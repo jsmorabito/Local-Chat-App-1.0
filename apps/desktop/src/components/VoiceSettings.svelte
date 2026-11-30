@@ -6,6 +6,7 @@
     voiceDeleteModel,
     voiceDownloadModel,
     voiceRequestPermission,
+    voiceRequestAccessibility,
     voiceRequestSpeechPermission,
     voiceStatus,
     type ModelProgress,
@@ -84,6 +85,15 @@
   async function allowKeys() {
     try {
       status = await voiceRequestPermission();
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function allowAccessibility() {
+    try {
+      status = await voiceRequestAccessibility();
       error = null;
     } catch (e) {
       error = String(e);
@@ -283,6 +293,27 @@
       />
     </label>
     <p class="hint">For example Alt+Space or CommandOrControl+Shift+K.</p>
+
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={voice.typeIntoFields}
+        onchange={(e) => update({ typeIntoFields: e.currentTarget.checked })}
+      />
+      Type into the text field you're in
+    </label>
+    <p class="hint">
+      When a text box in another app has the cursor, what you say is typed there instead of opening
+      the quick action chat. Password fields are skipped.
+    </p>
+    {#if voice.enabled && voice.typeIntoFields && status.supported && !status.accessibility}
+      <p class="notice warning" role="status">
+        macOS needs to allow Local Chat under Accessibility to see which field you're in and type
+        into it. Until then, the talk key always opens the quick action chat.
+        <button type="button" onclick={allowAccessibility}>Allow…</button>
+        <button type="button" onclick={refresh}>Check again</button>
+      </p>
+    {/if}
   </fieldset>
 
   <fieldset>
