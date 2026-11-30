@@ -279,6 +279,22 @@ pub fn explain_http_failure(why: &str, _rmcp_error: &str) -> String {
     why.to_string()
 }
 
+/// The MCP protocol version the app asks servers for. rmcp would ask for its newest
+/// (2026-07-28); GitHub's server then settles on 2025-11-25 and rejects its own session on the
+/// next message ("invalid session", HTTP 404). 2025-06-18 is the version servers handle reliably.
+pub const PROTOCOL_VERSION: rmcp::model::ProtocolVersion =
+    rmcp::model::ProtocolVersion::V_2025_06_18;
+
+/// The app as an MCP client: rmcp's defaults, asking for `PROTOCOL_VERSION`.
+#[derive(Clone, Copy, Default)]
+pub struct AppClient;
+
+impl rmcp::ClientHandler for AppClient {
+    fn get_info(&self) -> rmcp::model::ClientConfig {
+        rmcp::model::ClientConfig::default().with_protocol_version(PROTOCOL_VERSION)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ServerState {
@@ -323,7 +339,7 @@ struct ToolPrefs {
 }
 
 struct Connection {
-    service: Arc<RunningService<RoleClient, ()>>,
+    service: Arc<RunningService<RoleClient, AppClient>>,
     /// The server's process (and process group, since it runs in its own).
     pid: Option<u32>,
 }
@@ -577,7 +593,7 @@ impl McpManager {
             .spawn()
             .map_err(|e| format!("Couldn't start {}: {e}", cfg.command))?;
         let pid = transport.id();
-        let service = match ().serve(transport).await {
+        let service = match AppClient.serve(transport).await {
             Ok(s) => s,
             Err(e) => {
                 if let Some(pid) = pid {
@@ -627,9 +643,9 @@ impl McpManager {
                         manager,
                     ));
                 let last = client.last_error();
-                let served =
-                    ().serve(StreamableHttpClientTransport::with_client(client, config))
-                        .await;
+                let served = AppClient
+                    .serve(StreamableHttpClientTransport::with_client(client, config))
+                    .await;
                 (served.map_err(|e| e.to_string()), last)
             }
             None => {
@@ -642,9 +658,9 @@ impl McpManager {
                     .map_err(|e| format!("Couldn't set up the connection: {e}"))?;
                 let client = crate::mcp_http::Recording::new(http);
                 let last = client.last_error();
-                let served =
-                    ().serve(StreamableHttpClientTransport::with_client(client, config))
-                        .await;
+                let served = AppClient
+                    .serve(StreamableHttpClientTransport::with_client(client, config))
+                    .await;
                 (served.map_err(|e| e.to_string()), last)
             }
         };
@@ -671,7 +687,7 @@ impl McpManager {
     async fn register(
         &self,
         cfg: &McpServerConfig,
-        service: RunningService<RoleClient, ()>,
+        service: RunningService<RoleClient, AppClient>,
         pid: Option<u32>,
     ) -> Result<Vec<ToolEntry>, String> {
         let listed = match service.list_all_tools().await {
@@ -1149,6 +1165,110 @@ mod tests {
             }
         });
         format!("http://127.0.0.1:{port}/mcp")
+    }
+
+    /// A fake streamable-HTTP server that behaves like GitHub's: asked for a version newer than
+    /// 2025-06-18 it settles on 2025-11-25, then rejects its own session ("invalid session").
+    async fn github_like_server() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let negotiated = Arc::new(StdMutex::new(String::new()));
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let negotiated = negotiated.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let (head, body) = loop {
+                        let Ok(n) = socket.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        let text = String::from_utf8_lossy(&buf).to_string();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let head = text[..end].to_string();
+                            let len = head
+                                .lines()
+                                .find_map(|l| {
+                                    l.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                                })
+                                .unwrap_or(0);
+                            if buf.len() >= end + 4 + len {
+                                break (
+                                    head,
+                                    String::from_utf8_lossy(&buf[end + 4..end + 4 + len])
+                                        .to_string(),
+                                );
+                            }
+                        }
+                    };
+                    let msg: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+                    let json = |out: String, extra: &str| {
+                        format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{out}", out.len())
+                    };
+                    let reply = if !head.starts_with("POST") {
+                        "HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string()
+                    } else if method == "initialize" {
+                        let asked = msg
+                            .pointer("/params/protocolVersion")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let chosen = if asked > "2025-06-18" {
+                            "2025-11-25"
+                        } else {
+                            asked
+                        };
+                        *negotiated.lock().unwrap() = chosen.to_string();
+                        let out = json!({"jsonrpc": "2.0", "id": msg["id"], "result": {
+                            "protocolVersion": chosen, "capabilities": {"tools": {}},
+                            "serverInfo": {"name": "github-like", "version": "0"}}})
+                        .to_string();
+                        json(out, "mcp-session-id: s-1\r\n")
+                    } else if negotiated.lock().unwrap().as_str() != "2025-06-18" {
+                        let out = "invalid session";
+                        format!("HTTP/1.1 404 Not Found\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len())
+                    } else if msg.get("id").is_none() {
+                        "HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_string()
+                    } else {
+                        let out = json!({"jsonrpc": "2.0", "id": msg["id"], "result": {"tools": [{
+                            "name": "search_repositories", "description": "Search",
+                            "inputSchema": {"type": "object", "properties": {}}}]}})
+                        .to_string();
+                        json(out, "")
+                    };
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/mcp/")
+    }
+
+    #[test]
+    fn connects_to_a_server_like_github_by_asking_for_2025_06_18() {
+        let f = fx();
+        rt().block_on(async {
+            let mut server = cfg("github", "", &[]);
+            server.url = Some(github_like_server().await);
+            server.header_names = vec!["Authorization".into()];
+            let secrets = McpSecrets {
+                env: Default::default(),
+                headers: [("Authorization".to_string(), "Bearer t".to_string())].into(),
+            };
+            f.manager.connect(&server, &secrets).await;
+            let s = &f.manager.status()[0];
+            assert_eq!(s.state, ServerState::Connected, "{:?}", s.error);
+            assert_eq!(s.tools.len(), 1);
+        });
     }
 
     #[test]
