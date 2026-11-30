@@ -19,6 +19,14 @@
     resumeAuto,
     chooseAttachments,
     removeAttachment,
+    inTauri,
+    onVoiceLevel,
+    onVoiceMainTranscript,
+    onVoicePartial,
+    onVoiceState,
+    voiceCancel,
+    voiceStartMain,
+    voiceStop,
     type ApprovalRequest,
     type AttachmentInfo,
     type Library,
@@ -231,6 +239,50 @@
 
   let open = $state<OpenChat | null>(null);
   let settings = $state<Settings | null>(null);
+
+  /** The mic button's dictation while it runs: live levels (null once transcribing) and the
+   *  words heard so far. The finished text goes into the message box to edit or send. */
+  let mic = $state<{ levels: number[] | null; text: string } | null>(null);
+  const MIC_BARS = 40;
+  const micAvailable = $derived(!quick && !action && inTauri() && !!settings?.voice.enabled);
+
+  async function startMic() {
+    if (mic) return;
+    mic = { levels: Array(MIC_BARS).fill(0), text: "" };
+    try {
+      await voiceStartMain();
+    } catch (e) {
+      mic = null;
+      setNotice(String(e));
+    }
+  }
+
+  // Only the dictation this window started: the talk key's goes to the quick window.
+  $effect(() => {
+    if (quick || action) return;
+    const offs = [
+      onVoiceState((e) => {
+        if (!mic) return;
+        if (e.state === "transcribing") mic = { ...mic, levels: null };
+        else if (e.state === "error") {
+          mic = null;
+          setNotice(e.detail ?? "Dictation didn't work.");
+        } else if (e.state === "idle") mic = null;
+      }),
+      onVoiceLevel((level) => {
+        if (mic?.levels) mic = { ...mic, levels: [...mic.levels.slice(1), level] };
+      }),
+      onVoicePartial((text) => {
+        if (mic) mic = { ...mic, text };
+      }),
+      onVoiceMainTranscript((text) => composer?.draftText(text)),
+    ];
+    return () => {
+      // Leaving the chat while listening throws the recording away.
+      if (untrack(() => mic)) void voiceCancel();
+      for (const off of offs) void off.then((stop) => stop());
+    };
+  });
   const libraries = $derived<Library[]>(settings?.libraries ?? []);
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -1456,9 +1508,11 @@
       onRemoveAttachment={removePending}
       {attaching}
       redaction={{ categories: settings?.redaction ?? {} }}
-      {voiceLevels}
-      {onVoiceStop}
-      {voiceText}
+      voiceLevels={voiceLevels ?? mic?.levels ?? null}
+      onVoiceStop={onVoiceStop ?? (mic ? () => void voiceStop() : undefined)}
+      voiceText={voiceText ?? (mic ? mic.text : null)}
+      onVoiceStart={micAvailable ? startMic : undefined}
+      onVoiceCancel={mic ? () => void voiceCancel() : undefined}
       placeholder={quick ? "Message" : messages.length === 0 ? "How can I help today?" : "Reply…"}
     />
     {#if !quick}{@render modelBar()}{/if}

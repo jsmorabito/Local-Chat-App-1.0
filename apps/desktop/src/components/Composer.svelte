@@ -32,6 +32,10 @@
     voiceText?: string | null;
     /** What the empty box says. */
     placeholder?: string;
+    /** Starts dictation into this box: shows the mic button. */
+    onVoiceStart?: () => void;
+    /** Throws away the dictation in progress: a Cancel button beside Done. */
+    onVoiceCancel?: () => void;
   }
   let {
     onSend,
@@ -50,6 +54,8 @@
     onVoiceStop,
     voiceText = null,
     placeholder = "Message",
+    onVoiceStart,
+    onVoiceCancel,
   }: Props = $props();
   /** Dictating: the box shows the live transcript instead of the editable text. */
   const dictating = $derived(voiceLevels !== null || voiceText !== null);
@@ -160,28 +166,14 @@
   {/if}
   <div class="field">
     {#if dictating}
-      <!-- What you typed stays as it is; what's being said follows in italics until it's final,
-           with the waveform under it while listening. -->
+      <!-- What you typed stays as it is; what's being said follows in italics until it's final.
+           The waveform is in the row below, beside Done. -->
       <div class="dictation">
         <p class="live" aria-live="polite">
           {#if text.trim()}<span class="typed">{text.trim()}</span>{" "}{/if}{#if voiceText}<em
               >{voiceText}</em
             >{:else}<em class="waiting">{voiceLevels ? "Listening…" : "Transcribing…"}</em>{/if}
         </p>
-        {#if voiceLevels}
-          <svg
-            class="spectrum"
-            viewBox="0 0 {SPECTRUM_BARS * 4} 16"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Listening"
-          >
-            {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
-              {@const h = 2 + level * 14}
-              <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
-            {/each}
-          </svg>
-        {/if}
       </div>
     {/if}
     <textarea
@@ -213,7 +205,41 @@
       </button>
     {/if}
     <span class="spacer"></span>
+    <!-- While listening: the live waveform on the right, next to Cancel and Done, like Claude's. -->
+    {#if voiceLevels}
+      <svg
+        class="spectrum"
+        viewBox="0 0 {SPECTRUM_BARS * 4} 16"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Listening"
+      >
+        {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
+          {@const h = 2 + level * 14}
+          <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
+        {/each}
+      </svg>
+    {/if}
+    {#if onVoiceStart && !dictating && !busy}
+      <button
+        type="button"
+        class="icon mic"
+        aria-label="Dictate"
+        title="Dictate"
+        {disabled}
+        onclick={onVoiceStart}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          ><rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25" /><path
+            d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2"
+          /></svg
+        >
+      </button>
+    {/if}
     {#if voiceLevels && onVoiceStop}
+      {#if onVoiceCancel}
+        <button type="button" class="done" onclick={onVoiceCancel}>Cancel</button>
+      {/if}
       <button type="button" class="done" onclick={onVoiceStop}>Done</button>
     {:else if busy && onStop}
       <button type="button" class="round stop" aria-label="Stop" title="Stop" onclick={onStop}>
@@ -334,19 +360,21 @@
     fill: currentColor;
     stroke: none;
   }
-  /* The words, then the waveform under them, side by side with the buttons. */
+  /* The words heard so far, where the text would be. */
   .dictation {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--space-1);
     min-width: var(--space-0);
+    min-height: var(--size-composer-min);
     padding: var(--space-1) var(--space-2);
   }
   .spectrum {
+    flex-shrink: 1;
     width: var(--size-wave-width);
-    max-width: 100%;
+    min-width: var(--space-0);
     height: var(--size-icon);
+    margin-right: var(--space-1);
     fill: var(--color-text-muted);
   }
   .live {
@@ -423,7 +451,8 @@
     flex: 1;
     min-width: var(--space-0);
   }
-  :global(html.quick-window) textarea {
+  :global(html.quick-window) textarea,
+  :global(html.quick-window) .dictation {
     min-height: var(--size-control);
   }
   :global(html.quick-window) .row {
