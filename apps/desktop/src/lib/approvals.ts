@@ -40,6 +40,15 @@ export function watchApprovals(
   return () => listeners.delete(l);
 }
 
+/** Follow which chats have a request waiting; the listener is called right away. */
+export function watchApprovalChats(listener: (chatKeys: Set<string>) => void): () => void {
+  void ensureListening();
+  const l: Listener = (all) => listener(new Set(all.map((r) => r.chatKey)));
+  listeners.add(l);
+  l([...pending.values()]);
+  return () => listeners.delete(l);
+}
+
 export async function answer(
   invocationId: string,
   allow: boolean,

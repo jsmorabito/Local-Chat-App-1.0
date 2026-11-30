@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
   import SpinningSolid from "./SpinningSolid.svelte";
+  import RecentChats from "./RecentChats.svelte";
   import { greeting } from "../lib/greeting";
   import {
     chatsChanged,
@@ -1461,6 +1462,9 @@
       placeholder={quick ? "Message" : messages.length === 0 ? "How can I help today?" : "Reply…"}
     />
     {#if !quick}{@render modelBar()}{/if}
+    {#if !quick && !action && !chatId && !loading && messages.length === 0}
+      <RecentChats />
+    {/if}
   </div>
 </section>
 
