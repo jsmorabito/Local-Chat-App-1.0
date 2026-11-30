@@ -113,6 +113,9 @@
   --size-composer-min: 3.25rem;
   --radius-composer: 18px;
   --size-icon-stroke: 1.75;
+  /* The model id under the message box: at least this wide while empty. */
+  --size-model-min: 5rem;
+  --size-chevron: 10px;
   /* The most of a small window's height a long message or approval in the composer takes (the
      viewport is the window, and unlike a percentage it needs no definite parent height). */
   --size-quick-input-max: 50vh;

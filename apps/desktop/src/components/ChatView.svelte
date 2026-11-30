@@ -1438,52 +1438,9 @@
           void answerApproval(request.invocationId, allow, reason, always)}
       />
     {/each}
-    {#if providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
-      <div class="model-bar">
-        <select
-          aria-label="Permission mode"
-          class="mode"
-          class:bypass={mode === "bypass"}
-          value={mode}
-          disabled={streaming}
-          title={MODES.find((m) => m.id === mode)?.hint}
-          onchange={(e) => {
-            const next = e.currentTarget.value as PermissionMode;
-            e.currentTarget.value = mode;
-            void chooseMode(next);
-          }}
-        >
-          {#each MODES as m (m.id)}
-            <option value={m.id}>{m.label} (Alt+{m.key})</option>
-          {/each}
-        </select>
-        <select
-          aria-label="Provider"
-          value={pick.providerId}
-          disabled={streaming}
-          onchange={(e) => chooseProvider(e.currentTarget.value)}
-        >
-          {#each providers as p (p.id)}
-            <option value={p.id}>{p.label}</option>
-          {/each}
-        </select>
-        <input
-          aria-label="Model"
-          list="chat-models"
-          value={pick.model}
-          disabled={streaming}
-          placeholder="Model id"
-          autocomplete="off"
-          spellcheck="false"
-          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
-        />
-        <datalist id="chat-models">
-          {#each modelOptions as m (m)}
-            <option value={m}></option>
-          {/each}
-        </datalist>
-      </div>
-    {/if}
+    <!-- The quick window keeps these above its floating pill; the main window puts them under
+         the message box as quiet text, like the Claude app. -->
+    {#if quick}{@render modelBar()}{/if}
     <Composer
       bind:this={composer}
       onSend={send}
@@ -1503,8 +1460,67 @@
       {voiceText}
       placeholder={quick ? "Message" : messages.length === 0 ? "How can I help today?" : "Reply…"}
     />
+    {#if !quick}{@render modelBar()}{/if}
   </div>
 </section>
+
+{#snippet modelBar()}
+  {#if providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
+    <div class="model-bar">
+      <span class="pick">
+        <select
+          aria-label="Provider"
+          class="provider"
+          value={pick.providerId}
+          disabled={streaming}
+          onchange={(e) => chooseProvider(e.currentTarget.value)}
+        >
+          {#each providers as p (p.id)}
+            <option value={p.id}>{p.label}</option>
+          {/each}
+        </select>
+      </span>
+      <input
+        aria-label="Model"
+        class="model"
+        list="chat-models"
+        value={pick.model}
+        disabled={streaming}
+        placeholder="Model id"
+        autocomplete="off"
+        spellcheck="false"
+        oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+      />
+      <datalist id="chat-models">
+        {#each modelOptions as m (m)}
+          <option value={m}></option>
+        {/each}
+      </datalist>
+      <span class="pick">
+        <select
+          aria-label="Permission mode"
+          class="mode"
+          class:bypass={mode === "bypass"}
+          value={mode}
+          disabled={streaming}
+          title={(() => {
+            const m = MODES.find((x) => x.id === mode);
+            return m ? `${m.hint} (Alt+${m.key})` : undefined;
+          })()}
+          onchange={(e) => {
+            const next = e.currentTarget.value as PermissionMode;
+            e.currentTarget.value = mode;
+            void chooseMode(next);
+          }}
+        >
+          {#each MODES as m (m.id)}
+            <option value={m.id}>{m.label}</option>
+          {/each}
+        </select>
+      </span>
+    </div>
+  {/if}
+{/snippet}
 
 <style>
   .chat {
@@ -1870,25 +1886,82 @@
     background: var(--color-accent);
     border-color: var(--color-accent);
   }
-  select.mode.bypass {
-    color: var(--color-danger);
-    border-color: var(--color-danger);
-  }
+  /* Provider, model and mode under the message box: plain text that shows it can be changed
+     on hover, with a small chevron on the menus. */
   .model-bar {
     display: flex;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
   }
+  .chat.quick .model-bar {
+    justify-content: flex-start;
+    margin: var(--space-0) var(--space-0) var(--space-2);
+  }
+  .pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .pick::after {
+    content: "";
+    position: absolute;
+    right: var(--space-2);
+    width: var(--size-chevron);
+    height: var(--size-chevron);
+    background: currentColor;
+    color: var(--color-text-faint);
+    /* A downward chevron, as a mask so it takes the text colour. */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5 5 6.5 8 3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    pointer-events: none;
+  }
+  .model-bar select,
   .model-bar input {
-    flex: 1;
-    min-width: var(--space-0);
+    min-height: var(--size-control);
     padding: var(--space-1) var(--space-2);
     font: inherit;
     font-size: var(--font-size-sm);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: transparent;
+    border: none;
     border-radius: var(--radius-md);
+    outline: none;
+  }
+  .model-bar select {
+    appearance: none;
+    /* As wide as the choice showing, not the longest option. */
+    field-sizing: content;
+    padding-right: calc(var(--space-2) + var(--size-chevron) + var(--space-1));
+    cursor: pointer;
+  }
+  .model-bar select.provider {
+    color: var(--color-text-muted);
+  }
+  .model-bar input {
+    field-sizing: content;
+    min-width: var(--size-model-min);
+    max-width: var(--size-field-max);
+  }
+  .model-bar input::placeholder {
+    color: var(--color-text-faint);
+  }
+  .model-bar select:hover:not(:disabled),
+  .model-bar input:hover:not(:disabled),
+  .model-bar select:focus-visible,
+  .model-bar input:focus {
+    background: var(--color-bg-subtle);
+  }
+  .model-bar select:disabled,
+  .model-bar input:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .model-bar select.mode.bypass {
+    color: var(--color-danger);
+    font-weight: var(--font-weight-medium);
   }
   .message .status {
     margin: var(--space-2) var(--space-0) var(--space-0);
