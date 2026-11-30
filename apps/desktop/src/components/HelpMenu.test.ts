@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+// The help menu in the sidebar's corner: Settings, the keyboard shortcuts list and the app's
+// version, opened from a Platonic solid; ⌘, and ⌘/ reach the first two from anywhere.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import pkg from "../../package.json";
+import HelpMenu from "./HelpMenu.svelte";
+
+describe("help menu", () => {
+  beforeEach(() => (window.location.hash = ""));
+  afterEach(() => cleanup());
+
+  // jsdom isn't a Mac, so the shortcuts are held with Ctrl.
+  const press = (key: string) => fireEvent.keyDown(window, { key, ctrlKey: true });
+
+  it("opens from the corner button with Settings, shortcuts and the version", async () => {
+    const user = userEvent.setup();
+    render(HelpMenu);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Help and settings" }));
+    const menu = screen.getByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((m) => m.textContent?.trim()),
+    ).toEqual(["Settings⌘ ,", "Keyboard shortcuts⌘ /", "Style guide"]);
+    expect(within(menu).getByText(`Local Chat ${pkg.version}`)).toBeTruthy();
+
+    await user.click(within(menu).getByRole("menuitem", { name: /Settings/ }));
+    expect(window.location.hash).toBe("#/settings");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("closes on Escape and on a click elsewhere", async () => {
+    const user = userEvent.setup();
+    render(HelpMenu);
+    const button = screen.getByRole("button", { name: "Help and settings" });
+    await user.click(button);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await user.click(button);
+    await user.click(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("goes to Settings with ⌘, and lists the shortcuts with ⌘/", async () => {
+    render(HelpMenu);
+    await press(",");
+    expect(window.location.hash).toBe("#/settings");
+
+    await press("/");
+    const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(within(dialog).getByText("Accept edits")).toBeTruthy();
+    // Dictation is off by default, so its keys aren't listed.
+    expect(within(dialog).queryByText("Dictation")).toBeNull();
+    await userEvent.setup().keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

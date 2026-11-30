@@ -1,8 +1,16 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { project, randomSolid, type Solid } from "../lib/platonic";
 
-  let { size = 44, solid = randomSolid() }: { size?: number; solid?: Solid } = $props();
+  let {
+    size = 44,
+    solid = randomSolid(),
+    spinning = true,
+  }: {
+    size?: number;
+    solid?: Solid;
+    /** Turning; when false it holds where it is (a button's icon spins only on hover). */
+    spinning?: boolean;
+  } = $props();
 
   /** One full turn takes this long: slow enough to sit quietly beside the greeting. */
   const TURN_MS = 10_000;
@@ -12,13 +20,16 @@
   let angle = $state(0.5);
   const lines = $derived(project(solid, angle, TILT));
 
-  onMount(() => {
+  $effect(() => {
+    if (!spinning) return;
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (still || typeof requestAnimationFrame !== "function") return;
     let frame = 0;
-    const start = performance.now();
+    let last = performance.now();
+    // Carries on from wherever it stopped.
     const tick = (now: number) => {
-      angle = 0.5 + ((now - start) / TURN_MS) * Math.PI * 2;
+      angle += ((now - last) / TURN_MS) * Math.PI * 2;
+      last = now;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
