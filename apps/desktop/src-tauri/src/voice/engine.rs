@@ -1,11 +1,16 @@
 //! Speech-to-text engines. Each takes 16 kHz mono samples and returns text; nothing leaves the
-//! machine. Whisper (whisper.cpp) is built in; Apple's on-device speech comes later behind the
-//! same trait.
+//! machine. Whisper (whisper.cpp) is built in; Apple's on-device speech (macOS) is the other.
 
 use std::path::Path;
 
 pub trait Transcriber: Send {
     fn transcribe(&mut self, samples: &[f32], language: &str) -> Result<String, String>;
+
+    /// A live-preview pass while you're still talking. It shares the engine with the final
+    /// transcript, so an engine that can block (on a permission prompt, say) must not here.
+    fn preview(&mut self, samples: &[f32], language: &str) -> Result<String, String> {
+        self.transcribe(samples, language)
+    }
 }
 
 /// Whisper's own markers for "nothing was said", and its non-speech annotations, are noise to a
@@ -99,9 +104,15 @@ pub fn load_whisper(_model: &Path) -> Result<Box<dyn Transcriber>, String> {
     Err("This build of the app doesn't include the Whisper engine.".into())
 }
 
-/// Apple's on-device speech recognition. Not wired up yet.
+/// Apple's on-device speech recognition.
+#[cfg(target_os = "macos")]
 pub fn load_apple() -> Result<Box<dyn Transcriber>, String> {
-    Err("Apple speech recognition isn't available in this version yet. Choose Whisper in Settings › Voice.".into())
+    Ok(Box::new(super::apple::AppleEngine))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn load_apple() -> Result<Box<dyn Transcriber>, String> {
+    Err("Apple speech recognition is only on macOS. Choose Whisper in Settings › Voice.".into())
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
     voiceDeleteModel,
     voiceDownloadModel,
     voiceRequestPermission,
+    voiceRequestSpeechPermission,
     voiceStatus,
     type ModelProgress,
     type Settings,
@@ -62,8 +63,9 @@
     };
   });
 
-  async function update(change: Partial<Settings["voice"]>) {
-    if (!settings) return;
+  /** Saves a change; false (with the error shown) if it wasn't saved. */
+  async function update(change: Partial<Settings["voice"]>): Promise<boolean> {
+    if (!settings) return false;
     const next = $state.snapshot(settings) as Settings;
     next.voice = { ...next.voice, ...change };
     try {
@@ -71,9 +73,11 @@
       shortcut = settings.voice.panelShortcut;
       error = null;
       await refresh();
+      return true;
     } catch (e) {
       error = String(e);
       shortcut = settings.voice.panelShortcut;
+      return false;
     }
   }
 
@@ -84,6 +88,20 @@
     } catch (e) {
       error = String(e);
     }
+  }
+
+  async function allowSpeech() {
+    try {
+      status = await voiceRequestSpeechPermission();
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function chooseEngine(engine: SpeechEngine) {
+    if (!(await update({ engine }))) return;
+    if (engine === "apple" && status?.appleSpeech === "not-determined") await allowSpeech();
   }
 
   async function download(id: string) {
@@ -366,12 +384,31 @@
       <span>Engine</span>
       <select
         value={voice.engine}
-        onchange={(e) => update({ engine: e.currentTarget.value as SpeechEngine })}
+        onchange={(e) => chooseEngine(e.currentTarget.value as SpeechEngine)}
       >
         <option value="whisper">Whisper (on this Mac)</option>
-        <option value="apple" disabled>Apple speech recognition (coming soon)</option>
+        <option value="apple" disabled={status.appleSpeech === "unsupported"}>
+          Apple speech recognition (on this Mac)
+        </option>
       </select>
     </label>
+    {#if voice.engine === "apple"}
+      <p class="hint">
+        Uses the speech model macOS keeps for Dictation, on this Mac only. If your language's model
+        isn't installed, turn on Dictation for it in System Settings › Keyboard.
+      </p>
+      {#if status.appleSpeech === "not-determined"}
+        <p class="notice warning row" role="status">
+          macOS needs to allow speech recognition.
+          <button type="button" onclick={allowSpeech}>Allow</button>
+        </p>
+      {:else if status.appleSpeech === "denied" || status.appleSpeech === "restricted"}
+        <p class="notice danger" role="alert">
+          Speech recognition is turned off for Local Chat. Turn it on in System Settings › Privacy
+          &amp; Security › Speech Recognition, then come back here.
+        </p>
+      {/if}
+    {/if}
 
     <label class="field">
       <span>Language</span>
@@ -384,54 +421,60 @@
       />
     </label>
     <p class="hint">
-      A code such as en, es or fr, or auto to detect it. English-only models need en.
+      {#if voice.engine === "apple"}
+        A code such as en, es, fr or pt-BR, or auto for your Mac's language.
+      {:else}
+        A code such as en, es or fr, or auto to detect it. English-only models need en.
+      {/if}
     </p>
 
-    {#if !status.whisperBuiltIn}
-      <p class="notice warning" role="status">
-        This build of the app doesn't include Whisper, so dictation can't run.
-      </p>
-    {/if}
+    {#if voice.engine === "whisper"}
+      {#if !status.whisperBuiltIn}
+        <p class="notice warning" role="status">
+          This build of the app doesn't include Whisper, so dictation can't run.
+        </p>
+      {/if}
 
-    {#if !modelReady}
-      <p class="notice warning" role="status">
-        Download the selected model before you try dictating.
-      </p>
-    {/if}
+      {#if !modelReady}
+        <p class="notice warning" role="status">
+          Download the selected model before you try dictating.
+        </p>
+      {/if}
 
-    <ul class="models">
-      {#each status.models as m (m.id)}
-        {@const p = progress[m.id]}
-        {@const busy =
-          status.downloading.includes(m.id) ||
-          p?.phase === "downloading" ||
-          p?.phase === "verifying"}
-        <li>
-          <label class="pick">
-            <input
-              type="radio"
-              name="voice-model"
-              checked={voice.model === m.id}
-              onchange={() => update({ model: m.id })}
-            />
-            <span class="name">
-              {m.label}
-              <small>{m.megabytes} MB · {m.note}</small>
-            </span>
-          </label>
-          {#if m.downloaded}
-            <button type="button" onclick={() => remove(m.id, m.label)}>Delete</button>
-          {:else if busy}
-            <span class="pct" role="status">{percent(p)}</span>
-          {:else}
-            <button type="button" onclick={() => download(m.id)}>Download</button>
-          {/if}
-          {#if p?.phase === "failed" && p.error}
-            <p class="notice danger" role="alert">{p.error}</p>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+      <ul class="models">
+        {#each status.models as m (m.id)}
+          {@const p = progress[m.id]}
+          {@const busy =
+            status.downloading.includes(m.id) ||
+            p?.phase === "downloading" ||
+            p?.phase === "verifying"}
+          <li>
+            <label class="pick">
+              <input
+                type="radio"
+                name="voice-model"
+                checked={voice.model === m.id}
+                onchange={() => update({ model: m.id })}
+              />
+              <span class="name">
+                {m.label}
+                <small>{m.megabytes} MB · {m.note}</small>
+              </span>
+            </label>
+            {#if m.downloaded}
+              <button type="button" onclick={() => remove(m.id, m.label)}>Delete</button>
+            {:else if busy}
+              <span class="pct" role="status">{percent(p)}</span>
+            {:else}
+              <button type="button" onclick={() => download(m.id)}>Download</button>
+            {/if}
+            {#if p?.phase === "failed" && p.error}
+              <p class="notice danger" role="alert">{p.error}</p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </fieldset>
 {:else if !error}
   <p>Loading…</p>

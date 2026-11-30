@@ -40,6 +40,7 @@ describe("Settings › Voice", () => {
       listenerRunning: false,
       error: null,
       whisperBuiltIn: true,
+      appleSpeech: "authorized",
       models: structuredClone(MODELS),
       downloading: [],
     };
@@ -59,6 +60,9 @@ describe("Settings › Voice", () => {
           return status;
         case "voice_request_permission":
           status = { ...status, keyPermission: true, listenerRunning: true, error: null };
+          return status;
+        case "voice_request_speech_permission":
+          status = { ...status, appleSpeech: "authorized" };
           return status;
         case "voice_download_model":
           return null;
@@ -178,5 +182,51 @@ describe("Settings › Voice", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/text only/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+  });
+
+  it("asks for speech permission when you choose Apple, and hides the Whisper models", async () => {
+    status.appleSpeech = "not-determined";
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    const engine = (await screen.findByRole("combobox", { name: "Engine" })) as HTMLSelectElement;
+    expect(screen.getAllByRole("radio", { name: /English/ })).toHaveLength(2);
+    await user.selectOptions(engine, "apple");
+    await waitFor(() => expect(saved.at(-1)?.voice.engine).toBe("apple"));
+    await waitFor(() =>
+      expect(calls.some(([c]) => c === "voice_request_speech_permission")).toBe(true),
+    );
+    expect(screen.queryByRole("radio", { name: /English/ })).toBeNull();
+    expect(screen.queryByText(/Download the selected model/)).toBeNull();
+    expect(screen.queryByText(/macOS needs to allow speech recognition/)).toBeNull();
+  });
+
+  it("offers Allow while speech permission is undecided, and says when it's off", async () => {
+    settings.voice.engine = "apple";
+    status.appleSpeech = "not-determined";
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    await user.click(await screen.findByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Allow" })).toBeNull());
+    cleanup();
+    status.appleSpeech = "denied";
+    render(VoiceSettings);
+    expect(await screen.findByText(/Speech recognition is turned off for Local Chat/)).toBeTruthy();
+  });
+
+  it("doesn't ask for speech permission if choosing Apple couldn't be saved", async () => {
+    status.appleSpeech = "not-determined";
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    const engine = (await screen.findByRole("combobox", { name: "Engine" })) as HTMLSelectElement;
+    mockIPC((cmd, raw) => {
+      calls.push([cmd, raw]);
+      if (cmd === "save_settings") throw new Error("disk full");
+      if (cmd === "plugin:event|listen") return 1;
+      if (cmd === "voice_status") return status;
+      return null;
+    });
+    await user.selectOptions(engine, "apple");
+    expect(await screen.findByText(/disk full/)).toBeTruthy();
+    expect(calls.some(([c]) => c === "voice_request_speech_permission")).toBe(false);
   });
 });

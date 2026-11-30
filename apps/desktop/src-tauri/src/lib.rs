@@ -1384,6 +1384,7 @@ pub fn run() {
             set_mcp_tool,
             voice::voice_status,
             voice::voice_request_permission,
+            voice::voice_request_speech_permission,
             voice::voice_download_model,
             voice::voice_delete_model,
             voice::voice_stop,
