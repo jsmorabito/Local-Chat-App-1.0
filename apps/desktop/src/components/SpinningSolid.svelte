@@ -5,11 +5,14 @@
     size = 44,
     solid = randomSolid(),
     spinning = true,
+    rainbow = false,
   }: {
     size?: number;
     solid?: Solid;
     /** Turning; when false it holds where it is (a button's icon spins only on hover). */
     spinning?: boolean;
+    /** Colours run along every edge, like light down a wire (the help button's easter egg). */
+    rainbow?: boolean;
   } = $props();
 
   /** One full turn takes this long: slow enough to sit quietly beside the greeting. */
@@ -20,6 +23,18 @@
   let angle = $state(0.5);
   const lines = $derived(project(solid, angle, TILT));
 
+  /** The rainbow's colours, in the order they travel. */
+  const RAINBOW = [1, 2, 3, 4, 5, 6].map((n) => `var(--color-rainbow-${n})`);
+  /** Each colour's band is this share of an edge, so a few colours show on an edge at once
+   *  (all six would be specks at icon size). */
+  const BAND = 1 / 3;
+  /** How long one band takes to move its own length along an edge. */
+  const BAND_MS = 400;
+  /** How far the colours have moved, as a share of one full rainbow cycle. */
+  let flow = $state(0);
+  /** The viewBox is 2.2 units across, so this is one screen pixel in its units. */
+  const pixel = $derived(2.2 / size);
+
   $effect(() => {
     if (!spinning) return;
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -29,6 +44,7 @@
     // Carries on from wherever it stopped.
     const tick = (now: number) => {
       angle += ((now - last) / TURN_MS) * Math.PI * 2;
+      if (rainbow) flow = (flow + (now - last) / (BAND_MS * RAINBOW.length)) % 1;
       last = now;
       frame = requestAnimationFrame(tick);
     };
@@ -47,7 +63,28 @@
   aria-hidden="true"
 >
   {#each lines as l, i (i)}
-    <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} class:far={l.depth < 0} />
+    {#if rainbow}
+      <!-- Each edge as six dashed copies, one per colour: bands a third of the edge long, side
+           by side in rainbow order, all sliding along it together. Drawn in the viewBox's own
+           units (not the non-scaling stroke) so the dashes measure the same in every browser. -->
+      {@const seg = Math.hypot(l.x2 - l.x1, l.y2 - l.y1) * BAND}
+      {#each RAINBOW as colour, k (k)}
+        <line
+          class="glow"
+          class:far={l.depth < 0}
+          x1={l.x1}
+          y1={l.y1}
+          x2={l.x2}
+          y2={l.y2}
+          style:stroke={colour}
+          stroke-width={1.5 * pixel}
+          stroke-dasharray="{seg} {seg * (RAINBOW.length - 1)}"
+          stroke-dashoffset={-(k + flow * RAINBOW.length) * seg}
+        />
+      {/each}
+    {:else}
+      <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} class:far={l.depth < 0} />
+    {/if}
   {/each}
 </svg>
 
@@ -62,6 +99,10 @@
     stroke-width: var(--border-width-medium);
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
+  }
+  line.glow {
+    stroke-linecap: butt;
+    vector-effect: none;
   }
   line.far {
     opacity: 0.35;

@@ -36,9 +36,6 @@
     if (!now) rainbow = false;
     wasActive = now;
   });
-  const still =
-    typeof window !== "undefined" &&
-    !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   async function openShortcuts() {
     open = false;
@@ -94,42 +91,8 @@
   >
     <!-- A Platonic solid, picked once per launch; it turns while you point at it or the menu
          is open. -->
-    <SpinningSolid size={20} spinning={active} />
+    <SpinningSolid size={20} spinning={active} {rainbow} />
   </button>
-  <!-- The rainbow the icon's lines are drawn with, in the solid's own coordinates. It repeats
-       and slides along, so the colours flow across the shape (and hold still with reduced
-       motion). -->
-  <svg class="defs" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient
-        id="help-rainbow"
-        gradientUnits="userSpaceOnUse"
-        x1="-1.1"
-        y1="0"
-        x2="1.1"
-        y2="0"
-        spreadMethod="repeat"
-      >
-        <stop offset="0" class="r1" />
-        <stop offset="0.1667" class="r2" />
-        <stop offset="0.3333" class="r3" />
-        <stop offset="0.5" class="r4" />
-        <stop offset="0.6667" class="r5" />
-        <stop offset="0.8333" class="r6" />
-        <stop offset="1" class="r1" />
-        {#if rainbow && !still}
-          <animateTransform
-            attributeName="gradientTransform"
-            type="translate"
-            from="0 0"
-            to="2.2 0"
-            dur="2s"
-            repeatCount="indefinite"
-          />
-        {/if}
-      </linearGradient>
-    </defs>
-  </svg>
   {#if open}
     <div class="menu" role="menu">
       <button type="button" role="menuitem" onclick={openSettings}>
@@ -196,34 +159,6 @@
     color: var(--color-text);
     background: var(--color-surface);
     opacity: 1;
-  }
-  .trigger.rainbow {
-    --solid-color: url(#help-rainbow);
-  }
-  /* Holds the gradient; drawn nowhere (display: none would break the reference). */
-  .defs {
-    position: absolute;
-    width: var(--size-none);
-    height: var(--size-none);
-    overflow: hidden;
-  }
-  .r1 {
-    stop-color: var(--color-rainbow-1);
-  }
-  .r2 {
-    stop-color: var(--color-rainbow-2);
-  }
-  .r3 {
-    stop-color: var(--color-rainbow-3);
-  }
-  .r4 {
-    stop-color: var(--color-rainbow-4);
-  }
-  .r5 {
-    stop-color: var(--color-rainbow-5);
-  }
-  .r6 {
-    stop-color: var(--color-rainbow-6);
   }
   /* Opens upward from the corner. */
   .menu {
