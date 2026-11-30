@@ -24,6 +24,11 @@ describe("suggested replies", () => {
     ]);
   });
 
+  it("count an emoji as one character, as Rust does", () => {
+    const sixty = "🙂".repeat(60);
+    expect(suggestedReplies({ role: "assistant", parts: [call([sixty])] })).toEqual([sixty]);
+  });
+
   it("aren't shown for a refused call or a user message", () => {
     expect(suggestedReplies({ role: "assistant", parts: [call(["Yes"], "error")] })).toEqual([]);
     expect(suggestedReplies({ role: "user", parts: [call(["Yes"])] })).toEqual([]);

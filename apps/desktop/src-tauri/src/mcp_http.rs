@@ -33,11 +33,11 @@ impl<C> Recording<C> {
         self.last.clone()
     }
 
+    /// Keeps the error of the latest message only: once a later one gets through, an earlier
+    /// failure isn't why connecting failed, and rmcp's own error is shown instead.
     fn keep<T, E: std::fmt::Display>(&self, what: &str, result: Result<T, E>) -> Result<T, E> {
-        if let Err(e) = &result {
-            if let Ok(mut last) = self.last.lock() {
-                *last = Some(format!("{what}: {e}"));
-            }
+        if let Ok(mut last) = self.last.lock() {
+            *last = result.as_ref().err().map(|e| format!("{what}: {e}"));
         }
         result
     }
@@ -145,5 +145,23 @@ impl<C: StreamableHttpClient + Sync> StreamableHttpClient for Recording<C> {
                 max_sse_event_size,
             )
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_only_the_latest_messages_error() {
+        let client = Recording::new(());
+        let last = client.last_error();
+        let _ = client.keep("the ping request", Err::<(), _>("HTTP 400"));
+        assert_eq!(
+            last.lock().unwrap().as_deref(),
+            Some("the ping request: HTTP 400")
+        );
+        let _ = client.keep("the tools/list request", Ok::<(), &str>(()));
+        assert_eq!(*last.lock().unwrap(), None);
     }
 }

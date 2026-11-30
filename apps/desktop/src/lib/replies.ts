@@ -18,7 +18,8 @@ export function suggestedReplies(message: Pick<Message, "role" | "parts">): stri
   for (const r of Array.isArray(raw) ? raw : []) {
     if (typeof r !== "string") continue;
     const text = r.split(/\s+/).filter(Boolean).join(" ");
-    if (!text || text.length > MAX_LEN) continue;
+    // Counted in characters, as Rust counts them (an emoji is one, not two).
+    if (!text || [...text].length > MAX_LEN) continue;
     if (out.some((o) => o.toLowerCase() === text.toLowerCase())) continue;
     out.push(text);
   }

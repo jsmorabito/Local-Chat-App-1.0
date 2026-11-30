@@ -190,7 +190,12 @@ where
         if tokio::time::Instant::now() >= deadline {
             return Err("The code expired before it was entered".into());
         }
-        match poll().await? {
+        // A request that didn't get through (a network blip, a timeout) is tried again next
+        // time; only the service's own answer or the deadline ends the wait.
+        let Ok(answer) = poll().await else {
+            continue;
+        };
+        match answer {
             Poll::Token(token) => return Ok(token),
             Poll::Pending => {}
             // The service wants it slower: 5 more seconds each time (RFC 8628 §3.5).
@@ -273,6 +278,26 @@ mod tests {
         .await;
         assert_eq!(token.unwrap(), "gho_ok");
         assert_eq!(*asked.lock().unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn keeps_waiting_when_a_request_fails() {
+        let answers = Mutex::new(vec![
+            Ok(Poll::Token("gho_ok".into())),
+            Err("Couldn't reach the sign-in service: timed out".to_string()),
+            Ok(Poll::Pending),
+        ]);
+        let token = wait_for_token(
+            &started(900),
+            Arc::new(Notify::new()),
+            Duration::from_millis(1),
+            || {
+                let next = answers.lock().unwrap().pop().unwrap();
+                async move { next }
+            },
+        )
+        .await;
+        assert_eq!(token.unwrap(), "gho_ok");
     }
 
     #[tokio::test]

@@ -175,8 +175,13 @@
     return true;
   }
 
-  /** Send text as if typed (a spoken request). Returns false if it couldn't be sent. */
-  export async function sendText(text: string): Promise<boolean> {
+  /**
+   * Send text as if typed (a spoken request). Returns false if it couldn't be sent. `clicked`
+   * marks a one-click send (a reply button, the message after connecting): it leaves the files
+   * and draft in the message box alone.
+   */
+  export async function sendText(text: string, clicked = false): Promise<boolean> {
+    if (readOnly) return false;
     if (streaming) {
       setNotice("Wait for the current reply to finish, then try again.");
       return false;
@@ -194,7 +199,7 @@
     // notice shown here would be lost with this view.
     await fillLocalModel();
     if (!replyReady()) return false;
-    return send(text);
+    return send(text, clicked);
   }
 
   /** Stop the reply in progress, if any. */
@@ -235,10 +240,12 @@
   let streaming = $state(false);
   /** The scrolling message list. */
   let list: HTMLElement | undefined = $state(undefined);
-  /** The small windows keep the newest text in view, unless you've scrolled up to read. */
+  /** The list keeps the newest text in view, unless you've scrolled up to read. */
   let messageCount = 0;
   $effect(() => {
-    if (!quick || !list) return;
+    // Opening another chat starts again at its bottom.
+    void chatId;
+    if (!list) return;
     messageCount = untrack(() => messages.length);
     // Sending your own message brings you back to the bottom; the assistant's dots and streaming
     // text don't pull you away from what you're reading.
@@ -837,7 +844,7 @@
    */
   let carryOn = $state<{ key: string; name: string; count: number } | null>(null);
   function connectedFrom(index: number, name: string) {
-    if (!openKey || !mayContinue(messages, index)) return;
+    if (!openKey || readOnly || !mayContinue(messages, index)) return;
     carryOn = { key: openKey, name, count: messages.length };
   }
   $effect(() => {
@@ -845,7 +852,7 @@
     if (!next || streaming) return;
     carryOn = null;
     if (openKey === next.key && messages.length === next.count)
-      void sendText(continueMessage(next.name));
+      void sendText(continueMessage(next.name), true);
   });
   const canBranch = $derived(!!open && !readOnly && !streaming && !loading && !branching);
   const pointAt = $derived(new Map(points.map((p) => [p.index, p])));
@@ -1022,7 +1029,8 @@
     setPending(pending.filter((p) => p.link !== a.link));
   }
 
-  async function send(text: string): Promise<boolean> {
+  /** `clicked`: not from the message box, so its files and draft stay for later. */
+  async function send(text: string, clicked = false): Promise<boolean> {
     error = null;
     try {
       if (open) {
@@ -1031,10 +1039,12 @@
           const saved = await appendUserMessage(
             $state.snapshot(open) as OpenChat,
             text,
-            $state.snapshot(pending) as AttachmentInfo[],
+            clicked ? [] : ($state.snapshot(pending) as AttachmentInfo[]),
           );
-          pending = [];
-          clearDraft(draftKey);
+          if (!clicked) {
+            pending = [];
+            clearDraft(draftKey);
+          }
           const moved = saved.ref.path !== open.ref.path;
           open = saved;
           setNotice(saved.notice ?? null);
@@ -1055,7 +1065,7 @@
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
-      clearDraft(draftKey);
+      if (!clicked) clearDraft(draftKey);
       const created = await createChatFile(library.id, {
         permissionMode: mode,
         firstMessage: text,
@@ -1382,12 +1392,12 @@
             </div>
           {/if}
         </article>
-        {#if i === messages.length - 1 && !streaming}
+        {#if i === messages.length - 1 && !streaming && !readOnly}
           {@const replies = suggestedReplies(message)}
           {#if replies.length > 0}
             <div class="suggested" role="group" aria-label="Suggested replies">
               {#each replies as reply (reply)}
-                <button type="button" onclick={() => void sendText(reply)}>{reply}</button>
+                <button type="button" onclick={() => void sendText(reply, true)}>{reply}</button>
               {/each}
             </div>
           {/if}

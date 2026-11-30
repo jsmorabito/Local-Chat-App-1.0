@@ -220,20 +220,29 @@ pub fn fit_for_claude_code(text: String) -> String {
     if text.chars().count() <= RESULT_LIMIT {
         return text;
     }
-    let total = text.chars().count();
-    let text = match serde_json::from_str::<Value>(&text) {
+    let (text, slimmed) = match serde_json::from_str::<Value>(&text) {
         Ok(mut v) => {
             slim(&mut v);
-            serde_json::to_string(&v).unwrap_or(text)
+            match serde_json::to_string(&v) {
+                Ok(t) => (t, true),
+                Err(_) => (text, false),
+            }
         }
-        Err(_) => text,
+        Err(_) => (text, false),
     };
-    if text.chars().count() <= RESULT_LIMIT {
+    let total = text.chars().count();
+    if total <= RESULT_LIMIT {
         return text;
     }
     let kept: String = text.chars().take(RESULT_LIMIT).collect();
+    // The total is of what was cut, so the share the model reports is right.
+    let what = if slimmed {
+        "characters (after dropping API links and ids)"
+    } else {
+        "characters"
+    };
     format!(
-        "{kept}\n\n[Local Chat cut this result to its first {RESULT_LIMIT} of {total} characters. Tell the user it's partial, or ask the tool for fewer results to see the rest.]"
+        "{kept}\n\n[Local Chat cut this result to its first {RESULT_LIMIT} of {total} {what}. Tell the user it's partial, or ask the tool for fewer results to see the rest.]"
     )
 }
 
@@ -484,6 +493,24 @@ mod tests {
         assert!(cut.starts_with("word word"));
         assert!(cut.contains("cut this result to its first 36000 of 100000 characters"));
         assert!(cut.chars().count() < RESULT_LIMIT + 300);
+
+        // A JSON result still too long after slimming gives the slimmed size.
+        let rows: Vec<Value> = (0..2_000)
+            .map(|i| json!({"name": format!("item-{i}"), "url_x": "y".repeat(10), "node_id": "x".repeat(40)}))
+            .collect();
+        let big = Value::Array(rows).to_string();
+        let mut slimmed: Value = serde_json::from_str(&big).unwrap();
+        slim(&mut slimmed);
+        let after = slimmed.to_string().chars().count();
+        assert!(after > RESULT_LIMIT && after < big.chars().count());
+        let cut = fit_for_claude_code(big);
+        assert!(
+            cut.contains(&format!(
+                "first {RESULT_LIMIT} of {after} characters (after dropping"
+            )),
+            "{}",
+            &cut[cut.len() - 200..]
+        );
     }
 
     #[tokio::test]

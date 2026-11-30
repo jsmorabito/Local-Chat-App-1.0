@@ -62,6 +62,12 @@
     void look();
   });
 
+  // Closing the card (another chat, the floating window shut) stops a code sign-in it was
+  // waiting on, so Rust doesn't keep asking the service until the code expires.
+  $effect(() => () => {
+    if (phase === "code") cancel();
+  });
+
   async function look() {
     try {
       const server = serverFor(entry, await listMcpServers());

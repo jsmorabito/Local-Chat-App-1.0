@@ -207,6 +207,14 @@ describe("Connect card", () => {
       expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
     });
 
+    it("closing the card while it shows a code stops the wait in Rust", async () => {
+      const { unmount } = render(ConnectCard, { offer: { entry: github(), reason: null } });
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await screen.findByRole("button", { name: "Cancel" });
+      unmount();
+      expect(calls.find((c) => c.cmd === "device_sign_in_cancel")?.args).toEqual({ id: "github" });
+    });
+
     it("can paste a token instead", async () => {
       render(ConnectCard, { offer: { entry: github(), reason: null } });
       await userEvent.click(await screen.findByRole("button", { name: "Use a token instead" }));
