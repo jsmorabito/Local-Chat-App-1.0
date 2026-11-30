@@ -41,6 +41,7 @@ describe("Settings › Voice", () => {
       error: null,
       whisperBuiltIn: true,
       appleSpeech: "authorized",
+      accessibility: true,
       models: structuredClone(MODELS),
       downloading: [],
     };
@@ -60,6 +61,9 @@ describe("Settings › Voice", () => {
           return status;
         case "voice_request_permission":
           status = { ...status, keyPermission: true, listenerRunning: true, error: null };
+          return status;
+        case "voice_request_accessibility":
+          status = { ...status, accessibility: true };
           return status;
         case "voice_request_speech_permission":
           status = { ...status, appleSpeech: "authorized" };
@@ -99,6 +103,27 @@ describe("Settings › Voice", () => {
     await user.click(await screen.findByRole("button", { name: "Allow…" }));
     await waitFor(() => expect(calls.some(([c]) => c === "voice_request_permission")).toBe(true));
     expect(await screen.findByText("Listening for your key.")).toBeTruthy();
+  });
+
+  it("types into the focused field by default, asks for Accessibility, and can be turned off", async () => {
+    settings.voice.enabled = true;
+    status = { ...status, keyPermission: true, listenerRunning: true, accessibility: false };
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    const toggle = (await screen.findByRole("checkbox", {
+      name: /type into the text field/i,
+    })) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(await screen.findByText(/allow Local Chat under Accessibility/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Allow…" }));
+    await waitFor(() =>
+      expect(calls.some(([c]) => c === "voice_request_accessibility")).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/allow Local Chat under Accessibility/)).toBeNull(),
+    );
+    await user.click(toggle);
+    await waitFor(() => expect(saved.at(-1)?.voice.typeIntoFields).toBe(false));
   });
 
   it("downloads a model on request and picks the one in use", async () => {

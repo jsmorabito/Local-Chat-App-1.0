@@ -1385,6 +1385,7 @@ pub fn run() {
             voice::voice_status,
             voice::voice_request_permission,
             voice::voice_request_speech_permission,
+            voice::voice_request_accessibility,
             voice::voice_download_model,
             voice::voice_delete_model,
             voice::voice_stop,
