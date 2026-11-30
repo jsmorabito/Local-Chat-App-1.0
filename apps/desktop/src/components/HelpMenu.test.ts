@@ -49,7 +49,8 @@ describe("help menu", () => {
       .map((h) => h.textContent)
       // The first is the dialog's own title.
       .slice(1);
-    expect(versions[0]).toBe("Unreleased");
+    // Newest first: unreleased changes, or else this version's entry.
+    expect(versions[0] === "Unreleased" || versions[0]?.startsWith(`${pkg.version} —`)).toBe(true);
     expect(versions).toContain("0.1.0 — 2026-11-23");
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();

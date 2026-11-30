@@ -3,7 +3,7 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
-## Unreleased
+## 0.1.3 — 2026-11-30
 
 - **A new start screen.** New chats greet you by the time of day beside a slowly turning Platonic
   solid, picked at random each time, and list your recent chats under the message box. Chats
