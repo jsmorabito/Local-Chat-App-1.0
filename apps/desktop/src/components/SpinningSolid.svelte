@@ -57,7 +57,8 @@
     overflow: visible;
   }
   line {
-    stroke: var(--color-accent);
+    /* Indigo unless whatever holds it sets --solid-color (the help button's is neutral). */
+    stroke: var(--solid-color, var(--color-accent));
     stroke-width: var(--border-width-medium);
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;

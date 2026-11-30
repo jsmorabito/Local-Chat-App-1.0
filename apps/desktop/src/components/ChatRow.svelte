@@ -29,7 +29,7 @@
     item: SidebarItem;
     /** Shown instead of the title (the main thread is shown as "Everything"). */
     label?: string | undefined;
-    /** A channel row: a # icon, and a library tag or branch count only when they say something. */
+    /** A channel row: a # icon, and a branch count only when there is more than one. */
     nested?: boolean;
     active: boolean;
     /** Libraries a chat can be moved to (every library, with its label). */
@@ -203,10 +203,10 @@
         </svg>
       {/if}
       <span class="title" class:unreadable={item.unreadable}>{label ?? item.title}</span>
-      {#if !nested || item.branchCount > 1 || libraries.length > 1}<span class="meta">
-          {#if !nested || libraries.length > 1}<span class="library">{item.libraryLabel}</span>{/if}
-          {#if item.branchCount > 1}<span class="branches">{item.branchCount} branches</span>{/if}
-        </span>{/if}
+      <!-- No library tag: every chat is on this computer for now (until there are cloud chats). -->
+      {#if item.branchCount > 1}<span class="meta"
+          ><span class="branches">{item.branchCount} branches</span></span
+        >{/if}
     </a>
     <button
       type="button"
@@ -267,19 +267,23 @@
     position: relative;
     list-style: none;
   }
+  /* Grey until you point at it, like the help button; the open chat stays at full strength. */
   .row a {
     display: block;
     padding: var(--space-2);
     padding-right: var(--space-8);
-    color: var(--color-text);
+    color: var(--color-text-muted);
     text-decoration: none;
     border-radius: var(--radius-md);
   }
   .row a:hover,
+  .row a:focus-visible,
   .row.open a {
+    color: var(--color-text);
     background: var(--color-surface);
   }
   .row a[aria-current="page"] {
+    color: var(--color-text);
     background: var(--color-accent-subtle);
   }
   .title {
@@ -303,7 +307,7 @@
     width: var(--size-icon);
     height: var(--size-icon);
     fill: none;
-    stroke: var(--color-text-muted);
+    stroke: currentColor;
     stroke-width: 1.75;
     stroke-linecap: round;
   }
@@ -316,12 +320,6 @@
     gap: var(--space-2);
     font-size: var(--font-size-xs);
     color: var(--color-text-faint);
-  }
-  .library {
-    padding: var(--space-0) var(--space-1);
-    background: var(--color-bg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
   }
   .more {
     position: absolute;

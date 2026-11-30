@@ -86,6 +86,30 @@ describe("mic button in the main window", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy();
   });
 
+  it("says so when it heard nothing", async () => {
+    setup();
+    const user = userEvent.setup();
+    render(ChatView);
+    await user.click(await screen.findByRole("button", { name: "Dictate" }));
+    await fs.listening("voice-state");
+    await emit("voice-state", { state: "transcribing", detail: null });
+    await emit("voice-state", { state: "idle", detail: "silence" });
+    expect(await screen.findByText(/Didn't hear anything/)).toBeTruthy();
+  });
+
+  it("drops a transcript in a chat that didn't start the dictation", async () => {
+    setup();
+    render(ChatView);
+    await screen.findByRole("button", { name: "Dictate" });
+    await fs.listening("voice-main-transcript");
+    // As if another chat's dictation finished after you switched here.
+    await emit("voice-main-transcript", { text: "meant for the other chat" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe(
+      "",
+    );
+  });
+
   it("ignores the talk key's dictation, which goes to the quick window", async () => {
     setup();
     render(ChatView);

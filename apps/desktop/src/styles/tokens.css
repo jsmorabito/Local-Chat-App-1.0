@@ -115,6 +115,9 @@
   --size-icon-stroke: 1.75;
   /* The model id under the message box: at least this wide while empty. */
   --size-model-min: 5rem;
+  /* Dialogs over the window: the usual width, and a wider one for reading. */
+  --size-modal: 26rem;
+  --size-modal-wide: 40rem;
   --size-chevron: 10px;
   /* The most of a small window's height a long message or approval in the composer takes (the
      viewport is the window, and unlike a percentage it needs no definite parent height). */

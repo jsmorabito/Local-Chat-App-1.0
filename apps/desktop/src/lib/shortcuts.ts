@@ -1,5 +1,6 @@
 // The app's keyboard shortcuts, for the help menu's list: what each one does, with the keys
-// drawn as Mac keycaps. Dictation's keys only work while dictation is on, so they only show then.
+// drawn as keycaps (Mac symbols on a Mac, names elsewhere). Dictation's keys only work while
+// dictation is on, so they only show then.
 import type { VoiceSettings } from "./backend";
 import { MODES } from "./modes";
 
@@ -12,29 +13,39 @@ export interface ShortcutGroup {
   shortcuts: Shortcut[];
 }
 
-const CAPS: Record<string, string> = {
-  alt: "⌥",
-  option: "⌥",
-  shift: "⇧",
-  control: "⌃",
-  ctrl: "⌃",
-  command: "⌘",
-  cmd: "⌘",
-  super: "⌘",
-  commandorcontrol: "⌘",
-  cmdorctrl: "⌘",
-  space: "Space",
-  enter: "↩",
-  return: "↩",
+export function isMac(): boolean {
+  return typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+}
+
+/** How each modifier and named key is drawn: [on a Mac, elsewhere]. */
+const CAPS: Record<string, [string, string]> = {
+  alt: ["⌥", "Alt"],
+  option: ["⌥", "Alt"],
+  shift: ["⇧", "Shift"],
+  control: ["⌃", "Ctrl"],
+  ctrl: ["⌃", "Ctrl"],
+  command: ["⌘", "Super"],
+  cmd: ["⌘", "Super"],
+  super: ["⌘", "Super"],
+  commandorcontrol: ["⌘", "Ctrl"],
+  cmdorctrl: ["⌘", "Ctrl"],
+  space: ["Space", "Space"],
+  enter: ["↩", "Enter"],
+  return: ["↩", "Enter"],
 };
 
-/** A Tauri accelerator like "CommandOrControl+Shift+K" as keycaps: ["⌘", "⇧", "K"]. */
-export function keycaps(accelerator: string): string[] {
+/** A Tauri accelerator like "CommandOrControl+Shift+K" as keycaps: ["⌘", "⇧", "K"] on a Mac. */
+export function keycaps(accelerator: string, mac = isMac()): string[] {
   return accelerator
     .split("+")
     .map((k) => k.trim())
     .filter(Boolean)
-    .map((k) => CAPS[k.toLowerCase()] ?? (k.length === 1 ? k.toUpperCase() : k));
+    .map((k) => CAPS[k.toLowerCase()]?.[mac ? 0 : 1] ?? (k.length === 1 ? k.toUpperCase() : k));
+}
+
+/** The key the app's own shortcuts are held with: ⌘ on a Mac, Ctrl elsewhere. */
+export function modKey(mac = isMac()): string {
+  return mac ? "⌘" : "Ctrl";
 }
 
 const TALK_KEYS: Record<VoiceSettings["triggerKey"], string> = {
@@ -45,44 +56,52 @@ const TALK_KEYS: Record<VoiceSettings["triggerKey"], string> = {
 };
 
 export function shortcutGroups(
-  voice: Pick<VoiceSettings, "enabled" | "triggerKey" | "panelShortcut">,
+  voice: Pick<VoiceSettings, "enabled" | "triggerKey" | "panelShortcut" | "autoSend">,
+  mac = isMac(),
 ): ShortcutGroup[] {
+  const cap = (name: string) => keycaps(name, mac)[0]!;
   const groups: ShortcutGroup[] = [
     {
       title: "App",
       shortcuts: [
-        { keys: ["⌘", ","], what: "Settings" },
-        { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
+        { keys: [modKey(mac), ","], what: "Settings" },
+        { keys: [modKey(mac), "/"], what: "Keyboard shortcuts" },
       ],
     },
     {
       title: "Message box",
       shortcuts: [
-        { keys: ["↩"], what: "Send" },
-        { keys: ["⇧", "↩"], what: "New line" },
+        { keys: [cap("Enter")], what: "Send" },
+        { keys: [cap("Shift"), cap("Enter")], what: "New line" },
       ],
     },
     {
       title: "Permission mode",
-      shortcuts: MODES.map((m) => ({ keys: ["⌥", m.key], what: m.label })),
+      shortcuts: MODES.map((m) => ({ keys: [cap("Alt"), m.key], what: m.label })),
     },
   ];
   if (voice.enabled) {
     const talk = TALK_KEYS[voice.triggerKey] ?? "Right ⌥";
+    // Without auto-send, the words wait in the quick window for you to press Send.
+    const done = voice.autoSend ? "send" : "review it before sending";
     groups.push({
       title: "Dictation",
       shortcuts: [
-        { keys: [`Hold ${talk}`], what: "Talk, then let go to send" },
-        { keys: [`Tap ${talk}`], what: "Talk hands-free; tap again to send" },
-        { keys: keycaps(voice.panelShortcut), what: "Floating chat" },
+        { keys: [`Hold ${talk}`], what: `Talk, then let go to ${done}` },
+        { keys: [`Tap ${talk}`], what: `Talk hands-free; tap again to ${done}` },
+        { keys: keycaps(voice.panelShortcut, mac), what: "Floating chat" },
       ],
     });
   }
   return groups;
 }
 
-/** ⌘ on a Mac, Ctrl elsewhere: the key the app's shortcuts are held with. */
-export function isShortcut(event: KeyboardEvent, key: string): boolean {
-  const mod = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
-  return mod && !event.altKey && !event.shiftKey && event.key === key;
+/**
+ * Whether `event` is one of the app's shortcuts: `key` held with ⌘ (Ctrl elsewhere). Shift is
+ * allowed, since on some keyboards "/" itself needs it; it changes the key for letters and
+ * other punctuation, so it can't turn another key into this one.
+ */
+export function isShortcut(event: KeyboardEvent, key: string, mac = isMac()): boolean {
+  const mod = mac ? event.metaKey : event.ctrlKey;
+  return mod && !event.altKey && event.key === key;
 }

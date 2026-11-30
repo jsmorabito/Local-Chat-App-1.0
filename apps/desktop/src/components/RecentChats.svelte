@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats } from "../lib/backend";
+  import { CHATS_CHANGED, LIBRARIES_CHANGED, listChats, onChatFileChanged } from "../lib/backend";
   import { sidebarItems, type SidebarItem } from "../lib/chatList";
   import { watchApprovalChats } from "../lib/approvals";
   import { watchHeldChats } from "../lib/heldResults";
@@ -24,13 +24,30 @@
 
   onMount(() => {
     void refresh();
+    // Like the sidebar: the app's own changes, new libraries, edits made outside the app
+    // (coalesced), and coming back to the window.
     window.addEventListener(CHATS_CHANGED, refresh);
     window.addEventListener(LIBRARIES_CHANGED, refresh);
+    window.addEventListener("focus", refresh);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopWatching: (() => void) | undefined;
+    let gone = false;
+    void onChatFileChanged(() => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 200);
+    }).then((stop) => (gone ? stop() : (stopWatching = stop)));
+    // The ages ("5m") move on while the screen is open.
+    const ticker = setInterval(() => (now = Date.now()), 60_000);
     const stopApprovals = watchApprovalChats((keys) => (approvals = keys));
     const stopHeld = watchHeldChats((keys) => (held = keys));
     return () => {
+      gone = true;
+      clearTimeout(timer);
+      clearInterval(ticker);
+      stopWatching?.();
       window.removeEventListener(CHATS_CHANGED, refresh);
       window.removeEventListener(LIBRARIES_CHANGED, refresh);
+      window.removeEventListener("focus", refresh);
       stopApprovals();
       stopHeld();
     };

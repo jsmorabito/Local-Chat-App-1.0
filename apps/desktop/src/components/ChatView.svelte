@@ -260,14 +260,19 @@
   // Only the dictation this window started: the talk key's goes to the quick window.
   $effect(() => {
     if (quick || action) return;
-    const offs = [
+    const pending = [
       onVoiceState((e) => {
         if (!mic) return;
         if (e.state === "transcribing") mic = { ...mic, levels: null };
         else if (e.state === "error") {
           mic = null;
           setNotice(e.detail ?? "Dictation didn't work.");
-        } else if (e.state === "idle") mic = null;
+        } else if (e.state === "idle") {
+          mic = null;
+          // Done with nothing said: say so, or it looks like the button did nothing.
+          if (e.detail === "silence" || e.detail === "too-short")
+            setNotice("Didn't hear anything. Try again a little closer to the mic.");
+        }
       }),
       onVoiceLevel((level) => {
         if (mic?.levels) mic = { ...mic, levels: [...mic.levels.slice(1), level] };
@@ -275,12 +280,22 @@
       onVoicePartial((text) => {
         if (mic) mic = { ...mic, text };
       }),
-      onVoiceMainTranscript((text) => composer?.draftText(text)),
+      // Only into the chat that started it: after switching chats mid-transcription, the
+      // text arrives at the new chat's view, which drops it.
+      onVoiceMainTranscript((text) => {
+        if (mic) composer?.draftText(text);
+      }),
     ];
+    // Stop each listener as soon as it's registered if the view has gone by then, and the
+    // ones already registered right away when it goes.
+    const stops: (() => void)[] = [];
+    let gone = false;
+    for (const p of pending) void p.then((stop) => (gone ? stop() : stops.push(stop)));
     return () => {
+      gone = true;
       // Leaving the chat while listening throws the recording away.
       if (untrack(() => mic)) void voiceCancel();
-      for (const off of offs) void off.then((stop) => stop());
+      for (const stop of stops) stop();
     };
   });
   const libraries = $derived<Library[]>(settings?.libraries ?? []);
@@ -661,9 +676,12 @@
 
   /** A system prompt chosen before a new chat has a file; written when the file is created. */
   let pendingPrompt = $state<string | null>(null);
+  /** The system prompt dialog is open (from the ⋯ menu, or under the box in a new chat). */
+  let promptOpen = $state(false);
   const chatPrompt = $derived(
     open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
   );
+  const hasOwnPrompt = $derived(!!chatPrompt?.trim());
 
   // ── Project (task 8.2c) ────────────────────────────────────────────────────────────────
   let projectList = $state<LoadedProject[]>([]);
@@ -1249,6 +1267,15 @@
               <button
                 type="button"
                 role="menuitem"
+                onclick={() => {
+                  menuOpen = false;
+                  promptOpen = true;
+                }}
+                >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
+              >
+              <button
+                type="button"
+                role="menuitem"
                 class="danger"
                 onclick={() => {
                   menuOpen = false;
@@ -1269,13 +1296,6 @@
       missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
       disabled={!open || readOnly || streaming || loading}
       onChange={chooseProject}
-    />
-
-    <SystemPrompt
-      value={chatPrompt}
-      fallback={settings?.defaultSystemPrompt ?? null}
-      disabled={readOnly || streaming || loading}
-      onSave={saveSystemPrompt}
     />
   {/if}
 
@@ -1520,62 +1540,92 @@
       <RecentChats />
     {/if}
   </div>
+  {#if promptOpen}
+    <SystemPrompt
+      value={chatPrompt}
+      fallback={settings?.defaultSystemPrompt ?? null}
+      disabled={readOnly || streaming || loading}
+      onSave={saveSystemPrompt}
+      onClose={() => (promptOpen = false)}
+    />
+  {/if}
 </section>
 
 {#snippet modelBar()}
-  {#if providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
+  {@const showPick = providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
+  <!-- A new chat has no ⋯ menu yet, so its system prompt is set from here. -->
+  {@const showPrompt = !quick && !action && !open && !readOnly}
+  {#if showPrompt || showPick}
     <div class="model-bar">
-      <span class="pick">
-        <select
-          aria-label="Provider"
-          class="provider"
-          value={pick.providerId}
-          disabled={streaming}
-          onchange={(e) => chooseProvider(e.currentTarget.value)}
+      {#if showPrompt}
+        <button
+          type="button"
+          class="prompt"
+          class:set={hasOwnPrompt}
+          disabled={streaming || loading}
+          aria-label="System prompt: {hasOwnPrompt
+            ? "this chat's own"
+            : settings?.defaultSystemPrompt
+              ? 'default'
+              : 'none'}"
+          onclick={() => (promptOpen = true)}
+          >System prompt{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
         >
-          {#each providers as p (p.id)}
-            <option value={p.id}>{p.label}</option>
-          {/each}
-        </select>
-      </span>
-      <input
-        aria-label="Model"
-        class="model"
-        list="chat-models"
-        value={pick.model}
-        disabled={streaming}
-        placeholder="Model id"
-        autocomplete="off"
-        spellcheck="false"
-        oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
-      />
-      <datalist id="chat-models">
-        {#each modelOptions as m (m)}
-          <option value={m}></option>
-        {/each}
-      </datalist>
-      <span class="pick">
-        <select
-          aria-label="Permission mode"
-          class="mode"
-          class:bypass={mode === "bypass"}
-          value={mode}
+        <span class="bar-gap"></span>
+      {/if}
+      {#if showPick && pick}
+        <span class="pick">
+          <select
+            aria-label="Provider"
+            class="provider"
+            value={pick.providerId}
+            disabled={streaming}
+            onchange={(e) => chooseProvider(e.currentTarget.value)}
+          >
+            {#each providers as p (p.id)}
+              <option value={p.id}>{p.label}</option>
+            {/each}
+          </select>
+        </span>
+        <input
+          aria-label="Model"
+          class="model"
+          list="chat-models"
+          value={pick.model}
           disabled={streaming}
-          title={(() => {
-            const m = MODES.find((x) => x.id === mode);
-            return m ? `${m.hint} (Alt+${m.key})` : undefined;
-          })()}
-          onchange={(e) => {
-            const next = e.currentTarget.value as PermissionMode;
-            e.currentTarget.value = mode;
-            void chooseMode(next);
-          }}
-        >
-          {#each MODES as m (m.id)}
-            <option value={m.id}>{m.label}</option>
+          placeholder="Model id"
+          autocomplete="off"
+          spellcheck="false"
+          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+        />
+        <datalist id="chat-models">
+          {#each modelOptions as m (m)}
+            <option value={m}></option>
           {/each}
-        </select>
-      </span>
+        </datalist>
+        <span class="pick">
+          <select
+            aria-label="Permission mode"
+            class="mode"
+            class:bypass={mode === "bypass"}
+            value={mode}
+            disabled={streaming}
+            title={(() => {
+              const m = MODES.find((x) => x.id === mode);
+              return m ? `${m.hint} (Alt+${m.key})` : undefined;
+            })()}
+            onchange={(e) => {
+              const next = e.currentTarget.value as PermissionMode;
+              e.currentTarget.value = mode;
+              void chooseMode(next);
+            }}
+          >
+            {#each MODES as m (m.id)}
+              <option value={m.id}>{m.label}</option>
+            {/each}
+          </select>
+        </span>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -1719,8 +1769,12 @@
     border-radius: var(--radius-md);
   }
   .menu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     width: 100%;
     text-align: left;
+    white-space: nowrap;
     border: none;
   }
   .notice {
@@ -1953,6 +2007,40 @@
     justify-content: flex-end;
     gap: var(--space-1);
     margin-top: var(--space-2);
+  }
+  /* The system prompt button sits on the left; the provider, model and mode on the right. */
+  .bar-gap {
+    flex: 1;
+  }
+  .model-bar button.prompt {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--size-control);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-md);
+  }
+  .model-bar button.prompt:hover:not(:disabled) {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  .model-bar button.prompt.set {
+    color: var(--color-text);
+  }
+  .tag {
+    padding: var(--space-0) var(--space-1);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-accent);
+    background: var(--color-accent-subtle);
+    border-radius: var(--radius-sm);
+  }
+  .menu .tag {
+    margin-left: var(--space-3);
   }
   .chat.quick .model-bar {
     justify-content: flex-start;

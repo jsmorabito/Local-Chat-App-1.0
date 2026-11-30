@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json";
+import { modKey } from "../lib/shortcuts";
 import HelpMenu from "./HelpMenu.svelte";
 
 describe("help menu", () => {
@@ -24,12 +25,34 @@ describe("help menu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((m) => m.textContent?.trim()),
-    ).toEqual(["Settings⌘ ,", "Keyboard shortcuts⌘ /", "Style guide"]);
+    ).toEqual([
+      `Settings${modKey()} ,`,
+      `Keyboard shortcuts${modKey()} /`,
+      "Changelog",
+      "Style guide",
+    ]);
     expect(within(menu).getByText(`Local Chat ${pkg.version}`)).toBeTruthy();
 
     await user.click(within(menu).getByRole("menuitem", { name: /Settings/ }));
     expect(window.location.hash).toBe("#/settings");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("shows the changelog in a dialog, newest version first", async () => {
+    const user = userEvent.setup();
+    render(HelpMenu);
+    await user.click(screen.getByRole("button", { name: "Help and settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Changelog" }));
+    const dialog = await screen.findByRole("dialog", { name: "Changelog" });
+    const versions = within(dialog)
+      .getAllByRole("heading", { level: 2 })
+      .map((h) => h.textContent)
+      // The first is the dialog's own title.
+      .slice(1);
+    expect(versions[0]).toBe("Unreleased");
+    expect(versions).toContain("0.1.0 — 2026-11-23");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("closes on Escape and on a click elsewhere", async () => {

@@ -2,7 +2,8 @@
   import pkg from "../../package.json";
   import { DEFAULT_SETTINGS, getSettings, type VoiceSettings } from "../lib/backend";
   import { href } from "../lib/router";
-  import { isShortcut, shortcutGroups } from "../lib/shortcuts";
+  import { isShortcut, modKey, shortcutGroups } from "../lib/shortcuts";
+  import ChangelogDialog from "./ChangelogDialog.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
   import SpinningSolid from "./SpinningSolid.svelte";
 
@@ -11,6 +12,7 @@
   let open = $state(false);
   let hovered = $state(false);
   let showShortcuts = $state(false);
+  let showChangelog = $state(false);
   let voice = $state<VoiceSettings>(DEFAULT_SETTINGS.voice);
   let wrap: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
@@ -73,10 +75,20 @@
   {#if open}
     <div class="menu" role="menu">
       <button type="button" role="menuitem" onclick={openSettings}>
-        <span>Settings</span><kbd>⌘ ,</kbd>
+        <span>Settings</span><kbd>{modKey()} ,</kbd>
       </button>
       <button type="button" role="menuitem" onclick={() => void openShortcuts()}>
-        <span>Keyboard shortcuts</span><kbd>⌘ /</kbd>
+        <span>Keyboard shortcuts</span><kbd>{modKey()} /</kbd>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          open = false;
+          showChangelog = true;
+        }}
+      >
+        <span>Changelog</span>
       </button>
       <a role="menuitem" href={href({ name: "styleguide" })} onclick={() => (open = false)}>
         <span>Style guide</span>
@@ -86,6 +98,9 @@
   {/if}
 </div>
 
+{#if showChangelog}
+  <ChangelogDialog onClose={() => (showChangelog = false)} />
+{/if}
 {#if showShortcuts}
   <ShortcutsDialog groups={shortcutGroups(voice)} onClose={() => (showShortcuts = false)} />
 {/if}
@@ -102,15 +117,27 @@
     width: var(--size-control);
     height: var(--size-control);
     padding: var(--space-0);
+    /* Neutral in both themes, and faded until you point at it or open the menu. */
+    --solid-color: currentColor;
+    color: var(--color-text-muted);
     background: transparent;
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
+    opacity: 0.5;
     cursor: pointer;
+    transition: opacity var(--duration-slide);
   }
-  .trigger:hover,
-  .trigger[aria-expanded="true"],
+  /* On the settings page it stays a little brighter, to show where you are. */
   .trigger.current {
     background: var(--color-surface);
+    opacity: 0.8;
+  }
+  .trigger:hover,
+  .trigger:focus-visible,
+  .trigger[aria-expanded="true"] {
+    color: var(--color-text);
+    background: var(--color-surface);
+    opacity: 1;
   }
   /* Opens upward from the corner. */
   .menu {

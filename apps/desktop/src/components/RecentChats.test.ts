@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The recent chats under a new chat's message box: newest first, links to each, the age on the
 // right, and chats waiting on you first.
+import { emit } from "@tauri-apps/api/event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -63,6 +64,15 @@ describe("recent chats", () => {
     const nav = await screen.findByRole("navigation", { name: "Recent chats" });
     void hold({ chatKey: "lib-1/old.md", tool: "read", reason: "x", signals: [], result: "r" });
     await waitFor(() => expect(titles(nav)).toEqual(["Old one Waiting", "New one 2d"]));
+  });
+
+  it("picks up a chat renamed outside the app", async () => {
+    render(RecentChats);
+    const nav = await screen.findByRole("navigation", { name: "Recent chats" });
+    fs.files.set("lib-1/new.md", chat("Renamed in Obsidian", "id-new", daysAgo(2)));
+    await fs.listening("chat-file-changed");
+    await emit("chat-file-changed", { libraryId: "lib-1", path: "new.md", kind: "changed" });
+    await waitFor(() => expect(titles(nav)).toContain("Renamed in Obsidian 2d"));
   });
 
   it("shows nothing when there are no chats", async () => {

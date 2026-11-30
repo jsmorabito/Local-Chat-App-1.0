@@ -35,6 +35,8 @@ pub const VOICE_TRANSCRIPT: &str = "voice-transcript";
 /// Event with finished text from dictation the main window started with its mic button
 /// (payload: `TranscriptEvent`); it goes into that window's message box, not the quick chat.
 pub const VOICE_MAIN_TRANSCRIPT: &str = "voice-main-transcript";
+/// The main window's label.
+const MAIN_LABEL: &str = "main";
 /// Event asking a small window to close itself (payload: its label).
 pub const QUICK_CLOSE: &str = "quick-close-requested";
 /// The tool that lets the model close the small window its chat is in.
@@ -163,7 +165,19 @@ fn set_problem(app: &AppHandle, message: Option<String>) {
 }
 
 fn emit_state(app: &AppHandle, state: &'static str, detail: Option<String>) {
-    let _ = app.emit(VOICE_STATE, StateEvent { state, detail });
+    emit_voice(app, VOICE_STATE, StateEvent { state, detail });
+}
+
+/// Sends a dictation event to the windows following this recording: just the main window for
+/// its mic button's, every window for the talk key's. The quick action window reacts to the
+/// talk key's events, so it mustn't see the mic button's.
+fn emit_voice<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    let to_main = voice_state(app).is_some_and(|s| s.voice.to_main.load(Ordering::SeqCst));
+    let _ = if to_main {
+        app.emit_to(MAIN_LABEL, event, payload)
+    } else {
+        app.emit(event, payload)
+    };
 }
 
 fn current_settings(app: &AppHandle) -> Option<VoiceSettings> {
@@ -401,6 +415,11 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
             return;
         }
     }
+    // Before anything is emitted, so even an early error goes only to the window that asked.
+    state
+        .voice
+        .to_main
+        .store(dest == Dest::Main, Ordering::SeqCst);
     // Say so before recording if the speech model isn't there yet.
     if voice.engine == SpeechEngine::Whisper {
         let ready = config_dir(app)
@@ -433,10 +452,6 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
     if let Ok(mut target) = state.voice.target.lock() {
         *target = None;
     }
-    state
-        .voice
-        .to_main
-        .store(dest == Dest::Main, Ordering::SeqCst);
     match audio::Recording::start() {
         Ok(recording) => {
             spawn_level_meter(app, recording.level());
@@ -508,7 +523,7 @@ fn spawn_level_meter(app: &AppHandle, level: audio::Level) {
             if !mine {
                 return;
             }
-            let _ = app.emit(VOICE_LEVEL, audio::Recording::read_level(&level));
+            emit_voice(&app, VOICE_LEVEL, audio::Recording::read_level(&level));
             std::thread::sleep(Duration::from_millis(50));
         }
     });
@@ -570,7 +585,7 @@ fn spawn_preview(app: &AppHandle, voice: VoiceSettings, level: audio::Level, so_
             if let (Ok(text), true) = (text, is_current(&app, &level)) {
                 if !text.is_empty() {
                     let text = if cut { format!("… {text}") } else { text };
-                    let _ = app.emit(VOICE_PARTIAL, TranscriptEvent { text });
+                    emit_voice(&app, VOICE_PARTIAL, TranscriptEvent { text });
                 }
             }
         }
@@ -627,7 +642,7 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
                 }
             }
             Ok(Some(text)) if to_main => {
-                let _ = app.emit(VOICE_MAIN_TRANSCRIPT, TranscriptEvent { text });
+                let _ = app.emit_to(MAIN_LABEL, VOICE_MAIN_TRANSCRIPT, TranscriptEvent { text });
                 emit_state(&app, "idle", None);
             }
             Ok(Some(text)) => {
