@@ -47,6 +47,19 @@ export type ResultScreen = (
   signal?: AbortSignal,
 ) => Promise<ScreenOutcome | null>;
 
+/**
+ * Sent with the system prompt whenever the model has tools. The chat folds each run of tool calls
+ * into one collapsed line, so the user never sees a tool's raw result: a model that writes "I
+ * listed them above" after a search has shown them nothing.
+ */
+export const TOOL_RESULTS_NOTE =
+  'The user doesn\'t see tool results, only your replies. When you use a tool to get something for the user (a list, a search, a file\'s contents), put what they asked for in your reply itself, summarized or in full; never refer to it as "above" or "in the results".';
+
+/** The system prompt with `TOOL_RESULTS_NOTE` added at the end. */
+export function withToolNote(system: string | undefined): string {
+  return system ? `${system}\n\n${TOOL_RESULTS_NOTE}` : TOOL_RESULTS_NOTE;
+}
+
 /** Most model ↔ tool round trips in one reply; the reply stops with a notice after that. */
 export const DEFAULT_MAX_TOOL_STEPS = 25;
 

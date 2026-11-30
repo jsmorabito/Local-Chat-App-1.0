@@ -14,7 +14,7 @@ pub const MAX_LEN: usize = 60;
 pub fn tool() -> ToolInfo {
     ToolInfo {
         name: SUGGEST_TOOL.into(),
-        description: format!("Show up to {MAX_REPLIES} buttons under your reply with short answers the user is likely to send next; clicking one sends it as their message. Use it when there are a few clear next steps, such as \"Connect GitHub\" for each service you could connect, or answers to a question you just asked. Write each one as the user would say it, in a few words. Call it once, at the end of your reply, after your text."),
+        description: format!("Show up to {MAX_REPLIES} buttons under your reply with short answers the user is likely to send next; clicking one sends it as their message. Use it when there are a few clear next steps, such as \"Connect GitHub\" for each service you could connect, or answers to a question you just asked. Write each one as the user would say it, in a few words. The buttons come after a complete answer and never replace it: first write everything the user asked for in your reply, then call this once at the end."),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -66,7 +66,7 @@ pub fn suggest(input: &Value) -> Outcome {
         (
             OutcomeStatus::Ok,
             format!(
-                "Showed {} reply button{} under your reply. Don't repeat them in your text.",
+                "Showed {} reply button{} under your reply. Don't list the buttons' text in your reply; the rest of your answer still belongs there, since the user doesn't see tool results.",
                 found.len(),
                 if found.len() == 1 { "" } else { "s" }
             ),
