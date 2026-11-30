@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
-  import SpinningCube from "./SpinningCube.svelte";
+  import SpinningSolid from "./SpinningSolid.svelte";
   import { greeting } from "../lib/greeting";
   import {
     chatsChanged,
@@ -1258,14 +1258,14 @@
       {:else}
         {#if chatId}
           <div class="empty">
-            <div class="cube-wrap"><SpinningCube /></div>
+            <div class="cube-wrap"><SpinningSolid /></div>
             <h1>{title}</h1>
             <p>Messages appear here.</p>
           </div>
         {:else}
-          <!-- A new chat greets you, the cube beside the words like a mark. -->
+          <!-- A new chat greets you, a Platonic solid (a new one each time) beside the words like a mark. -->
           <div class="empty greeting">
-            <SpinningCube size={30} />
+            <SpinningSolid size={44} />
             <h1>{greeting()}</h1>
           </div>
         {/if}

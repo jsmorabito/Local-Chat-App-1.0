@@ -172,7 +172,6 @@
   --duration-pulse: 1000ms;
   --duration-pulse-fast: 600ms;
   --duration-slide: 150ms;
-  --duration-spin: 10s;
 }
 
 /* Dark: every colour and shadow token is redefined here. */
