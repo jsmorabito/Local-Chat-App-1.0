@@ -55,6 +55,22 @@ describe("help menu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("only sometimes turns the icon rainbow when it lights up (an easter egg)", async () => {
+    const user = userEvent.setup();
+    const button = () => screen.getByRole("button", { name: "Help and settings" });
+    const { unmount } = render(HelpMenu, { rainbowChance: 0 });
+    await user.hover(button());
+    expect(button().classList.contains("rainbow")).toBe(false);
+    unmount();
+
+    render(HelpMenu, { rainbowChance: 1 });
+    await user.hover(button());
+    expect(button().classList.contains("rainbow")).toBe(true);
+    // Going dark ends it.
+    await user.unhover(button());
+    expect(button().classList.contains("rainbow")).toBe(false);
+  });
+
   it("closes on Escape and on a click elsewhere", async () => {
     const user = userEvent.setup();
     render(HelpMenu);

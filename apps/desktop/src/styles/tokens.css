@@ -31,6 +31,13 @@
   --color-accent-hover: #4338ca;
   --color-accent-subtle: #e9e8fd;
   --color-on-accent: #ffffff;
+  /* The help button's rainbow, in order around the wheel (the last meets the first). */
+  --color-rainbow-1: #e5484d;
+  --color-rainbow-2: #f76b15;
+  --color-rainbow-3: #e5b400;
+  --color-rainbow-4: #30a46c;
+  --color-rainbow-5: #0090ff;
+  --color-rainbow-6: #8e4ec6;
   --color-focus-ring: #6366f1;
   --color-selection: #c7d2fe;
 
@@ -201,6 +208,12 @@
     --color-accent-hover: #a5b4fc;
     --color-accent-subtle: #2a2a4a;
     --color-on-accent: #11111a;
+    --color-rainbow-1: #ff6369;
+    --color-rainbow-2: #ff8b3e;
+    --color-rainbow-3: #ffd60a;
+    --color-rainbow-4: #4cc38a;
+    --color-rainbow-5: #52a9ff;
+    --color-rainbow-6: #bf7af0;
     --color-focus-ring: #a5b4fc;
     --color-selection: #3b3f7a;
     --color-danger: #ef6b6b;
@@ -244,6 +257,12 @@
   --color-accent-hover: #a5b4fc;
   --color-accent-subtle: #2a2a4a;
   --color-on-accent: #11111a;
+  --color-rainbow-1: #ff6369;
+  --color-rainbow-2: #ff8b3e;
+  --color-rainbow-3: #ffd60a;
+  --color-rainbow-4: #4cc38a;
+  --color-rainbow-5: #52a9ff;
+  --color-rainbow-6: #bf7af0;
   --color-focus-ring: #a5b4fc;
   --color-selection: #3b3f7a;
   --color-danger: #ef6b6b;
