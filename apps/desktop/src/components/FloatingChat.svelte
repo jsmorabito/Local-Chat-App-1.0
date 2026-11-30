@@ -24,7 +24,18 @@
   const items = $derived(all.filter((i) => !isArchived(i)));
   let listOpen = $state(false);
   let query = $state("");
-  let pinned = $state(false);
+  /** Where the pin choice is kept between launches. */
+  const PIN_KEY = "floating-chat-pinned";
+  /** Stays open (and on top) when you click elsewhere, until you unpin it. */
+  let pinned = $state(readPinned());
+
+  function readPinned(): boolean {
+    try {
+      return localStorage.getItem(PIN_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  }
   /** Something that went wrong (say, the main window couldn't be opened), shown under the bar. */
   let problem = $state<string | null>(null);
   let search: HTMLInputElement | undefined = $state(undefined);
@@ -74,10 +85,17 @@
 
   function togglePin() {
     pinned = !pinned;
+    try {
+      localStorage.setItem(PIN_KEY, String(pinned));
+    } catch {
+      // No storage: the choice lasts until the app quits.
+    }
     void quickSetPinned(pinned);
   }
 
   onMount(() => {
+    // The app starts pinned; tell it if you'd unpinned it last time.
+    void quickSetPinned(pinned).catch(() => {});
     const stops: Array<() => void> = [];
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
