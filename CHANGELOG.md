@@ -27,8 +27,9 @@ Changelog.
   typed there.
 - **Apple speech recognition** as a second speech-to-text engine.
 - A new logo and app icon, and new loading dots.
-- Fixes: the chat-folder dialog no longer hides behind the chat, and the background glyphs stay
-  behind the message box.
+- Fixes: the chat-folder dialog no longer hides behind the chat, the background glyphs stay
+  behind the message box, and menus close when you press anywhere outside them (including the
+  title bar, or another app).
 
 ## 0.1.2 — 2026-11-30
 

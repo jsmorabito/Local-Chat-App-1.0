@@ -67,11 +67,14 @@
   }
 </script>
 
+<!-- Closes on any press outside the menu (caught before anything else can stop it) and when
+     the window loses focus. -->
 <svelte:window
   {onkeydown}
-  onpointerdown={(e) => {
+  onpointerdowncapture={(e) => {
     if (open && wrap && !wrap.contains(e.target as Node)) open = false;
   }}
+  onblur={() => (open = false)}
 />
 
 <div class="help" bind:this={wrap}>

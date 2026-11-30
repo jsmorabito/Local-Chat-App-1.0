@@ -1212,10 +1212,13 @@
   }
 </script>
 
+<!-- The ⋯ menu closes on any press outside it (caught before anything else can stop it, and
+     before a press in the title bar turns into a window drag) and when the window loses focus. -->
 <svelte:window
-  onclick={(e) => {
-    if (menuOpen && !(e.target as Element).closest(".menu-wrap")) menuOpen = false;
+  onpointerdowncapture={(e) => {
+    if (menuOpen && !(e.target as Element).closest?.(".menu-wrap")) menuOpen = false;
   }}
+  onblur={() => (menuOpen = false)}
   onkeydown={(e) => e.key === "Escape" && (menuOpen = false)}
 />
 

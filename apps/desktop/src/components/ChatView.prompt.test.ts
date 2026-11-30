@@ -2,7 +2,7 @@
 // System prompts (task 4.2): the default from Settings, and a chat's own saved in its file.
 import { parseChat } from "@local-chat/chat-format";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HttpEvent } from "../lib/rustFetch";
@@ -120,6 +120,21 @@ describe("system prompts", () => {
       "You are a pirate.\nAnswer in rhyme.",
       "Default: be brief.",
     ]);
+  });
+
+  it("closes the ⋯ menu on a press anywhere outside it, or leaving the window", async () => {
+    const user = userEvent.setup();
+    render(ChatView, { chatId: "lib-1/prompted.md" });
+    const more = await screen.findByRole("button", { name: "Chat actions" });
+    await user.click(more);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // A press, not a full click: in the title bar a press starts a window drag instead.
+    await fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    await user.click(more);
+    await fireEvent.blur(window);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("writes a prompt chosen for a new chat into the file it creates", async () => {

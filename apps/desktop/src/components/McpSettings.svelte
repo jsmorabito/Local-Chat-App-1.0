@@ -413,10 +413,12 @@
   </ul>
 {/if}
 
+<!-- Closes on any press outside the menu, and when the window loses focus. -->
 <svelte:window
-  onclick={(e) => {
-    if (menu && !(e.target as Element).closest(".menu, .more")) menu = null;
+  onpointerdowncapture={(e) => {
+    if (menu && !(e.target as Element).closest?.(".menu, .more")) menu = null;
   }}
+  onblur={() => (menu = null)}
   onkeydown={(e) => e.key === "Escape" && (menu = null)}
 />
 

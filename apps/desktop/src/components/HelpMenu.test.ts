@@ -81,6 +81,19 @@ describe("help menu", () => {
     await user.click(button);
     await user.click(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
+
+    // A press on something that stops its own events still closes it.
+    const stubborn = document.body.appendChild(document.createElement("div"));
+    stubborn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    await user.click(button);
+    await fireEvent.pointerDown(stubborn);
+    expect(screen.queryByRole("menu")).toBeNull();
+    stubborn.remove();
+
+    // So does clicking outside the app's window.
+    await user.click(button);
+    await fireEvent.blur(window);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("goes to Settings with ⌘, and lists the shortcuts with ⌘/", async () => {

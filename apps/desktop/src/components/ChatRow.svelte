@@ -168,11 +168,13 @@
   }
 </script>
 
+<!-- Closes on any press outside the row, and when the window loses focus. -->
 <svelte:window
   {onkeydown}
-  onclick={(e) => {
+  onpointerdowncapture={(e) => {
     if (menuOpen && !row?.contains(e.target as Node)) menuOpen = false;
   }}
+  onblur={() => (menuOpen = false)}
 />
 
 <li class="row" class:open={menuOpen} class:nested bind:this={row}>
