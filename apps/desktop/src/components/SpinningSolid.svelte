@@ -66,7 +66,9 @@
     {#if rainbow}
       <!-- Each edge as six dashed copies, one per colour: bands a third of the edge long, side
            by side in rainbow order, all sliding along it together. Drawn in the viewBox's own
-           units (not the non-scaling stroke) so the dashes measure the same in every browser. -->
+           units (not the non-scaling stroke) so the dashes measure the same in every browser;
+           the width is an inline style because the stylesheet's 1.5px would beat an attribute,
+           and in these units that's a line nine times too thick. -->
       {@const seg = Math.hypot(l.x2 - l.x1, l.y2 - l.y1) * BAND}
       {#each RAINBOW as colour, k (k)}
         <line
@@ -77,7 +79,7 @@
           x2={l.x2}
           y2={l.y2}
           style:stroke={colour}
-          stroke-width={1.5 * pixel}
+          style:stroke-width="{1.5 * pixel}px"
           stroke-dasharray="{seg} {seg * (RAINBOW.length - 1)}"
           stroke-dashoffset={-(k + flow * RAINBOW.length) * seg}
         />
