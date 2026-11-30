@@ -152,6 +152,8 @@
   /* Dialogs that block the whole window, above menus and the title bar. */
   --z-modal: 60;
   --z-above: 1;
+  /* Behind everything else in its stacking context (a decorative background). */
+  --z-behind: -1;
   --z-raised: 10;
   --z-popover: 20;
   --z-chrome: 30;

@@ -1509,6 +1509,8 @@
 <style>
   .chat {
     position: relative;
+    /* Its own stacking layer, so the glyph background can sit behind everything in it. */
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     height: 100%;
