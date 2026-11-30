@@ -149,6 +149,8 @@
   --size-picker-max: 260px;
   --size-menu-min: 12rem;
   --z-menu: 50;
+  /* Dialogs that block the whole window, above menus and the title bar. */
+  --z-modal: 60;
   --z-above: 1;
   --z-raised: 10;
   --z-popover: 20;
