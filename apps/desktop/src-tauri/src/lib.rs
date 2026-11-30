@@ -5,6 +5,8 @@ pub mod attachments;
 pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
+pub mod connections;
+pub mod device_auth;
 mod fsutil;
 pub mod gate;
 pub mod libraries;
@@ -18,6 +20,7 @@ pub mod process;
 pub mod projects;
 pub mod provider_http;
 pub mod providers;
+pub mod replies;
 pub mod rules;
 pub mod search;
 pub mod secrets;
@@ -64,6 +67,15 @@ pub struct AppState {
     voice: voice::VoiceState,
     /// Tool results waiting for the webview to redact them (Claude Code's tool calls), by id.
     redactions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
+    /// Connect cards offered in each chat this session (`offer_connection`).
+    offers: connections::Offers,
+    /// Device sign-ins waiting for the user to enter their code, by catalog id.
+    device: Mutex<HashMap<String, DeviceSignIn>>,
+}
+
+struct DeviceSignIn {
+    started: device_auth::Started,
+    cancel: Arc<tokio::sync::Notify>,
 }
 
 /// Event asking the user to approve a tool call (payload: `gate::ApprovalRequest`).
@@ -746,6 +758,8 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     if chat_key.is_some_and(|key| voice::window_showing(app, key).is_some()) {
         tools.push(voice::close_window_tool());
     }
+    tools.extend(connections::tools());
+    tools.push(replies::tool());
     Ok(tools)
 }
 
@@ -769,7 +783,30 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     if request.name == voice::CLOSE_WINDOW_TOOL {
         return Ok(voice::request_close(app, &request.chat_key));
     }
+    // Reply buttons only show on screen; a click sends an ordinary message.
+    if request.name == replies::SUGGEST_TOOL {
+        return Ok(replies::suggest(&request.input));
+    }
     let state = app.state::<AppState>();
+    // Listing and offering connections only show something in the chat; the user's click on the
+    // Connect card is what adds a server.
+    if request.name == connections::LIST_TOOL || request.name == connections::OFFER_TOOL {
+        let settings = lock(&state.settings)?
+            .load()
+            .map_err(|e| e.to_string())?
+            .settings;
+        let statuses = state.mcp.status();
+        let view = connections::View {
+            servers: &settings.mcp_servers,
+            statuses: &statuses,
+            off: &settings.connection_suggestions_off,
+        };
+        return Ok(if request.name == connections::LIST_TOOL {
+            connections::list(&view)
+        } else {
+            connections::offer(&view, &state.offers, &request.chat_key, &request.input)
+        });
+    }
     let env = {
         let store = lock(&state.settings)?;
         let settings = store.load().map_err(|e| e.to_string())?.settings;
@@ -985,6 +1022,13 @@ async fn add_mcp_server(
     state: tauri::State<'_, AppState>,
     input: mcp::ServerInput,
 ) -> Result<Vec<McpServerView>, String> {
+    add_server(&state, input).await
+}
+
+async fn add_server(
+    state: &AppState,
+    input: mcp::ServerInput,
+) -> Result<Vec<McpServerView>, String> {
     let values = mcp::McpSecrets {
         env: input.env.clone().unwrap_or_default(),
         headers: input.headers.clone().unwrap_or_default(),
@@ -1013,13 +1057,21 @@ async fn add_mcp_server(
         }
     }
     state.mcp.connect(&config, &values).await;
-    mcp_view(&state)
+    mcp_view(state)
 }
 
 /// Edit a server; without `env` or `headers`, the stored values stay. Then it is restarted.
 #[tauri::command]
 async fn update_mcp_server(
     state: tauri::State<'_, AppState>,
+    id: String,
+    input: mcp::ServerInput,
+) -> Result<Vec<McpServerView>, String> {
+    update_server(&state, id, input).await
+}
+
+async fn update_server(
+    state: &AppState,
     id: String,
     input: mcp::ServerInput,
 ) -> Result<Vec<McpServerView>, String> {
@@ -1045,7 +1097,7 @@ async fn update_mcp_server(
         (config, values)
     };
     state.mcp.connect(&config, &values).await;
-    mcp_view(&state)
+    mcp_view(state)
 }
 
 #[tauri::command]
@@ -1121,6 +1173,154 @@ async fn sign_in_mcp_server(
     let values = mcp_secrets(&state.secrets, &id);
     state.mcp.connect(&config, &values).await;
     mcp_view(&state)
+}
+
+/// A catalog service that signs in with a device code, and its registered app.
+fn device_entry(id: &str) -> Result<(connections::Entry, device_auth::DeviceConfig), String> {
+    let entry = connections::catalog()
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("There's no service \"{id}\" to connect"))?;
+    let cfg = entry
+        .device()
+        .ok_or_else(|| format!("{} doesn't sign in with a code", entry.name))?;
+    Ok((entry, cfg))
+}
+
+/// Device sign-in, step 1: get a code from the service and open its page in the browser. The
+/// card shows the code; `device_sign_in_finish` waits for the user to enter it.
+#[tauri::command]
+async fn device_sign_in_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<device_auth::Shown, String> {
+    let (_, cfg) = device_entry(&id)?;
+    let started = device_auth::start(&state.http, &cfg).await?;
+    let shown = device_auth::Shown::from(&started);
+    let page = links::checked_link(&shown.verification_uri)?;
+    let previous = lock(&state.device)?.insert(
+        id,
+        DeviceSignIn {
+            started,
+            cancel: Arc::new(tokio::sync::Notify::new()),
+        },
+    );
+    if let Some(previous) = previous {
+        previous.cancel.notify_one();
+    }
+    app.opener()
+        .open_url(page, None::<&str>)
+        .map_err(|e| format!("Couldn't open the browser: {e}"))?;
+    Ok(shown)
+}
+
+/// Device sign-in, step 2: wait until the user approves, then save the token as the server's
+/// header (it never leaves Rust) and connect, adding the server if it isn't there yet.
+#[tauri::command]
+async fn device_sign_in_finish(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<McpServerView>, String> {
+    let (entry, cfg) = device_entry(&id)?;
+    let (started, cancel) = {
+        let waiting = lock(&state.device)?;
+        let w = waiting.get(&id).ok_or("Start the sign-in first")?;
+        (w.started.clone(), w.cancel.clone())
+    };
+    let http = state.http.clone();
+    let device_code = started.device_code.clone();
+    let result = device_auth::wait_for_token(
+        &started,
+        cancel.clone(),
+        std::time::Duration::from_secs(1),
+        || {
+            let (http, cfg, code) = (http.clone(), cfg.clone(), device_code.clone());
+            async move { device_auth::poll_once(&http, &cfg, &code).await }
+        },
+    )
+    .await;
+    {
+        let mut waiting = lock(&state.device)?;
+        if waiting
+            .get(&id)
+            .is_some_and(|w| Arc::ptr_eq(&w.cancel, &cancel))
+        {
+            waiting.remove(&id);
+        }
+    }
+    let token = result?;
+    let (header, prefix) = entry.token_header();
+    let input = mcp::ServerInput {
+        name: entry.name.clone(),
+        command: String::new(),
+        args: Vec::new(),
+        env: None,
+        url: entry.url.clone(),
+        headers: Some(std::collections::BTreeMap::from([(
+            header,
+            format!("{prefix}{token}"),
+        )])),
+        enabled: true,
+    };
+    let existing = {
+        let settings = lock(&state.settings)?
+            .load()
+            .map_err(|e| e.to_string())?
+            .settings;
+        connections::saved_id(&entry, &settings.mcp_servers)
+    };
+    match existing {
+        Some(server) => update_server(&state, server, input).await,
+        None => add_server(&state, input).await,
+    }
+}
+
+/// Stop waiting for a device sign-in (the card's Cancel).
+#[tauri::command]
+fn device_sign_in_cancel(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    if let Some(waiting) = lock(&state.device)?.remove(&id) {
+        waiting.cancel.notify_one();
+    }
+    Ok(())
+}
+
+/// "Don't suggest this" on a Connect card: the assistant won't offer this service again
+/// (it still can when the user asks for it).
+#[tauri::command]
+fn stop_connection_suggestion(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    if !connections::catalog().iter().any(|e| e.id == id) {
+        return Err(format!("There's no service \"{id}\" to connect"));
+    }
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if !settings.connection_suggestions_off.contains(&id) {
+        settings.connection_suggestions_off.push(id);
+        store.save(&settings)?;
+    }
+    Ok(())
+}
+
+/// The folder a Connect card asks for (the Task App's), picked in the native dialog.
+#[tauri::command]
+async fn pick_connection_folder(
+    app: tauri::AppHandle,
+    title: String,
+) -> Result<Option<String>, String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title(title).blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match picked {
+        None => Ok(None),
+        Some(p) => Ok(Some(
+            p.into_path()
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .into_owned(),
+        )),
+    }
 }
 
 /// Save one MCP tool's switches in settings and apply them to the running server.
@@ -1289,6 +1489,8 @@ pub fn run() {
                 requests: Mutex::new(HashMap::new()),
                 voice: voice::VoiceState::default(),
                 redactions: Mutex::new(HashMap::new()),
+                offers: connections::Offers::default(),
+                device: Mutex::new(HashMap::new()),
                 search: Mutex::new(search::SearchIndex::default()),
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
@@ -1379,6 +1581,11 @@ pub fn run() {
             remove_mcp_server,
             reconnect_mcp_server,
             sign_in_mcp_server,
+            stop_connection_suggestion,
+            device_sign_in_start,
+            device_sign_in_finish,
+            device_sign_in_cancel,
+            pick_connection_folder,
             scan_mcp_imports,
             import_mcp_servers,
             set_mcp_tool,

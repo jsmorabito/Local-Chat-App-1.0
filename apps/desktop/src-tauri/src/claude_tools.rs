@@ -317,6 +317,8 @@ mod tests {
             requests: Mutex::new(Default::default()),
             voice: crate::voice::VoiceState::default(),
             redactions: Mutex::new(Default::default()),
+            offers: Default::default(),
+            device: Default::default(),
         });
         World { app, tmp, library }
     }

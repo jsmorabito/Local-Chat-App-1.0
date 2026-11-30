@@ -2,6 +2,7 @@
 // seconds", or what it's doing now), and each call is said in plain words ("Deleted Apollo")
 // rather than by its tool name. The calls themselves, input and result, stay one click away.
 import type { Part, ToolPart } from "@local-chat/chat-format";
+import { catalogEntry } from "./connectorCatalog";
 
 /** A reply's parts with each run of tool calls gathered into one group. */
 export type ReplyItem =
@@ -84,6 +85,15 @@ export function describeCall(call: ToolPart, underWay = false): string {
     }
     case "close_window":
       return say("Closing the window", "Closed the window");
+    case "suggest_replies":
+      return say("Suggesting replies", "Suggested replies");
+    case "list_connections":
+      return say("Checking connections", "Checked connections");
+    case "offer_connection": {
+      const id = field(input, "id");
+      const name = (typeof id === "string" && catalogEntry(id)?.name) || "a service";
+      return say(`Suggesting ${name}`, `Suggested connecting ${name}`);
+    }
     default:
       // An MCP tool or one this list doesn't know: its name, in words.
       return say("Using", "Used", call.name.replace(/[_-]+/g, " ").trim());

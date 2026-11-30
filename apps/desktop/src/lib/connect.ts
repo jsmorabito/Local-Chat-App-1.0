@@ -1,0 +1,93 @@
+// The Connect card's logic (in-chat connections): which tool calls show a card, the server a
+// card adds, and how the chat continues once it's connected. The card itself is
+// ConnectCard.svelte; Rust decides whether an offer may be shown at all (connections.rs).
+import type { Message, ToolPart } from "@local-chat/chat-format";
+import type { McpServer, McpServerInput } from "./backend";
+import { catalogEntry, matchesEntry, type CatalogEntry } from "./connectorCatalog";
+
+export const OFFER_TOOL = "offer_connection";
+
+export interface Offer {
+  entry: CatalogEntry;
+  /** What connecting would let the assistant do, in its words. */
+  reason: string | null;
+}
+
+/** The Connect card a tool call shows: only an offer Rust accepted, for a service it knows. */
+export function offerOf(part: ToolPart): Offer | null {
+  if (part.name !== OFFER_TOOL || part.meta.status !== "ok") return null;
+  const input = (part.input ?? {}) as Record<string, unknown>;
+  const entry = typeof input.id === "string" ? catalogEntry(input.id) : undefined;
+  if (!entry) return null;
+  const reason =
+    typeof input.reason === "string" && input.reason.trim() ? input.reason.trim() : null;
+  return { entry, reason };
+}
+
+/** The server a card added before (or one the user added in Settings), if any. */
+export function serverFor(entry: CatalogEntry, servers: McpServer[]): McpServer | undefined {
+  return servers.find((s) => matchesEntry(entry, s));
+}
+
+/** What the card asks Rust to add, with what the user filled in (a folder or a token). */
+export function serverInput(entry: CatalogEntry, value: string): McpServerInput {
+  const filled = value.trim();
+  if (entry.kind === "url") {
+    const needs = entry.needs;
+    return {
+      name: entry.name,
+      url: entry.url ?? null,
+      ...(needs?.type === "token" && filled
+        ? { headers: { [needs.header]: `${needs.prefix}${filled}` } }
+        : {}),
+    };
+  }
+  const args = [...(entry.args ?? [])];
+  if (entry.needs?.type === "folder" && filled) args[entry.needs.arg] = filled;
+  return { name: entry.name, command: entry.command ?? "", args };
+}
+
+/**
+ * The service signs in with a short code in the browser (GitHub), once the app is registered
+ * with it; until then the card asks for a token.
+ */
+export function usesDevice(entry: CatalogEntry): boolean {
+  return entry.needs?.type === "token" && !!entry.needs.device?.clientId.trim();
+}
+
+/** The card can't connect until its field is filled in (none for a code sign-in). */
+export function ready(entry: CatalogEntry, value: string, pasting = false): boolean {
+  if (usesDevice(entry) && !pasting) return true;
+  return !entry.needs || value.trim().length > 0;
+}
+
+/** Where a server stands, as the card shows it. */
+export type CardState = "connected" | "needs-sign-in" | "failed" | "connecting" | "off";
+
+export function cardState(server: McpServer): CardState {
+  if (!server.enabled) return "off";
+  const s = server.status;
+  if (!s) return "connecting";
+  if (s.needsAuth) return "needs-sign-in";
+  if (s.state === "connected") return "connected";
+  if (s.state === "failed") return "failed";
+  if (s.state === "disabled") return "off";
+  return "connecting";
+}
+
+/** The message the chat sends by itself once the user connected from a card. */
+export function continueMessage(name: string): string {
+  return `I connected ${name}. Go ahead with what I asked.`;
+}
+
+/**
+ * Whether connecting from the card in message `index` should carry the chat on: only while the
+ * user hasn't written anything after it (then they've moved on, and their request isn't re-run).
+ */
+export function mayContinue(messages: Pick<Message, "role">[], index: number): boolean {
+  return (
+    index >= 0 &&
+    index < messages.length &&
+    !messages.slice(index + 1).some((m) => m.role === "user")
+  );
+}

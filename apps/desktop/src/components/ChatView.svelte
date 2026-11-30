@@ -64,6 +64,9 @@
   import { followBottom } from "../lib/followBottom";
   import { channelMemory, isQuickChat, isTopicChannel, quickContext } from "../lib/quickThread";
   import ToolGroup from "./ToolGroup.svelte";
+  import ConnectCard from "./ConnectCard.svelte";
+  import { continueMessage, mayContinue, offerOf } from "../lib/connect";
+  import { suggestedReplies } from "../lib/replies";
   import { groupReply, thinkingAfterTools } from "../lib/toolSummary";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
@@ -827,6 +830,23 @@
   let editText = $state("");
   let branching = $state(false);
   const openKey = $derived(open ? keyOf(open.ref) : null);
+
+  /**
+   * The user connected a service from a Connect card in message `index`: once the reply in
+   * progress is done, the chat carries on by itself, unless they've written since or left.
+   */
+  let carryOn = $state<{ key: string; name: string; count: number } | null>(null);
+  function connectedFrom(index: number, name: string) {
+    if (!openKey || !mayContinue(messages, index)) return;
+    carryOn = { key: openKey, name, count: messages.length };
+  }
+  $effect(() => {
+    const next = carryOn;
+    if (!next || streaming) return;
+    carryOn = null;
+    if (openKey === next.key && messages.length === next.count)
+      void sendText(continueMessage(next.name));
+  });
   const canBranch = $derived(!!open && !readOnly && !streaming && !loading && !branching);
   const pointAt = $derived(new Map(points.map((p) => [p.index, p])));
 
@@ -1271,6 +1291,12 @@
                 />
               {:else}
                 <ToolGroup calls={item.calls} />
+                {#each item.calls as call, c (c)}
+                  {@const offer = offerOf(call)}
+                  {#if offer}
+                    <ConnectCard {offer} {quick} onConnected={(name) => connectedFrom(i, name)} />
+                  {/if}
+                {/each}
               {/if}
             {/each}
             {#if streaming && i === messages.length - 1 && thinkingAfterTools(message.parts ?? [])}
@@ -1356,6 +1382,16 @@
             </div>
           {/if}
         </article>
+        {#if i === messages.length - 1 && !streaming}
+          {@const replies = suggestedReplies(message)}
+          {#if replies.length > 0}
+            <div class="suggested" role="group" aria-label="Suggested replies">
+              {#each replies as reply (reply)}
+                <button type="button" onclick={() => void sendText(reply)}>{reply}</button>
+              {/each}
+            </div>
+          {/if}
+        {/if}
       {/each}
     {/if}
   </div>
@@ -1687,6 +1723,25 @@
   .branch-switch .end {
     padding: var(--space-0) var(--space-2);
     color: var(--color-text-faint);
+  }
+  .suggested {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-0) var(--space-0) var(--space-3);
+  }
+  .suggested button {
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-accent-subtle);
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .suggested button:hover {
+    background: var(--color-accent-subtle);
   }
   .actions {
     display: flex;
