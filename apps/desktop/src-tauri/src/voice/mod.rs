@@ -4,6 +4,8 @@
 //! transcribes it on this machine and hands the text to the quick-chat panel, which sends it as
 //! a chat message. Audio is kept in memory only: it is never written to disk or sent anywhere.
 
+#[cfg(target_os = "macos")]
+pub mod apple;
 pub mod audio;
 pub mod engine;
 pub mod keys;
@@ -389,6 +391,13 @@ fn begin(app: &AppHandle, voice: &VoiceSettings) {
             return;
         }
     }
+    if voice.engine == SpeechEngine::Apple {
+        if let Some(message) = apple_blocked() {
+            let _ = panel::show_inactive(app, panel::Kind::Action);
+            emit_state(app, "error", Some(message.into()));
+            return;
+        }
+    }
     match audio::Recording::start() {
         Ok(recording) => {
             spawn_level_meter(app, recording.level());
@@ -460,7 +469,8 @@ fn is_current(app: &AppHandle, level: &audio::Level) -> bool {
 /// each result to the window as a live preview. It never holds up the final transcript: a pass
 /// starts only when the engine is free, and nothing is sent once the recording has ended.
 fn spawn_preview(app: &AppHandle, voice: VoiceSettings, level: audio::Level, so_far: audio::SoFar) {
-    if voice.engine != SpeechEngine::Whisper {
+    // Until Apple's engine is allowed, the final transcript asks; previews would only fail.
+    if voice.engine == SpeechEngine::Apple && apple_authorization() != "authorized" {
         return;
     }
     let app = app.clone();
@@ -495,7 +505,7 @@ fn spawn_preview(app: &AppHandle, voice: VoiceSettings, level: audio::Level, so_
                     return;
                 }
                 match slot.as_mut() {
-                    Some((_, t)) => t.transcribe(&samples, &voice.language),
+                    Some((_, t)) => t.preview(&samples, &voice.language),
                     None => return,
                 }
             };
@@ -649,6 +659,9 @@ pub struct VoiceStatus {
     pub listener_running: bool,
     pub error: Option<String>,
     pub whisper_built_in: bool,
+    /// Apple speech recognition permission: "authorized", "denied", "restricted",
+    /// "not-determined", or "unsupported" off macOS.
+    pub apple_speech: String,
     pub models: Vec<models::ModelInfo>,
     pub downloading: Vec<String>,
 }
@@ -666,6 +679,7 @@ fn status(app: &AppHandle) -> Result<VoiceStatus, String> {
         listener_running: state.voice.listener_running.load(Ordering::SeqCst),
         error,
         whisper_built_in: cfg!(feature = "whisper"),
+        apple_speech: apple_authorization().into(),
         models: models::list(&dir),
         downloading,
     })
@@ -685,6 +699,34 @@ pub fn voice_request_permission(app: AppHandle) -> Result<VoiceStatus, String> {
             start_listener(&app);
         }
     }
+    status(&app)
+}
+
+fn apple_authorization() -> &'static str {
+    #[cfg(target_os = "macos")]
+    return apple::authorization();
+    #[cfg(not(target_os = "macos"))]
+    return "unsupported";
+}
+
+/// Why Apple speech recognition can't run before recording starts, if it can't. Not asked yet
+/// is fine: the first dictation asks.
+fn apple_blocked() -> Option<&'static str> {
+    match apple_authorization() {
+        "denied" => Some("Local Chat isn't allowed to use speech recognition. Turn it on in System Settings › Privacy & Security › Speech Recognition."),
+        "restricted" => Some("Speech recognition is restricted on this Mac."),
+        "unsupported" => Some("Apple speech recognition is only on macOS. Choose Whisper in Settings › Voice."),
+        _ => None,
+    }
+}
+
+/// Asks macOS to allow speech recognition (Apple's engine) and waits for the answer.
+#[tauri::command]
+pub async fn voice_request_speech_permission(app: AppHandle) -> Result<VoiceStatus, String> {
+    #[cfg(target_os = "macos")]
+    tauri::async_runtime::spawn_blocking(apple::request_authorization)
+        .await
+        .map_err(|e| e.to_string())?;
     status(&app)
 }
 

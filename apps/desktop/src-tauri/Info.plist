@@ -4,5 +4,7 @@
   <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Local Chat listens while you hold the talk key, and turns your speech into text on this Mac. Audio is never saved or sent anywhere.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>When you choose Apple speech recognition, Local Chat uses it to turn what you say into text. It runs on this Mac only; audio is never sent anywhere.</string>
   </dict>
 </plist>

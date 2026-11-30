@@ -871,6 +871,8 @@ export interface VoiceStatus {
   listenerRunning: boolean;
   error: string | null;
   whisperBuiltIn: boolean;
+  /** Permission for Apple speech recognition; "unsupported" off macOS. */
+  appleSpeech: "authorized" | "denied" | "restricted" | "not-determined" | "unsupported";
   models: VoiceModel[];
   downloading: string[];
 }
@@ -895,6 +897,7 @@ const NO_VOICE: VoiceStatus = {
   listenerRunning: false,
   error: null,
   whisperBuiltIn: false,
+  appleSpeech: "unsupported",
   models: [],
   downloading: [],
 };
@@ -908,6 +911,12 @@ export async function voiceStatus(): Promise<VoiceStatus> {
 export async function voiceRequestPermission(): Promise<VoiceStatus> {
   if (!inTauri()) return NO_VOICE;
   return invoke("voice_request_permission");
+}
+
+/** Asks macOS to allow Apple speech recognition, and waits for the answer. */
+export async function voiceRequestSpeechPermission(): Promise<VoiceStatus> {
+  if (!inTauri()) return NO_VOICE;
+  return invoke("voice_request_speech_permission");
 }
 
 export async function voiceDownloadModel(id: string): Promise<void> {
