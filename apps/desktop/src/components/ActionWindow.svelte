@@ -97,7 +97,9 @@
     const { text, send } = pending;
     pending = null;
     if (!send) {
+      // Leave it in the message box, focused, to read before pressing Send.
       view.draftText(text);
+      view.focusComposer();
       return;
     }
     const current = view;

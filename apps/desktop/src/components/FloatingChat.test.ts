@@ -64,6 +64,7 @@ describe("floating chat", () => {
   let heights: number[];
   let opened: unknown[];
   let failOpen: boolean;
+  let pins: boolean[];
 
   beforeEach(() => {
     // jsdom has no ResizeObserver; the window uses one to fit itself to its content.
@@ -79,9 +80,12 @@ describe("floating chat", () => {
     heights = [];
     opened = [];
     failOpen = false;
+    pins = [];
+    localStorage.clear();
     fs = fakeFs(undefined, {
       extra: (cmd, args) => {
         if (cmd === "quick_hide") hidden++;
+        else if (cmd === "quick_set_pinned") pins.push(args.pinned as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
         else if (cmd === "open_in_main_window") {
           opened.push(args.chatKey);
@@ -125,6 +129,23 @@ describe("floating chat", () => {
       "Saturn V stages",
     );
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("stays pinned on top by default and remembers when you unpin it", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    const pin = await screen.findByRole("button", { name: "Pin" });
+    expect(pin.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(pins).toEqual([true]));
+    await user.click(pin);
+    expect(pin.getAttribute("aria-pressed")).toBe("false");
+    expect(pins).toEqual([true, false]);
+    // Next launch it comes back unpinned.
+    cleanup();
+    render(FloatingChat);
+    const again = await screen.findByRole("button", { name: "Pin" });
+    expect(again.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(pins).toEqual([true, false, false]));
   });
 
   it("closes when the model in it asks to, and not for the other window", async () => {

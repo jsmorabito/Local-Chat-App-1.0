@@ -254,16 +254,6 @@
       like Option+E still work.
     </p>
 
-    <label class="row">
-      <input
-        type="checkbox"
-        checked={voice.autoSend}
-        onchange={(e) => update({ autoSend: e.currentTarget.checked })}
-      />
-      Send right away when I stop talking
-    </label>
-    <p class="hint">Turn this off to see what you said first and edit it before you press Enter.</p>
-
     <label class="field">
       <span>Show or hide the floating chat</span>
       <input
@@ -279,6 +269,18 @@
 
   <fieldset>
     <legend>Quick action</legend>
+    <label class="row">
+      <input
+        type="checkbox"
+        checked={voice.autoSend}
+        onchange={(e) => update({ autoSend: e.currentTarget.checked })}
+      />
+      Send voice messages automatically
+    </label>
+    <p class="hint">
+      Off: what you said goes in the message box so you can read or edit it, then press Send. On:
+      it's sent as soon as you stop talking.
+    </p>
     <label class="field">
       <span>Provider</span>
       <select

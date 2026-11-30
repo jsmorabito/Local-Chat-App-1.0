@@ -93,7 +93,8 @@ pub struct VoiceState {
     action_sized: Mutex<Vec<(i32, i32)>>,
     /// The quick action window shows its chat (resizable) rather than its listening card.
     action_expanded: AtomicBool,
-    /// The panel stays open when it loses focus.
+    /// The panel stays open when it loses focus (on until the user unpins it; the floating chat
+    /// sends its remembered choice when it loads).
     pinned: AtomicBool,
     /// The chat each small window shows, by window label, so the model in that chat can close it.
     showing: Mutex<HashMap<String, String>>,
@@ -116,7 +117,7 @@ impl Default for VoiceState {
             chat_sized: Mutex::new(Vec::new()),
             action_sized: Mutex::new(Vec::new()),
             action_expanded: AtomicBool::new(false),
-            pinned: AtomicBool::new(false),
+            pinned: AtomicBool::new(true),
             showing: Mutex::new(HashMap::new()),
         }
     }
@@ -985,9 +986,9 @@ mod tests {
     }
 
     #[test]
-    fn quick_actions_send_right_away_by_default_and_their_notes_are_capped() {
+    fn quick_actions_wait_for_you_to_send_by_default_and_their_notes_are_capped() {
         let v = VoiceSettings::default();
-        assert!(v.auto_send);
+        assert!(!v.auto_send);
         assert!(v.action_prompt.is_empty());
         assert_eq!(v.action_provider, None);
         assert!(v.action_model.is_empty());

@@ -95,7 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
     model: "base.en",
     language: "en",
     panelShortcut: "Alt+Space",
-    autoSend: true,
+    autoSend: false,
     actionPrompt: "",
     actionProvider: null,
     actionModel: "",

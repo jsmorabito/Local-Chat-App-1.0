@@ -1249,7 +1249,7 @@ pub fn run() {
                     api.prevent_close();
                     voice::panel::hide(window.app_handle(), kind);
                 }
-                // The floating chat goes away when you click elsewhere, like Raycast's window.
+                // Unpinned, the floating chat goes away when you click elsewhere, like Raycast's window.
                 // The quick action window stays: it may be waiting on your approval.
                 tauri::WindowEvent::Focused(false) if kind == voice::panel::Kind::Chat => {
                     voice::on_panel_blur(window.app_handle());

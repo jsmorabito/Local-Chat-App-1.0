@@ -126,7 +126,8 @@ pub struct VoiceSettings {
     pub language: String,
     /// Global shortcut that shows or hides the floating panel (Tauri accelerator syntax).
     pub panel_shortcut: String,
-    /// Send what you said as soon as you stop talking. Off shows the text first, to edit.
+    /// Send a quick action as soon as you stop talking. Off (the default) puts the text in the
+    /// message box, focused, so you can read it and press Send.
     pub auto_send: bool,
     /// What the quick action assistant should know about you and your tools (for example the
     /// task app you use). Added to its instructions.
@@ -149,7 +150,7 @@ impl Default for VoiceSettings {
             model: "base.en".into(),
             language: "en".into(),
             panel_shortcut: "Alt+Space".into(),
-            auto_send: true,
+            auto_send: false,
             action_prompt: String::new(),
             action_provider: None,
             action_model: String::new(),

@@ -2,7 +2,8 @@
 //! and over full-screen apps, and are created once at startup (hidden) so they appear instantly:
 //!
 //! - **Chat**: the floating chat, for browsing and continuing chats. Shown and hidden with a
-//!   shortcut, remembers where you put it, and goes away when you click elsewhere.
+//!   shortcut, remembers where you put it, and stays put when you click elsewhere unless you
+//!   unpin it.
 //! - **Action**: the quick action window the talk key opens. Shows one request, its reply and any
 //!   approval, then goes away. It stays until you end it, so a pending approval isn't lost.
 
