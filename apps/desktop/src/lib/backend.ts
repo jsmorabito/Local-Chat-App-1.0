@@ -745,6 +745,42 @@ export async function signInMcpServer(id: string): Promise<McpServer[]> {
   return invoke("sign_in_mcp_server", { id });
 }
 
+/** "Don't suggest this" on a Connect card: the assistant stops offering this catalog service. */
+export async function stopConnectionSuggestion(id: string): Promise<void> {
+  if (!inTauri()) return;
+  return invoke("stop_connection_suggestion", { id });
+}
+
+/** The code a device sign-in shows, and the page it's entered on (already opened). */
+export interface DeviceCode {
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+}
+
+/** Device sign-in for a catalog service: gets a code and opens the service's page. */
+export async function deviceSignInStart(id: string): Promise<DeviceCode> {
+  if (!inTauri()) throw new Error("Signing in only works in the desktop app");
+  return invoke("device_sign_in_start", { id });
+}
+
+/** Waits until the user approves the code, then adds and connects the server. */
+export async function deviceSignInFinish(id: string): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("Signing in only works in the desktop app");
+  return invoke("device_sign_in_finish", { id });
+}
+
+export async function deviceSignInCancel(id: string): Promise<void> {
+  if (!inTauri()) return;
+  return invoke("device_sign_in_cancel", { id });
+}
+
+/** A folder a Connect card asks for, picked in the native dialog; null if cancelled. */
+export async function pickConnectionFolder(title: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  return invoke("pick_connection_folder", { title });
+}
+
 export async function reconnectMcpServer(id: string): Promise<McpServer[]> {
   if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
   return invoke("reconnect_mcp_server", { id });

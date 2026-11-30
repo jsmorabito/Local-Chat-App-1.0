@@ -10,7 +10,13 @@ import { FAKE_GITHUB_TOKEN } from "../test-support/secrets";
 import { expandToolTurn } from "./attachmentContent";
 import { appendUserMessage, createChatFile, type OpenChat } from "./chats";
 import { streamReply } from "./streamReply";
-import type { ToolCallRequest, ToolHost, ToolOutcome } from "./tools";
+import {
+  TOOL_RESULTS_NOTE,
+  withToolNote,
+  type ToolCallRequest,
+  type ToolHost,
+  type ToolOutcome,
+} from "./tools";
 
 const LOOKUP = {
   name: "lookup",
@@ -38,6 +44,14 @@ const tools = (fs: FakeFs, o: OpenChat) =>
   (reply(fs, o).parts ?? []).filter((p): p is ToolPart => p.type === "tool");
 const target = (provider: MockProvider) => ({ provider, providerId: "p-1", model: "m" });
 
+describe("the tool-results note", () => {
+  it("follows the system prompt, or stands alone", () => {
+    expect(withToolNote("Be brief.")).toBe(`Be brief.\n\n${TOOL_RESULTS_NOTE}`);
+    expect(withToolNote(undefined)).toBe(TOOL_RESULTS_NOTE);
+    expect(TOOL_RESULTS_NOTE).toMatch(/doesn't see tool results/);
+  });
+});
+
 describe("the tool loop", () => {
   let fs: FakeFs;
   beforeEach(() => (fs = fakeFs()));
@@ -56,6 +70,9 @@ describe("the tool loop", () => {
 
     expect(h.calls).toEqual([{ id: "call_1", name: "lookup", input: { q: "apollo" } }]);
     expect(provider.requests[0]!.tools).toEqual([LOOKUP]);
+    // The model is told the user doesn't see tool results, on every step.
+    expect(provider.requests[0]!.system).toBe(TOOL_RESULTS_NOTE);
+    expect(provider.requests[1]!.system).toBe(TOOL_RESULTS_NOTE);
     const second = provider.requests[1]! as ChatRequest;
     expect(second.messages.slice(-2)).toEqual([
       {

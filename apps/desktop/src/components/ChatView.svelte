@@ -64,6 +64,9 @@
   import { followBottom } from "../lib/followBottom";
   import { channelMemory, isQuickChat, isTopicChannel, quickContext } from "../lib/quickThread";
   import ToolGroup from "./ToolGroup.svelte";
+  import ConnectCard from "./ConnectCard.svelte";
+  import { continueMessage, mayContinue, offerOf } from "../lib/connect";
+  import { suggestedReplies } from "../lib/replies";
   import { groupReply, thinkingAfterTools } from "../lib/toolSummary";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
@@ -172,8 +175,13 @@
     return true;
   }
 
-  /** Send text as if typed (a spoken request). Returns false if it couldn't be sent. */
-  export async function sendText(text: string): Promise<boolean> {
+  /**
+   * Send text as if typed (a spoken request). Returns false if it couldn't be sent. `clicked`
+   * marks a one-click send (a reply button, the message after connecting): it leaves the files
+   * and draft in the message box alone.
+   */
+  export async function sendText(text: string, clicked = false): Promise<boolean> {
+    if (readOnly) return false;
     if (streaming) {
       setNotice("Wait for the current reply to finish, then try again.");
       return false;
@@ -191,7 +199,7 @@
     // notice shown here would be lost with this view.
     await fillLocalModel();
     if (!replyReady()) return false;
-    return send(text);
+    return send(text, clicked);
   }
 
   /** Stop the reply in progress, if any. */
@@ -232,10 +240,12 @@
   let streaming = $state(false);
   /** The scrolling message list. */
   let list: HTMLElement | undefined = $state(undefined);
-  /** The small windows keep the newest text in view, unless you've scrolled up to read. */
+  /** The list keeps the newest text in view, unless you've scrolled up to read. */
   let messageCount = 0;
   $effect(() => {
-    if (!quick || !list) return;
+    // Opening another chat starts again at its bottom.
+    void chatId;
+    if (!list) return;
     messageCount = untrack(() => messages.length);
     // Sending your own message brings you back to the bottom; the assistant's dots and streaming
     // text don't pull you away from what you're reading.
@@ -827,6 +837,23 @@
   let editText = $state("");
   let branching = $state(false);
   const openKey = $derived(open ? keyOf(open.ref) : null);
+
+  /**
+   * The user connected a service from a Connect card in message `index`: once the reply in
+   * progress is done, the chat carries on by itself, unless they've written since or left.
+   */
+  let carryOn = $state<{ key: string; name: string; count: number } | null>(null);
+  function connectedFrom(index: number, name: string) {
+    if (!openKey || readOnly || !mayContinue(messages, index)) return;
+    carryOn = { key: openKey, name, count: messages.length };
+  }
+  $effect(() => {
+    const next = carryOn;
+    if (!next || streaming) return;
+    carryOn = null;
+    if (openKey === next.key && messages.length === next.count)
+      void sendText(continueMessage(next.name), true);
+  });
   const canBranch = $derived(!!open && !readOnly && !streaming && !loading && !branching);
   const pointAt = $derived(new Map(points.map((p) => [p.index, p])));
 
@@ -1002,7 +1029,8 @@
     setPending(pending.filter((p) => p.link !== a.link));
   }
 
-  async function send(text: string): Promise<boolean> {
+  /** `clicked`: not from the message box, so its files and draft stay for later. */
+  async function send(text: string, clicked = false): Promise<boolean> {
     error = null;
     try {
       if (open) {
@@ -1011,10 +1039,12 @@
           const saved = await appendUserMessage(
             $state.snapshot(open) as OpenChat,
             text,
-            $state.snapshot(pending) as AttachmentInfo[],
+            clicked ? [] : ($state.snapshot(pending) as AttachmentInfo[]),
           );
-          pending = [];
-          clearDraft(draftKey);
+          if (!clicked) {
+            pending = [];
+            clearDraft(draftKey);
+          }
           const moved = saved.ref.path !== open.ref.path;
           open = saved;
           setNotice(saved.notice ?? null);
@@ -1035,7 +1065,7 @@
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
-      clearDraft(draftKey);
+      if (!clicked) clearDraft(draftKey);
       const created = await createChatFile(library.id, {
         permissionMode: mode,
         firstMessage: text,
@@ -1271,6 +1301,12 @@
                 />
               {:else}
                 <ToolGroup calls={item.calls} />
+                {#each item.calls as call, c (c)}
+                  {@const offer = offerOf(call)}
+                  {#if offer}
+                    <ConnectCard {offer} {quick} onConnected={(name) => connectedFrom(i, name)} />
+                  {/if}
+                {/each}
               {/if}
             {/each}
             {#if streaming && i === messages.length - 1 && thinkingAfterTools(message.parts ?? [])}
@@ -1356,6 +1392,16 @@
             </div>
           {/if}
         </article>
+        {#if i === messages.length - 1 && !streaming && !readOnly}
+          {@const replies = suggestedReplies(message)}
+          {#if replies.length > 0}
+            <div class="suggested" role="group" aria-label="Suggested replies">
+              {#each replies as reply (reply)}
+                <button type="button" onclick={() => void sendText(reply, true)}>{reply}</button>
+              {/each}
+            </div>
+          {/if}
+        {/if}
       {/each}
     {/if}
   </div>
@@ -1687,6 +1733,25 @@
   .branch-switch .end {
     padding: var(--space-0) var(--space-2);
     color: var(--color-text-faint);
+  }
+  .suggested {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-0) var(--space-0) var(--space-3);
+  }
+  .suggested button {
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-accent-subtle);
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .suggested button:hover {
+    background: var(--color-accent-subtle);
   }
   .actions {
     display: flex;

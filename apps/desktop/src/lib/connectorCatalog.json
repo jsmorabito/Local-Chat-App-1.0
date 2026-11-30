@@ -1,0 +1,54 @@
+[
+  {
+    "id": "task-app",
+    "name": "Task App",
+    "description": "Create, find and update issues in your own Task app.",
+    "kind": "command",
+    "command": "pnpm",
+    "args": ["--silent", "--dir", "/Users/you/Task-App-1.0", "mcp"],
+    "note": "Change the folder in the arguments to where Task-App-1.0 lives, and start its database first (pnpm db:up).",
+    "needs": {
+      "type": "folder",
+      "arg": 2,
+      "label": "Your Task-App-1.0 folder"
+    },
+    "hint": "Start its database first (pnpm db:up in that folder)."
+  },
+  {
+    "id": "linear",
+    "name": "Linear",
+    "description": "Issues, projects and cycles in Linear.",
+    "kind": "url",
+    "url": "https://mcp.linear.app/mcp"
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "description": "Search and edit pages and databases in Notion.",
+    "kind": "url",
+    "url": "https://mcp.notion.com/mcp"
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "description": "Repositories, issues and pull requests.",
+    "kind": "url",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "note": "Needs a personal access token: add the header Authorization: Bearer <token>.",
+    "needs": {
+      "type": "token",
+      "header": "Authorization",
+      "prefix": "Bearer ",
+      "label": "GitHub personal access token",
+      "createUrl": "https://github.com/settings/personal-access-tokens/new",
+      "createLabel": "Create a token on GitHub",
+      "device": {
+        "clientId": "Ov23liSZlWztHdrU6INn",
+        "codeUrl": "https://github.com/login/device/code",
+        "tokenUrl": "https://github.com/login/oauth/access_token",
+        "scope": "repo read:org read:user"
+      }
+    },
+    "hint": "Prefer a token? Create one, give it the repositories you want, and paste it here. It's saved in your keychain, never in the chat."
+  }
+]

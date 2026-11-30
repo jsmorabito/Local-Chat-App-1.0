@@ -222,6 +222,10 @@ pub struct Settings {
     pub mcp_servers: Vec<McpServerConfig>,
     #[serde(default)]
     pub voice: VoiceSettings,
+    /// Catalog services (by id) the user said the assistant shouldn't suggest connecting.
+    /// Changed only by its own command, like MCP servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connection_suggestions_off: Vec<String>,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -241,12 +245,13 @@ impl Default for Settings {
             tools: ToolSettings::default(),
             mcp_servers: Vec::new(),
             voice: VoiceSettings::default(),
+            connection_suggestions_off: Vec::new(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 11] = [
+const KNOWN_KEYS: [&str; 12] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -258,6 +263,7 @@ const KNOWN_KEYS: [&str; 11] = [
     "tools",
     "mcpServers",
     "voice",
+    "connectionSuggestionsOff",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -316,6 +322,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     if let Some(v) = take(&mut map, "mcpServers", &mut warnings) {
         settings.mcp_servers = v;
     }
+    if let Some(v) = take(&mut map, "connectionSuggestionsOff", &mut warnings) {
+        settings.connection_suggestions_off = v;
+    }
     if let Some(v) = take(&mut map, "voice", &mut warnings) {
         settings.voice = v;
     }
@@ -362,6 +371,7 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.providers = stored.providers.clone();
     // MCP servers are programs the app starts: they change only through their own commands.
     incoming.mcp_servers = stored.mcp_servers.clone();
+    incoming.connection_suggestions_off = stored.connection_suggestions_off.clone();
     incoming
 }
 

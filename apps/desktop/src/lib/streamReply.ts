@@ -22,6 +22,7 @@ import { combineSystem } from "./projectContext";
 import { QUICK_LIMITS, windowConversation } from "./contextWindow";
 import { isQuickChat } from "./quickThread";
 import {
+  withToolNote,
   DEFAULT_MAX_TOOL_STEPS,
   resultForModel,
   type ResultScreen,
@@ -197,7 +198,7 @@ export async function streamReply(
       for await (const event of target.provider.stream({
         ...request,
         messages: conversation,
-        ...(tools.length > 0 ? { tools } : {}),
+        ...(tools.length > 0 ? { tools, system: withToolNote(request.system) } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
       })) {
         if (event.type === "text") {

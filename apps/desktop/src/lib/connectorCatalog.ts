@@ -1,4 +1,26 @@
-/** Servers the Discover tab offers. Adding one only pre-fills the form; nothing connects until saved. */
+// The servers the app knows how to connect: the Discover tab in Settings › MCP, and the Connect
+// card the assistant can offer in a chat. Rust reads the same JSON (`connections.rs`), so the
+// assistant and the app always agree on what can be connected. Adding one only pre-fills the
+// form or shows the card; nothing connects until the user says so.
+import catalog from "./connectorCatalog.json";
+
+/** What the Connect card asks for before connecting. */
+export type CatalogNeeds =
+  /** A folder, put into `args[arg]`. */
+  | { type: "folder"; arg: number; label: string }
+  /** A secret sent as a header: `header: prefix + value`. Goes to the keychain, never the chat. */
+  | {
+      type: "token";
+      header: string;
+      prefix: string;
+      label: string;
+      /** Where the user makes the token, opened in the browser from the card. */
+      createUrl?: string;
+      createLabel?: string;
+      /** Sign in with a short code instead (Rust runs it; see device_auth.rs). */
+      device?: { clientId: string; codeUrl: string; tokenUrl: string; scope: string };
+    };
+
 export interface CatalogEntry {
   id: string;
   name: string;
@@ -9,41 +31,16 @@ export interface CatalogEntry {
   args?: string[];
   /** Shown above the form when the entry needs something from the user first. */
   note?: string;
+  needs?: CatalogNeeds;
+  /** One line the Connect card shows under the field. */
+  hint?: string;
 }
 
-export const CONNECTOR_CATALOG: CatalogEntry[] = [
-  {
-    id: "task-app",
-    name: "Task App",
-    description: "Create, find and update issues in your own Task app.",
-    kind: "command",
-    command: "pnpm",
-    args: ["--silent", "--dir", "/Users/you/Task-App-1.0", "mcp"],
-    note: "Change the folder in the arguments to where Task-App-1.0 lives, and start its database first (pnpm db:up).",
-  },
-  {
-    id: "linear",
-    name: "Linear",
-    description: "Issues, projects and cycles in Linear.",
-    kind: "url",
-    url: "https://mcp.linear.app/mcp",
-  },
-  {
-    id: "notion",
-    name: "Notion",
-    description: "Search and edit pages and databases in Notion.",
-    kind: "url",
-    url: "https://mcp.notion.com/mcp",
-  },
-  {
-    id: "github",
-    name: "GitHub",
-    description: "Repositories, issues and pull requests.",
-    kind: "url",
-    url: "https://api.githubcopilot.com/mcp/",
-    note: "Needs a personal access token: add the header Authorization: Bearer <token>.",
-  },
-];
+export const CONNECTOR_CATALOG: CatalogEntry[] = catalog as CatalogEntry[];
+
+export function catalogEntry(id: string): CatalogEntry | undefined {
+  return CONNECTOR_CATALOG.find((e) => e.id === id);
+}
 
 /** Whether a saved server looks like this catalog entry. */
 export function matchesEntry(

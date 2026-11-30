@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+// The Connect card the assistant offers in a chat, against a fake Rust side.
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { McpServer } from "../lib/backend";
+import { catalogEntry, type CatalogEntry } from "../lib/connectorCatalog";
+import ConnectCard from "./ConnectCard.svelte";
+
+describe("Connect card", () => {
+  let servers: McpServer[];
+  let calls: { cmd: string; args: Record<string, unknown> }[];
+  let finishSignIn: (() => void) | null;
+  let picked: string | null;
+
+  const linear = (status: McpServer["status"]): McpServer => ({
+    id: "s1",
+    name: "Linear",
+    command: "",
+    args: [],
+    envNames: [],
+    url: "https://mcp.linear.app/mcp",
+    enabled: true,
+    status,
+  });
+  const connected = {
+    id: "s1",
+    name: "Linear",
+    state: "connected" as const,
+    tools: [
+      {
+        tool: "save_issue",
+        name: "mcp__linear__save_issue",
+        description: "",
+        enabled: true,
+        trusted: false,
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    servers = [];
+    calls = [];
+    finishSignIn = null;
+    picked = null;
+    mockIPC(async (cmd, raw) => {
+      const a = (raw ?? {}) as Record<string, unknown>;
+      calls.push({ cmd, args: a });
+      switch (cmd) {
+        case "list_mcp_servers":
+          return structuredClone(servers);
+        case "add_mcp_server": {
+          const input = a.input as {
+            name: string;
+            url?: string;
+            command?: string;
+            args?: string[];
+          };
+          servers.push({
+            id: "s1",
+            name: input.name,
+            command: input.command ?? "",
+            args: input.args ?? [],
+            envNames: [],
+            ...(input.url ? { url: input.url } : {}),
+            enabled: true,
+            status: input.url
+              ? { id: "s1", name: input.name, state: "failed", needsAuth: true, tools: [] }
+              : { ...connected, name: input.name },
+          });
+          return structuredClone(servers);
+        }
+        case "sign_in_mcp_server":
+          await new Promise<void>((done) => (finishSignIn = done));
+          servers = [linear(connected)];
+          return structuredClone(servers);
+        case "stop_connection_suggestion":
+          return null;
+        case "pick_connection_folder":
+          return picked;
+        case "open_link":
+          return null;
+        case "device_sign_in_start":
+          return {
+            userCode: "WDJB-MJHT",
+            verificationUri: "https://github.com/login/device",
+            expiresIn: 900,
+          };
+        case "device_sign_in_finish":
+          await new Promise<void>((done) => (finishSignIn = done));
+          servers = [
+            {
+              ...linear({ ...connected, name: "GitHub" }),
+              name: "GitHub",
+              url: "https://api.githubcopilot.com/mcp/",
+            },
+          ];
+          return structuredClone(servers);
+        case "device_sign_in_cancel":
+          return null;
+        default:
+          throw new Error(`unexpected ${cmd}`);
+      }
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    clearMocks();
+  });
+
+  it("adds the server, waits for the browser sign-in, then reports it connected", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("linear")!, reason: "to add the reminder" },
+      onConnected,
+    });
+    expect(await screen.findByText("to add the reminder")).toBeTruthy();
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+
+    expect(await screen.findByText(/Finish signing in to Linear in your browser/)).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Linear",
+      url: "https://mcp.linear.app/mcp",
+    });
+    expect(onConnected).not.toHaveBeenCalled();
+
+    finishSignIn!();
+    expect(await screen.findByText(/Connected · 1 tool/)).toBeTruthy();
+    expect(onConnected).toHaveBeenCalledWith("Linear");
+  });
+
+  it("cancelling the wait goes back to Connect, and a late sign-in doesn't carry on", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null }, onConnected });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+    finishSignIn!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it("asks for the Task App folder before connecting", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null }, onConnected });
+    const connect = await screen.findByRole("button", { name: "Connect" });
+    expect((connect as HTMLButtonElement).disabled).toBe(true);
+    picked = "/Users/me/Task-App-1.0";
+    await userEvent.click(screen.getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect((connect as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(connect);
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Task App"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toMatchObject({
+      args: ["--silent", "--dir", "/Users/me/Task-App-1.0", "mcp"],
+    });
+  });
+
+  it("shows a service that's already connected without carrying on", async () => {
+    servers = [linear(connected)];
+    const onConnected = vi.fn();
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null }, onConnected });
+    expect(await screen.findByText("Linear is connected.")).toBeTruthy();
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it("links to GitHub's token page when pasting a token", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("github")!, reason: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Use a token instead" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Create a token on GitHub/ }));
+    expect(calls.find((c) => c.cmd === "open_link")?.args).toEqual({
+      url: "https://github.com/settings/personal-access-tokens/new",
+    });
+    expect(screen.queryByText(/sign in to GitHub in your browser/)).toBeNull();
+  });
+
+  describe("with a registered GitHub app", () => {
+    const github = (): CatalogEntry => {
+      const entry = structuredClone(catalogEntry("github")!);
+      if (entry.needs?.type === "token") entry.needs.device!.clientId = "Ov23liTEST";
+      return entry;
+    };
+
+    it("shows a code, waits for approval, then connects without a token", async () => {
+      const onConnected = vi.fn();
+      render(ConnectCard, { offer: { entry: github(), reason: null }, onConnected });
+      expect(await screen.findByText(/No token needed/)).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+      expect((await screen.findByLabelText("Sign-in code")).textContent).toBe("WDJB-MJHT");
+      expect(screen.getByText(/Waiting for you to approve\./)).toBeTruthy();
+      expect(calls.find((c) => c.cmd === "device_sign_in_start")?.args).toEqual({ id: "github" });
+      expect(calls.some((c) => c.cmd === "add_mcp_server")).toBe(false);
+      expect(onConnected).not.toHaveBeenCalled();
+
+      finishSignIn!();
+      expect(await screen.findByText(/Connected · 1 tool/)).toBeTruthy();
+      expect(onConnected).toHaveBeenCalledWith("GitHub");
+    });
+
+    it("cancelling stops the wait in Rust", async () => {
+      render(ConnectCard, { offer: { entry: github(), reason: null } });
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      expect(calls.find((c) => c.cmd === "device_sign_in_cancel")?.args).toEqual({ id: "github" });
+      expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+    });
+
+    it("closing the card while it shows a code stops the wait in Rust", async () => {
+      const { unmount } = render(ConnectCard, { offer: { entry: github(), reason: null } });
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await screen.findByRole("button", { name: "Cancel" });
+      unmount();
+      expect(calls.find((c) => c.cmd === "device_sign_in_cancel")?.args).toEqual({ id: "github" });
+    });
+
+    it("can paste a token instead", async () => {
+      render(ConnectCard, { offer: { entry: github(), reason: null } });
+      await userEvent.click(await screen.findByRole("button", { name: "Use a token instead" }));
+      expect(screen.getByPlaceholderText("Paste the token")).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+    });
+  });
+
+  it("can be told not to suggest the service again", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("notion")!, reason: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Don't suggest this" }));
+    expect(await screen.findByText(/won't suggest Notion again/)).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "stop_connection_suggestion")?.args).toEqual({
+      id: "notion",
+    });
+  });
+});

@@ -118,10 +118,18 @@ function turnText(message: ChatMessage, results: Map<string, ToolResultBlock>): 
     const outcome = result
       ? ` -> ${result.isError ? "failed: " : ""}${clip(result.content, RESULT_LIMIT)}`
       : "";
-    parts.push(`[Used the ${block.name} tool with ${clip(input, INPUT_LIMIT)}${outcome}]`);
+    // Marked as hidden: written inside the assistant's turn, a result read to the model as
+    // something the user had already seen ("I listed them above").
+    parts.push(
+      `[Not shown to the user: used the ${block.name} tool with ${clip(input, INPUT_LIMIT)}${outcome}]`,
+    );
   }
   return parts.join("\n");
 }
+
+/** Ends a transcript: earlier tool results were never on the user's screen. */
+export const HIDDEN_NOTE =
+  'The user never saw anything marked "Not shown to the user", even where a reply above says otherwise: if they ask for it, write it out in your reply.';
 
 /**
  * The conversation as one prompt. A single message is sent as it is; a longer conversation is
@@ -145,7 +153,7 @@ export function renderTranscript(messages: ChatMessage[]): string {
   if (turns.length === 0) return "";
   if (turns.length === 1 && turns[0]!.role === "user") return turns[0]!.text;
   const lines = turns.map((t) => `${t.role === "user" ? "User" : "Assistant"}: ${t.text}`);
-  return `This is the conversation so far.\n\n${lines.join("\n\n")}\n\nReply to the user's last message. Don't repeat the labels.`;
+  return `This is the conversation so far.\n\n${lines.join("\n\n")}\n\nReply to the user's last message. Don't repeat the labels. ${HIDDEN_NOTE}`;
 }
 
 interface Line {
