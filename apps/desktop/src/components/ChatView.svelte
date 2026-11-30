@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
   import SpinningCube from "./SpinningCube.svelte";
+  import { greeting } from "../lib/greeting";
   import {
     chatsChanged,
     getSettings,
@@ -1255,11 +1256,19 @@
       {#if quick}
         <p class="empty-hint">Type or hold your talk key to start.</p>
       {:else}
-        <div class="empty">
-          <div class="cube-wrap"><SpinningCube /></div>
-          <h1>{chatId ? title : "New chat"}</h1>
-          <p>Messages appear here.</p>
-        </div>
+        {#if chatId}
+          <div class="empty">
+            <div class="cube-wrap"><SpinningCube /></div>
+            <h1>{title}</h1>
+            <p>Messages appear here.</p>
+          </div>
+        {:else}
+          <!-- A new chat greets you, the cube beside the words like a mark. -->
+          <div class="empty greeting">
+            <SpinningCube size={30} />
+            <h1>{greeting()}</h1>
+          </div>
+        {/if}
       {/if}
     {:else}
       {#each messages as message, i (message.meta?.id ?? i)}
@@ -1492,6 +1501,7 @@
       {voiceLevels}
       {onVoiceStop}
       {voiceText}
+      placeholder={quick ? "Message" : messages.length === 0 ? "How can I help today?" : "Reply…"}
     />
   </div>
 </section>
@@ -1676,6 +1686,18 @@
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
     color: var(--color-text);
+  }
+  .empty.greeting {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+  }
+  .empty.greeting h1 {
+    margin: var(--space-0);
+    font-family: var(--font-serif);
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-regular);
   }
   .message {
     max-width: var(--size-content-max);
