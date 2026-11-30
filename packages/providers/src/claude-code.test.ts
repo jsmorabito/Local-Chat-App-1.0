@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { collect } from "./stream.js";
 import {
+  HIDDEN_NOTE,
   ClaudeCodeProvider,
   claudeCodeError,
   renderTranscript,
@@ -289,12 +290,14 @@ describe("claude code provider", () => {
       ]);
       expect(out).toContain("User: make a task");
       expect(out).toContain(
-        '[Used the create_issue tool with {"title":"Test"} -> {"identifier":"TSK-8"}]',
+        '[Not shown to the user: used the create_issue tool with {"title":"Test"} -> {"identifier":"TSK-8"}]',
       );
       expect(out).toContain("User: make it high priority");
+      // Tool results are marked as hidden, and the transcript says the user never saw them.
+      expect(out.trimEnd().endsWith(HIDDEN_NOTE)).toBe(true);
       // The reply interrupted by the tool call reads as one assistant turn, not three.
       expect(out.match(/Assistant:/g)).toHaveLength(1);
-      expect(out).toContain("On it.\n[Used the create_issue");
+      expect(out).toContain("On it.\n[Not shown to the user: used the create_issue");
       // The result-only message doesn't appear as an empty user turn of its own.
       expect(out.match(/User:/g)).toHaveLength(2);
     });
@@ -308,19 +311,19 @@ describe("claude code provider", () => {
       ]);
       expect(out).toContain("-> failed: Denied by the user: not now]");
       expect(out).toContain("…(cut off)");
-      expect(out.length).toBeLessThan(900);
+      expect(out.length).toBeLessThan(1100); // the input is cut; the rest is labels and notes
       const long = renderTranscript([
         user("x"),
         call("t2", "read_note", {}),
         result("t2", "r".repeat(5000)),
         user("y"),
       ]);
-      expect(long.length).toBeLessThan(1900);
+      expect(long.length).toBeLessThan(2100);
     });
 
     it("notes a call that has no result yet", () => {
       const out = renderTranscript([user("x"), call("t3", "read_note", { path: "A" }), user("y")]);
-      expect(out).toContain('[Used the read_note tool with {"path":"A"}]');
+      expect(out).toContain('[Not shown to the user: used the read_note tool with {"path":"A"}]');
     });
   });
 

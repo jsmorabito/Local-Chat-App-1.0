@@ -181,7 +181,8 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
             }
         };
         if !reply.text.is_empty() {
-            match self.redact(std::mem::take(&mut reply.text)).await {
+            let fitted = fit_for_claude_code(std::mem::take(&mut reply.text));
+            match self.redact(fitted).await {
                 Ok(text) => reply.text = text,
                 Err(why) => {
                     return ToolReply {
@@ -203,6 +204,59 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
                 state.gate.cancel(id);
             }
         }
+    }
+}
+
+/// The most of a tool result Claude Code is given, in characters. Claude Code doesn't pass a
+/// larger MCP result to the model: it saves it to a file and tells the model to read that file,
+/// which it can't here (its own tools are off). It kept 40,000 characters inline and saved 60,000
+/// to a file when tried; this leaves a margin.
+pub const RESULT_LIMIT: usize = 36_000;
+
+/// A tool result Claude Code can show its model. A JSON result that's too long is first slimmed
+/// (API results are mostly links and ids the model has no use for); one still too long is cut,
+/// with a note, so the model always sees real content and knows it's partial.
+pub fn fit_for_claude_code(text: String) -> String {
+    if text.chars().count() <= RESULT_LIMIT {
+        return text;
+    }
+    let total = text.chars().count();
+    let text = match serde_json::from_str::<Value>(&text) {
+        Ok(mut v) => {
+            slim(&mut v);
+            serde_json::to_string(&v).unwrap_or(text)
+        }
+        Err(_) => text,
+    };
+    if text.chars().count() <= RESULT_LIMIT {
+        return text;
+    }
+    let kept: String = text.chars().take(RESULT_LIMIT).collect();
+    format!(
+        "{kept}\n\n[Local Chat cut this result to its first {RESULT_LIMIT} of {total} characters. Tell the user it's partial, or ask the tool for fewer results to see the rest.]"
+    )
+}
+
+/// Drops what API results carry for machines rather than readers: API links (`*_url`, but not
+/// `html_url`), node ids and empty values.
+fn slim(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            map.retain(|k, val| {
+                let link = k.ends_with("_url") && k != "html_url";
+                let id = k == "node_id" || k == "gravatar_id";
+                let empty = val.is_null()
+                    || val.as_str() == Some("")
+                    || val.as_array().is_some_and(|a| a.is_empty())
+                    || val.as_object().is_some_and(|o| o.is_empty());
+                !(link || id || empty)
+            });
+            for val in map.values_mut() {
+                slim(val);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(slim),
+        _ => {}
     }
 }
 
@@ -386,6 +440,50 @@ mod tests {
             "the secret reached Claude Code: {}",
             reply.text
         );
+    }
+
+    #[test]
+    fn results_are_fitted_to_what_claude_code_shows_its_model() {
+        // Short results pass untouched.
+        assert_eq!(fit_for_claude_code("hello".into()), "hello");
+
+        // A long JSON result loses its API links and ids, and keeps what a reader needs.
+        let repo = |i: usize| {
+            let mut r = json!({
+                "name": format!("repo-{i}"), "html_url": format!("https://github.com/me/repo-{i}"),
+                "node_id": "R_kgDO", "description": null, "topics": [], "owner": {"login": "me"}
+            });
+            for k in [
+                "url", "forks", "keys", "hooks", "issues", "pulls", "commits", "tags", "trees",
+            ] {
+                r[format!("{k}_url")] = json!(format!(
+                    "https://api.github.com/repos/me/repo-{i}/{k}{}",
+                    "/x".repeat(20)
+                ));
+            }
+            r
+        };
+        let big =
+            json!({"total_count": 60, "items": (0..60).map(repo).collect::<Vec<_>>()}).to_string();
+        assert!(big.chars().count() > RESULT_LIMIT);
+        let fitted = fit_for_claude_code(big);
+        assert!(fitted.chars().count() <= RESULT_LIMIT, "{}", fitted.len());
+        let v: Value = serde_json::from_str(&fitted).unwrap();
+        assert_eq!(v["items"].as_array().unwrap().len(), 60);
+        assert_eq!(v["items"][7]["name"], "repo-7");
+        assert_eq!(v["items"][7]["html_url"], "https://github.com/me/repo-7");
+        assert_eq!(v["items"][7]["owner"]["login"], "me");
+        assert!(v["items"][7].get("forks_url").is_none() && v["items"][7].get("node_id").is_none());
+        assert!(
+            v["items"][7].get("description").is_none() && v["items"][7].get("topics").is_none()
+        );
+
+        // Anything still too long is cut, with a note saying so.
+        let text = "word ".repeat(20_000);
+        let cut = fit_for_claude_code(text);
+        assert!(cut.starts_with("word word"));
+        assert!(cut.contains("cut this result to its first 36000 of 100000 characters"));
+        assert!(cut.chars().count() < RESULT_LIMIT + 300);
     }
 
     #[tokio::test]

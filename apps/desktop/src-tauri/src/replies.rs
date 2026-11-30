@@ -65,8 +65,11 @@ pub fn suggest(input: &Value) -> Outcome {
     } else {
         (
             OutcomeStatus::Ok,
+            // The last thing the model reads before its final text, so it says plainly that the
+            // answer still has to be written (with buttons offered, models tended to reply with
+            // only "pick a button below").
             format!(
-                "Showed {} reply button{} under your reply. Don't list the buttons' text in your reply; the rest of your answer still belongs there, since the user doesn't see tool results.",
+                "The {} button{} will appear under your reply. The user still hasn't seen anything from your tools: now write your complete answer, with everything they asked for (for a list, the list itself), without mentioning the buttons.",
                 found.len(),
                 if found.len() == 1 { "" } else { "s" }
             ),
@@ -108,6 +111,10 @@ mod tests {
         );
         let ok = suggest(&json!({ "replies": ["Connect GitHub", "Connect Linear"] }));
         assert_eq!(ok.status, OutcomeStatus::Ok);
-        assert!(ok.result.unwrap().contains("2 reply buttons"));
+        let said = ok.result.unwrap();
+        assert!(
+            said.contains("2 buttons will appear") && said.contains("complete answer"),
+            "{said}"
+        );
     }
 }
