@@ -169,6 +169,16 @@ fn command(claude: &Path) -> Command {
     cmd.env("PATH", path)
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("ANTHROPIC_AUTH_TOKEN")
+        // Claude Code holds MCP tools back and loads them through its own ToolSearch tool. This
+        // app turns every built-in tool off (`--tools ""`), ToolSearch included, so held-back
+        // tools would never be offered and Claude Code would answer that it has none.
+        //
+        // Allowing only ToolSearch instead was tried against a stub server with 45 tools: the
+        // model searched, didn't find the tool and gave up, while with tool search off it called
+        // the tool first time. The price is that every enabled tool's description and schema is
+        // in each prompt, so many large connectors make replies slower and costlier. Tools can be
+        // turned off one by one in Settings › MCP servers to shrink that.
+        .env("ENABLE_TOOL_SEARCH", "false")
         .kill_on_drop(true);
     cmd
 }
@@ -465,6 +475,27 @@ mod tests {
             .collect();
         assert!(nvm[0].to_string_lossy().contains("v22.3.0"));
         assert!(dirs.contains(&home.path().join(".local/bin")));
+    }
+
+    #[test]
+    fn claude_code_gets_its_mcp_tools_offered_directly_and_no_api_key() {
+        let cmd = command(Path::new("/opt/bin/claude"));
+        let envs: std::collections::HashMap<_, _> = cmd
+            .as_std()
+            .get_envs()
+            .map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string())))
+            .collect();
+        // Without this, Claude Code would hold the tools back for a ToolSearch tool that
+        // `--tools ""` removed, and the model would be told it has no tools.
+        assert_eq!(
+            envs.get(std::ffi::OsStr::new("ENABLE_TOOL_SEARCH")),
+            Some(&Some("false".into()))
+        );
+        // Removed, not just left unset: a key set in the user's shell must not be used.
+        assert_eq!(
+            envs.get(std::ffi::OsStr::new("ANTHROPIC_API_KEY")),
+            Some(&None)
+        );
     }
 
     #[test]

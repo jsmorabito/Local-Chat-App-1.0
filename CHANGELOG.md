@@ -15,6 +15,9 @@ Changelog.
   the server and opens your browser to sign in, so there is no folder to pick and no database to
   start. The assistant's Connect card in a chat asks the same way. Services with one address, like
   Linear and Notion, connect with one click; ones that need a token, like GitHub, still use Add.
+- **Claude Code can use your connectors again.** Chats on "Claude Code (your Claude plan)" were
+  told they had no tools, so asking about your Task App, Linear or your notes got "I don't have
+  access". The tools are now offered to it directly. Each call still asks you first, as before.
 
 ## 0.1.4 — 2026-11-30
 
