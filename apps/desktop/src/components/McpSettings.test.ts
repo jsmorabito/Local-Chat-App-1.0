@@ -326,6 +326,40 @@ describe("MCP servers screen", () => {
     });
   });
 
+  it("connects Apple Calendar from Discover with one click", async () => {
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("Apple Calendar").closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("add_mcp_server"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      name: "Apple Calendar",
+      command: "npx",
+      args: ["-y", "mcp-server-apple-events"],
+    });
+  });
+
+  it("asks for the path to Google's credentials file in Discover before connecting", async () => {
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("Google Calendar").closest("li")!;
+    const connect = within(row).getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    await user.type(
+      within(row).getByLabelText("Your Google credentials file"),
+      "/Users/me/gcp-oauth.keys.json",
+    );
+    await user.click(connect);
+    await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("add_mcp_server"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      name: "Google Calendar",
+      command: "npx",
+      env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
+    });
+  });
+
   it("still asks for a token before adding GitHub from Discover", async () => {
     const user = userEvent.setup();
     render(McpSettings);

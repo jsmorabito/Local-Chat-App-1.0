@@ -18,6 +18,10 @@ Changelog.
   where widgets sit on a grid. Press Edit layout, then drag a widget by its grip to move it and
   drag its corner to resize it (or use the arrow keys on the grip or corner). The layout is kept
   between launches, and a widget can ask for the size it starts at in its `widget.json`.
+- **Google Calendar and Apple Calendar connectors.** Settings › Connectors › Discover now lists both.
+  Apple Calendar connects with one click (macOS asks to let Local Chat read your calendars the first
+  time). Google Calendar asks for the path to a credentials file you make in Google Cloud, with a link
+  to how, then asks you to sign in in your browser the first time.
 - **A calendar widget.** `examples/widgets/calendar/` is a month calendar for the Dashboard. It
   shows events from Google Calendar and Apple Calendar, and due dates from your Task App and Linear
   (one connector per workspace), each in its own colour, with an agenda for the day you pick and a

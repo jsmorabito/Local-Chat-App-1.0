@@ -8,6 +8,16 @@ import catalog from "./connectorCatalog.json";
 export type CatalogNeeds =
   /** A folder, put into `args[arg]`. */
   | { type: "folder"; arg: number; label: string }
+  /** A value the program needs in its environment (a file's path, say), kept in the keychain. */
+  | {
+      type: "env";
+      env: string;
+      label: string;
+      placeholder?: string;
+      /** Where to read how to get it, opened in the browser from the card. */
+      helpUrl?: string;
+      helpLabel?: string;
+    }
   /** The address of the user's own server, which differs for everyone (it becomes the `url`). */
   | { type: "url"; label: string; placeholder?: string }
   /** A secret sent as a header: `header: prefix + value`. Goes to the keychain, never the chat. */

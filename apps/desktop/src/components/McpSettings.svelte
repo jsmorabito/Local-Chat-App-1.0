@@ -86,8 +86,9 @@
     command = entry?.command ?? "";
     args = (entry?.args ?? []).join("\n");
     url = entry?.url ?? "";
-    envText = headersText = "";
-    formNote = entry?.note ?? null;
+    envText = entry?.needs?.type === "env" ? `${entry.needs.env}=` : "";
+    headersText = "";
+    formNote = entry?.note ?? entry?.hint ?? null;
     enabled = true;
     error = null;
     addMenu = false;
@@ -155,7 +156,7 @@
   }
 
   /** What's typed in a Discover row that asks for the address of your own server, by entry. */
-  let addresses = $state<Record<string, string>>({});
+  let typed = $state<Record<string, string>>({});
 
   /**
    * A connector that needs no folder or token (at most the address of your own server): add it,
@@ -403,7 +404,7 @@
                 >
               {/if}
             {/if}
-          {:else if c.needs?.type === "url"}
+          {:else if c.needs?.type === "url" || c.needs?.type === "env"}
             <input
               class="address"
               type="url"
@@ -411,13 +412,13 @@
               spellcheck="false"
               aria-label={c.needs.label}
               placeholder={c.needs.placeholder ?? "https://"}
-              bind:value={addresses[c.id]}
+              bind:value={typed[c.id]}
             />
             <button
               type="button"
               class="primary"
-              disabled={busy !== null || !ready(c, addresses[c.id] ?? "")}
-              onclick={() => void connectEntry(c, addresses[c.id] ?? "")}>Connect</button
+              disabled={busy !== null || !ready(c, typed[c.id] ?? "")}
+              onclick={() => void connectEntry(c, typed[c.id] ?? "")}>Connect</button
             >
           {:else if !c.needs}
             <button

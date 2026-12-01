@@ -155,6 +155,33 @@ describe("Connect card", () => {
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Task App"));
   });
 
+  it("asks for the Google credentials file, links to how to make one, and keeps it as an environment value", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("google-calendar")!, reason: null },
+      onConnected,
+    });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: /How to create the credentials file/ }),
+    );
+    expect(calls.find((c) => c.cmd === "open_link")?.args.url).toMatch(/google-calendar-mcp/);
+    await userEvent.type(
+      screen.getByLabelText("Your Google credentials file"),
+      "/Users/me/gcp-oauth.keys.json",
+    );
+    expect(connect.disabled).toBe(false);
+    await userEvent.click(connect);
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Google Calendar",
+      command: "npx",
+      args: ["-y", "@cocal/google-calendar-mcp"],
+      env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
+    });
+  });
+
   it("cancelling the wait goes back to Connect, and a late sign-in doesn't carry on", async () => {
     const onConnected = vi.fn();
     render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null }, onConnected });

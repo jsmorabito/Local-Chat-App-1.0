@@ -44,7 +44,12 @@ export function serverInput(entry: CatalogEntry, value: string): McpServerInput 
   }
   const args = [...(entry.args ?? [])];
   if (entry.needs?.type === "folder" && filled) args[entry.needs.arg] = filled;
-  return { name: entry.instance ?? entry.name, command: entry.command ?? "", args };
+  return {
+    name: entry.instance ?? entry.name,
+    command: entry.command ?? "",
+    args,
+    ...(entry.needs?.type === "env" && filled ? { env: { [entry.needs.env]: filled } } : {}),
+  };
 }
 
 /**

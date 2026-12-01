@@ -84,6 +84,7 @@ impl Entry {
         match self.needs.as_ref().map(|n| n.kind.as_str()) {
             Some("token") => format!("they create a {name} access token (the card links to the page for it) and paste it into the card; there's no browser sign-in"),
             Some("folder") => format!("they pick the {name} folder on their computer in the card"),
+            Some("env") => format!("they paste the path to their {name} credentials file into the card (the card links to how to make one), then sign in to Google in their browser the first time"),
             Some("url") => format!("they paste the address of their own {name} (it ends in /mcp) into the card, then sign in to {name} in their browser"),
             _ if self.kind == "url" => format!("they click Connect and sign in to {name} in their browser"),
             _ => "they click Connect".into(),
@@ -481,6 +482,9 @@ mod tests {
         let github = o("github");
         assert!(github.contains("enter the short code") && !github.contains("paste"));
         assert!(o("linear").contains("sign in to Linear in their browser"));
+        let google = o("google-calendar");
+        assert!(google.contains("credentials file") && google.contains("sign in to Google"));
+        assert!(o("apple-calendar").contains("click Connect"));
         let task = o("task-app");
         assert!(task.contains("paste the address of their own Task App"));
         assert!(task.contains("sign in to Task App in their browser"));

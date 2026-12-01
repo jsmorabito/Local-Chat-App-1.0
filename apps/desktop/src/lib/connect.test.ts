@@ -97,6 +97,27 @@ describe("Connect card logic", () => {
     expect(serverFor(linear, [other])).toBe(other);
   });
 
+  it("passes a calendar's credentials file path to the program as an environment value", () => {
+    const google = catalogEntry("google-calendar")!;
+    expect(serverInput(google, " /Users/me/gcp-oauth.keys.json ")).toEqual({
+      name: "Google Calendar",
+      command: "npx",
+      args: ["-y", "@cocal/google-calendar-mcp"],
+      env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
+    });
+    expect(ready(google, "")).toBe(false);
+    expect(ready(google, "  ")).toBe(false);
+    expect(ready(google, "/Users/me/gcp-oauth.keys.json")).toBe(true);
+    // Apple Calendar needs nothing from you first, so it has no environment values.
+    const apple = catalogEntry("apple-calendar")!;
+    expect(serverInput(apple, "")).toEqual({
+      name: "Apple Calendar",
+      command: "npx",
+      args: ["-y", "mcp-server-apple-events"],
+    });
+    expect(ready(apple, "")).toBe(true);
+  });
+
   it("signs GitHub in with a code only once the app is registered", () => {
     const github = structuredClone(catalogEntry("github")!);
     expect(usesDevice(github)).toBe(true);

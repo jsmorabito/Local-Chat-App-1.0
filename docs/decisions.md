@@ -394,6 +394,15 @@ script or styles; it now names the request's own origin (`widgets::origin_of`). 
 a real MCP tool's result, Windows and Linux (`http://widget.localhost`), and a widget that tries
 to reach the network or the parent page.
 
+**Dashboard (added after the prototype):** the widgets sit on a twelve-column grid on the
+Dashboard page, which replaced the sidebar's Widgets page. A widget is a number of columns wide and
+rows tall, in the order they flow, so rearranging and resizing never need collision handling. The
+layout is kept in `dashboard.json` in the config folder (`dashboard.rs` keeps it within bounds), and
+a widget can ask for its starting size with `"size": { "cols", "rows" }` in `widget.json`. Tiles stay
+where they are in the page and are placed with CSS `order`, because moving an element drops focus and
+ends a pointer drag. A widget can also ask which connectors it declared (`host.tools()`), which is
+how the calendar widget shows one section's state per source without reading its own manifest.
+
 **Not decided yet:**
 
 - Where widgets are placed (sidebar panel, a pane beside the chat, inline in a chat). The first

@@ -12,6 +12,32 @@
     "hint": "The address of your Task App's MCP endpoint, which ends in /mcp. You'll sign in in your browser."
   },
   {
+    "id": "google-calendar",
+    "name": "Google Calendar",
+    "description": "Events from your Google calendars.",
+    "kind": "command",
+    "command": "npx",
+    "args": ["-y", "@cocal/google-calendar-mcp"],
+    "needs": {
+      "type": "env",
+      "env": "GOOGLE_OAUTH_CREDENTIALS",
+      "label": "Your Google credentials file",
+      "placeholder": "/Users/you/gcp-oauth.keys.json",
+      "helpUrl": "https://github.com/nspady/google-calendar-mcp/blob/main/docs/authentication.md",
+      "helpLabel": "How to create the credentials file"
+    },
+    "hint": "Needs Node.js. Create a Desktop-app OAuth client in Google Cloud, save its JSON file, and paste where it is. The first time, Google asks you to sign in in your browser."
+  },
+  {
+    "id": "apple-calendar",
+    "name": "Apple Calendar",
+    "description": "Events from the Calendar app on this Mac.",
+    "kind": "command",
+    "command": "npx",
+    "args": ["-y", "mcp-server-apple-events"],
+    "hint": "Needs Node.js 20 or later. macOS asks to let Local Chat read your calendars; allow it in System Settings › Privacy & Security › Calendars."
+  },
+  {
     "id": "linear",
     "name": "Linear",
     "description": "Issues, projects and cycles in Linear.",

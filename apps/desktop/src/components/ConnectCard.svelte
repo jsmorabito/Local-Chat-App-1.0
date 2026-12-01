@@ -261,6 +261,27 @@
           <button type="button" onclick={chooseFolder}>Choose…</button>
         </div>
       </div>
+    {:else if entry.needs?.type === "env"}
+      <label class="field">
+        <span class="label">{entry.needs.label}</span>
+        <input
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          bind:value
+          placeholder={entry.needs.placeholder ?? ""}
+        />
+      </label>
+      {#if entry.needs.helpUrl}
+        <button
+          type="button"
+          class="link create"
+          onclick={() =>
+            entry.needs?.type === "env" &&
+            entry.needs.helpUrl &&
+            void openLink(entry.needs.helpUrl)}>{entry.needs.helpLabel ?? "How to get it"} ↗</button
+        >
+      {/if}
     {:else if entry.needs?.type === "url"}
       <label class="field">
         <span class="label">{entry.needs.label}</span>
