@@ -2125,9 +2125,32 @@
     font-size: var(--font-size-display);
     font-weight: var(--font-weight-regular);
   }
-  /* As wide as the message box, so your bubble lines up with it. */
   .turn {
     margin-bottom: var(--space-4);
+  }
+  /* Your message hugs its text and sits at the right edge of the column, in line with the message
+     box, like Claude and Linear. A long one wraps at most of the column's width, so the line
+     length stays readable and it never looks like a banner. Editing takes the whole width. */
+  .chat:not(.quick) .turn.user {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: var(--size-message-max);
+    margin-inline: auto;
+  }
+  .chat:not(.quick) .turn.user .message {
+    width: fit-content;
+    max-width: var(--size-bubble-max);
+    margin: var(--space-0);
+    overflow-wrap: anywhere;
+  }
+  .chat:not(.quick) .turn.user .message:has(.edit) {
+    width: 100%;
+    max-width: 100%;
+  }
+  /* Auto margins would centre the tools now that the turn is a column. */
+  .chat:not(.quick) .turn.user .actions {
+    margin-inline: var(--space-0);
   }
   .message {
     max-width: var(--size-message-max);

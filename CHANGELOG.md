@@ -3,6 +3,12 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **Your messages fit their text.** In the main window, your message is now as wide as its text,
+  on the right in line with the message box, instead of stretching across the whole column. A long
+  message wraps before the edge, and editing a message still uses the full width.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.
