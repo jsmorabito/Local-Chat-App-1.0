@@ -3,6 +3,12 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **Claude Code can use your connectors again.** Chats on "Claude Code (your Claude plan)" were
+  told they had no tools, so asking about your Task App, Linear or your notes got "I don't have
+  access". The tools are now offered to it directly. Each call still asks you first, as before.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.
