@@ -3,5 +3,5 @@
   "name": "Active projects",
   "version": "0.1.0",
   "entry": "index.html",
-  "tools": [{ "connection": "task-app", "tool": "list_projects" }]
+  "tools": [{ "connection": "Task App", "tool": "list_projects" }]
 }

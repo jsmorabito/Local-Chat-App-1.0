@@ -1508,6 +1508,11 @@ fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
     let state = app.state::<AppState>();
     let offered: std::collections::HashSet<String> =
         state.gate.list().into_iter().map(|t| t.name).collect();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
     let widgets = manifests
         .into_iter()
         .map(|m| WidgetView {
@@ -1516,7 +1521,8 @@ fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
                 .iter()
                 .map(|t| WidgetToolView {
                     granted: grants.of(&m.id).contains(t),
-                    available: offered.contains(&mcp::qualified_name(&t.connection, &t.tool)),
+                    available: widgets::qualified_for(&servers, t)
+                        .is_some_and(|name| offered.contains(&name)),
                     connection: t.connection.clone(),
                     tool: t.tool.clone(),
                 })
@@ -1540,6 +1546,10 @@ fn set_widget_grants(
 ) -> Result<(), String> {
     let dir = widgets_dir_of(&app)?;
     let manifest = widgets::load_one(&dir, &widget_id)?;
+    // Read, change and write as one step, so two changes at once can't lose one.
+    let _one_at_a_time = widgets::GRANTS_LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
     let mut grants = widgets::Grants::load(&dir);
     grants.set(&manifest, tools);
     grants.save(&dir)
@@ -1562,12 +1572,24 @@ async fn widget_tool_call(
     let grants = widgets::Grants::load(&dir);
     let call = widgets::ToolRef { connection, tool };
     widgets::may_call(&manifest, &grants, &call)?;
-    let name = mcp::qualified_name(&call.connection, &call.tool);
+    let state = app.state::<AppState>();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let name = widgets::qualified_for(&servers, &call).ok_or_else(|| {
+        format!(
+            "There is no connector named \"{}\". Add it in Settings › MCP servers.",
+            call.connection
+        )
+    })?;
+    // Held until the call is over.
+    let _slot = widgets::LIMITER.start(&widget_id, std::time::Instant::now())?;
     let id = format!(
         "widget-{}",
         WIDGET_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
-    let state = app.state::<AppState>();
     Ok(state
         .gate
         .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
@@ -1581,7 +1603,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_uri_scheme_protocol(widgets::SCHEME, |ctx, request| {
-            let dir = widgets_dir_of(ctx.app_handle()).unwrap_or_default();
+            // Without the config folder there is nothing to serve; never fall back to some other
+            // folder.
+            let Ok(dir) = widgets_dir_of(ctx.app_handle()) else {
+                return tauri::http::Response::builder()
+                    .status(500)
+                    .body(Vec::new())
+                    .unwrap_or_default();
+            };
             let served = widgets::serve(&dir, request.uri().path());
             let origin = widgets::origin_of(
                 request.uri().scheme_str(),

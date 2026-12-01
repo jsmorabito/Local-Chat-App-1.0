@@ -24,7 +24,7 @@ function label(project) {
 
 async function load() {
   try {
-    const text = await host.callTool("task-app", "list_projects", {});
+    const text = await host.callTool("Task App", "list_projects", {});
     let projects = null;
     try {
       projects = findProjects(JSON.parse(text));

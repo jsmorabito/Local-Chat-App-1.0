@@ -4,15 +4,18 @@
 //! through MCP tools the user granted it, and every check is here or in the gate, not in the page.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 pub const SCHEME: &str = "widget";
 const MANIFEST: &str = "widget.json";
 const GRANTS_FILE: &str = "grants.json";
 const MAX_FILE: u64 = 5 * 1024 * 1024;
-/// One MCP tool a widget uses: the server's id (as in Settings › MCP servers) and its own tool name.
+/// One MCP tool a widget uses: the connector it comes from (its name in Settings › MCP servers,
+/// or its id; any case) and the server's own name for the tool.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ToolRef {
     pub connection: String,
@@ -160,14 +163,36 @@ pub fn headers(origin: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// `%XX` escapes turned back into text, or `None` for a broken escape or bytes that aren't UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// The file for a request path like `/<id>/index.html`. Only files inside an installed
 /// widget's folder are served: no `..`, no hidden files, no links that lead outside it.
 pub fn serve(dir: &Path, request_path: &str) -> Served {
-    // Percent-escapes could hide a `..`; widget files don't need them.
-    if request_path.contains('%') || request_path.contains('\\') {
+    // Decoded once, then checked like any other path, so `%2e%2e` is `..` and is refused, and
+    // `%252e` is just a file name with a percent sign in it.
+    let Some(decoded) = percent_decode(request_path) else {
+        return failure(400);
+    };
+    if decoded.contains('\\') || decoded.contains('\0') {
         return failure(400);
     }
-    let trimmed = request_path.trim_start_matches('/');
+    let trimmed = decoded.trim_start_matches('/');
     let Some((id, rel)) = trimmed.split_once('/') else {
         return failure(404);
     };
@@ -256,6 +281,83 @@ pub fn may_call(manifest: &Manifest, grants: &Grants, call: &ToolRef) -> Result<
         ));
     }
     Ok(())
+}
+
+/// The gate's name for a widget's tool. The connection is a saved connector's name or id, in any
+/// case (the app refuses two names that differ only by case), and MCP tool names are built from
+/// the connector's *name* (`mcp.rs`), so an id has to be turned into it.
+pub fn qualified_for(
+    servers: &[crate::settings::McpServerConfig],
+    call: &ToolRef,
+) -> Option<String> {
+    let server = servers
+        .iter()
+        .find(|s| s.id == call.connection || s.name.eq_ignore_ascii_case(&call.connection))?;
+    Some(crate::mcp::qualified_name(&server.name, &call.tool))
+}
+
+/// Grants are read, changed and written back as a whole; two changes at once would lose one.
+pub static GRANTS_LOCK: Mutex<()> = Mutex::new(());
+
+/// Most calls a widget may have running at once, and most it may start in a second. A loop in a
+/// widget can't hammer a connector with calls you never saw.
+const MAX_IN_FLIGHT: usize = 4;
+const MAX_PER_SECOND: usize = 20;
+
+#[derive(Default)]
+struct Usage {
+    in_flight: usize,
+    started: VecDeque<Instant>,
+}
+
+#[derive(Default)]
+pub struct Limiter {
+    usage: Mutex<HashMap<String, Usage>>,
+}
+
+pub static LIMITER: LazyLock<Limiter> = LazyLock::new(Limiter::default);
+
+/// Held while a call runs; dropping it frees the slot.
+pub struct Permit {
+    limiter: &'static Limiter,
+    id: String,
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        if let Ok(mut all) = self.limiter.usage.lock() {
+            if let Some(u) = all.get_mut(&self.id) {
+                u.in_flight = u.in_flight.saturating_sub(1);
+            }
+        }
+    }
+}
+
+impl Limiter {
+    /// Takes a slot for a call by widget `id` at time `now`, or says to wait.
+    pub fn start(&'static self, id: &str, now: Instant) -> Result<Permit, String> {
+        let mut all = self
+            .usage
+            .lock()
+            .map_err(|_| "internal lock poisoned".to_string())?;
+        let u = all.entry(id.to_string()).or_default();
+        while u
+            .started
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1))
+        {
+            u.started.pop_front();
+        }
+        if u.in_flight >= MAX_IN_FLIGHT || u.started.len() >= MAX_PER_SECOND {
+            return Err("This widget is asking for data too fast. Wait a moment.".into());
+        }
+        u.in_flight += 1;
+        u.started.push_back(now);
+        Ok(Permit {
+            limiter: self,
+            id: id.to_string(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -441,5 +543,86 @@ mod tests {
         grants.set(&manifest, vec![tool("sheets", "get_values")]);
         grants.set(&manifest, vec![]);
         assert!(grants.of("runway").is_empty());
+    }
+    fn connector(id: &str, name: &str) -> crate::settings::McpServerConfig {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": name, "url": "https://example.com/mcp"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_connection_is_found_by_name_or_id_in_any_case() {
+        let servers = [connector("m-7f3a", "Task App"), connector("m-2", "GitHub")];
+        let want = Some("mcp__Task_App__list_projects".to_string());
+        for connection in ["Task App", "task app", "TASK APP", "m-7f3a"] {
+            assert_eq!(
+                qualified_for(&servers, &tool(connection, "list_projects")),
+                want,
+                "{connection}"
+            );
+        }
+        // The name the gate really uses, as `mcp.rs` builds it.
+        assert_eq!(
+            want.as_deref(),
+            Some(crate::mcp::qualified_name("Task App", "list_projects").as_str())
+        );
+        assert_eq!(qualified_for(&servers, &tool("Linear", "x")), None);
+        assert_eq!(qualified_for(&[], &tool("Task App", "x")), None);
+    }
+
+    #[test]
+    fn files_with_spaces_and_accents_are_served() {
+        let (_tmp, dir) = setup();
+        fs::write(dir.join("runway/my page.html"), "spaced").unwrap();
+        fs::write(dir.join("runway/caf\u{e9}.js"), "accent").unwrap();
+        assert_eq!(serve(&dir, "/runway/my%20page.html").body, b"spaced");
+        assert_eq!(serve(&dir, "/runway/caf%C3%A9.js").body, b"accent");
+        // A raw space or letter works too.
+        assert_eq!(serve(&dir, "/runway/my page.html").status, 200);
+    }
+
+    #[test]
+    fn an_escape_is_decoded_once_and_then_checked() {
+        let (_tmp, dir) = setup();
+        for path in [
+            "/runway/%2e%2e/%2e%2e/settings.json",
+            "/runway/%2E%2E%2Fsettings.json",
+            "/runway/sub%2f..%2f..%2f..%2fsettings.json",
+            "/runway/%5c..%5csettings.json",
+            "/runway/index.html%00.png",
+            "/runway/%2e%68idden",
+            "/runway/%zz",
+            "/runway/%e9",
+            "/runway/%",
+        ] {
+            let out = serve(&dir, path);
+            assert_ne!(out.status, 200, "{path}");
+            assert!(out.body.is_empty(), "{path}");
+        }
+        // `%252e` is the text `%2e`, a file name that isn't there, not `.`.
+        assert_eq!(serve(&dir, "/runway/%252e%252e/settings.json").status, 404);
+    }
+
+    #[test]
+    fn a_widget_is_held_to_a_few_calls_at_once_and_a_few_per_second() {
+        static L: LazyLock<Limiter> = LazyLock::new(Limiter::default);
+        let t0 = Instant::now();
+        let held: Vec<_> = (0..MAX_IN_FLIGHT)
+            .map(|_| L.start("a", t0).unwrap())
+            .collect();
+        assert!(L.start("a", t0).is_err(), "too many at once");
+        // Another widget has its own allowance.
+        assert!(L.start("b", t0).is_ok());
+        drop(held);
+        // Slots are free again, but the second's budget is what's left.
+        let mut taken = MAX_IN_FLIGHT;
+        while taken < MAX_PER_SECOND {
+            drop(L.start("a", t0).unwrap());
+            taken += 1;
+        }
+        assert!(L.start("a", t0).is_err(), "too many in a second");
+        let later = t0 + Duration::from_millis(1100);
+        assert!(L.start("a", later).is_ok(), "a second later it may go on");
     }
 }

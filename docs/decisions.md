@@ -354,7 +354,8 @@ data. It can't do anything else.
   `callTool(connection, tool, args)`, `theme` (the design tokens as CSS variables, so a widget
   matches light and dark), and `storage` (small per-widget JSON kept by the app).
 - **How data is granted.** The manifest lists the MCP tools the widget uses
-  (`"tools": [{"connection": "task-app", "tool": "list_projects"}]`). Installing or enabling the
+  (`"tools": [{"connection": "Task App", "tool": "list_projects"}]`, where `connection` is the
+  connector's name in Settings › MCP servers, or its id, in any case). Installing or enabling the
   widget shows that list, and the user approves it once. The grant is stored by the app per
   (widget, connection, tool), outside the widget's folder.
 - **Where it's enforced.** In Rust, like every other permission (D12, `docs/permissions.md`): a new
@@ -402,6 +403,11 @@ to reach the network or the parent page.
 - Local data that isn't behind an MCP server (a runway spreadsheet on disk). It would need a scoped
   file grant that `pathguard.rs` enforces.
 - Sharing: a folder or a git URL is enough to start. A store isn't planned.
+
+**Limits (added after review):** a widget may have 4 calls running and start 20 a second, then
+gets "asking for data too fast". Files are served after one round of percent-decoding, so names
+with spaces or accents work, and `%2e%2e` is still `..`. If the config folder can't be found the
+`widget://` handler answers 500 and serves nothing.
 
 **Cost:** a widget can only do what the message API offers, so a use case that needs more means a
 new API method, each one reviewed as a permission change. That is the point of the sandbox, but it
