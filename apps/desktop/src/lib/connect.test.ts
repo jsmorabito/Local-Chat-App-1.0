@@ -11,8 +11,20 @@ import {
   serverFor,
   serverInput,
 } from "./connect";
-import { catalogEntry } from "./connectorCatalog";
+import { catalogEntry, type CatalogEntry } from "./connectorCatalog";
 import { describeCall } from "./toolSummary";
+
+/** A connector that starts a local program from a folder. No catalog entry does now, but the
+ * card still supports it, so the tests use their own. */
+const folderEntry: CatalogEntry = {
+  id: "local-task-app",
+  name: "Task App",
+  description: "A local Task app.",
+  kind: "command",
+  command: "pnpm",
+  args: ["--silent", "--dir", "/Users/you/Task-App-1.0", "mcp"],
+  needs: { type: "folder", arg: 2, label: "Your Task-App-1.0 folder" },
+};
 
 const part = (over: Partial<ToolPart> & { input?: unknown }): ToolPart => ({
   type: "tool",
@@ -48,11 +60,15 @@ describe("Connect card logic", () => {
   });
 
   it("builds the server from the catalog and what the user filled in", () => {
-    const task = catalogEntry("task-app")!;
-    expect(serverInput(task, " /Users/me/Task-App-1.0 ")).toEqual({
+    expect(serverInput(folderEntry, " /Users/me/Task-App-1.0 ")).toEqual({
       name: "Task App",
       command: "pnpm",
       args: ["--silent", "--dir", "/Users/me/Task-App-1.0", "mcp"],
+    });
+    // The Task App's address is the user's own, typed in.
+    expect(serverInput(catalogEntry("task-app")!, " https://tasks.example.com/mcp ")).toEqual({
+      name: "Task App",
+      url: "https://tasks.example.com/mcp",
     });
     expect(serverInput(catalogEntry("github")!, "ghp_x")).toEqual({
       name: "GitHub",
@@ -77,7 +93,13 @@ describe("Connect card logic", () => {
 
   it("waits for a folder or token before connecting", () => {
     expect(ready(catalogEntry("linear")!, "")).toBe(true);
-    expect(ready(catalogEntry("task-app")!, " ")).toBe(false);
+    expect(ready(folderEntry, " ")).toBe(false);
+    // The Task App needs its address, and a stray word isn't one.
+    const task = catalogEntry("task-app")!;
+    expect(ready(task, "")).toBe(false);
+    expect(ready(task, "tasks")).toBe(false);
+    expect(ready(task, "ftp://tasks.example.com/mcp")).toBe(false);
+    expect(ready(task, " https://tasks.example.com/mcp ")).toBe(true);
     expect(ready(catalogEntry("github")!, "t")).toBe(true);
   });
 
@@ -85,6 +107,12 @@ describe("Connect card logic", () => {
     const linear = catalogEntry("linear")!;
     expect(serverFor(linear, [server({})])?.id).toBe("s1");
     expect(serverFor(linear, [server({ url: "https://other" })])).toBeUndefined();
+    // Typed-in addresses differ for everyone, so the Task App is found by its name.
+    const task = catalogEntry("task-app")!;
+    expect(
+      serverFor(task, [server({ name: "task app", url: "https://tasks.example.com/mcp" })]),
+    ).toBeDefined();
+    expect(serverFor(task, [server({ name: "Linear" })])).toBeUndefined();
     expect(cardState(server({}))).toBe("connected");
     expect(cardState(server({ enabled: false }))).toBe("off");
     expect(cardState(server({ status: null }))).toBe("connecting");

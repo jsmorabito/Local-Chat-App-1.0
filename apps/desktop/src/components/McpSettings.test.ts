@@ -13,6 +13,8 @@ describe("MCP servers screen", () => {
   let calls: { cmd: string; args: Record<string, unknown> }[];
   let secrets: Record<string, { env: Record<string, string>; headers: Record<string, string> }>;
   let next: number;
+  /** A server reached by URL asks you to sign in before it connects (like Linear, the Task App). */
+  let needsSignIn: boolean;
 
   const view = () => structuredClone(servers);
 
@@ -21,6 +23,7 @@ describe("MCP servers screen", () => {
     calls = [];
     secrets = {};
     next = 1;
+    needsSignIn = false;
     mockIPC((cmd, raw) => {
       const a = (raw ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args: a });
@@ -34,6 +37,8 @@ describe("MCP servers screen", () => {
         enabled: boolean;
       };
       const toServer = (id: string, old?: McpServer): McpServer => {
+        // Like the real backend, a server added without `enabled` is on.
+        const on = input.enabled ?? true;
         const s = secrets[id] ?? { env: {}, headers: {} };
         if (input.env) s.env = input.env;
         if (input.headers) s.headers = input.headers;
@@ -46,23 +51,26 @@ describe("MCP servers screen", () => {
           envNames: input.env ? Object.keys(input.env) : (old?.envNames ?? []),
           ...(input.url ? { url: input.url } : {}),
           headerNames: Object.keys(s.headers),
-          enabled: input.enabled,
-          status: input.enabled
-            ? {
-                id,
-                name: input.name,
-                state: "connected",
-                tools: [
-                  {
-                    tool: "search",
-                    name: `mcp__${input.name}__search`,
-                    description: "",
-                    enabled: true,
-                    trusted: false,
-                  },
-                ],
-              }
-            : { id, name: input.name, state: "disabled", tools: [] },
+          enabled: on,
+          status:
+            needsSignIn && input.url
+              ? { id, name: input.name, state: "failed", needsAuth: true, tools: [] }
+              : on
+                ? {
+                    id,
+                    name: input.name,
+                    state: "connected",
+                    tools: [
+                      {
+                        tool: "search",
+                        name: `mcp__${input.name}__search`,
+                        description: "",
+                        enabled: true,
+                        trusted: false,
+                      },
+                    ],
+                  }
+                : { id, name: input.name, state: "disabled", tools: [] },
         };
       };
       switch (cmd) {
@@ -85,6 +93,25 @@ describe("MCP servers screen", () => {
           return view();
         case "reconnect_mcp_server":
           return view();
+        case "sign_in_mcp_server": {
+          needsSignIn = false;
+          const s = servers.find((x) => x.id === a.id)!;
+          s.status = {
+            id: s.id,
+            name: s.name,
+            state: "connected",
+            tools: [
+              {
+                tool: "list_projects",
+                name: "mcp__Task_App__list_projects",
+                description: "",
+                enabled: true,
+                trusted: false,
+              },
+            ],
+          };
+          return view();
+        }
         default:
           throw new Error(`unexpected ${cmd}`);
       }
@@ -256,5 +283,57 @@ describe("MCP servers screen", () => {
       error: null,
     });
     expect(parseHeaders("\nbad").error).toBe("Line 2: use Name: value");
+  });
+
+  it("connects the Task App from Discover once you give its address, then signs in", async () => {
+    needsSignIn = true;
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("Task App").closest("li")!;
+    const connect = within(row).getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+    // Nothing to connect to until there is an address.
+    expect(connect.disabled).toBe(true);
+    await user.type(within(row).getByLabelText("Your Task App's address"), "not an address");
+    expect(connect.disabled).toBe(true);
+    await user.clear(within(row).getByLabelText("Your Task App's address"));
+    await user.type(
+      within(row).getByLabelText("Your Task App's address"),
+      "https://tasks.example.com/mcp",
+    );
+    await user.click(connect);
+    await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("sign_in_mcp_server"));
+    // The address is the one typed in; none comes from the shipped catalog.
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      name: "Task App",
+      url: "https://tasks.example.com/mcp",
+    });
+    const list = await screen.findByRole("list", { name: "Connectors" });
+    await waitFor(() => expect(within(list).getByText(/Connected/)).toBeTruthy());
+  });
+
+  it("connects Linear from Discover with one click", async () => {
+    needsSignIn = true;
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("Linear").closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("sign_in_mcp_server"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      name: "Linear",
+      url: "https://mcp.linear.app/mcp",
+    });
+  });
+
+  it("still asks for a token before adding GitHub from Discover", async () => {
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("GitHub").closest("li")!;
+    expect(within(row).queryByRole("button", { name: "Connect" })).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Add" }));
+    expect(await screen.findByLabelText("Name")).toBeTruthy();
+    expect(calls.some((c) => c.cmd === "add_mcp_server")).toBe(false);
   });
 });

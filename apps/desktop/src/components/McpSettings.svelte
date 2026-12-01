@@ -10,6 +10,7 @@
     type McpServer,
     type McpServerInput,
   } from "../lib/backend";
+  import { cardState, ready, serverFor, serverInput } from "../lib/connect";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
   import McpImport from "./McpImport.svelte";
   import { CONNECTOR_CATALOG, matchesEntry, type CatalogEntry } from "../lib/connectorCatalog";
@@ -112,6 +113,23 @@
       return false;
     } finally {
       busy = null;
+    }
+  }
+
+  /** What's typed in a Discover row that asks for the address of your own server, by entry. */
+  let addresses = $state<Record<string, string>>({});
+
+  /**
+   * A connector that needs no folder or token (at most the address of your own server): add it,
+   * and if it asks you to sign in, open the browser for that, like the Connect card in a chat.
+   */
+  async function connectEntry(entry: CatalogEntry, value = "") {
+    if (!(await run(`Adding ${entry.name}…`, () => addMcpServer(serverInput(entry, value)))))
+      return;
+    tab = "yours";
+    const added = serverFor(entry, servers);
+    if (added && cardState(added) === "needs-sign-in") {
+      await run("Waiting for you to sign in in your browser…", () => signInMcpServer(added.id));
     }
   }
 
@@ -297,6 +315,29 @@
         <div class="actions">
           {#if added}
             <span class="state connected">Added</span>
+          {:else if c.needs?.type === "url"}
+            <input
+              class="address"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label={c.needs.label}
+              placeholder={c.needs.placeholder ?? "https://"}
+              bind:value={addresses[c.id]}
+            />
+            <button
+              type="button"
+              class="primary"
+              disabled={busy !== null || !ready(c, addresses[c.id] ?? "")}
+              onclick={() => void connectEntry(c, addresses[c.id] ?? "")}>Connect</button
+            >
+          {:else if !c.needs}
+            <button
+              type="button"
+              class="primary"
+              disabled={busy !== null}
+              onclick={() => void connectEntry(c)}>Connect</button
+            >
           {:else}
             <button type="button" onclick={() => startAdd(c.kind, c)}>Add</button>
           {/if}
@@ -673,6 +714,10 @@
     margin: var(--space-1) var(--space-0);
     padding-left: var(--space-5);
     font-size: var(--font-size-xs);
+  }
+  .address {
+    width: var(--size-address-input);
+    max-width: 100%;
   }
   .actions {
     display: flex;

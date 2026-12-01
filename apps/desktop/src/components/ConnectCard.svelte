@@ -258,6 +258,17 @@
           <button type="button" onclick={chooseFolder}>Choose…</button>
         </div>
       </div>
+    {:else if entry.needs?.type === "url"}
+      <label class="field">
+        <span class="label">{entry.needs.label}</span>
+        <input
+          type="url"
+          autocomplete="off"
+          spellcheck="false"
+          bind:value
+          placeholder={entry.needs.placeholder ?? "https://"}
+        />
+      </label>
     {:else if device}
       <p class="muted">
         You'll get a short code to enter on {entry.name}'s page in your browser. No token needed.

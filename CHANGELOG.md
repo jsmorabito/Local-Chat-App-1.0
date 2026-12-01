@@ -10,6 +10,11 @@ Changelog.
   no network and no access to your chats or keys. It can only read data by running MCP tools you
   allow for it, and you see the list before you allow anything. `examples/widgets/` has an active
   projects widget to copy.
+- **Connect your Task App without setup files.** In Settings › MCP servers › Discover, Task App
+  asks for the address of your own Task App (it ends in /mcp) and has a Connect button. It adds
+  the server and opens your browser to sign in, so there is no folder to pick and no database to
+  start. The assistant's Connect card in a chat asks the same way. Services with one address, like
+  Linear and Notion, connect with one click; ones that need a token, like GitHub, still use Add.
 
 ## 0.1.4 — 2026-11-30
 

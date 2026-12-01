@@ -36,7 +36,7 @@ export function serverInput(entry: CatalogEntry, value: string): McpServerInput 
     const needs = entry.needs;
     return {
       name: entry.name,
-      url: entry.url ?? null,
+      url: needs?.type === "url" ? filled : (entry.url ?? null),
       ...(needs?.type === "token" && filled
         ? { headers: { [needs.header]: `${needs.prefix}${filled}` } }
         : {}),
@@ -58,6 +58,8 @@ export function usesDevice(entry: CatalogEntry): boolean {
 /** The card can't connect until its field is filled in (none for a code sign-in). */
 export function ready(entry: CatalogEntry, value: string, pasting = false): boolean {
   if (usesDevice(entry) && !pasting) return true;
+  // An address has to look like one, so a stray word isn't saved as a server.
+  if (entry.needs?.type === "url") return /^https?:\/\/\S+$/i.test(value.trim());
   return !entry.needs || value.trim().length > 0;
 }
 

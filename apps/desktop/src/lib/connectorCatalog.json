@@ -3,16 +3,13 @@
     "id": "task-app",
     "name": "Task App",
     "description": "Create, find and update issues in your own Task app.",
-    "kind": "command",
-    "command": "pnpm",
-    "args": ["--silent", "--dir", "/Users/you/Task-App-1.0", "mcp"],
-    "note": "Change the folder in the arguments to where Task-App-1.0 lives, and start its database first (pnpm db:up).",
+    "kind": "url",
     "needs": {
-      "type": "folder",
-      "arg": 2,
-      "label": "Your Task-App-1.0 folder"
+      "type": "url",
+      "label": "Your Task App's address",
+      "placeholder": "https://tasks.example.com/mcp"
     },
-    "hint": "Start its database first (pnpm db:up in that folder)."
+    "hint": "The address of your Task App's MCP endpoint, which ends in /mcp. You'll sign in in your browser."
   },
   {
     "id": "linear",
