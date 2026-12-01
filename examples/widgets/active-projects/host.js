@@ -21,17 +21,25 @@
     }
   });
 
+  function ask(message) {
+    const id = "c" + ++next;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ source: "local-chat-widget", id, ...message }, "*");
+    });
+  }
+
   window.host = {
     /** Runs a tool you allowed this widget to use; resolves to its text result. */
     callTool(connection, tool, args) {
-      const id = "c" + ++next;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        window.parent.postMessage(
-          { source: "local-chat-widget", type: "call", id, connection, tool, args: args || {} },
-          "*",
-        );
-      });
+      return ask({ type: "call", connection, tool, args: args || {} });
+    },
+    /**
+     * The connector tools this widget's widget.json declares, as [{ connection, tool, available }].
+     * `available` is false while that connector isn't connected.
+     */
+    async tools() {
+      return JSON.parse(await ask({ type: "tools" }));
     },
   };
 })();

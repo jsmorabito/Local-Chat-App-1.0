@@ -11,7 +11,9 @@ Changelog.
   allow for it, and you see the list before you allow anything. `examples/widgets/` has an active
   projects widget to copy. If a widget needs a connector you haven't connected, its card has a Connect button
   instead of an empty frame, and the widget loads once you're connected. A widget's files are never cached, so editing one shows up on the
-  next load.
+  next load. A widget can list the connectors it declares, so one widget can show several —
+  the example shows each connector's active projects in its own section, and a second Linear for
+  another workspace connects as "Linear (Fielder)" from the widget's card.
 - **Connect your Task App without setup files.** In Settings › MCP servers › Discover, Task App
   asks for the address of your own Task App (it ends in /mcp) and has a Connect button. It adds
   the server and opens your browser to sign in, so there is no folder to pick and no database to

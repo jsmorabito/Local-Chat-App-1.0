@@ -6,7 +6,14 @@
   import { CONNECTOR_CATALOG, type CatalogEntry } from "../lib/connectorCatalog";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
-  import { answer, parseRequest, themeVars, widgetUrl } from "../lib/widgetBridge";
+  import {
+    answer,
+    parseRequest,
+    parseToolsRequest,
+    themeVars,
+    toolsReply,
+    widgetUrl,
+  } from "../lib/widgetBridge";
   import ConnectCard from "./ConnectCard.svelte";
 
   interface Props {
@@ -24,13 +31,27 @@
   const missing = $derived([
     ...new Set(widget.tools.filter((t) => !t.available).map((t) => t.connection)),
   ]);
+  /**
+   * The widget has something to show: it needs no connector, or at least one is there. One that
+   * isn't connected yet gets its own Connect card, and the widget says what's missing itself.
+   */
+  const usable = $derived(widget.tools.length === 0 || widget.tools.some((t) => t.available));
   /** Bumped when a connector gets connected, so the widget's page loads again and asks afresh. */
   let attempt = $state(0);
 
-  /** The catalog's entry for a connection named by its name or id, if the app knows it. */
+  /**
+   * The catalog's entry for a connection, if the app knows the service. "Linear" is Linear;
+   * "Linear (Fielder)" is a second Linear for another workspace, connected under that name.
+   */
   function catalogFor(connection: string): CatalogEntry | undefined {
     const wanted = connection.trim().toLowerCase();
-    return CONNECTOR_CATALOG.find((e) => e.id === wanted || e.name.toLowerCase() === wanted);
+    const exact = CONNECTOR_CATALOG.find((e) => e.id === wanted || e.name.toLowerCase() === wanted);
+    if (exact) return exact;
+    const base = CONNECTOR_CATALOG.find((e) => {
+      const n = e.name.toLowerCase();
+      return wanted.startsWith(n) && /^[\s(\-–:]/.test(wanted.slice(n.length));
+    });
+    return base ? { ...base, instance: connection.trim() } : undefined;
   }
 
   function connected() {
@@ -56,6 +77,7 @@
     if (!allowed || !frame) return;
     const el = frame;
     const id = widget.id;
+    const tools = widget.tools;
     const scope = createScope();
 
     const post = (message: unknown) => el.contentWindow?.postMessage(message, "*");
@@ -64,10 +86,14 @@
     const onMessage = (event: MessageEvent) => {
       if (event.source !== el.contentWindow) return;
       const request = parseRequest(event.data);
-      if (!request) return;
-      void answer(request, (connection, tool, args) =>
-        widgetToolCall(id, connection, tool, args),
-      ).then(post);
+      if (request) {
+        void answer(request, (connection, tool, args) =>
+          widgetToolCall(id, connection, tool, args),
+        ).then(post);
+        return;
+      }
+      const asking = parseToolsRequest(event.data);
+      if (asking) post(toolsReply(asking, tools));
     };
     window.addEventListener("message", onMessage);
     scope.add(() => window.removeEventListener("message", onMessage));
@@ -114,8 +140,8 @@
   {/each}
 
   {#if allowed}
-    <!-- Without its connector the widget has nothing to show, so only the Connect card is. -->
-    {#if missing.length === 0}
+    <!-- With none of its connectors the widget has nothing to show, so only Connect cards are. -->
+    {#if usable}
       {#key attempt}
         <iframe bind:this={frame} title={widget.name} {src} sandbox="allow-scripts"></iframe>
       {/key}

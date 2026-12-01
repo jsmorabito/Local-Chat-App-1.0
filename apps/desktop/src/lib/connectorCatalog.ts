@@ -36,6 +36,12 @@ export interface CatalogEntry {
   needs?: CatalogNeeds;
   /** One line the Connect card shows under the field. */
   hint?: string;
+  /**
+   * Set when a caller wants this service connected under its own name, such as a second Linear
+   * for another workspace ("Linear (Fielder)"). The saved server then carries that name and is
+   * found by it, not by the service's address.
+   */
+  instance?: string;
 }
 
 export const CONNECTOR_CATALOG: CatalogEntry[] = catalog as CatalogEntry[];
@@ -49,6 +55,8 @@ export function matchesEntry(
   entry: CatalogEntry,
   server: { name: string; url?: string; command: string },
 ): boolean {
+  // A named instance is found by its name alone, so a second one isn't taken for the first.
+  if (entry.instance) return server.name.toLowerCase() === entry.instance.toLowerCase();
   // A service with one address is found by it. One the user types the address of, or a local
   // program, is found by its name.
   if (entry.kind === "url" && entry.url) return server.url === entry.url;

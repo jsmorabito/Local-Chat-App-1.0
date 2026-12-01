@@ -46,6 +46,8 @@
     | "error";
 
   const entry = $derived(offer.entry);
+  /** What to call it: a named instance ("Linear (Fielder)") or the service's own name. */
+  const name = $derived(entry.instance ?? entry.name);
   let phase = $state<Phase>("loading");
   let value = $state("");
   let error = $state<string | null>(null);
@@ -116,11 +118,11 @@
       if (server && cardState(server) === "connected") {
         tools = toolNames(server);
         phase = "connected";
-        onConnected?.(entry.name);
+        onConnected?.(name);
       } else {
         error =
           server?.status?.error ??
-          `${entry.name} didn't connect. Check it in Settings › MCP servers, or try again.`;
+          `${name} didn't connect. Check it in Settings › MCP servers, or try again.`;
         phase = "error";
       }
     } catch (e) {
@@ -148,11 +150,11 @@
       if (server && cardState(server) === "connected") {
         tools = toolNames(server);
         phase = "connected";
-        onConnected?.(entry.name);
+        onConnected?.(name);
       } else {
         error =
           server?.status?.error ??
-          `Signed in, but ${entry.name} didn't connect. Check it in Settings › MCP servers.`;
+          `Signed in, but ${name} didn't connect. Check it in Settings › MCP servers.`;
         phase = "error";
       }
     } catch (e) {
@@ -195,11 +197,11 @@
   }
 </script>
 
-<section class="connect" class:quick aria-label={`Connect ${entry.name}`}>
+<section class="connect" class:quick aria-label={`Connect ${name}`}>
   <header>
-    <span class="badge" aria-hidden="true">{entry.name.slice(0, 1)}</span>
+    <span class="badge" aria-hidden="true">{name.slice(0, 1)}</span>
     <div>
-      <p class="title">Connect {entry.name}</p>
+      <p class="title">Connect {name}</p>
       <p class="muted">{offer.reason ?? entry.description}</p>
     </div>
   </header>
@@ -207,11 +209,11 @@
   {#if phase === "loading"}
     <p class="muted">Checking…</p>
   {:else if phase === "already"}
-    <p class="status ok">{entry.name} is connected.</p>
+    <p class="status ok">{name} is connected.</p>
   {:else if phase === "off"}
-    <p class="muted">{entry.name} is turned off. Turn it on in Settings › MCP servers.</p>
+    <p class="muted">{name} is turned off. Turn it on in Settings › MCP servers.</p>
   {:else if phase === "dismissed"}
-    <p class="muted">Okay. The assistant won't suggest {entry.name} again unless you ask.</p>
+    <p class="muted">Okay. The assistant won't suggest {name} again unless you ask.</p>
   {:else if phase === "connected"}
     <p class="status ok" role="status">
       Connected{tools.length ? ` · ${tools.length} tool${tools.length === 1 ? "" : "s"}` : ""}.
@@ -221,14 +223,14 @@
     <div class="waiting" role="status">
       <TypingDots label="Waiting for sign-in" />
       <p>
-        Finish signing in to {entry.name} in your browser. This window will carry on once you're done.
+        Finish signing in to {name} in your browser. This window will carry on once you're done.
       </p>
     </div>
     <div class="actions">
       <button type="button" onclick={cancel}>Cancel</button>
     </div>
   {:else if phase === "code" && code}
-    <p class="muted">Enter this code on {entry.name}'s page in your browser, then approve:</p>
+    <p class="muted">Enter this code on {name}'s page in your browser, then approve:</p>
     <div class="code-row">
       <code class="code" aria-label="Sign-in code">{code.userCode}</code>
       <button type="button" onclick={() => void copyCode()}>{copied ? "Copied" : "Copy"}</button>
@@ -241,15 +243,14 @@
       <button
         type="button"
         class="link create"
-        onclick={() => code && void openLink(code.verificationUri)}
-        >Open {entry.name} again ↗</button
+        onclick={() => code && void openLink(code.verificationUri)}>Open {name} again ↗</button
       >
       <button type="button" onclick={cancel}>Cancel</button>
     </div>
   {:else if phase === "working"}
     <div class="waiting" role="status">
       <TypingDots label="Connecting" />
-      <p>Connecting {entry.name}…</p>
+      <p>Connecting {name}…</p>
     </div>
   {:else}
     {#if entry.needs?.type === "folder"}
@@ -273,7 +274,7 @@
       </label>
     {:else if device}
       <p class="muted">
-        You'll get a short code to enter on {entry.name}'s page in your browser. No token needed.
+        You'll get a short code to enter on {name}'s page in your browser. No token needed.
       </p>
     {:else if entry.needs?.type === "token"}
       <label class="field">
@@ -298,7 +299,7 @@
         >
       {/if}
     {:else if entry.kind === "url"}
-      <p class="muted">You'll sign in to {entry.name} in your browser.</p>
+      <p class="muted">You'll sign in to {name} in your browser.</p>
     {/if}
     {#if entry.hint && !device}<p class="muted">{entry.hint}</p>{/if}
     {#if phase === "error" && error}<p class="error" role="alert">{error}</p>{/if}

@@ -13,6 +13,13 @@ export interface WidgetRequest {
   args?: unknown;
 }
 
+/** A widget asking which connectors and tools its manifest declares (it can't read the file). */
+export interface ToolsRequest {
+  source: "local-chat-widget";
+  type: "tools";
+  id: string;
+}
+
 /** What the page sends back (a result, or the theme's colors). */
 export type HostMessage =
   | { source: "local-chat-host"; type: "result"; id: string; ok: true; result: string }
@@ -34,6 +41,34 @@ export function parseRequest(data: unknown): WidgetRequest | null {
     connection: d.connection,
     tool: d.tool,
     args: d.args,
+  };
+}
+
+/** The "which tools do I have" request in a message from a widget, or null. */
+export function parseToolsRequest(data: unknown): ToolsRequest | null {
+  if (typeof data !== "object" || data === null) return null;
+  const d = data as Record<string, unknown>;
+  if (d.source !== "local-chat-widget" || d.type !== "tools") return null;
+  if (typeof d.id !== "string" || d.id.length === 0 || d.id.length > 200) return null;
+  return { source: "local-chat-widget", type: "tools", id: d.id };
+}
+
+/**
+ * The answer to a tools request: what the manifest declares and whether each connector is there
+ * right now, so a widget can show what it has and say what is missing. Nothing it didn't declare.
+ */
+export function toolsReply(
+  request: ToolsRequest,
+  tools: { connection: string; tool: string; available: boolean }[],
+): HostMessage {
+  return {
+    source: "local-chat-host",
+    type: "result",
+    id: request.id,
+    ok: true,
+    result: JSON.stringify(
+      tools.map(({ connection, tool, available }) => ({ connection, tool, available })),
+    ),
   };
 }
 

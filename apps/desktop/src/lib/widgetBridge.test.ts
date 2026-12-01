@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { answer, parseRequest, widgetUrl, type WidgetRequest } from "./widgetBridge";
+import {
+  answer,
+  parseRequest,
+  parseToolsRequest,
+  toolsReply,
+  widgetUrl,
+  type WidgetRequest,
+} from "./widgetBridge";
 
 const message = {
   source: "local-chat-widget",
@@ -30,6 +37,39 @@ describe("parseRequest", () => {
     ]) {
       expect(parseRequest(bad), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe("parseToolsRequest", () => {
+  it("accepts a well-formed request and nothing else", () => {
+    const ask = { source: "local-chat-widget", type: "tools", id: "c1" };
+    expect(parseToolsRequest(ask)).toEqual(ask);
+    for (const bad of [
+      null,
+      {},
+      { ...ask, type: "call" },
+      { ...ask, source: "x" },
+      { ...ask, id: "" },
+    ]) {
+      expect(parseToolsRequest(bad), JSON.stringify(bad)).toBeNull();
+    }
+    // A call isn't a tools request, and a tools request isn't a call.
+    expect(parseRequest(ask)).toBeNull();
+  });
+});
+
+describe("toolsReply", () => {
+  it("lists what the widget declared and whether each connector is there, and no more", () => {
+    const reply = toolsReply({ source: "local-chat-widget", type: "tools", id: "c9" }, [
+      { connection: "Task App", tool: "list_projects", available: true, granted: true } as never,
+      { connection: "Linear (Fielder)", tool: "list_projects", available: false },
+    ]);
+    expect(reply).toMatchObject({ type: "result", id: "c9", ok: true });
+    if (reply.type !== "result" || !reply.ok) throw new Error("expected a result");
+    expect(JSON.parse(reply.result)).toEqual([
+      { connection: "Task App", tool: "list_projects", available: true },
+      { connection: "Linear (Fielder)", tool: "list_projects", available: false },
+    ]);
   });
 });
 

@@ -90,6 +90,41 @@ describe("a widget on the Widgets page", () => {
     });
   });
 
+  it("tells the widget which tools it declared, from the manifest and no more", async () => {
+    render(WidgetHost, {
+      widget: {
+        ...widget(true),
+        tools: [
+          { connection: "Task App", tool: "list_projects", granted: true, available: true },
+          {
+            connection: "Linear (Fielder)",
+            tool: "list_projects",
+            granted: true,
+            available: false,
+          },
+        ],
+      },
+      onChange: () => {},
+    });
+    const frame = document.querySelector("iframe")!;
+    const post = vi.spyOn(frame.contentWindow!, "postMessage");
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { source: "local-chat-widget", type: "tools", id: "c2" },
+        source: frame.contentWindow,
+      }),
+    );
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    const reply = post.mock.calls[0]![0] as { id: string; ok: boolean; result: string };
+    expect(reply).toMatchObject({ id: "c2", ok: true });
+    expect(JSON.parse(reply.result)).toEqual([
+      { connection: "Task App", tool: "list_projects", available: true },
+      { connection: "Linear (Fielder)", tool: "list_projects", available: false },
+    ]);
+    // Nothing was sent to the backend for it.
+    expect(calls.some((c) => c.cmd === "widget_tool_call")).toBe(false);
+  });
+
   it("ignores messages from anywhere else, and malformed ones", async () => {
     render(WidgetHost, { widget: widget(true), onChange: () => {} });
     const frame = document.querySelector("iframe")!;
@@ -129,6 +164,80 @@ describe("a widget on the Widgets page", () => {
       render(WidgetHost, { widget: widget(true), onChange: () => {} });
       expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
       expect(screen.queryByRole("link", { name: "Connect" })).toBeNull();
+    });
+
+    it("shows the page when at least one connector is connected, with a card for the rest", async () => {
+      render(WidgetHost, {
+        widget: {
+          ...widget(true),
+          tools: [
+            { connection: "Task App", tool: "list_projects", granted: true, available: true },
+            {
+              connection: "Linear (Fielder)",
+              tool: "list_projects",
+              granted: true,
+              available: false,
+            },
+          ],
+        },
+        onChange: () => {},
+      });
+      expect(document.querySelector("iframe")).not.toBeNull();
+      expect(await screen.findByText("Connect Linear (Fielder)")).toBeTruthy();
+    });
+
+    it("connects a second Linear under the name the widget uses", async () => {
+      mockIPC((cmd, args) => {
+        calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+        if (cmd === "list_mcp_servers") {
+          // Another Linear (a different workspace) is already connected.
+          return [
+            {
+              id: "s0",
+              name: "Linear (Discourse Graphs)",
+              command: "",
+              args: [],
+              envNames: [],
+              url: "https://mcp.linear.app/mcp",
+              enabled: true,
+              status: {
+                id: "s0",
+                name: "Linear (Discourse Graphs)",
+                state: "connected",
+                tools: [],
+              },
+            },
+          ];
+        }
+        if (cmd === "add_mcp_server")
+          return [
+            {
+              id: "s1",
+              name: "Linear (Fielder)",
+              command: "",
+              args: [],
+              envNames: [],
+              url: "https://mcp.linear.app/mcp",
+              enabled: true,
+              status: { id: "s1", name: "Linear (Fielder)", state: "connected", tools: [] },
+            },
+          ];
+        return null;
+      });
+      const onChange = vi.fn();
+      render(WidgetHost, { widget: widget(true, "Linear (Fielder)", false), onChange });
+      // Not "Linear is connected": that is the other workspace.
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+        name: "Linear (Fielder)",
+        url: "https://mcp.linear.app/mcp",
+      });
+    });
+
+    it("doesn't take a different word for a known service", () => {
+      render(WidgetHost, { widget: widget(true, "Linearity", false), onChange: () => {} });
+      expect(screen.getByRole("link", { name: "Connect" })).toBeTruthy();
     });
 
     it("shows no page until the connector is there, then loads it", async () => {

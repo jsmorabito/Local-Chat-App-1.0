@@ -35,7 +35,7 @@ export function serverInput(entry: CatalogEntry, value: string): McpServerInput 
   if (entry.kind === "url") {
     const needs = entry.needs;
     return {
-      name: entry.name,
+      name: entry.instance ?? entry.name,
       url: needs?.type === "url" ? filled : (entry.url ?? null),
       ...(needs?.type === "token" && filled
         ? { headers: { [needs.header]: `${needs.prefix}${filled}` } }
@@ -44,7 +44,7 @@ export function serverInput(entry: CatalogEntry, value: string): McpServerInput 
   }
   const args = [...(entry.args ?? [])];
   if (entry.needs?.type === "folder" && filled) args[entry.needs.arg] = filled;
-  return { name: entry.name, command: entry.command ?? "", args };
+  return { name: entry.instance ?? entry.name, command: entry.command ?? "", args };
 }
 
 /**

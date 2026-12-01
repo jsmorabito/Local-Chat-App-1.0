@@ -81,6 +81,22 @@ describe("Connect card logic", () => {
     });
   });
 
+  it("connects a second Linear under its own name and finds it by that name", () => {
+    const linear = catalogEntry("linear")!;
+    const fielder: CatalogEntry = { ...linear, instance: "Linear (Fielder)" };
+    expect(serverInput(fielder, "")).toEqual({
+      name: "Linear (Fielder)",
+      url: "https://mcp.linear.app/mcp",
+    });
+    // Another workspace's Linear, with the same address, isn't taken for this one.
+    const other = server({ name: "Linear (Discourse Graphs)", url: "https://mcp.linear.app/mcp" });
+    expect(serverFor(fielder, [other])).toBeUndefined();
+    const own = server({ name: "linear (fielder)", url: "https://mcp.linear.app/mcp" });
+    expect(serverFor(fielder, [other, own])).toBe(own);
+    // Plain Linear still goes by its address.
+    expect(serverFor(linear, [other])).toBe(other);
+  });
+
   it("signs GitHub in with a code only once the app is registered", () => {
     const github = structuredClone(catalogEntry("github")!);
     expect(usesDevice(github)).toBe(true);
