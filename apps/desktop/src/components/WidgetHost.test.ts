@@ -186,6 +186,51 @@ describe("a widget on the Widgets page", () => {
       expect(await screen.findByText("Connect Linear (Fielder)")).toBeTruthy();
     });
 
+    it("reloads the page only once the connector shows as available, not when you ask", async () => {
+      mockIPC((cmd, args) => {
+        calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+        if (cmd === "list_mcp_servers") return [];
+        if (cmd === "add_mcp_server")
+          return [
+            {
+              id: "s1",
+              name: "Linear (Fielder)",
+              command: "",
+              args: [],
+              envNames: [],
+              url: "https://mcp.linear.app/mcp",
+              enabled: true,
+              status: { id: "s1", name: "Linear (Fielder)", state: "connected", tools: [] },
+            },
+          ];
+        return null;
+      });
+      const two = (fielder: boolean): WidgetInfo => ({
+        ...widget(true),
+        tools: [
+          { connection: "Task App", tool: "list_projects", granted: true, available: true },
+          {
+            connection: "Linear (Fielder)",
+            tool: "list_projects",
+            granted: true,
+            available: fielder,
+          },
+        ],
+      });
+      // The list is refreshed a moment after you connect, as it is in the app.
+      const onChange = vi.fn(() =>
+        setTimeout(() => void view.rerender({ widget: two(true), onChange }), 60),
+      );
+      const view = render(WidgetHost, { widget: two(false), onChange });
+      const before = document.querySelector("iframe")!;
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      // Connected, but the widget doesn't yet know: a page loaded now would be told "not there".
+      expect(document.querySelector("iframe")).toBe(before);
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBe(before));
+      expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+    });
+
     it("connects a second Linear under the name the widget uses", async () => {
       mockIPC((cmd, args) => {
         calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });

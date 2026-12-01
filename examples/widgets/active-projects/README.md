@@ -8,4 +8,5 @@ for each connector. `connection` is the connector's name in Settings › MCP ser
 `Task App`, or a second Linear workspace you connected as `Linear (Fielder)`.
 
 The widget lists the tools it declared, then asks each connector for its projects. A connector
-that isn't connected yet shows "Not connected yet", and its card in the app has a Connect button.
+that isn't connected, or whose tool is turned off in Settings › Connectors, says so, and the widget's
+card in the app has a Connect button for one that isn't connected.

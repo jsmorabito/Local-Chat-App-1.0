@@ -10,6 +10,11 @@
   let loaded = $state(false);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  /**
+   * Bumped after a failed save. A ticked box whose saved value never changed isn't touched by a
+   * reload, so the list is drawn again to put it back.
+   */
+  let redraw = $state(0);
 
   async function reload() {
     try {
@@ -37,7 +42,11 @@
       );
       await reload();
     } catch (e) {
-      error = String(e);
+      const message = String(e);
+      // The box you clicked is ticked on screen but nothing was saved: show what is.
+      await reload();
+      redraw += 1;
+      error = message;
     } finally {
       busy = false;
     }
@@ -61,54 +70,56 @@
   <p class="hint" role="status">{problem}</p>
 {/each}
 
-<ul class="widgets" aria-label="Widgets">
-  {#each widgets as widget (widget.id)}
-    <li>
-      <div class="head">
-        <div>
-          <strong>{widget.name}</strong>
-          {#if widget.version}<span class="meta">v{widget.version}</span>{/if}
+{#key redraw}
+  <ul class="widgets" aria-label="Widgets">
+    {#each widgets as widget (widget.id)}
+      <li>
+        <div class="head">
+          <div>
+            <strong>{widget.name}</strong>
+            {#if widget.version}<span class="meta">v{widget.version}</span>{/if}
+          </div>
+          <div class="actions">
+            <a href={href({ name: "widgets" })}>Open</a>
+            <button
+              type="button"
+              disabled={busy || !widget.tools.some((t) => t.granted)}
+              onclick={() => void allow(widget, [])}>Remove all access</button
+            >
+          </div>
         </div>
-        <div class="actions">
-          <a href={href({ name: "widgets" })}>Open</a>
-          <button
-            type="button"
-            disabled={busy || !widget.tools.some((t) => t.granted)}
-            onclick={() => void allow(widget, [])}>Remove all access</button
-          >
-        </div>
-      </div>
-      {#if widget.tools.length === 0}
-        <p class="meta">It doesn't use any connector tools.</p>
-      {:else}
-        <ul class="tools" aria-label={`Tools for ${widget.name}`}>
-          {#each widget.tools as t (t.connection + "/" + t.tool)}
-            <li>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={t.granted}
-                  disabled={busy}
-                  aria-label={`${t.tool} on ${t.connection}`}
-                  onchange={(e) => toggle(widget, t, e.currentTarget.checked)}
-                />
-                <code>{t.tool}</code> on <strong>{t.connection}</strong>
-              </label>
-              {#if !t.available}<span class="meta">Not connected</span>{/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </li>
-  {:else}
-    {#if loaded && !error}
-      <li class="empty">
-        No widgets installed. A widget is a folder with a <code>widget.json</code> and a web page;
-        the repository's <code>examples/widgets/</code> has one to copy.
+        {#if widget.tools.length === 0}
+          <p class="meta">It doesn't use any connector tools.</p>
+        {:else}
+          <ul class="tools" aria-label={`Tools for ${widget.name}`}>
+            {#each widget.tools as t (t.connection + "/" + t.tool)}
+              <li>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={t.granted}
+                    disabled={busy}
+                    aria-label={`${t.tool} on ${t.connection}`}
+                    onchange={(e) => toggle(widget, t, e.currentTarget.checked)}
+                  />
+                  <code>{t.tool}</code> on <strong>{t.connection}</strong>
+                </label>
+                {#if !t.available}<span class="meta">Not connected</span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </li>
-    {/if}
-  {/each}
-</ul>
+    {:else}
+      {#if loaded && !error}
+        <li class="empty">
+          No widgets installed. A widget is a folder with a <code>widget.json</code> and a web page;
+          the repository's <code>examples/widgets/</code> has one to copy.
+        </li>
+      {/if}
+    {/each}
+  </ul>
+{/key}
 
 <style>
   .hint,

@@ -59,7 +59,7 @@ bundle from the **Build app bundles** workflow run in GitHub Actions (artifacts
    ```
 
 3. API keys are kept in the Secret Service (GNOME Keyring, KWallet). Without one, the app stores
-   them in a file in its settings folder and shows a warning in Settings › Providers.
+   them in a file in its settings folder and shows a warning in Settings › Models.
 
 ## First run
 
@@ -68,7 +68,7 @@ bundle from the **Build app bundles** workflow run in GitHub Actions (artifacts
    assistant work in a whole vault without the app looking through it for chats, use **Add
    vault…** instead. The app can only read and write inside the folders you add, and never
    touches a vault's `.obsidian` folder.
-2. **Settings › Providers**: add a provider and its API key (local servers need none).
+2. **Settings › Models**: add a provider and its API key (local servers need none).
 3. Start a chat. New chats are in **Manual** mode: the app asks before every change.
 
 Settings live in `~/Library/Application Support/app.localchat.desktop/` on macOS and

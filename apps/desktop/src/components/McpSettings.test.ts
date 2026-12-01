@@ -389,6 +389,19 @@ describe("MCP servers screen", () => {
       expect(within(list).getByRole("button", { name: "Sign in" })).toBeTruthy();
     });
 
+    it("reports a count only once it knows, never a 0 while loading", async () => {
+      servers = [
+        linear("GitHub", {
+          status: { id: "x", name: "GitHub", state: "failed", needsAuth: true, tools: [] },
+        }),
+      ];
+      const counts: number[] = [];
+      render(McpSettings, { onAttention: (n: number) => counts.push(n) });
+      await screen.findByRole("button", { name: "Needs attention · 1" });
+      expect(counts.length).toBeGreaterThan(0);
+      expect(counts.every((n) => n === 1)).toBe(true);
+    });
+
     it("has no filter when nothing needs you", async () => {
       servers = [linear("Linear")];
       render(McpSettings);

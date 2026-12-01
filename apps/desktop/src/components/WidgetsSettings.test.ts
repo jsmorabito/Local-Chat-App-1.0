@@ -108,6 +108,30 @@ describe("Widgets in Settings", () => {
     );
   });
 
+  it("shows what is really saved when a change fails to save", async () => {
+    let fail = true;
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
+      if (cmd === "set_widget_grants" && fail) throw "The widget's folder is gone";
+      return null;
+    });
+    const user = userEvent.setup();
+    render(WidgetsSettings);
+    const box = (await screen.findByLabelText(
+      "list_projects on Linear (Fielder)",
+    )) as HTMLInputElement;
+    await user.click(box);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/folder is gone/);
+    // Not left ticked: nothing was saved.
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("list_projects on Linear (Fielder)") as HTMLInputElement).checked,
+      ).toBe(false),
+    );
+    fail = false;
+  });
+
   it("says what to do when no widgets are installed", async () => {
     widgets = [];
     render(WidgetsSettings);

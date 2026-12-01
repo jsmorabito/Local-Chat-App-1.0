@@ -184,12 +184,12 @@
   function replyReady(): boolean {
     const config = providers.find((p) => p.id === pick?.providerId);
     if (!config) {
-      setNotice("Add a provider in Settings › Providers to get replies.", "providers");
+      setNotice("Add a provider in Settings › Models to get replies.", "providers");
       return false;
     }
     if (!pick?.model.trim()) {
       setNotice(
-        `Choose a model for ${config.label} below, or set a default in Settings › Providers.`,
+        `Choose a model for ${config.label} below, or set a default in Settings › Models.`,
         "providers",
       );
       return false;
@@ -585,13 +585,13 @@
   function reply(o: OpenChat) {
     const config = providers.find((p) => p.id === pick?.providerId);
     if (!config) {
-      setNotice("Add a provider in Settings › Providers to get replies.", "providers");
+      setNotice("Add a provider in Settings › Models to get replies.", "providers");
       return;
     }
     const model = pick?.model.trim() ?? "";
     if (!model) {
       setNotice(
-        `Choose a model for ${config.label} below, or set a default in Settings › Providers.`,
+        `Choose a model for ${config.label} below, or set a default in Settings › Models.`,
         "providers",
       );
       return;

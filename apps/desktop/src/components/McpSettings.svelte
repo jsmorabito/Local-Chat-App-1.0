@@ -104,8 +104,10 @@
   );
   const groups = $derived(groupConnectors(shownServers));
 
+  // Only once the list is here: before that the count is 0 because nothing has loaded, and
+  // saying so would wipe the count the menu already has.
   $effect(() => {
-    onAttention?.(attention);
+    if (loaded) onAttention?.(attention);
   });
   // Nothing left to show in the filter: back to the whole list.
   $effect(() => {

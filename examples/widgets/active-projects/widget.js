@@ -49,7 +49,7 @@ function section(connection) {
 async function load(source) {
   const { note, list } = section(source.connection);
   if (!source.available) {
-    note.textContent = "Not connected yet.";
+    note.textContent = `Not connected, or its ${source.tool} tool is turned off.`;
     return;
   }
   try {

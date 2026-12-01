@@ -627,7 +627,7 @@ async fn claude_code_request(
             .any(|p| p.preset == providers::CLAUDE_CODE)
     };
     if !configured {
-        return Err("Add a Claude Code provider in Settings › Providers first.".into());
+        return Err("Add a Claude Code provider in Settings › Models first.".into());
     }
     let claude = tauri::async_runtime::spawn_blocking(claude_code::find_claude)
         .await
@@ -680,7 +680,7 @@ fn claude_code_redacted(
     Ok(())
 }
 
-/// Whether Claude Code is installed, and where, for Settings › Providers.
+/// Whether Claude Code is installed, and where, for Settings › Models.
 #[tauri::command]
 async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
     claude_code::status().await

@@ -36,8 +36,12 @@
    * isn't connected yet gets its own Connect card, and the widget says what's missing itself.
    */
   const usable = $derived(widget.tools.length === 0 || widget.tools.some((t) => t.available));
-  /** Bumped when a connector gets connected, so the widget's page loads again and asks afresh. */
-  let attempt = $state(0);
+  /**
+   * Changes when a connector becomes (or stops being) available. The widget's page asks which
+   * are available as it loads, so it loads again when that changes, and never before the new
+   * answer is here.
+   */
+  const availability = $derived(widget.tools.map((t) => (t.available ? "1" : "0")).join(""));
 
   /**
    * The catalog's entry for a connection, if the app knows the service. "Linear" is Linear;
@@ -55,7 +59,6 @@
   }
 
   function connected() {
-    attempt += 1;
     onChange();
   }
   const src = $derived(widgetUrl(widget.id, widget.entry));
@@ -144,7 +147,7 @@
   {#if allowed}
     <!-- With none of its connectors the widget has nothing to show, so only Connect cards are. -->
     {#if usable}
-      {#key attempt}
+      {#key availability}
         <iframe bind:this={frame} title={widget.name} {src} sandbox="allow-scripts"></iframe>
       {/key}
     {/if}
