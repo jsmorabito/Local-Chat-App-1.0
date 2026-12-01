@@ -337,3 +337,60 @@ user approves each change themselves, and in Bypass they chose not to be asked.
 assistant is most dangerous there. Doubt flags (an unreadable check, an error, a timeout), because a
 missed injection costs more than one extra question. Going Manual after a flag means one bad
 result can't quietly drive the rest of the reply, even if the user lets it through.
+
+## D18 — Widgets: sandboxed pages that read data through the gate (widgets, 2026-12-01)
+
+**Decision:** extensions are **widgets**: a folder with a `widget.json` manifest and a web page
+(HTML, JS, CSS) that the app shows in a panel. A widget can show things and ask the host for
+data. It can't do anything else.
+
+- **Where it runs.** In an `<iframe sandbox="allow-scripts">` with no `allow-same-origin`, so it
+  has an opaque origin: no access to the app's DOM, storage, IPC or cookies. Its files are served
+  by a Rust custom protocol (`widget://<id>/…`) with its own CSP (`default-src 'none'`, scripts and
+  styles from itself only, no `connect-src`), so it has no network of its own. The app's CSP
+  (`default-src 'self'`) blocks inline scripts, so a `srcdoc` iframe wouldn't work; the first
+  prototype checks that the protocol and `frame-src` setup does.
+- **What it can ask for.** One message API over `postMessage`, handled in a host component:
+  `callTool(connection, tool, args)`, `theme` (the design tokens as CSS variables, so a widget
+  matches light and dark), and `storage` (small per-widget JSON kept by the app).
+- **How data is granted.** The manifest lists the MCP tools the widget uses
+  (`"tools": [{"connection": "task-app", "tool": "list_projects"}]`). Installing or enabling the
+  widget shows that list, and the user approves it once. The grant is stored by the app per
+  (widget, connection, tool), outside the widget's folder.
+- **Where it's enforced.** In Rust, like every other permission (D12, `docs/permissions.md`): a new
+  `widget_tool_call` command accepts only a (widget, tool) pair that was granted, takes the
+  widget's id from the protocol the page was loaded from (not from the message), and runs the tool
+  through the same registry and hard limits as a chat call. Tokens stay in Rust. A widget never
+  sees them.
+- **Read-only grants only, at first.** What a server says about its own tools isn't trusted
+  (`docs/permissions.md`), so the user marks each tool as safe to run unasked when they approve
+  the widget. A tool that changes things isn't offered that choice: those still ask every time,
+  with a prompt that names the widget.
+- **Lifecycle.** A widget's listeners and iframe are tracked in a `createScope()` (`lib/scope.ts`),
+  so disabling or removing it undoes everything it registered.
+
+**Options considered:**
+
+1. _Run plugin JavaScript in the app's own webview, as Obsidian does._ It's the simplest API, but
+   the same page holds chats, approvals and the gate's front end. A shared widget could read all of
+   it. Obsidian accepts that because notes are low stakes; keys and a shell tool aren't.
+2. _MCP servers only, no UI._ Already works for tools, but you can't show a runway or a project
+   list in the app. Widgets use MCP for data, so this isn't a replacement.
+3. _A Cordis-style kernel where the model adapter, storage and tools are all plugins._ It fits a
+   TypeScript-only runtime where nearly everything is swappable. Here the core is Rust behind a
+   fixed trust boundary, and nobody has asked to replace it.
+4. _Sandboxed widgets with declared, granted tools_ (chosen).
+
+**Not decided yet:**
+
+- Where widgets are placed (sidebar panel, a pane beside the chat, inline in a chat). The first
+  prototype uses one panel.
+- Whether a widget may call tools the user hasn't granted, by asking. For now it can't: no
+  granted tool, no call.
+- Local data that isn't behind an MCP server (a runway spreadsheet on disk). It would need a scoped
+  file grant that `pathguard.rs` enforces.
+- Sharing: a folder or a git URL is enough to start. A store isn't planned.
+
+**Cost:** a widget can only do what the message API offers, so a use case that needs more means a
+new API method, each one reviewed as a permission change. That is the point of the sandbox, but it
+makes the first versions feel narrow.
