@@ -1,0 +1,344 @@
+// The calendar widget's event reader (examples/widgets/calendar/events.js): what each connector
+// returns, turned into calendar entries. The fixtures follow the shapes the connectors' own
+// documentation gives (Google's Event, Apple's EventKit server, Linear's issue fields).
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+interface Item {
+  id: string;
+  title: string;
+  start: Date;
+  end: Date | null;
+  allDay: boolean;
+  kind: "event" | "due";
+  source: string;
+  url: string;
+  detail: string;
+}
+interface Api {
+  parseDate(v: unknown, dateOnly?: boolean): { date: Date; allDay: boolean } | null;
+  toItem(obj: unknown, source: string, options?: { inclusiveEnd?: boolean }): Item | null;
+  collect(result: unknown, source: string, options?: { inclusiveEnd?: boolean }): Item[];
+  onDay(item: Item, day: Date): boolean;
+  sortItems(items: Item[]): Item[];
+  monthDays(year: number, month: number): Date[];
+  argsFor(source: { connection: string; tool: string }, from: Date, to: Date): unknown;
+  optionsFor(source: { tool: string }): { inclusiveEnd: boolean };
+  kindOf(source: { tool: string }): "calendar" | "tasks";
+}
+
+const code = readFileSync(
+  new URL("../../../../examples/widgets/calendar/events.js", import.meta.url),
+  "utf8",
+);
+const api = new Function("window", `${code}; return window.CalendarEvents;`)({}) as Api;
+
+const day = (y: number, m: number, d: number) => new Date(y, m - 1, d);
+
+describe("parseDate", () => {
+  it("reads a whole day as a local date, not a moment", () => {
+    expect(api.parseDate("2026-12-25")).toEqual({ date: day(2026, 12, 25), allDay: true });
+  });
+
+  it("reads times with an offset, and local times written two ways", () => {
+    const withOffset = api.parseDate("2026-12-03T09:00:00-05:00")!;
+    expect(withOffset.date.getTime()).toBe(Date.parse("2026-12-03T09:00:00-05:00"));
+    expect(withOffset.allDay).toBe(false);
+    const a = api.parseDate("2026-12-04 14:00:00")!.date;
+    const b = api.parseDate("2026-12-04T14:00:00")!.date;
+    expect(a.getTime()).toBe(b.getTime());
+    expect([a.getHours(), a.getDate()]).toEqual([14, 4]);
+  });
+
+  it("reads Google's { date } and { dateTime } objects", () => {
+    expect(api.parseDate({ date: "2026-12-25" })!.allDay).toBe(true);
+    expect(api.parseDate({ dateTime: "2026-12-03T09:00:00-05:00", timeZone: "x" })!.allDay).toBe(
+      false,
+    );
+  });
+
+  it("takes a midnight in UTC as that calendar date for a due date, wherever you are", () => {
+    const due = api.parseDate("2026-12-08T00:00:00.000Z", true)!;
+    expect(due.allDay).toBe(true);
+    expect([due.date.getFullYear(), due.date.getMonth(), due.date.getDate()]).toEqual([
+      2026, 11, 8,
+    ]);
+    // An event's midnight in UTC is a moment, so it isn't reinterpreted.
+    expect(api.parseDate("2026-12-08T00:00:00.000Z", false)!.allDay).toBe(false);
+  });
+
+  it("gives nothing for what isn't a date", () => {
+    for (const v of [null, undefined, "", "soon", 5, {}, { date: "nope" }]) {
+      expect(api.parseDate(v), String(v)).toBeNull();
+    }
+  });
+});
+
+describe("Google Calendar", () => {
+  const result = {
+    summary: "me@example.com",
+    timeZone: "America/New_York",
+    events: [
+      {
+        id: "e1",
+        summary: "Standup",
+        location: "Zoom",
+        status: "confirmed",
+        htmlLink: "https://calendar.google.com/e1",
+        start: { dateTime: "2026-12-03T09:00:00-05:00", timeZone: "America/New_York" },
+        end: { dateTime: "2026-12-03T09:30:00-05:00" },
+      },
+      { id: "e2", summary: "Holiday", start: { date: "2026-12-25" }, end: { date: "2026-12-26" } },
+      { id: "e3", summary: "Dropped", status: "cancelled", start: { date: "2026-12-07" } },
+    ],
+    nextPageToken: "abc",
+  };
+
+  it("reads timed and all-day events, and skips cancelled ones", () => {
+    const items = api.collect(JSON.stringify(result), "Google Calendar");
+    expect(items.map((i) => i.title)).toEqual(["Standup", "Holiday"]);
+    expect(items[0]).toMatchObject({
+      kind: "event",
+      allDay: false,
+      detail: "Zoom",
+      url: "https://calendar.google.com/e1",
+      source: "Google Calendar",
+    });
+    expect(items[1]).toMatchObject({ allDay: true, kind: "event" });
+  });
+
+  it("puts an all-day event on its own day only, as Google's end is the day after", () => {
+    const holiday = api.collect(result, "G")[1]!;
+    expect(api.onDay(holiday, day(2026, 12, 25))).toBe(true);
+    expect(api.onDay(holiday, day(2026, 12, 26))).toBe(false);
+    expect(api.onDay(holiday, day(2026, 12, 24))).toBe(false);
+  });
+});
+
+describe("Apple Calendar", () => {
+  const result = {
+    provenance: { source: "apple-events", untrusted: true },
+    records: [
+      {
+        id: "a1",
+        title: "Dentist",
+        startDate: "2026-12-04 14:00:00",
+        endDate: "2026-12-04 15:00:00",
+        startDateISO: "2026-12-04T19:00:00Z",
+        endDateISO: "2026-12-04T20:00:00Z",
+        timeZone: "America/New_York",
+      },
+      { id: "a2", title: "Retreat", startDate: "2026-12-05", endDate: "2026-12-06" },
+    ],
+  };
+
+  it("reads timed and all-day events from the records", () => {
+    const items = api.collect(
+      result,
+      "Apple Calendar",
+      api.optionsFor({ tool: "calendar_events" }),
+    );
+    expect(items.map((i) => [i.title, i.allDay])).toEqual([
+      ["Dentist", false],
+      ["Retreat", true],
+    ]);
+    // A moment in UTC, shown as the same moment.
+    expect(items[0]!.start.getTime()).toBe(Date.parse("2026-12-04T19:00:00Z"));
+  });
+
+  it("counts an all-day event's last day when Apple gives the last day, not the day after", () => {
+    const [, retreat] = api.collect(result, "A", { inclusiveEnd: true });
+    expect(api.onDay(retreat!, day(2026, 12, 5))).toBe(true);
+    expect(api.onDay(retreat!, day(2026, 12, 6))).toBe(true);
+    expect(api.onDay(retreat!, day(2026, 12, 7))).toBe(false);
+  });
+});
+
+describe("issues from Linear and the Task App", () => {
+  const linear = {
+    issues: [
+      {
+        id: "LIN-1",
+        title: "Ship the beta",
+        dueDate: "2026-12-10",
+        status: "In Progress",
+        statusType: "started",
+        url: "https://linear.app/x/issue/LIN-1",
+      },
+      { id: "LIN-2", title: "Old thing", dueDate: "2026-12-02", statusType: "completed" },
+      { id: "LIN-3", title: "Cancelled thing", dueDate: "2026-12-03", status: "Canceled" },
+      { id: "LIN-4", title: "No date yet", status: "Todo" },
+    ],
+    hasNextPage: false,
+  };
+
+  it("lists open issues that have a due date, as due dates on that day", () => {
+    const items = api.collect(JSON.stringify(linear), "Linear (Fielder)");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      title: "Ship the beta",
+      kind: "due",
+      allDay: true,
+      url: "https://linear.app/x/issue/LIN-1",
+    });
+    expect(api.onDay(items[0]!, day(2026, 12, 10))).toBe(true);
+    expect(api.onDay(items[0]!, day(2026, 12, 11))).toBe(false);
+  });
+
+  it("reads a task app's list with due dates stored as midnight UTC, and its other names", () => {
+    const tasks = [
+      {
+        identifier: "TSK-46",
+        title: "Update dictation",
+        dueDate: "2026-12-08T00:00:00.000Z",
+        status: "Backlog",
+      },
+      {
+        identifier: "TSK-47",
+        title: "Pay invoice",
+        due: "2026-12-09",
+        state: { name: "Todo", type: "unstarted" },
+      },
+      { identifier: "TSK-48", title: "Finished", dueDate: "2026-12-09", isCompleted: true },
+      { identifier: "TSK-49", title: "Target date only", targetDate: "2026-12-12" },
+    ];
+    const items = api.collect(tasks, "Task App");
+    expect(items.map((i) => [i.title, i.start.getDate()])).toEqual([
+      ["Update dictation", 8],
+      ["Pay invoice", 9],
+      ["Target date only", 12],
+    ]);
+    expect(items[0]!.detail).toBe("TSK-46");
+  });
+});
+
+describe("collect", () => {
+  it("gives nothing for text that isn't JSON, or a result with no entries", () => {
+    expect(api.collect("Not connected", "x")).toEqual([]);
+    expect(api.collect("[]", "x")).toEqual([]);
+    expect(api.collect({ ok: true, count: 0 }, "x")).toEqual([]);
+    expect(api.collect(null, "x")).toEqual([]);
+  });
+
+  it("counts an entry once if a result repeats it", () => {
+    const one = { id: "1", summary: "Once", start: { date: "2026-12-01" } };
+    expect(api.collect({ a: [one], b: [one] }, "x")).toHaveLength(1);
+  });
+
+  it("finds entries however deep the connector nests them, but not forever", () => {
+    const deep = { data: { calendars: [{ events: [{ summary: "Deep", start: "2026-12-01" }] }] } };
+    expect(api.collect(deep, "x")).toHaveLength(1);
+    let tooDeep: unknown = { summary: "Too deep", start: "2026-12-01" };
+    for (let i = 0; i < 9; i++) tooDeep = { next: tooDeep };
+    expect(api.collect(tooDeep, "x")).toEqual([]);
+  });
+
+  it("ignores items with no title, and items with no readable date", () => {
+    expect(api.toItem({ start: "2026-12-01" }, "x")).toBeNull();
+    expect(api.toItem({ summary: "No date" }, "x")).toBeNull();
+    expect(api.toItem({ summary: "Bad", start: "tomorrow-ish" }, "x")).toBeNull();
+    expect(api.toItem({ summary: "  ", start: "2026-12-01" }, "x")).toBeNull();
+  });
+});
+
+describe("days and ordering", () => {
+  it("builds whole weeks starting on Sunday", () => {
+    // December 2026 starts on a Tuesday: the grid starts on Sunday 29 November, five weeks.
+    const dec = api.monthDays(2026, 11);
+    expect(dec).toHaveLength(35);
+    expect(dec[0]).toEqual(day(2026, 11, 29));
+    expect(dec[34]).toEqual(day(2027, 1, 2));
+    // February 2026 starts on a Sunday and has 28 days: exactly four weeks.
+    const feb = api.monthDays(2026, 1);
+    expect(feb).toHaveLength(28);
+    expect(feb[0]).toEqual(day(2026, 2, 1));
+  });
+
+  it("puts all-day entries first, then by time, then by title", () => {
+    const mk = (title: string, hour: number | null) =>
+      api.toItem(
+        {
+          summary: title,
+          start: hour === null ? "2026-12-03" : `2026-12-03T${String(hour).padStart(2, "0")}:00:00`,
+        },
+        "x",
+      )!;
+    const sorted = api.sortItems([
+      mk("Lunch", 12),
+      mk("B all-day", null),
+      mk("Breakfast", 8),
+      mk("A all-day", null),
+    ]);
+    expect(sorted.map((i) => i.title)).toEqual(["A all-day", "B all-day", "Breakfast", "Lunch"]);
+  });
+
+  it("puts a multi-day timed event on each day it covers", () => {
+    const trip = api.toItem(
+      { summary: "Trip", start: "2026-12-03T22:00:00", end: "2026-12-05T08:00:00" },
+      "x",
+    )!;
+    expect([2, 3, 4, 5, 6].map((d) => api.onDay(trip, day(2026, 12, d)))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+});
+
+describe("what to ask each connector", () => {
+  const from = new Date(2026, 10, 29);
+  const to = new Date(2027, 0, 3);
+
+  it("asks Google's own server with local times and soonest first", () => {
+    expect(api.argsFor({ connection: "Google Calendar", tool: "list_events" }, from, to)).toEqual({
+      startTime: "2026-11-29T00:00:00",
+      endTime: "2027-01-03T00:00:00",
+      orderBy: "startTime",
+      pageSize: 250,
+    });
+  });
+
+  it("asks the community Google server with timeMin and timeMax", () => {
+    expect(api.argsFor({ connection: "Google Calendar", tool: "list-events" }, from, to)).toEqual({
+      calendarId: "primary",
+      timeMin: "2026-11-29T00:00:00",
+      timeMax: "2027-01-03T00:00:00",
+    });
+  });
+
+  it("asks Apple Calendar for a read of the range", () => {
+    expect(
+      api.argsFor({ connection: "Apple Calendar", tool: "calendar_events" }, from, to),
+    ).toEqual({
+      action: "read",
+      startDate: "2026-11-29",
+      endDate: "2027-01-03",
+    });
+  });
+
+  it("asks a connector named Linear for the user's issues with due dates, and others for a list", () => {
+    const linear = api.argsFor(
+      { connection: "Linear (Fielder)", tool: "list_issues" },
+      from,
+      to,
+    ) as {
+      assignee: string;
+      fields: string[];
+    };
+    expect(linear.assignee).toBe("me");
+    expect(linear.fields).toContain("dueDate");
+    expect(api.argsFor({ connection: "Task App", tool: "list_issues" }, from, to)).toEqual({
+      limit: 500,
+    });
+  });
+
+  it("tells calendars from task lists", () => {
+    expect(api.kindOf({ tool: "calendar_events" })).toBe("calendar");
+    expect(api.kindOf({ tool: "list-events" })).toBe("calendar");
+    expect(api.kindOf({ tool: "list_issues" })).toBe("tasks");
+    expect(api.optionsFor({ tool: "calendar_events" })).toEqual({ inclusiveEnd: true });
+    expect(api.optionsFor({ tool: "list_events" })).toEqual({ inclusiveEnd: false });
+  });
+});

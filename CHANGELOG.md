@@ -18,6 +18,10 @@ Changelog.
   where widgets sit on a grid. Press Edit layout, then drag a widget by its grip to move it and
   drag its corner to resize it (or use the arrow keys on the grip or corner). The layout is kept
   between launches, and a widget can ask for the size it starts at in its `widget.json`.
+- **A calendar widget.** `examples/widgets/calendar/` is a month calendar for the Dashboard. It
+  shows events from Google Calendar and Apple Calendar, and due dates from your Task App and Linear
+  (one connector per workspace), each in its own colour, with an agenda for the day you pick and a
+  chip per source to switch it off. List the connectors you use in its `widget.json`.
 - **MCP servers are now Connectors.** Settings › MCP servers is Settings › Connectors, and
   Providers is Models. Each connector has a badge and says how it signs in. One that needs you
   shows its Sign in or Reconnect button in the row, with a count beside Connectors in the menu and a

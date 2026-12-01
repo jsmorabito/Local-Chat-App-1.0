@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Calendar</title>
+    <link rel="stylesheet" href="widget.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="nav">
+        <button id="prev" type="button" aria-label="Previous month">‹</button>
+        <button id="today" type="button">Today</button>
+        <button id="next" type="button" aria-label="Next month">›</button>
+      </div>
+      <h1 id="title"></h1>
+      <button id="refresh" type="button" aria-label="Refresh" title="Refresh">↻</button>
+    </header>
+    <div id="legend" class="legend" aria-label="Sources"></div>
+    <div class="layout">
+      <section id="month" class="month" aria-label="Month"></section>
+      <aside class="agenda" aria-live="polite">
+        <h2 id="agenda-title"></h2>
+        <ul id="agenda-list"></ul>
+      </aside>
+    </div>
+    <script src="host.js"></script>
+    <script src="events.js"></script>
+    <script src="widget.js"></script>
+  </body>
+</html>
