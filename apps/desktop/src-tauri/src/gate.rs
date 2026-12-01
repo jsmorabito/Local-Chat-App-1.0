@@ -722,7 +722,7 @@ impl Gate {
             return Outcome::of(
                 OutcomeStatus::Blocked,
                 None,
-                Some("Widgets can only use tools from MCP servers".into()),
+                Some("Widgets can only use tools from connectors".into()),
             );
         }
         let action = match tool.plan(input, env) {

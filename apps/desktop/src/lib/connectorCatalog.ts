@@ -36,6 +36,8 @@ export interface CatalogEntry {
   needs?: CatalogNeeds;
   /** One line the Connect card shows under the field. */
   hint?: string;
+  /** One account or workspace per connection, so it can be connected again under another name. */
+  multiple?: boolean;
   /**
    * Set when a caller wants this service connected under its own name, such as a second Linear
    * for another workspace ("Linear (Fielder)"). The saved server then carries that name and is

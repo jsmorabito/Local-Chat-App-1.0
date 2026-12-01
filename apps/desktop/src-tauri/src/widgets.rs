@@ -14,7 +14,7 @@ pub const SCHEME: &str = "widget";
 const MANIFEST: &str = "widget.json";
 const GRANTS_FILE: &str = "grants.json";
 const MAX_FILE: u64 = 5 * 1024 * 1024;
-/// One MCP tool a widget uses: the connector it comes from (its name in Settings › MCP servers,
+/// One MCP tool a widget uses: the connector it comes from (its name in Settings › Connectors,
 /// or its id; any case) and the server's own name for the tool.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ToolRef {

@@ -355,7 +355,7 @@ data. It can't do anything else.
   matches light and dark), and `storage` (small per-widget JSON kept by the app).
 - **How data is granted.** The manifest lists the MCP tools the widget uses
   (`"tools": [{"connection": "Task App", "tool": "list_projects"}]`, where `connection` is the
-  connector's name in Settings › MCP servers, or its id, in any case). Installing or enabling the
+  connector's name in Settings › Connectors, or its id, in any case). Installing or enabling the
   widget shows that list, and the user approves it once. The grant is stored by the app per
   (widget, connection, tool), outside the widget's folder.
 - **Where it's enforced.** In Rust, like every other permission (D12, `docs/permissions.md`): a new

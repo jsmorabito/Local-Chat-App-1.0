@@ -14,7 +14,13 @@ Changelog.
   next load. A widget can list the connectors it declares, so one widget can show several —
   the example shows each connector's active projects in its own section, and a second Linear for
   another workspace connects as "Linear (Fielder)" from the widget's card.
-- **Connect your Task App without setup files.** In Settings › MCP servers › Discover, Task App
+- **MCP servers are now Connectors.** Settings › MCP servers is Settings › Connectors, and
+  Providers is Models. Each connector has a badge and says how it signs in. One that needs you
+  shows its Sign in or Reconnect button in the row, with a count beside Connectors in the menu and a
+  "Needs attention" filter. Several connections to one service, like two Linear workspaces, sit
+  together, and Discover has Add another for services with accounts or workspaces (Linear, Notion).
+  A Widgets tab next to Connectors lists your widgets and lets you allow or take back each tool.
+- **Connect your Task App without setup files.** In Settings › Connectors › Discover, Task App
   asks for the address of your own Task App (it ends in /mcp) and has a Connect button. It adds
   the server and opens your browser to sign in, so there is no folder to pick and no database to
   start. The assistant's Connect card in a chat asks the same way. Services with one address, like

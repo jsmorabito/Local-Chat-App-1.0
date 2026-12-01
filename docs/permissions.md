@@ -1,6 +1,6 @@
 # How permissions work
 
-The assistant can use tools: your notes, shell commands and MCP servers. Every tool call goes
+The assistant can use tools: your notes, shell commands and connectors (MCP servers). Every tool call goes
 through a permission check in the app's Rust backend before anything happens. The check has two
 layers: **hard limits**, which nothing can turn off, and the chat's **permission mode**, which
 you choose.
@@ -57,7 +57,7 @@ A file that only says `auto` (D5) opens in Manual until you choose Auto there.
   a reason when you deny; the assistant sees it.
 - **Accept edits.** Creating, editing, moving and deleting notes run without asking. Commands
   still ask every time. An MCP tool asks the first time it's used; you can answer "Always allow
-  this tool in Accept edits", and take that back in Settings › MCP servers.
+  this tool in Accept edits", and take that back in Settings › Connectors.
 - **Plan.** For working out what to do before doing it. The assistant can read but not change
   anything. When you're happy with its plan, **Approve plan** switches back to your previous mode
   and tells it to go ahead.
@@ -99,9 +99,9 @@ keys in its environment, and stops when you press Stop.
 
 A command can still reach anything your user account can, so read each one before you allow it.
 
-## MCP servers
+## Connectors (MCP servers)
 
-MCP servers are programs or web services you add in Settings › MCP servers. Their tools count as
+Connectors are MCP servers: programs or web services you add in Settings › Connectors. Their tools count as
 commands: they ask first in Manual and Accept edits (Accept edits can be told to stop asking for
 one tool), are refused in Plan, and run unasked only in Bypass. You can turn off any single tool.
 What a server says about its own tools (for example "read only") isn't trusted.

@@ -156,7 +156,7 @@ describe("a widget on the Widgets page", () => {
     it("links to Settings for a connector it has no shortcut for", () => {
       render(WidgetHost, { widget: widget(true, "My CRM", false), onChange: () => {} });
       const connect = screen.getByRole("link", { name: "Connect" });
-      expect(connect.getAttribute("href")).toBe("#/settings/mcp");
+      expect(connect.getAttribute("href")).toBe("#/settings/connectors");
       expect(screen.getByText(/My CRM isn't connected/)).toBeTruthy();
     });
 

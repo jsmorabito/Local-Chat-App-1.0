@@ -16,14 +16,16 @@
     "name": "Linear",
     "description": "Issues, projects and cycles in Linear.",
     "kind": "url",
-    "url": "https://mcp.linear.app/mcp"
+    "url": "https://mcp.linear.app/mcp",
+    "multiple": true
   },
   {
     "id": "notion",
     "name": "Notion",
     "description": "Search and edit pages and databases in Notion.",
     "kind": "url",
-    "url": "https://mcp.notion.com/mcp"
+    "url": "https://mcp.notion.com/mcp",
+    "multiple": true
   },
   {
     "id": "github",

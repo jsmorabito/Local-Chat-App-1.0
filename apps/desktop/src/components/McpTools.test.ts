@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Per-tool switches (task 6.3b): in Settings › MCP servers, and "always allow" in the prompt.
+// Per-tool switches (task 6.3b): in Settings › Connectors, and "always allow" in the prompt.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";

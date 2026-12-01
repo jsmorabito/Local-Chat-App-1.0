@@ -177,7 +177,7 @@ fn command(claude: &Path) -> Command {
         // model searched, didn't find the tool and gave up, while with tool search off it called
         // the tool first time. The price is that every enabled tool's description and schema is
         // in each prompt, so many large connectors make replies slower and costlier. Tools can be
-        // turned off one by one in Settings › MCP servers to shrink that.
+        // turned off one by one in Settings › Connectors to shrink that.
         .env("ENABLE_TOOL_SEARCH", "false")
         .kill_on_drop(true);
     cmd

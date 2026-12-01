@@ -122,7 +122,7 @@
       } else {
         error =
           server?.status?.error ??
-          `${name} didn't connect. Check it in Settings › MCP servers, or try again.`;
+          `${name} didn't connect. Check it in Settings › Connectors, or try again.`;
         phase = "error";
       }
     } catch (e) {
@@ -154,7 +154,7 @@
       } else {
         error =
           server?.status?.error ??
-          `Signed in, but ${name} didn't connect. Check it in Settings › MCP servers.`;
+          `Signed in, but ${name} didn't connect. Check it in Settings › Connectors.`;
         phase = "error";
       }
     } catch (e) {
@@ -211,7 +211,7 @@
   {:else if phase === "already"}
     <p class="status ok">{name} is connected.</p>
   {:else if phase === "off"}
-    <p class="muted">{name} is turned off. Turn it on in Settings › MCP servers.</p>
+    <p class="muted">{name} is turned off. Turn it on in Settings › Connectors.</p>
   {:else if phase === "dismissed"}
     <p class="muted">Okay. The assistant won't suggest {name} again unless you ask.</p>
   {:else if phase === "connected"}

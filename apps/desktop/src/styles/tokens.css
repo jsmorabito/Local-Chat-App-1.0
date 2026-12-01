@@ -141,7 +141,7 @@
   /* Scroll bars: a thin rounded thumb on a clear track, like Linear's. */
   --size-scrollbar: 10px;
   --size-control: 32px;
-  /* The box for the address of your own server, in Settings › MCP servers › Discover. */
+  /* The box for the address of your own server, in Settings › Connectors › Discover. */
   --size-address-input: 18rem;
   --size-composer-max: 240px;
   /* The small windows' message box stops growing at about six lines, then scrolls. */

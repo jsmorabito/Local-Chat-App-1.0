@@ -638,7 +638,7 @@ export async function setMcpTool(
   tool: string,
   change: { enabled?: boolean; trusted?: boolean },
 ): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("set_mcp_tool", {
     serverId,
     tool,
@@ -750,23 +750,23 @@ export async function listMcpServers(): Promise<McpServer[]> {
 }
 
 export async function addMcpServer(input: McpServerInput): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be added in the desktop app");
   return invoke("add_mcp_server", { input });
 }
 
 export async function updateMcpServer(id: string, input: McpServerInput): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("update_mcp_server", { id, input });
 }
 
 export async function removeMcpServer(id: string): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("remove_mcp_server", { id });
 }
 
 /** Opens the server's sign-in page in the browser and resolves once the sign-in is done. */
 export async function signInMcpServer(id: string): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("sign_in_mcp_server", { id });
 }
 
@@ -807,7 +807,7 @@ export async function pickConnectionFolder(title: string): Promise<string | null
 }
 
 export async function reconnectMcpServer(id: string): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("reconnect_mcp_server", { id });
 }
 
@@ -839,7 +839,7 @@ export async function scanMcpImports(): Promise<McpImportScan> {
 
 /** Add the picked servers from the last scan (their secret values never leave Rust). */
 export async function importMcpServers(ids: string[]): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be added in the desktop app");
   return invoke("import_mcp_servers", { ids });
 }
 

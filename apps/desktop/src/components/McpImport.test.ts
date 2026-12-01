@@ -73,7 +73,7 @@ async function openImport(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("menuitem", { name: "Import from other apps" }));
 }
 
-describe("finding MCP servers from other apps", () => {
+describe("finding connectors in other apps", () => {
   let imported: string[][];
   let servers: McpServer[];
   let SCAN: McpImportScan;
@@ -162,6 +162,6 @@ describe("finding MCP servers from other apps", () => {
     const user = userEvent.setup();
     render(McpSettings);
     await openImport(user);
-    expect(await screen.findByText("No MCP servers found in other apps.")).toBeTruthy();
+    expect(await screen.findByText("No connectors found in other apps.")).toBeTruthy();
   });
 });

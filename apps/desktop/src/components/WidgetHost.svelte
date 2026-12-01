@@ -134,7 +134,9 @@
         <ConnectCard offer={{ entry, reason: null }} dismissible={false} onConnected={connected} />
       {:else}
         <p>{connection} isn't connected. {widget.name} needs it to show anything.</p>
-        <a class="button primary" href={href({ name: "settings", section: "mcp" })}>Connect</a>
+        <a class="button primary" href={href({ name: "settings", section: "connectors" })}
+          >Connect</a
+        >
       {/if}
     </div>
   {/each}

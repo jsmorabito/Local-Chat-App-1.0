@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings › MCP servers (task 6.1c), against a fake Rust side.
+// Settings › Connectors (task 6.1c), against a fake Rust side.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
@@ -335,5 +335,116 @@ describe("MCP servers screen", () => {
     await user.click(within(row).getByRole("button", { name: "Add" }));
     expect(await screen.findByLabelText("Name")).toBeTruthy();
     expect(calls.some((c) => c.cmd === "add_mcp_server")).toBe(false);
+  });
+
+  describe("the list of connectors", () => {
+    const linear = (name: string, over: Partial<McpServer> = {}): McpServer => ({
+      id: `id-${name}`,
+      name,
+      command: "",
+      args: [],
+      envNames: [],
+      url: "https://mcp.linear.app/mcp",
+      headerNames: [],
+      enabled: true,
+      status: { id: `id-${name}`, name, state: "connected", tools: [] },
+      ...over,
+    });
+
+    it("gathers two connections to one service under its name, each with how it signs in", async () => {
+      servers = [
+        linear("Linear (Fielder)"),
+        { ...linear("Task App"), url: "https://tasks.example.com/mcp" },
+        linear("Linear (Discourse Graphs)"),
+      ];
+      render(McpSettings);
+      const list = await screen.findByRole("list", { name: "Connectors" });
+      const head = await within(list).findByLabelText("Linear, 2 accounts");
+      expect(head.textContent).toMatch(/Linear/);
+      expect(head.textContent).toMatch(/2 accounts/);
+      expect(within(list).getByText("Linear (Fielder)")).toBeTruthy();
+      expect(within(list).getByText("Linear (Discourse Graphs)")).toBeTruthy();
+      // A connector on its own gets no group heading.
+      expect(within(list).queryByLabelText(/Task App, \d accounts/)).toBeNull();
+      expect(within(list).getAllByText("Sign-in").length).toBe(3);
+    });
+
+    it("tells you how many need you, and can show just those", async () => {
+      servers = [
+        linear("Linear (Fielder)"),
+        linear("GitHub", {
+          status: { id: "x", name: "GitHub", state: "failed", needsAuth: true, tools: [] },
+        }),
+      ];
+      const counts: number[] = [];
+      const user = userEvent.setup();
+      render(McpSettings, { onAttention: (n: number) => counts.push(n) });
+      const filter = await screen.findByRole("button", { name: "Needs attention · 1" });
+      expect(counts.at(-1)).toBe(1);
+      await user.click(filter);
+      const list = screen.getByRole("list", { name: "Connectors" });
+      expect(within(list).getByText("GitHub")).toBeTruthy();
+      expect(within(list).queryByText("Linear (Fielder)")).toBeNull();
+      // The action for what needs you is in the row.
+      expect(within(list).getByRole("button", { name: "Sign in" })).toBeTruthy();
+    });
+
+    it("has no filter when nothing needs you", async () => {
+      servers = [linear("Linear")];
+      render(McpSettings);
+      await screen.findByRole("list", { name: "Connectors" });
+      expect(screen.queryByRole("button", { name: /Needs attention/ })).toBeNull();
+    });
+
+    it("adds another Linear from Discover under the name you give it", async () => {
+      servers = [linear("Linear (Discourse Graphs)")];
+      needsSignIn = true;
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("tab", { name: "Discover" }));
+      const row = screen.getByText("Linear").closest("li")!;
+      expect(within(row).getByText(/Added/)).toBeTruthy();
+      await user.click(within(row).getByRole("button", { name: "Add another" }));
+      const connect = within(row).getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+      // It needs a name to tell the two apart.
+      expect(connect.disabled).toBe(true);
+      await user.type(within(row).getByLabelText(/A name for this Linear connection/), "Fielder");
+      expect(connect.disabled).toBe(false);
+      await user.click(connect);
+      await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("sign_in_mcp_server"));
+      expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+        name: "Linear (Fielder)",
+        url: "https://mcp.linear.app/mcp",
+      });
+    });
+
+    it("won't add a second connection with a name you already use", async () => {
+      servers = [linear("Linear (Fielder)")];
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("tab", { name: "Discover" }));
+      const row = screen.getByText("Linear").closest("li")!;
+      await user.click(within(row).getByRole("button", { name: "Add another" }));
+      await user.type(within(row).getByLabelText(/A name for this Linear connection/), "fielder");
+      expect(within(row).getByRole("alert").textContent).toMatch(/already have/);
+      expect(
+        (within(row).getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+    });
+
+    it("doesn't offer another of a service that needs a token or an address", async () => {
+      servers = [
+        {
+          ...linear("GitHub"),
+          url: "https://api.githubcopilot.com/mcp/",
+          headerNames: ["Authorization"],
+        },
+      ];
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("tab", { name: "Discover" }));
+      const row = screen.getByText("GitHub").closest("li")!;
+      expect(within(row).queryByRole("button", { name: "Add another" })).toBeNull();
+    });
   });
 });
