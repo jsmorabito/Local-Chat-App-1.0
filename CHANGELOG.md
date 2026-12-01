@@ -3,7 +3,7 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
-## Unreleased
+## 0.1.4 — 2026-11-30
 
 - **A channel's own folders.** In a channel's ⋯ menu, Folders… chooses which of your chat folders
   and vaults the assistant can read and change there. Everything else is blocked in every
