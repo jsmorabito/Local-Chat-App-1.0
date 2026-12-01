@@ -1583,10 +1583,15 @@ pub fn run() {
         .register_uri_scheme_protocol(widgets::SCHEME, |ctx, request| {
             let dir = widgets_dir_of(ctx.app_handle()).unwrap_or_default();
             let served = widgets::serve(&dir, request.uri().path());
+            let origin = widgets::origin_of(
+                request.uri().scheme_str(),
+                request.uri().authority().map(|a| a.as_str()),
+            )
+            .unwrap_or_else(|| format!("{}://localhost", widgets::SCHEME));
             let mut response = tauri::http::Response::builder()
                 .status(served.status)
                 .header("Content-Type", served.content_type);
-            for (name, value) in widgets::headers() {
+            for (name, value) in widgets::headers(&origin) {
                 response = response.header(name, value);
             }
             response.body(served.body).unwrap_or_default()

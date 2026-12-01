@@ -385,9 +385,13 @@ data. It can't do anything else.
 4. _Sandboxed widgets with declared, granted tools_ (chosen).
 
 **Prototype status:** the gate path, grants, manifest and file-serving checks are covered by
-Rust tests, and the host component by front-end tests. The `widget://` scheme, the `frame-src`
-setting and the iframe sandbox have **not been run in the real app yet**; the browser preview can't
-load `widget://`. Do that before building more on this.
+Rust tests, and the host component by front-end tests. It also ran in the real app (macOS,
+2026-12-01): the page, script and stylesheet loaded over `widget://`, the sandboxed page's call
+reached `widget_tool_call` and the gate, and the theme message arrived. The CSP first named
+`'self'`, which WebKit didn't match for the custom scheme, so the page loaded but not its
+script or styles; it now names the request's own origin (`widgets::origin_of`). Not yet tried:
+a real MCP tool's result, Windows and Linux (`http://widget.localhost`), and a widget that tries
+to reach the network or the parent page.
 
 **Not decided yet:**
 

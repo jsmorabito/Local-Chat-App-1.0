@@ -12,10 +12,6 @@ pub const SCHEME: &str = "widget";
 const MANIFEST: &str = "widget.json";
 const GRANTS_FILE: &str = "grants.json";
 const MAX_FILE: u64 = 5 * 1024 * 1024;
-/// No network, no other origins: a widget's page, script and styles come from its own folder.
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data:; font-src 'self'; frame-ancestors *";
-
 /// One MCP tool a widget uses: the server's id (as in Settings › MCP servers) and its own tool name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ToolRef {
@@ -136,13 +132,31 @@ fn failure(status: u16) -> Served {
     }
 }
 
-/// The response headers every widget file gets.
-pub fn headers() -> [(&'static str, &'static str); 3] {
-    [
-        ("Content-Security-Policy", CSP),
-        ("X-Content-Type-Options", "nosniff"),
+/// The origin a request came from, such as `widget://localhost`, if it is a plain one. It names
+/// the widget's own files in the CSP: `'self'` isn't reliable for a custom scheme in every
+/// webview, and an origin is easy to check.
+pub fn origin_of(scheme: Option<&str>, authority: Option<&str>) -> Option<String> {
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
+    };
+    let (scheme, authority) = (scheme?, authority?);
+    (plain(scheme) && plain(authority)).then(|| format!("{scheme}://{authority}"))
+}
+
+/// The response headers every widget file gets. The CSP gives the page its own folder and
+/// nothing else: no network, no other origins.
+pub fn headers(origin: &str) -> Vec<(&'static str, String)> {
+    let csp = format!(
+        "default-src 'none'; script-src {origin}; style-src {origin} 'unsafe-inline'; \
+         img-src {origin} data:; font-src {origin}; frame-ancestors *"
+    );
+    vec![
+        ("Content-Security-Policy", csp),
+        ("X-Content-Type-Options", "nosniff".into()),
         // Needed for module scripts: the sandboxed page has an opaque origin.
-        ("Access-Control-Allow-Origin", "*"),
+        ("Access-Control-Allow-Origin", "*".into()),
     ]
 }
 
@@ -271,6 +285,30 @@ mod tests {
         fs::write(dir.join("runway/.hidden"), "x").unwrap();
         fs::write(tmp.path().join("settings.json"), "SECRET").unwrap();
         (tmp, dir)
+    }
+
+    #[test]
+    fn the_csp_names_the_requests_own_origin_and_nothing_else() {
+        let origin = origin_of(Some("widget"), Some("localhost")).unwrap();
+        assert_eq!(origin, "widget://localhost");
+        let csp = headers(&origin)
+            .into_iter()
+            .find(|(n, _)| *n == "Content-Security-Policy")
+            .unwrap()
+            .1;
+        assert!(csp.contains("default-src 'none'"));
+        assert!(csp.contains("script-src widget://localhost;"));
+        // No way to reach the network or another site.
+        assert!(!csp.contains("connect-src") && !csp.contains("http"));
+        assert!(!csp.contains("'unsafe-eval'") && !csp.contains("*."));
+    }
+
+    #[test]
+    fn an_odd_origin_is_not_put_in_a_header() {
+        assert!(origin_of(Some("widget"), Some("a; script-src *")).is_none());
+        assert!(origin_of(Some("wid get"), Some("localhost")).is_none());
+        assert!(origin_of(None, Some("localhost")).is_none());
+        assert!(origin_of(Some("http"), Some("widget.localhost")).is_some());
     }
 
     #[test]
