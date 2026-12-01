@@ -28,8 +28,10 @@
     quick?: boolean;
     /** The user connected it from this card (not one that was connected already). */
     onConnected?: (name: string) => void;
+    /** Offer "Don't suggest this" (an assistant's offer in a chat; not where you asked to connect). */
+    dismissible?: boolean;
   }
-  let { offer, quick = false, onConnected }: Props = $props();
+  let { offer, quick = false, onConnected, dismissible = true }: Props = $props();
 
   type Phase =
     | "loading"
@@ -312,9 +314,11 @@
           >{pasting ? "Sign in with a code instead" : "Use a token instead"}</button
         >
       {/if}
-      <button type="button" class="link" onclick={() => void dontSuggest()}
-        >Don't suggest this</button
-      >
+      {#if dismissible}
+        <button type="button" class="link" onclick={() => void dontSuggest()}
+          >Don't suggest this</button
+        >
+      {/if}
     </div>
   {/if}
 </section>

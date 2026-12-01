@@ -8,12 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WidgetInfo } from "../lib/backend";
 import WidgetHost from "./WidgetHost.svelte";
 
-const widget = (granted: boolean): WidgetInfo => ({
+const widget = (granted: boolean, connection = "task-app", available = true): WidgetInfo => ({
   id: "active-projects",
   name: "Active projects",
   version: "0.1.0",
   entry: "index.html",
-  tools: [{ connection: "task-app", tool: "list_projects", granted, available: true }],
+  tools: [{ connection, tool: "list_projects", granted, available }],
 });
 
 const request = {
@@ -109,6 +109,59 @@ describe("a widget on the Widgets page", () => {
     window.dispatchEvent(new MessageEvent("message", { data: request, source }));
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.filter((c) => c.cmd === "widget_tool_call")).toEqual([]);
+  });
+
+  describe("when a connector it needs isn't connected", () => {
+    it("offers Connect for a service the app knows, without 'Don't suggest this'", async () => {
+      render(WidgetHost, { widget: widget(true, "Linear", false), onChange: () => {} });
+      expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Don't suggest this" })).toBeNull();
+    });
+
+    it("links to Settings for a connector it has no shortcut for", () => {
+      render(WidgetHost, { widget: widget(true, "My CRM", false), onChange: () => {} });
+      const connect = screen.getByRole("link", { name: "Connect" });
+      expect(connect.getAttribute("href")).toBe("#/settings/mcp");
+      expect(screen.getByText(/My CRM isn't connected/)).toBeTruthy();
+    });
+
+    it("says nothing extra when everything it needs is connected", () => {
+      render(WidgetHost, { widget: widget(true), onChange: () => {} });
+      expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Connect" })).toBeNull();
+    });
+
+    it("shows no page until the connector is there, then loads it", async () => {
+      mockIPC((cmd, args) => {
+        calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+        if (cmd === "list_mcp_servers") return [];
+        if (cmd === "add_mcp_server")
+          return [
+            {
+              id: "s1",
+              name: "Linear",
+              command: "",
+              args: [],
+              envNames: [],
+              url: "https://mcp.linear.app/mcp",
+              enabled: true,
+              status: { id: "s1", name: "Linear", state: "connected", tools: [] },
+            },
+          ];
+        return null;
+      });
+      // Once connected, the page lists the widget again with its tool available.
+      const onChange = vi.fn(
+        () => void view.rerender({ widget: widget(true, "Linear", true), onChange }),
+      );
+      const view = render(WidgetHost, { widget: widget(true, "Linear", false), onChange });
+      // Nothing to show without its data.
+      expect(document.querySelector("iframe")).toBeNull();
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
+      expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+    });
   });
 
   it("takes access back", async () => {

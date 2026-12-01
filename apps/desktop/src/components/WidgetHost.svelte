@@ -3,8 +3,11 @@
   // declares, only a card showing them is rendered, not the widget's page. After that its page
   // runs in a sandboxed iframe and can ask this component for data, nothing else.
   import { setWidgetGrants, widgetToolCall, type WidgetInfo } from "../lib/backend";
+  import { CONNECTOR_CATALOG, type CatalogEntry } from "../lib/connectorCatalog";
+  import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
   import { answer, parseRequest, themeVars, widgetUrl } from "../lib/widgetBridge";
+  import ConnectCard from "./ConnectCard.svelte";
 
   interface Props {
     widget: WidgetInfo;
@@ -17,6 +20,23 @@
   let error = $state<string | null>(null);
 
   const allowed = $derived(widget.tools.every((t) => t.granted));
+  /** Connectors the widget needs that aren't set up (or aren't connected) right now. */
+  const missing = $derived([
+    ...new Set(widget.tools.filter((t) => !t.available).map((t) => t.connection)),
+  ]);
+  /** Bumped when a connector gets connected, so the widget's page loads again and asks afresh. */
+  let attempt = $state(0);
+
+  /** The catalog's entry for a connection named by its name or id, if the app knows it. */
+  function catalogFor(connection: string): CatalogEntry | undefined {
+    const wanted = connection.trim().toLowerCase();
+    return CONNECTOR_CATALOG.find((e) => e.id === wanted || e.name.toLowerCase() === wanted);
+  }
+
+  function connected() {
+    attempt += 1;
+    onChange();
+  }
   const src = $derived(widgetUrl(widget.id, widget.entry));
 
   async function grant(tools: WidgetInfo["tools"]) {
@@ -81,8 +101,25 @@
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
+  {#each missing as connection (connection)}
+    {@const entry = catalogFor(connection)}
+    <div class="connect">
+      {#if entry}
+        <ConnectCard offer={{ entry, reason: null }} dismissible={false} onConnected={connected} />
+      {:else}
+        <p>{connection} isn't connected. {widget.name} needs it to show anything.</p>
+        <a class="button primary" href={href({ name: "settings", section: "mcp" })}>Connect</a>
+      {/if}
+    </div>
+  {/each}
+
   {#if allowed}
-    <iframe bind:this={frame} title={widget.name} {src} sandbox="allow-scripts"></iframe>
+    <!-- Without its connector the widget has nothing to show, so only the Connect card is. -->
+    {#if missing.length === 0}
+      {#key attempt}
+        <iframe bind:this={frame} title={widget.name} {src} sandbox="allow-scripts"></iframe>
+      {/key}
+    {/if}
   {:else}
     <div class="ask">
       <p>
@@ -131,6 +168,30 @@
     border: 0;
     border-radius: var(--radius-md);
     background: var(--color-bg);
+  }
+  .connect {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .connect p {
+    margin: var(--space-0);
+  }
+  .button {
+    display: inline-flex;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+    text-decoration: none;
+  }
+  .button.primary {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+  .button.primary:hover {
+    background: var(--color-accent-hover);
   }
   .ask {
     display: flex;
