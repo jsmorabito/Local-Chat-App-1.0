@@ -453,14 +453,16 @@
   }
   /* In the quick windows the composer is a soft pill, like Claude Duet's. */
   :global(html.quick-window) .composer {
-    padding: var(--space-1) var(--space-2);
+    /* The one padding that the pill's radius below is worked out from. */
+    --composer-pad-y: var(--space-1);
+    padding: var(--composer-pad-y) var(--space-2);
     /* Frosted glass, so the messages scrolling underneath are blurred out. */
     background: var(--color-orb-glass);
     backdrop-filter: blur(16px) saturate(1.6);
     border-color: transparent;
     /* A pill for one line. Taller, it keeps the same corners: a full radius would grow with the
        height and turn a long message into an oval. */
-    border-radius: calc(var(--size-control) / 2 + var(--space-1) + var(--border-width));
+    border-radius: calc(var(--size-control) / 2 + var(--composer-pad-y) + var(--border-width));
     box-shadow: none;
   }
   /* The blinking cursor is enough of a focus cue here. */
