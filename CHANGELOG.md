@@ -8,6 +8,9 @@ Changelog.
 - **The small windows' message box grows evenly.** It keeps one corner size as you type instead of
   turning into an oval, the buttons stay level with the last line, and it stops growing at about six
   lines and scrolls.
+- **Tool lists read the same in the small windows.** The line beside a reply's tools, and the
+  boxes and tables inside a reply, were nearly invisible on the small windows' tinted cards. They
+  now use the same stronger line colour the main window shows.
 - **The horse is drawn at an exact size.** It is 30 pixels wide, one screen pixel per pixel of the
   art, so it no longer looks thick with its legs run together.
 
