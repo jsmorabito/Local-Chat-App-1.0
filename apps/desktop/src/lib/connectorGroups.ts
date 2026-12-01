@@ -2,6 +2,7 @@
 // under different names ("Linear (Fielder)", "Linear (Discourse Graphs)") sit together, each row
 // says how it signs in, and the ones that need you are easy to find.
 import type { McpServer } from "./backend";
+import { CONNECTOR_CATALOG } from "./connectorCatalog";
 
 /** The service's own name, without a qualifier: "Linear (Fielder)" is "Linear". */
 export function baseName(name: string): string {
@@ -16,6 +17,22 @@ export interface ConnectorGroup {
   servers: McpServer[];
 }
 
+/** The catalog entry a name is exactly, if it is one. */
+const catalogNamed = (name: string) =>
+  CONNECTOR_CATALOG.find((e) => e.name.toLowerCase() === name.trim().toLowerCase());
+
+/**
+ * What a server is grouped by: the service's name, so two accounts of it sit together. A name that
+ * is itself a different catalog entry ("Google Calendar (local server)" next to "Google Calendar")
+ * is another way to reach it, not another account, and stands alone.
+ */
+function groupKey(name: string): string {
+  const exact = catalogNamed(name);
+  const base = catalogNamed(baseName(name));
+  if (exact && base && exact.id !== base.id) return `catalog:${exact.id}`;
+  return baseName(name).toLowerCase();
+}
+
 /**
  * Servers in the order given, with those that share a service name gathered under the first of
  * them. A server on its own is a group of one, which the list shows as a plain row.
@@ -23,13 +40,13 @@ export interface ConnectorGroup {
 export function groupConnectors(servers: McpServer[]): ConnectorGroup[] {
   const byBase = new Map<string, McpServer[]>();
   for (const s of servers) {
-    const key = baseName(s.name).toLowerCase();
+    const key = groupKey(s.name);
     byBase.set(key, [...(byBase.get(key) ?? []), s]);
   }
   const out: ConnectorGroup[] = [];
   const done = new Set<string>();
   for (const s of servers) {
-    const key = baseName(s.name).toLowerCase();
+    const key = groupKey(s.name);
     const members = byBase.get(key)!;
     if (members.length === 1) {
       out.push({ key: s.id, label: s.name, servers: [s] });

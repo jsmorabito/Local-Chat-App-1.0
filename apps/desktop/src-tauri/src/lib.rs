@@ -1220,6 +1220,12 @@ async fn sign_in_mcp_server(
     mcp_view(&state)
 }
 
+/// Stops a sign-in that is waiting for the browser (the Connect card's Cancel).
+#[tauri::command]
+fn cancel_mcp_sign_in(id: String) {
+    mcp_oauth::cancel(&id);
+}
+
 /// A catalog service that signs in with a device code, and its registered app.
 fn device_entry(id: &str) -> Result<(connections::Entry, device_auth::DeviceConfig), String> {
     let entry = connections::catalog()
@@ -1813,6 +1819,7 @@ pub fn run() {
             remove_mcp_server,
             reconnect_mcp_server,
             sign_in_mcp_server,
+            cancel_mcp_sign_in,
             stop_connection_suggestion,
             device_sign_in_start,
             device_sign_in_finish,

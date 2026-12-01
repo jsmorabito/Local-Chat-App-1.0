@@ -56,6 +56,22 @@ describe("groupConnectors", () => {
     expect(groups[0]!.servers).toHaveLength(2);
   });
 
+  it("keeps two ways to reach one service apart, as they aren't two accounts", () => {
+    const groups = groupConnectors([
+      server({ name: "Google Calendar" }),
+      server({ name: "Google Calendar (local server)" }),
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups.every((g) => g.servers.length === 1)).toBe(true);
+    // Two accounts of the first, however, still go together.
+    const accounts = groupConnectors([
+      server({ name: "Google Calendar" }),
+      server({ name: "Google Calendar (Work)" }),
+    ]);
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]!.servers).toHaveLength(2);
+  });
+
   it("handles an empty list", () => {
     expect(groupConnectors([])).toEqual([]);
   });

@@ -78,6 +78,8 @@ describe("Connect card", () => {
           return structuredClone(servers);
         case "stop_connection_suggestion":
           return null;
+        case "cancel_mcp_sign_in":
+          return null;
         case "pick_connection_folder":
           return picked;
         case "open_link":
@@ -215,6 +217,16 @@ describe("Connect card", () => {
     });
     finishSignIn!();
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar"));
+  });
+
+  it("tells the app to stop listening for the browser when you cancel a sign-in", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await screen.findByText(/Finish signing in to Linear/);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "cancel_mcp_sign_in")).toBe(true));
+    expect(calls.find((c) => c.cmd === "cancel_mcp_sign_in")?.args).toEqual({ id: "s1" });
+    finishSignIn!();
   });
 
   it("cancelling the wait goes back to Connect, and a late sign-in doesn't carry on", async () => {

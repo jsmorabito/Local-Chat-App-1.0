@@ -152,6 +152,29 @@ describe("the Dashboard", () => {
     expect(within(alert).getByText(/Couldn't save the layout/)).toBeTruthy();
   });
 
+  it("keeps the saved place of a widget that isn't loading, so fixing it finds its tile", async () => {
+    saved = [
+      { id: "broken", cols: 8, rows: 6 },
+      { id: "projects", cols: 4, rows: 3 },
+      { id: "calendar", cols: 12, rows: 8 },
+    ];
+    const user = userEvent.setup();
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    screen.getByRole("button", { name: "Move Projects" }).focus();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "set_dashboard_layout")).toBe(true));
+    // What was saved still has the widget that wasn't there, at its size.
+    expect(saved.find((t) => t.id === "broken")).toEqual({ id: "broken", cols: 8, rows: 6 });
+    expect(saved.filter((t) => t.id !== "broken").map((t) => t.id)).toEqual([
+      "calendar",
+      "projects",
+    ]);
+    // And it doesn't take a place on the grid.
+    expect(order()).toEqual(["calendar", "projects"]);
+  });
+
   it("doesn't write anything just by opening it", async () => {
     render(Dashboard);
     await waitFor(() => expect(order().length).toBe(2));

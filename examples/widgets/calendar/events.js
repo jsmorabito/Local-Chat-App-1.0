@@ -71,7 +71,8 @@
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
     const title = obj.summary || obj.title || obj.name;
     if (typeof title !== "string" || !title.trim()) return null;
-    const startRaw = firstOf(obj, START);
+    // A task list's items are on the day they're due, even if they also have a start date.
+    const startRaw = options && options.tasks ? null : firstOf(obj, START);
     const dueRaw = startRaw == null ? firstOf(obj, DUE) : null;
     const begin = parseDate(startRaw != null ? startRaw : dueRaw, startRaw == null);
     if (!begin) return null;
@@ -134,7 +135,14 @@
         }
         return;
       }
-      for (const v of Object.values(value)) walk(v, depth + 1);
+      // An object with a title is an item or a container (a calendar with its events). Its
+      // lists are looked into; its other fields (a project, a milestone) are part of it, not
+      // entries of their own.
+      const titled = typeof (value.summary || value.title || value.name) === "string";
+      for (const v of Object.values(value)) {
+        if (titled && !Array.isArray(v)) continue;
+        walk(v, depth + 1);
+      }
     })(json, 0);
     return out;
   }
@@ -191,7 +199,38 @@
 
   /** What to pass to `collect` for a source, so its entries are read the way it writes them. */
   function optionsFor(source) {
-    return { inclusiveEnd: source.tool === "calendar_events" };
+    return { inclusiveEnd: source.tool === "calendar_events", tasks: kindOf(source) === "tasks" };
+  }
+
+  /**
+   * What to add to the arguments to ask for the next page of a source's answer, or null when it
+   * was the last (or the connector doesn't say). Google's own server gives a token; Linear a cursor.
+   */
+  function nextPage(source, result) {
+    let json = result;
+    if (typeof result === "string") {
+      try {
+        json = JSON.parse(result);
+      } catch {
+        return null;
+      }
+    }
+    if (!json || typeof json !== "object") return null;
+    if (
+      source.tool === "list_events" &&
+      typeof json.nextPageToken === "string" &&
+      json.nextPageToken
+    ) {
+      return { pageToken: json.nextPageToken };
+    }
+    if (
+      /linear/i.test(source.connection) &&
+      json.hasNextPage === true &&
+      typeof json.cursor === "string"
+    ) {
+      return { cursor: json.cursor };
+    }
+    return null;
   }
 
   /** Whether a source can supply entries: calendars by their tools, the rest by their issues. */
@@ -210,6 +249,7 @@
     monthDays,
     argsFor,
     optionsFor,
+    nextPage,
     kindOf,
     startOfDay,
     addDays,

@@ -780,6 +780,12 @@ export async function signInMcpServer(id: string, client?: OAuthClient): Promise
   return invoke("sign_in_mcp_server", { id, client: client ?? null });
 }
 
+/** Stops a sign-in that is waiting for the browser, so its port is free for the next try. */
+export async function cancelMcpSignIn(id: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("cancel_mcp_sign_in", { id });
+}
+
 /** "Don't suggest this" on a Connect card: the assistant stops offering this catalog service. */
 export async function stopConnectionSuggestion(id: string): Promise<void> {
   if (!inTauri()) return;

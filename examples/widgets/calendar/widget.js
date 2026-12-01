@@ -27,7 +27,7 @@ let selected = today();
 
 /** One per connector tool the manifest declares: { connection, tool, available, tone, on, state }. */
 let sources = [];
-/** What each source returned: key → entries. A task list isn't by date, so it's kept once. */
+/** What each source returned: key → { items, more }. A task list isn't by date, so it's kept once. */
 const cache = new Map();
 
 const toneFor = (i) => `hsl(${(i * 67 + 215) % 360} 62% 52%)`;
@@ -39,14 +39,38 @@ function range() {
   return { from: days[0], to: E.addDays(days[days.length - 1], 1) };
 }
 
+const MAX_PAGES = 4;
+
+/** Every page of a source's answer, up to a few; `more` says it was cut short. */
+async function fetchAll(s, from, to) {
+  const items = [];
+  const seen = new Set();
+  let extra = {};
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await host.callTool(s.connection, s.tool, {
+      ...E.argsFor(s, from, to),
+      ...extra,
+    });
+    for (const it of E.collect(result, s.connection, E.optionsFor(s))) {
+      if (!seen.has(it.id)) {
+        seen.add(it.id);
+        items.push(it);
+      }
+    }
+    const next = E.nextPage(s, result);
+    if (!next) return { items, more: false };
+    extra = next;
+  }
+  return { items, more: true };
+}
+
 async function loadSource(s, from, to, force) {
   const key = keyFor(s, from);
   if (!s.on || !s.available || (!force && cache.has(key))) return;
   s.state = "loading";
   render();
   try {
-    const result = await host.callTool(s.connection, s.tool, E.argsFor(s, from, to));
-    cache.set(key, E.collect(result, s.connection, E.optionsFor(s)));
+    cache.set(key, await fetchAll(s, from, to));
     s.state = "ok";
     s.error = "";
   } catch (e) {
@@ -66,7 +90,9 @@ function items() {
   const all = [];
   for (const s of sources) {
     if (!s.on) continue;
-    for (const it of cache.get(keyFor(s, from)) || []) all.push({ ...it, tone: s.tone });
+    for (const it of (cache.get(keyFor(s, from)) || { items: [] }).items) {
+      all.push({ ...it, tone: s.tone });
+    }
   }
   return all;
 }
@@ -87,14 +113,17 @@ function renderLegend() {
     chip.setAttribute("aria-pressed", String(s.on));
     chip.style.setProperty("--tone", s.tone);
     chip.append(el("span", "dot"), el("span", "name", s.connection));
-    const count = (cache.get(keyFor(s, range().from)) || []).length;
+    const got = cache.get(keyFor(s, range().from)) || { items: [], more: false };
+    // A "+" says there were more pages than were read.
+    const count = String(got.items.length) + (got.more ? "+" : "");
+    if (got.more) chip.title = "There was more than this; only the first pages are shown.";
     const state = !s.available
       ? "not connected"
       : s.state === "loading"
         ? "…"
         : s.state === "error"
           ? "!"
-          : String(count);
+          : count;
     const status = el("span", "state", state);
     chip.append(status);
     if (s.state === "error") chip.title = s.error;
@@ -200,10 +229,8 @@ $("today").addEventListener("click", () => {
   render();
   load(false);
 });
-$("refresh").addEventListener("click", () => {
-  cache.clear();
-  load(true);
-});
+// Refreshing keeps what is shown until the new answers arrive, and keeps it if one fails.
+$("refresh").addEventListener("click", () => load(true));
 
 async function main() {
   const declared = await host.tools();
@@ -217,13 +244,7 @@ async function main() {
   render();
   await load(false);
   // Calendars change while the page is open.
-  setInterval(
-    () => {
-      cache.clear();
-      load(true);
-    },
-    5 * 60 * 1000,
-  );
+  setInterval(() => load(true), 5 * 60 * 1000);
 }
 
 main().catch((e) => {

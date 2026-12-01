@@ -12,10 +12,12 @@ use rmcp::transport::auth::{
     AuthorizationSession, CredentialStore, OAuthClientConfig, StoredCredentials,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 
 /// How long the browser has to finish the sign-in.
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -147,16 +149,85 @@ pub async fn saved_manager(
 /// The address to listen on for the sign-in's return: a fixed port if the client needs one,
 /// otherwise any free one.
 async fn bind(port: Option<u16>) -> Result<(TcpListener, u16), String> {
-    let listener = TcpListener::bind(("127.0.0.1", port.unwrap_or(0)))
-        .await
-        .map_err(|e| match port {
-            Some(p) => format!(
-                "Couldn't listen on port {p} for the sign-in (is another sign-in open?): {e}"
-            ),
-            None => format!("Couldn't listen for the sign-in: {e}"),
-        })?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    Ok((listener, port))
+    bind_with(port, 10).await
+}
+
+/// `bind`, trying a fixed port up to `attempts` times a tenth of a second apart: an earlier
+/// sign-in that was just cancelled needs a moment to let go of it.
+async fn bind_with(port: Option<u16>, attempts: u32) -> Result<(TcpListener, u16), String> {
+    let mut last = None;
+    for i in 0..attempts.max(1) {
+        match TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await {
+            Ok(listener) => {
+                let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+                return Ok((listener, port));
+            }
+            Err(e) => {
+                last = Some(e);
+                if port.is_none() {
+                    break;
+                }
+                if i + 1 < attempts {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    }
+    let e = last.map(|e| e.to_string()).unwrap_or_default();
+    Err(match port {
+        Some(p) => {
+            format!("Couldn't listen on port {p} for the sign-in (is another sign-in open?): {e}")
+        }
+        None => format!("Couldn't listen for the sign-in: {e}"),
+    })
+}
+
+/// The sign-ins waiting for a browser, by server. A new one for the same server stops the old, so
+/// a retry never finds the sign-in's port still taken by an attempt that was given up on.
+static WAITING: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Default::default);
+
+struct Registration {
+    id: String,
+    cancel: Arc<Notify>,
+}
+
+impl Registration {
+    fn new(id: &str) -> Self {
+        let cancel = Arc::new(Notify::new());
+        if let Ok(mut waiting) = WAITING.lock() {
+            if let Some(old) = waiting.insert(id.to_string(), cancel.clone()) {
+                // A permit, so it works even if the old one isn't waiting at this instant.
+                old.notify_one();
+            }
+        }
+        Self {
+            id: id.to_string(),
+            cancel,
+        }
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        if let Ok(mut waiting) = WAITING.lock() {
+            // Only our own entry: a newer sign-in may have taken the place.
+            if waiting
+                .get(&self.id)
+                .is_some_and(|c| Arc::ptr_eq(c, &self.cancel))
+            {
+                waiting.remove(&self.id);
+            }
+        }
+    }
+}
+
+/// Stops the sign-in waiting for this server's browser, if any (the card's Cancel).
+pub fn cancel(server_id: &str) {
+    if let Ok(waiting) = WAITING.lock() {
+        if let Some(n) = waiting.get(server_id) {
+            n.notify_one();
+        }
+    }
 }
 
 /// Google only hands out a token that can be renewed when asked, and otherwise the sign-in
@@ -181,20 +252,18 @@ pub async fn sign_in(
     client: Option<PresetClient>,
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let client = match client {
-        Some(c) => {
-            c.save(&access, server_id)?;
-            Some(c)
-        }
-        None => PresetClient::load(&access, server_id),
-    };
+    // A client typed in now is kept only once the sign-in has worked, so a mistyped one doesn't
+    // stay saved; without one, the one kept before is used.
+    let given = client.clone();
+    let client = client.or_else(|| PresetClient::load(&access, server_id));
+    let registration = Registration::new(server_id);
     let (listener, port) = bind(client.as_ref().and_then(|c| c.port)).await?;
     let redirect = format!("http://127.0.0.1:{port}/callback");
 
     let mut manager = AuthorizationManager::new(url)
         .await
         .map_err(|e| format!("Couldn't reach {url}: {e}"))?;
-    manager.set_credential_store(KeychainStore::new(access, server_id, url));
+    manager.set_credential_store(KeychainStore::new(access.clone(), server_id, url));
     let found = manager
         .resolve_metadata()
         .await
@@ -216,9 +285,12 @@ pub async fn sign_in(
         .map_err(|(_, e)| format!("Couldn't start the sign-in: {e}"))?;
     open(&for_renewable_tokens(&session.auth_url))?;
 
-    let callback = tokio::time::timeout(SIGN_IN_TIMEOUT, wait_for_callback(&listener))
-        .await
-        .map_err(|_| "The sign-in wasn't finished in 5 minutes".to_string())??;
+    let callback = tokio::select! {
+        waited = tokio::time::timeout(SIGN_IN_TIMEOUT, wait_for_callback(&listener)) => {
+            waited.map_err(|_| "The sign-in wasn't finished in 5 minutes".to_string())??
+        }
+        _ = registration.cancel.notified() => return Err("The sign-in was cancelled".to_string()),
+    };
     session
         .auth_manager
         .exchange_code_for_token_with_issuer(
@@ -228,6 +300,9 @@ pub async fn sign_in(
         )
         .await
         .map_err(|e| format!("The server refused the sign-in: {e}"))?;
+    if let Some(c) = given {
+        c.save(&access, server_id)?;
+    }
     Ok(())
 }
 
@@ -277,9 +352,6 @@ async fn wait_for_callback(listener: &TcpListener) -> Result<AuthorizationCallba
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-
     #[derive(Default)]
     struct Memory(Mutex<HashMap<String, String>>);
 
@@ -368,11 +440,54 @@ mod tests {
         let (first, port) = bind(None).await.unwrap();
         assert_ne!(port, 0);
         // The same port again is busy while the first holds it.
-        let err = bind(Some(port)).await.unwrap_err();
+        let err = bind_with(Some(port), 1).await.unwrap_err();
         assert!(err.contains(&format!("port {port}")), "{err}");
         drop(first);
-        let (_again, same) = bind(Some(port)).await.unwrap();
+        let (_again, same) = bind_with(Some(port), 1).await.unwrap();
         assert_eq!(same, port);
+    }
+
+    #[tokio::test]
+    async fn a_port_that_is_just_being_let_go_of_is_waited_for() {
+        let (held, port) = bind(None).await.unwrap();
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            drop(held);
+        });
+        // A few tries a tenth of a second apart get it once the old holder lets go.
+        let (_got, same) = bind_with(Some(port), 10).await.unwrap();
+        assert_eq!(same, port);
+        release.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_for_a_server_stops_the_old_one_and_cancel_stops_the_current() {
+        let first = Registration::new("reg-test-server");
+        let second = Registration::new("reg-test-server");
+        // The first was stopped by the second.
+        tokio::time::timeout(Duration::from_millis(500), first.cancel.notified())
+            .await
+            .expect("the first sign-in is told to stop");
+        // The first finishing must not remove the second's place.
+        drop(first);
+        cancel("reg-test-server");
+        tokio::time::timeout(Duration::from_millis(500), second.cancel.notified())
+            .await
+            .expect("cancel stops the one that is waiting");
+        drop(second);
+        // Nothing left to cancel; it must not panic.
+        cancel("reg-test-server");
+    }
+
+    #[tokio::test]
+    async fn another_server_is_not_stopped() {
+        let a = Registration::new("reg-test-a");
+        let _b = Registration::new("reg-test-b");
+        let stopped = tokio::time::timeout(Duration::from_millis(100), a.cancel.notified()).await;
+        assert!(
+            stopped.is_err(),
+            "a sign-in for another server leaves this one alone"
+        );
     }
 
     #[tokio::test]

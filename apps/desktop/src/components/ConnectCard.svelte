@@ -6,6 +6,7 @@
   // added until the user clicks Connect; a token goes to the keychain, never into the chat.
   import {
     addMcpServer,
+    cancelMcpSignIn,
     deviceSignInCancel,
     deviceSignInFinish,
     deviceSignInStart,
@@ -59,6 +60,8 @@
   /** What to call it: a named instance ("Linear (Fielder)") or the service's own name. */
   const name = $derived(entry.instance ?? entry.name);
   let phase = $state<Phase>("loading");
+  /** The server being signed in to in the browser, so Cancel can stop that. */
+  let signingIn: string | null = null;
   let value = $state("");
   /** The client secret, for a service whose sign-in client you made yourself. */
   let secret = $state("");
@@ -126,10 +129,15 @@
       const client = oauthClient(entry, value, secret);
       if (
         server &&
-        (cardState(server) === "needs-sign-in" || (client && cardState(server) !== "connected"))
+        (cardState(server) === "needs-sign-in" || (client && cardState(server) === "failed"))
       ) {
         phase = "signing-in";
-        servers = await signInMcpServer(server.id, client);
+        signingIn = server.id;
+        try {
+          servers = await signInMcpServer(server.id, client);
+        } finally {
+          signingIn = null;
+        }
         if (mine !== attempt) return;
         server = serverFor(entry, servers);
       }
@@ -195,6 +203,8 @@
   function cancel() {
     attempt++;
     if (phase === "code") void deviceSignInCancel(entry.id);
+    // The browser sign-in is still listening for its return: stop it, so a retry can use the port.
+    if (signingIn) void cancelMcpSignIn(signingIn).catch(() => {});
     code = null;
     phase = "ready";
   }

@@ -439,6 +439,11 @@ Cloud once and gives Local Chat its ID and secret, and the sign-in uses that: rm
   the token renewal again, since rmcp's store keeps only the client's id.
 - **Read-only scopes** (`calendar.events.readonly`, `calendar.calendarlist.readonly`).
 
+- **One sign-in at a time per server.** A new sign-in for a server stops the one still waiting for the
+  browser (and the card's Cancel does too), and the fixed port is retried for a second while the old
+  one lets go, so retrying right after giving up on an attempt works. The client you typed is kept
+  only once the sign-in has worked.
+
 **Why not ship one client:** Google treats calendar scopes as sensitive; a client for everyone needs
 app verification, and until then tokens made in testing mode expire after 7 days. A client the user
 makes for themselves has neither limit.

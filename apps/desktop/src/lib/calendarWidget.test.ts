@@ -23,7 +23,11 @@ interface Api {
   sortItems(items: Item[]): Item[];
   monthDays(year: number, month: number): Date[];
   argsFor(source: { connection: string; tool: string }, from: Date, to: Date): unknown;
-  optionsFor(source: { tool: string }): { inclusiveEnd: boolean };
+  optionsFor(source: { tool: string }): { inclusiveEnd: boolean; tasks: boolean };
+  nextPage(
+    source: { connection: string; tool: string },
+    result: unknown,
+  ): Record<string, string> | null;
   kindOf(source: { tool: string }): "calendar" | "tasks";
 }
 
@@ -338,7 +342,95 @@ describe("what to ask each connector", () => {
     expect(api.kindOf({ tool: "calendar_events" })).toBe("calendar");
     expect(api.kindOf({ tool: "list-events" })).toBe("calendar");
     expect(api.kindOf({ tool: "list_issues" })).toBe("tasks");
-    expect(api.optionsFor({ tool: "calendar_events" })).toEqual({ inclusiveEnd: true });
-    expect(api.optionsFor({ tool: "list_events" })).toEqual({ inclusiveEnd: false });
+    expect(api.optionsFor({ tool: "calendar_events" })).toEqual({
+      inclusiveEnd: true,
+      tasks: false,
+    });
+    expect(api.optionsFor({ tool: "list_events" })).toEqual({ inclusiveEnd: false, tasks: false });
+    expect(api.optionsFor({ tool: "list_issues" })).toEqual({ inclusiveEnd: false, tasks: true });
+  });
+});
+
+describe("a task list is read by due date", () => {
+  const tasks = { tool: "list_issues" };
+
+  it("puts an issue on the day it is due even if it also has a start date", () => {
+    const issue = {
+      identifier: "TSK-1",
+      title: "Write the report",
+      startDate: "2026-12-01",
+      dueDate: "2026-12-20",
+    };
+    const [item] = api.collect([issue], "Task App", api.optionsFor(tasks));
+    expect(item).toMatchObject({ kind: "due", title: "Write the report" });
+    expect([item!.start.getMonth(), item!.start.getDate()]).toEqual([11, 20]);
+    // A calendar's items still start where they start.
+    const [event] = api.collect([{ summary: "Trip", start: "2026-12-01", end: "2026-12-03" }], "G");
+    expect(event!.kind).toBe("event");
+  });
+
+  it("shows nothing for an issue with a start date but no due date", () => {
+    const issue = { identifier: "TSK-2", title: "Someday", startDate: "2026-12-01" };
+    expect(api.collect([issue], "Task App", api.optionsFor(tasks))).toEqual([]);
+  });
+});
+
+describe("what sits inside an item is not an item", () => {
+  it("doesn't turn an issue's project or milestone into an entry when the issue has no date", () => {
+    const issue = {
+      id: "LIN-5",
+      title: "No due date",
+      project: { name: "Launch", startDate: "2026-12-15", targetDate: "2026-12-31" },
+      milestone: { name: "Beta", targetDate: "2026-12-20" },
+    };
+    expect(api.collect({ issues: [issue] }, "Linear", api.optionsFor(tasks()))).toEqual([]);
+    function tasks() {
+      return { tool: "list_issues" };
+    }
+  });
+
+  it("still looks inside a calendar's own list of events", () => {
+    const result = {
+      summary: "me@example.com",
+      timeZone: "Europe/Zurich",
+      events: [{ id: "e", summary: "Standup", start: { dateTime: "2026-12-03T09:00:00+01:00" } }],
+    };
+    expect(api.collect(result, "Google Calendar")).toHaveLength(1);
+  });
+});
+
+describe("pages of an answer", () => {
+  it("asks Google's server for the next page by its token, and stops at the last", () => {
+    const g = { connection: "Google Calendar", tool: "list_events" };
+    expect(api.nextPage(g, JSON.stringify({ events: [], nextPageToken: "abc" }))).toEqual({
+      pageToken: "abc",
+    });
+    expect(api.nextPage(g, { events: [] })).toBeNull();
+    expect(api.nextPage(g, { nextPageToken: "" })).toBeNull();
+  });
+
+  it("asks Linear for the next page by its cursor, only when there is one", () => {
+    const l = { connection: "Linear (Fielder)", tool: "list_issues" };
+    expect(api.nextPage(l, { issues: [], hasNextPage: true, cursor: "c1" })).toEqual({
+      cursor: "c1",
+    });
+    expect(api.nextPage(l, { issues: [], hasNextPage: false, cursor: "c1" })).toBeNull();
+    expect(api.nextPage(l, { issues: [], hasNextPage: true })).toBeNull();
+  });
+
+  it("doesn't page a source that doesn't say, or an answer that isn't JSON", () => {
+    expect(
+      api.nextPage(
+        { connection: "Task App", tool: "list_issues" },
+        { hasNextPage: true, cursor: "x" },
+      ),
+    ).toBeNull();
+    expect(
+      api.nextPage({ connection: "Apple Calendar", tool: "calendar_events" }, { records: [] }),
+    ).toBeNull();
+    expect(
+      api.nextPage({ connection: "Google Calendar", tool: "list_events" }, "Not connected"),
+    ).toBeNull();
+    expect(api.nextPage({ connection: "Google Calendar", tool: "list_events" }, null)).toBeNull();
   });
 });

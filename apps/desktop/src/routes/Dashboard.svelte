@@ -29,6 +29,12 @@
   /** The tile being dragged or resized by the pointer, and which. */
   let drag = $state<{ id: string; mode: "move" | "resize" } | null>(null);
   let grid = $state<HTMLElement>();
+  /**
+   * Saved places for widgets that aren't there right now (a widget.json with a typo, a folder
+   * moved for a moment). They are saved back with the rest, so fixing the widget finds its tile
+   * where it was.
+   */
+  let unseen: Tile[] = [];
 
   const byId = $derived(new Map(widgets.map((w) => [w.id, w])));
   /**
@@ -58,6 +64,15 @@
       widgets = list.widgets;
       problems = list.problems;
       tiles = fit(saved, list.widgets);
+      const here = new Set(tiles.map((t) => t.id));
+      unseen = normalize(
+        saved,
+        Array.isArray(saved)
+          ? saved
+              .map((t) => (t as { id?: unknown })?.id)
+              .filter((id): id is string => typeof id === "string")
+          : [],
+      ).filter((t) => !here.has(t.id));
       domOrder = tiles.map((t) => t.id);
       error = null;
     } catch (e) {
@@ -88,7 +103,9 @@
 
   async function save() {
     try {
-      tiles = await setDashboardLayout($state.snapshot(tiles));
+      const kept = await setDashboardLayout([...$state.snapshot(tiles), ...unseen]);
+      // What came back includes the unseen ones; the grid shows only the widgets that are here.
+      tiles = fit(kept, widgets);
       error = null;
     } catch (e) {
       error = `Couldn't save the layout: ${String(e)}`;
