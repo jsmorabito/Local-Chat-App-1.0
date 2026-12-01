@@ -158,6 +158,9 @@ pub fn headers(origin: &str) -> Vec<(&'static str, String)> {
     vec![
         ("Content-Security-Policy", csp),
         ("X-Content-Type-Options", "nosniff".into()),
+        // A widget's files are edited in place, and a webview that keeps an old copy would run an
+        // old page against the new manifest and grants.
+        ("Cache-Control", "no-store".into()),
         // Needed for module scripts: the sandboxed page has an opaque origin.
         ("Access-Control-Allow-Origin", "*".into()),
     ]
@@ -403,6 +406,12 @@ mod tests {
         // No way to reach the network or another site.
         assert!(!csp.contains("connect-src") && !csp.contains("http"));
         assert!(!csp.contains("'unsafe-eval'") && !csp.contains("*."));
+        // Never kept by the webview, so an edited widget runs as it is on disk.
+        let kept = headers(&origin)
+            .into_iter()
+            .find(|(n, _)| *n == "Cache-Control")
+            .map(|(_, v)| v);
+        assert_eq!(kept.as_deref(), Some("no-store"));
     }
 
     #[test]
