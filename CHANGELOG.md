@@ -3,6 +3,14 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **The small windows' message box grows evenly.** It keeps one corner size as you type instead of
+  turning into an oval, the buttons stay level with the last line, and it stops growing at about six
+  lines and scrolls.
+- **The horse is drawn at an exact size.** It is 30 pixels wide, one screen pixel per pixel of the
+  art, so it no longer looks thick with its legs run together.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.

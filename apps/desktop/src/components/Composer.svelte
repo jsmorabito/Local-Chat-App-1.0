@@ -458,16 +458,19 @@
     background: var(--color-orb-glass);
     backdrop-filter: blur(16px) saturate(1.6);
     border-color: transparent;
-    border-radius: var(--radius-full);
+    /* A pill for one line. Taller, it keeps the same corners: a full radius would grow with the
+       height and turn a long message into an oval. */
+    border-radius: calc(var(--size-control) / 2 + var(--space-1) + var(--border-width));
     box-shadow: none;
   }
   /* The blinking cursor is enough of a focus cue here. */
   :global(html.quick-window) .composer:focus-within {
     border-color: transparent;
   }
+  /* The buttons stay level with the last line as the text grows, like Messages and Claude. */
   :global(html.quick-window) .composer {
     flex-flow: row wrap;
-    align-items: center;
+    align-items: flex-end;
   }
   /* Attachments and the redaction note keep their own line above the pill's row. */
   :global(html.quick-window) .chips,
@@ -482,6 +485,12 @@
   :global(html.quick-window) textarea,
   :global(html.quick-window) .dictation {
     min-height: var(--size-control);
+  }
+  /* About six lines, then it scrolls, so a long paste can't fill the small window. */
+  :global(html.quick-window) textarea {
+    max-height: var(--size-composer-max-quick);
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
   }
   :global(html.quick-window) .row {
     display: contents;
