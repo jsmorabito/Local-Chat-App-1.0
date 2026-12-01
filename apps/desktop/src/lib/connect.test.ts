@@ -4,6 +4,7 @@ import type { McpServer } from "./backend";
 import {
   cardState,
   continueMessage,
+  isAppleCalendar,
   mayContinue,
   offerOf,
   oauthClient,
@@ -11,6 +12,7 @@ import {
   usesDevice,
   serverFor,
   serverInput,
+  usesCalendar,
 } from "./connect";
 import { catalogEntry, type CatalogEntry } from "./connectorCatalog";
 import { describeCall } from "./toolSummary";
@@ -143,6 +145,19 @@ describe("Connect card logic", () => {
     expect(oauthClient(google, "id", " ")).not.toHaveProperty("clientSecret");
     // Other services have no client.
     expect(oauthClient(catalogEntry("linear")!, "x", "y")).toBeUndefined();
+  });
+
+  it("knows which connectors read the Mac's calendars", () => {
+    expect(usesCalendar(catalogEntry("apple-calendar")!)).toBe(true);
+    expect(usesCalendar(catalogEntry("google-calendar")!)).toBe(false);
+    expect(usesCalendar(catalogEntry("linear")!)).toBe(false);
+    // A saved one, whether it came from the catalog or was added by hand.
+    expect(isAppleCalendar(server({ name: "Apple Calendar", args: [] }))).toBe(true);
+    expect(isAppleCalendar(server({ name: " apple calendar ", args: [] }))).toBe(true);
+    expect(isAppleCalendar(server({ name: "Mine", args: ["-y", "mcp-server-apple-events"] }))).toBe(
+      true,
+    );
+    expect(isAppleCalendar(server({ name: "Linear", args: [] }))).toBe(false);
   });
 
   it("signs GitHub in with a code only once the app is registered", () => {

@@ -25,6 +25,10 @@ Changelog.
   card shows the redirect address to add and links to how), paste its ID and secret, and Connect
   opens your browser to sign in. The sign-in is kept and renewed, and only reads your calendar. A
   local-server alternative needs Node.js and a credentials file.
+  Local Chat now asks macOS for calendar access itself before it connects Apple Calendar, so it
+  shows up under System Settings › Privacy & Security › Calendars to switch on, and an Apple Calendar
+  that isn't working has an Allow calendar access button. If access was denied, the error opens
+  Privacy settings for you.
 - **Hide a widget's Connect card.** The Connect card a widget shows for a connector you haven't set
   up now has a × to hide it, and the widget keeps working with the connectors it has. The widget's
   header then offers "Show hidden prompts", and Settings › Connectors › Widgets has Show the Connect

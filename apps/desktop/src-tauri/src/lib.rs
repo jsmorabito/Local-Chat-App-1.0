@@ -2,6 +2,7 @@
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 pub mod attachments;
+pub mod calendar_access;
 pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
@@ -1220,6 +1221,27 @@ async fn sign_in_mcp_server(
     mcp_view(&state)
 }
 
+/// Whether Local Chat may read your calendars (macOS): "full-access", "denied", "not-determined"...
+#[tauri::command]
+fn calendar_access_status() -> &'static str {
+    calendar_access::status()
+}
+
+/// Asks macOS to let Local Chat read your calendars (it shows its dialog the first time) and says
+/// where that stands. Runs off the main thread, because it waits for you to answer.
+#[tauri::command]
+async fn request_calendar_access() -> Result<&'static str, String> {
+    tauri::async_runtime::spawn_blocking(calendar_access::request)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Opens System Settings at Privacy & Security › Calendars.
+#[tauri::command]
+fn open_calendar_privacy_settings() -> Result<(), String> {
+    calendar_access::open_privacy_settings()
+}
+
 /// Stops a sign-in that is waiting for the browser (the Connect card's Cancel).
 #[tauri::command]
 fn cancel_mcp_sign_in(id: String) {
@@ -1844,6 +1866,9 @@ pub fn run() {
             reconnect_mcp_server,
             sign_in_mcp_server,
             cancel_mcp_sign_in,
+            calendar_access_status,
+            request_calendar_access,
+            open_calendar_privacy_settings,
             stop_connection_suggestion,
             device_sign_in_start,
             device_sign_in_finish,

@@ -2,7 +2,12 @@
 // card adds, and how the chat continues once it's connected. The card itself is
 // ConnectCard.svelte; Rust decides whether an offer may be shown at all (connections.rs).
 import type { Message, ToolPart } from "@local-chat/chat-format";
-import type { McpServer, McpServerInput, OAuthClient } from "./backend";
+import {
+  requestCalendarAccess,
+  type McpServer,
+  type McpServerInput,
+  type OAuthClient,
+} from "./backend";
 import { catalogEntry, matchesEntry, type CatalogEntry } from "./connectorCatalog";
 
 export const OFFER_TOOL = "offer_connection";
@@ -115,4 +120,29 @@ export function mayContinue(messages: Pick<Message, "role">[], index: number): b
     index < messages.length &&
     !messages.slice(index + 1).some((m) => m.role === "user")
   );
+}
+
+/** What to say when macOS won't let Local Chat read the calendars. */
+export const CALENDAR_DENIED =
+  "Local Chat isn't allowed to read your calendars. Turn it on in System Settings › Privacy & Security › Calendars, then try again.";
+
+/** Apple Calendar reads the Mac's calendars, which macOS only allows once Local Chat has asked. */
+export const usesCalendar = (entry: { id: string }) => entry.id === "apple-calendar";
+
+/** Whether a saved connector is Apple Calendar (started from the catalog entry, or by hand). */
+export function isAppleCalendar(server: Pick<McpServer, "name" | "args">): boolean {
+  return (
+    server.name.trim().toLowerCase() === "apple calendar" ||
+    server.args.some((a) => a.includes("mcp-server-apple-events"))
+  );
+}
+
+/**
+ * Asks macOS for access to the calendars (it shows its dialog the first time) and says whether
+ * Local Chat has it. Where there is nothing to ask (not a Mac), carries on and lets the connector
+ * say what is wrong.
+ */
+export async function calendarAccessGranted(): Promise<boolean> {
+  const answer = await requestCalendarAccess();
+  return answer === "full-access" || answer === "unsupported";
 }

@@ -15,6 +15,8 @@ describe("MCP servers screen", () => {
   let next: number;
   /** A server reached by URL asks you to sign in before it connects (like Linear, the Task App). */
   let needsSignIn: boolean;
+  /** What macOS says when asked to let Local Chat read the calendars. */
+  let calendarAnswer: string;
 
   const view = () => structuredClone(servers);
 
@@ -24,6 +26,7 @@ describe("MCP servers screen", () => {
     secrets = {};
     next = 1;
     needsSignIn = false;
+    calendarAnswer = "full-access";
     mockIPC((cmd, raw) => {
       const a = (raw ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args: a });
@@ -93,6 +96,10 @@ describe("MCP servers screen", () => {
           return view();
         case "reconnect_mcp_server":
           return view();
+        case "request_calendar_access":
+          return calendarAnswer;
+        case "open_calendar_privacy_settings":
+          return null;
         case "sign_in_mcp_server": {
           needsSignIn = false;
           const s = servers.find((x) => x.id === a.id)!;
@@ -337,6 +344,106 @@ describe("MCP servers screen", () => {
       name: "Apple Calendar",
       command: "npx",
       args: ["-y", "mcp-server-apple-events"],
+    });
+  });
+
+  describe("Apple Calendar and macOS's calendar permission", () => {
+    const apple = (over: Partial<McpServer> = {}): McpServer => ({
+      id: "apple-1",
+      name: "Apple Calendar",
+      command: "npx",
+      args: ["-y", "mcp-server-apple-events"],
+      envNames: [],
+      enabled: true,
+      status: {
+        id: "apple-1",
+        name: "Apple Calendar",
+        state: "failed",
+        error: "Failed to read calendar events",
+        tools: [],
+      },
+      ...over,
+    });
+    const order = () => calls.map((c) => c.cmd);
+
+    it("asks macOS for calendar access before connecting, so Local Chat is listed in Privacy settings", async () => {
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("tab", { name: "Discover" }));
+      const row = screen.getByText("Apple Calendar").closest("li")!;
+      await user.click(within(row).getByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(order()).toContain("add_mcp_server"));
+      expect(order().indexOf("request_calendar_access")).toBeGreaterThanOrEqual(0);
+      expect(order().indexOf("request_calendar_access")).toBeLessThan(
+        order().indexOf("add_mcp_server"),
+      );
+    });
+
+    it("doesn't connect when access is denied, and offers to open Privacy settings", async () => {
+      calendarAnswer = "denied";
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("tab", { name: "Discover" }));
+      const row = screen.getByText("Apple Calendar").closest("li")!;
+      await user.click(within(row).getByRole("button", { name: "Connect" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toMatch(/Privacy & Security › Calendars/);
+      expect(order()).not.toContain("add_mcp_server");
+      await user.click(screen.getByRole("button", { name: /Open Privacy settings/ }));
+      await waitFor(() => expect(order()).toContain("open_calendar_privacy_settings"));
+    });
+
+    it("treats write-only access as not enough", async () => {
+      calendarAnswer = "write-only";
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("tab", { name: "Discover" }));
+      const row = screen.getByText("Apple Calendar").closest("li")!;
+      await user.click(within(row).getByRole("button", { name: "Connect" }));
+      await screen.findByRole("alert");
+      expect(order()).not.toContain("add_mcp_server");
+    });
+
+    it("offers Allow calendar access on an Apple Calendar that isn't working, then reconnects it", async () => {
+      servers = [apple()];
+      const user = userEvent.setup();
+      render(McpSettings);
+      const list = await screen.findByRole("list", { name: "Connectors" });
+      expect(within(list).queryByRole("button", { name: "Reconnect" })).toBeNull();
+      await user.click(await within(list).findByRole("button", { name: "Allow calendar access" }));
+      await waitFor(() => expect(order()).toContain("reconnect_mcp_server"));
+      expect(order().indexOf("request_calendar_access")).toBeLessThan(
+        order().indexOf("reconnect_mcp_server"),
+      );
+    });
+
+    it("doesn't reconnect when access is still denied", async () => {
+      calendarAnswer = "denied";
+      servers = [apple()];
+      const user = userEvent.setup();
+      render(McpSettings);
+      await user.click(await screen.findByRole("button", { name: "Allow calendar access" }));
+      expect((await screen.findByRole("alert")).textContent).toMatch(/Calendars/);
+      expect(order()).not.toContain("reconnect_mcp_server");
+    });
+
+    it("finds Apple Calendar added by hand too, and leaves other connectors with Reconnect", async () => {
+      servers = [
+        apple({ name: "My calendar", id: "apple-2" }),
+        {
+          ...apple(),
+          id: "gh",
+          name: "GitHub",
+          args: ["-y", "other"],
+          status: { id: "gh", name: "GitHub", state: "failed", tools: [] },
+        },
+      ];
+      render(McpSettings);
+      const list = await screen.findByRole("list", { name: "Connectors" });
+      expect(
+        await within(list).findAllByRole("button", { name: "Allow calendar access" }),
+      ).toHaveLength(1);
+      expect(within(list).getAllByRole("button", { name: "Reconnect" })).toHaveLength(1);
     });
   });
 

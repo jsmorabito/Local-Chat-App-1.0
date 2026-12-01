@@ -2,6 +2,7 @@
   import {
     addMcpServer,
     listMcpServers,
+    openCalendarPrivacySettings,
     reconnectMcpServer,
     signInMcpServer,
     setMcpTool,
@@ -10,7 +11,16 @@
     type McpServer,
     type McpServerInput,
   } from "../lib/backend";
-  import { cardState, ready, serverFor, serverInput } from "../lib/connect";
+  import {
+    CALENDAR_DENIED,
+    calendarAccessGranted,
+    cardState,
+    isAppleCalendar,
+    ready,
+    serverFor,
+    serverInput,
+    usesCalendar,
+  } from "../lib/connect";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
   import McpImport from "./McpImport.svelte";
   import ConnectCard from "./ConnectCard.svelte";
@@ -174,7 +184,28 @@
    * A connector that needs no folder or token (at most the address of your own server): add it,
    * and if it asks you to sign in, open the browser for that, like the Connect card in a chat.
    */
+  /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
+  let calendarDenied = $state(false);
+
+  /** Asks macOS for calendar access; if it isn't given, says so and returns false. */
+  async function mayReadCalendars(): Promise<boolean> {
+    calendarDenied = false;
+    if (await calendarAccessGranted()) return true;
+    calendarDenied = true;
+    error = CALENDAR_DENIED;
+    return false;
+  }
+
+  /** Apple Calendar that stopped working: ask macOS for access (the usual reason), then reconnect. */
+  async function allowCalendar(s: McpServer) {
+    await run("Asking macOS for calendar access…", async () => {
+      if (!(await mayReadCalendars())) throw new Error(CALENDAR_DENIED);
+      return reconnectMcpServer(s.id);
+    });
+  }
+
   async function connectEntry(entry: CatalogEntry, value = "") {
+    if (usesCalendar(entry) && !(await mayReadCalendars())) return;
     if (!(await run(`Adding ${entry.name}…`, () => addMcpServer(serverInput(entry, value)))))
       return;
     tab = "yours";
@@ -358,6 +389,11 @@
 
 {#if error}
   <p class="notice danger" role="alert">{error}</p>
+  {#if calendarDenied}
+    <button type="button" class="link" onclick={() => void openCalendarPrivacySettings()}
+      >Open Privacy settings ↗</button
+    >
+  {/if}
 {/if}
 {#if busy}
   <p class="hint" role="status">{busy}</p>
@@ -510,6 +546,14 @@
                 onclick={() =>
                   run("Waiting for you to sign in in your browser…", () => signInMcpServer(s.id))}
                 >Sign in</button
+              >
+            {:else if s.enabled && s.status?.state === "failed" && isAppleCalendar(s)}
+              <button
+                type="button"
+                class="primary"
+                disabled={busy !== null}
+                title="macOS only lists Local Chat under Privacy & Security › Calendars once it has asked."
+                onclick={() => void allowCalendar(s)}>Allow calendar access</button
               >
             {:else if s.enabled && s.status?.state === "failed"}
               <button

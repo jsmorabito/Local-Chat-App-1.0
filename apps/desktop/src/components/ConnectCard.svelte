@@ -8,6 +8,7 @@
     addMcpServer,
     cancelMcpSignIn,
     deviceSignInCancel,
+    openCalendarPrivacySettings,
     deviceSignInFinish,
     deviceSignInStart,
     listMcpServers,
@@ -21,11 +22,14 @@
     type McpServer,
   } from "../lib/backend";
   import {
+    CALENDAR_DENIED,
+    calendarAccessGranted,
     cardState,
     oauthClient,
     ready,
     serverFor,
     serverInput,
+    usesCalendar,
     usesDevice,
     type Offer,
   } from "../lib/connect";
@@ -74,6 +78,8 @@
   let phase = $state<Phase>("loading");
   /** The server being signed in to in the browser, so Cancel can stop that. */
   let signingIn: string | null = null;
+  /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
+  let calendarDenied = $state(false);
   let value = $state("");
   /** The client secret, for a service whose sign-in client you made yourself. */
   let secret = $state("");
@@ -121,8 +127,17 @@
     if (device) return signInWithCode();
     const mine = ++attempt;
     error = null;
+    calendarDenied = false;
     phase = "working";
     try {
+      // macOS lists Local Chat under Privacy & Security › Calendars only after it has asked.
+      if (usesCalendar(entry) && !(await calendarAccessGranted())) {
+        if (mine !== attempt) return;
+        error = CALENDAR_DENIED;
+        calendarDenied = true;
+        phase = "error";
+        return;
+      }
       let servers = await listMcpServers();
       let server = serverFor(entry, servers);
       if (!server) {
@@ -398,6 +413,11 @@
     {/if}
     {#if entry.hint && !device}<p class="muted">{entry.hint}</p>{/if}
     {#if phase === "error" && error}<p class="error" role="alert">{error}</p>{/if}
+    {#if phase === "error" && calendarDenied}
+      <button type="button" class="link create" onclick={() => void openCalendarPrivacySettings()}
+        >Open Privacy settings ↗</button
+      >
+    {/if}
     <div class="actions">
       <button
         type="button"

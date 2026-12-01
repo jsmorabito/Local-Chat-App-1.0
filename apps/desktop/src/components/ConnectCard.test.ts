@@ -13,6 +13,8 @@ describe("Connect card", () => {
   let calls: { cmd: string; args: Record<string, unknown> }[];
   let finishSignIn: (() => void) | null;
   let picked: string | null;
+  /** What macOS says when asked to let Local Chat read the calendars. */
+  let calendarAnswer: string;
 
   const linear = (status: McpServer["status"]): McpServer => ({
     id: "s1",
@@ -44,6 +46,7 @@ describe("Connect card", () => {
     calls = [];
     finishSignIn = null;
     picked = null;
+    calendarAnswer = "full-access";
     mockIPC(async (cmd, raw) => {
       const a = (raw ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args: a });
@@ -82,6 +85,10 @@ describe("Connect card", () => {
           return null;
         case "pick_connection_folder":
           return picked;
+        case "request_calendar_access":
+          return calendarAnswer;
+        case "open_calendar_privacy_settings":
+          return null;
         case "open_link":
           return null;
         case "device_sign_in_start":
@@ -226,6 +233,49 @@ describe("Connect card", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "cancel_mcp_sign_in")).toBe(true));
     expect(calls.find((c) => c.cmd === "cancel_mcp_sign_in")?.args).toEqual({ id: "s1" });
+    finishSignIn!();
+  });
+
+  it("asks macOS for calendar access first, then connects Apple Calendar", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("apple-calendar")!, reason: null },
+      onConnected,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Apple Calendar"));
+    const order = calls.map((c) => c.cmd);
+    expect(order.indexOf("request_calendar_access")).toBeLessThan(order.indexOf("add_mcp_server"));
+  });
+
+  it("stops at an error with a way to Privacy settings when calendar access is denied", async () => {
+    calendarAnswer = "denied";
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("apple-calendar")!, reason: null },
+      onConnected,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Privacy & Security › Calendars/,
+    );
+    expect(calls.some((c) => c.cmd === "add_mcp_server")).toBe(false);
+    expect(onConnected).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Open Privacy settings/ }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === "open_calendar_privacy_settings")).toBe(true),
+    );
+    // Trying again after allowing it works, and the Privacy link is gone.
+    calendarAnswer = "full-access";
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Apple Calendar"));
+  });
+
+  it("doesn't ask about calendars for other services", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await screen.findByText(/Finish signing in to Linear/);
+    expect(calls.some((c) => c.cmd === "request_calendar_access")).toBe(false);
     finishSignIn!();
   });
 
