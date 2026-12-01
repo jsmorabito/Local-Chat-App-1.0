@@ -31,6 +31,13 @@
   --color-accent-hover: #4338ca;
   --color-accent-subtle: #e9e8fd;
   --color-on-accent: #ffffff;
+  /* The help button's rainbow, in order around the wheel (the last meets the first). */
+  --color-rainbow-1: #e5484d;
+  --color-rainbow-2: #f76b15;
+  --color-rainbow-3: #e5b400;
+  --color-rainbow-4: #30a46c;
+  --color-rainbow-5: #0090ff;
+  --color-rainbow-6: #8e4ec6;
   --color-focus-ring: #6366f1;
   --color-selection: #c7d2fe;
 
@@ -57,6 +64,9 @@
 
   /* Typography */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* The new chat's greeting. */
+  --font-serif: "New York", ui-serif, Georgia, "Times New Roman", serif;
+  --font-size-display: 2.25rem;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
@@ -106,6 +116,16 @@
   --size-icon: 16px;
   --size-control: 32px;
   --size-composer-max: 240px;
+  /* The empty message box shows about two lines, so it reads as a place to write. */
+  --size-composer-min: 3.25rem;
+  --radius-composer: 18px;
+  --size-icon-stroke: 1.75;
+  /* The model id under the message box: at least this wide while empty. */
+  --size-model-min: 5rem;
+  /* Dialogs over the window: the usual width, and a wider one for reading. */
+  --size-modal: 26rem;
+  --size-modal-wide: 40rem;
+  --size-chevron: 10px;
   /* The most of a small window's height a long message or approval in the composer takes (the
      viewport is the window, and unlike a percentage it needs no definite parent height). */
   --size-quick-input-max: 50vh;
@@ -142,7 +162,11 @@
   --size-picker-max: 260px;
   --size-menu-min: 12rem;
   --z-menu: 50;
+  /* Dialogs that block the whole window, above menus and the title bar. */
+  --z-modal: 60;
   --z-above: 1;
+  /* Behind everything else in its stacking context (a decorative background). */
+  --z-behind: -1;
   --z-raised: 10;
   --z-popover: 20;
   --z-chrome: 30;
@@ -163,7 +187,6 @@
   --duration-pulse: 1000ms;
   --duration-pulse-fast: 600ms;
   --duration-slide: 150ms;
-  --duration-spin: 10s;
 }
 
 /* Dark: every colour and shadow token is redefined here. */
@@ -185,6 +208,12 @@
     --color-accent-hover: #a5b4fc;
     --color-accent-subtle: #2a2a4a;
     --color-on-accent: #11111a;
+    --color-rainbow-1: #ff6369;
+    --color-rainbow-2: #ff8b3e;
+    --color-rainbow-3: #ffd60a;
+    --color-rainbow-4: #4cc38a;
+    --color-rainbow-5: #52a9ff;
+    --color-rainbow-6: #bf7af0;
     --color-focus-ring: #a5b4fc;
     --color-selection: #3b3f7a;
     --color-danger: #ef6b6b;
@@ -228,6 +257,12 @@
   --color-accent-hover: #a5b4fc;
   --color-accent-subtle: #2a2a4a;
   --color-on-accent: #11111a;
+  --color-rainbow-1: #ff6369;
+  --color-rainbow-2: #ff8b3e;
+  --color-rainbow-3: #ffd60a;
+  --color-rainbow-4: #4cc38a;
+  --color-rainbow-5: #52a9ff;
+  --color-rainbow-6: #bf7af0;
   --color-focus-ring: #a5b4fc;
   --color-selection: #3b3f7a;
   --color-danger: #ef6b6b;

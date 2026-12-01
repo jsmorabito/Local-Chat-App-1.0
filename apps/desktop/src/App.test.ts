@@ -41,7 +41,7 @@ describe("app shell", () => {
     const user = userEvent.setup();
     render(App);
     await user.type(screen.getByRole("textbox", { name: "Message" }), "   {Enter}");
-    expect(screen.getByText("Messages appear here.")).toBeTruthy();
+    expect(screen.getByText(/^Good (morning|afternoon|evening)$/)).toBeTruthy();
   });
 
   it("goes back to an empty chat with New chat", async () => {
@@ -51,7 +51,9 @@ describe("app shell", () => {
     await screen.findByRole("heading", { name: "General" });
     go("#/");
     await user.click(await screen.findByRole("button", { name: "New chat" }));
-    await waitFor(() => expect(screen.getByText("Messages appear here.")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(/^Good (morning|afternoon|evening)$/)).toBeTruthy(),
+    );
     expect(window.location.hash === "" || window.location.hash === "#/").toBe(true);
   });
 

@@ -32,6 +32,11 @@ pub const FLOATING_OPEN_CHAT: &str = "floating-open-chat";
 pub const VOICE_LEVEL: &str = "voice-level";
 /// Event with finished text, ready to send (payload: `TranscriptEvent`).
 pub const VOICE_TRANSCRIPT: &str = "voice-transcript";
+/// Event with finished text from dictation the main window started with its mic button
+/// (payload: `TranscriptEvent`); it goes into that window's message box, not the quick chat.
+pub const VOICE_MAIN_TRANSCRIPT: &str = "voice-main-transcript";
+/// The main window's label.
+const MAIN_LABEL: &str = "main";
 /// Event asking a small window to close itself (payload: its label).
 pub const QUICK_CLOSE: &str = "quick-close-requested";
 /// The tool that lets the model close the small window its chat is in.
@@ -66,6 +71,15 @@ pub struct TranscriptEvent {
     pub text: String,
 }
 
+/// Where a recording's text goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Dest {
+    /// The talk key: the quick action window (or a text field in another app).
+    Action,
+    /// The main window's mic button: that window's message box. The quick window stays hidden.
+    Main,
+}
+
 enum Session {
     Idle,
     /// Recording. The flag is true once a quick tap has "latched" it on (hands-free), so it
@@ -95,6 +109,8 @@ pub struct VoiceState {
     /// The sizes the app recently gave each window itself, to tell its resizes from the user's.
     chat_sized: Mutex<Vec<(i32, i32)>>,
     action_sized: Mutex<Vec<(i32, i32)>>,
+    /// The recording in progress was started by the main window's mic button.
+    to_main: AtomicBool,
     /// The quick action window shows its chat (resizable) rather than its listening card.
     action_expanded: AtomicBool,
     /// The quick action window was already on screen when this recording started, so typing
@@ -118,6 +134,7 @@ impl Default for VoiceState {
             listener_error: Mutex::new(None),
             problem: Mutex::new(None),
             session: Mutex::new(Session::Idle),
+            to_main: AtomicBool::new(false),
             engine: Mutex::new(None),
             downloading: Mutex::new(HashSet::new()),
             placed: Mutex::new(Vec::new()),
@@ -148,7 +165,19 @@ fn set_problem(app: &AppHandle, message: Option<String>) {
 }
 
 fn emit_state(app: &AppHandle, state: &'static str, detail: Option<String>) {
-    let _ = app.emit(VOICE_STATE, StateEvent { state, detail });
+    emit_voice(app, VOICE_STATE, StateEvent { state, detail });
+}
+
+/// Sends a dictation event to the windows following this recording: just the main window for
+/// its mic button's, every window for the talk key's. The quick action window reacts to the
+/// talk key's events, so it mustn't see the mic button's.
+fn emit_voice<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    let to_main = voice_state(app).is_some_and(|s| s.voice.to_main.load(Ordering::SeqCst));
+    let _ = if to_main {
+        app.emit_to(MAIN_LABEL, event, payload)
+    } else {
+        app.emit(event, payload)
+    };
 }
 
 fn current_settings(app: &AppHandle) -> Option<VoiceSettings> {
@@ -309,7 +338,7 @@ fn on_edge(app: &AppHandle, edge: keys::KeyEdge) {
     match (edge, listening_state(app)) {
         // Tapping the key while hands-free listening is on sends what you said.
         (keys::KeyEdge::Down, Some((true, _))) => finish(app, voice),
-        (keys::KeyEdge::Down, _) => begin(app, &voice),
+        (keys::KeyEdge::Down, _) => begin(app, &voice, Dest::Action),
         // Releasing after a quick tap keeps listening (hands-free); after a hold, it sends.
         (keys::KeyEdge::Up, Some((false, held))) if held < TAP_MAX => latch(app),
         (keys::KeyEdge::Up, Some((false, _))) => finish(app, voice),
@@ -374,7 +403,7 @@ fn spawn_latch_timeout(app: &AppHandle, level: audio::Level) {
     });
 }
 
-fn begin(app: &AppHandle, voice: &VoiceSettings) {
+fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
     let Some(state) = voice_state(app) else {
         return;
     };
@@ -386,13 +415,18 @@ fn begin(app: &AppHandle, voice: &VoiceSettings) {
             return;
         }
     }
+    // Before anything is emitted, so even an early error goes only to the window that asked.
+    state
+        .voice
+        .to_main
+        .store(dest == Dest::Main, Ordering::SeqCst);
     // Say so before recording if the speech model isn't there yet.
     if voice.engine == SpeechEngine::Whisper {
         let ready = config_dir(app)
             .and_then(|d| models::model_path(&d, &voice.model))
             .is_some_and(|p| p.is_file());
         if !ready {
-            let _ = panel::show_inactive(app, panel::Kind::Action);
+            show_action_panel(app, dest);
             emit_state(
                 app,
                 "error",
@@ -403,7 +437,7 @@ fn begin(app: &AppHandle, voice: &VoiceSettings) {
     }
     if voice.engine == SpeechEngine::Apple {
         if let Some(message) = apple_blocked() {
-            let _ = panel::show_inactive(app, panel::Kind::Action);
+            show_action_panel(app, dest);
             emit_state(app, "error", Some(message.into()));
             return;
         }
@@ -423,19 +457,34 @@ fn begin(app: &AppHandle, voice: &VoiceSettings) {
             spawn_level_meter(app, recording.level());
             spawn_preview(app, voice.clone(), recording.level(), recording.so_far());
             let level = recording.level();
+            // The mic button is hands-free from the start: it listens until Done.
+            let latched = dest == Dest::Main;
             if let Ok(mut session) = state.voice.session.lock() {
-                *session = Session::Listening(recording, Instant::now(), false);
+                *session = Session::Listening(recording, Instant::now(), latched);
             }
-            if voice.type_into_fields {
-                spawn_capture_target(app, level);
+            if voice.type_into_fields && dest == Dest::Action {
+                spawn_capture_target(app, level.clone());
             }
-            let _ = panel::show_inactive(app, panel::Kind::Action);
-            emit_state(app, "listening", None);
+            show_action_panel(app, dest);
+            if latched {
+                emit_state(app, "listening", Some("latched".into()));
+                spawn_latch_timeout(app, level);
+            } else {
+                emit_state(app, "listening", None);
+            }
         }
         Err(message) => {
-            let _ = panel::show_inactive(app, panel::Kind::Action);
+            show_action_panel(app, dest);
             emit_state(app, "error", Some(message));
         }
+    }
+}
+
+/// The talk key's recordings show in the quick action window; the mic button's stay in the main
+/// window, which shows the listening state and any error itself.
+fn show_action_panel(app: &AppHandle, dest: Dest) {
+    if dest == Dest::Action {
+        let _ = panel::show_inactive(app, panel::Kind::Action);
     }
 }
 
@@ -474,7 +523,7 @@ fn spawn_level_meter(app: &AppHandle, level: audio::Level) {
             if !mine {
                 return;
             }
-            let _ = app.emit(VOICE_LEVEL, audio::Recording::read_level(&level));
+            emit_voice(&app, VOICE_LEVEL, audio::Recording::read_level(&level));
             std::thread::sleep(Duration::from_millis(50));
         }
     });
@@ -536,7 +585,7 @@ fn spawn_preview(app: &AppHandle, voice: VoiceSettings, level: audio::Level, so_
             if let (Ok(text), true) = (text, is_current(&app, &level)) {
                 if !text.is_empty() {
                     let text = if cut { format!("… {text}") } else { text };
-                    let _ = app.emit(VOICE_PARTIAL, TranscriptEvent { text });
+                    emit_voice(&app, VOICE_PARTIAL, TranscriptEvent { text });
                 }
             }
         }
@@ -563,6 +612,7 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
         return;
     };
     let held = started.elapsed();
+    let to_main = state.voice.to_main.load(Ordering::SeqCst);
     let app = app.clone();
     emit_state(&app, "transcribing", None);
     std::thread::spawn(move || {
@@ -572,7 +622,9 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
         // Typing happens while the session is still busy, so the talk key can't start another
         // recording until it's done (its events would land out of order).
         let typed = match &outcome {
-            Ok(Some(text)) if voice.type_into_fields => type_into_target(&app, &voice, text),
+            Ok(Some(text)) if voice.type_into_fields && !to_main => {
+                type_into_target(&app, &voice, text)
+            }
             _ => false,
         };
         if let Some(state) = voice_state(&app) {
@@ -588,6 +640,10 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
                 if !was_visible {
                     panel::hide(&app, panel::Kind::Action);
                 }
+            }
+            Ok(Some(text)) if to_main => {
+                let _ = app.emit_to(MAIN_LABEL, VOICE_MAIN_TRANSCRIPT, TranscriptEvent { text });
+                emit_state(&app, "idle", None);
             }
             Ok(Some(text)) => {
                 let _ = panel::show(&app, panel::Kind::Action);
@@ -842,6 +898,23 @@ pub fn voice_delete_model(
     // Unload it first so the file isn't in use.
     *lock(&state.voice.engine)? = None;
     models::remove(&dir, &id)
+}
+
+/// Starts hands-free dictation for the main window's mic button. The text comes back as
+/// `VOICE_MAIN_TRANSCRIPT` once `voice_stop` is called; the quick window stays hidden.
+#[tauri::command]
+pub fn voice_start_main(app: AppHandle) -> Result<(), String> {
+    let voice = current_settings(&app).ok_or("The app isn't ready.")?;
+    if !voice.enabled {
+        return Err("Turn on dictation in Settings › Voice first.".into());
+    }
+    let idle = voice_state(&app)
+        .is_some_and(|state| matches!(lock(&state.voice.session).as_deref(), Ok(Session::Idle)));
+    if !idle {
+        return Err("Dictation is already running.".into());
+    }
+    begin(&app, &voice, Dest::Main);
+    Ok(())
 }
 
 /// Sends what hands-free listening has heard (the panel's Done button).

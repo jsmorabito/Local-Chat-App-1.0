@@ -1038,6 +1038,17 @@ export async function onOpenChat(handler: (chatKey: string) => void): Promise<()
   return listen<string>("open-chat", (e) => handler(e.payload));
 }
 
+/** The main window's mic button: start hands-free dictation into its message box. */
+export async function voiceStartMain(): Promise<void> {
+  if (inTauri()) await invoke("voice_start_main");
+}
+
+/** Text from dictation the main window's mic button started, for its message box. */
+export async function onVoiceMainTranscript(handler: (text: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));
+}
+
 /** Hands-free listening: send what was heard. */
 export async function voiceStop(): Promise<void> {
   if (inTauri()) await invoke("voice_stop");

@@ -1596,6 +1596,7 @@ pub fn run() {
             voice::voice_request_accessibility,
             voice::voice_download_model,
             voice::voice_delete_model,
+            voice::voice_start_main,
             voice::voice_stop,
             voice::voice_cancel,
             voice::quick_show,

@@ -81,9 +81,12 @@
 {/if}
 
 <style>
+  /* Over everything in the window: the chat pane comes later on the page, so without this its
+     greeting and message box draw over the dialog and take its clicks. */
   .backdrop {
     position: fixed;
     inset: var(--space-0);
+    z-index: var(--z-modal);
     display: grid;
     place-items: center;
     background: var(--color-overlay);

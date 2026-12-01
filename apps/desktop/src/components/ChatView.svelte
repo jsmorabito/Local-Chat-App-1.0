@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
-  import SpinningCube from "./SpinningCube.svelte";
+  import SpinningSolid from "./SpinningSolid.svelte";
+  import RecentChats from "./RecentChats.svelte";
+  import { greeting } from "../lib/greeting";
   import {
     chatsChanged,
     getSettings,
@@ -17,6 +19,14 @@
     resumeAuto,
     chooseAttachments,
     removeAttachment,
+    inTauri,
+    onVoiceLevel,
+    onVoiceMainTranscript,
+    onVoicePartial,
+    onVoiceState,
+    voiceCancel,
+    voiceStartMain,
+    voiceStop,
     type ApprovalRequest,
     type AttachmentInfo,
     type Library,
@@ -229,6 +239,65 @@
 
   let open = $state<OpenChat | null>(null);
   let settings = $state<Settings | null>(null);
+
+  /** The mic button's dictation while it runs: live levels (null once transcribing) and the
+   *  words heard so far. The finished text goes into the message box to edit or send. */
+  let mic = $state<{ levels: number[] | null; text: string } | null>(null);
+  const MIC_BARS = 40;
+  const micAvailable = $derived(!quick && !action && inTauri() && !!settings?.voice.enabled);
+
+  async function startMic() {
+    if (mic) return;
+    mic = { levels: Array(MIC_BARS).fill(0), text: "" };
+    try {
+      await voiceStartMain();
+    } catch (e) {
+      mic = null;
+      setNotice(String(e));
+    }
+  }
+
+  // Only the dictation this window started: the talk key's goes to the quick window.
+  $effect(() => {
+    if (quick || action) return;
+    const pending = [
+      onVoiceState((e) => {
+        if (!mic) return;
+        if (e.state === "transcribing") mic = { ...mic, levels: null };
+        else if (e.state === "error") {
+          mic = null;
+          setNotice(e.detail ?? "Dictation didn't work.");
+        } else if (e.state === "idle") {
+          mic = null;
+          // Done with nothing said: say so, or it looks like the button did nothing.
+          if (e.detail === "silence" || e.detail === "too-short")
+            setNotice("Didn't hear anything. Try again a little closer to the mic.");
+        }
+      }),
+      onVoiceLevel((level) => {
+        if (mic?.levels) mic = { ...mic, levels: [...mic.levels.slice(1), level] };
+      }),
+      onVoicePartial((text) => {
+        if (mic) mic = { ...mic, text };
+      }),
+      // Only into the chat that started it: after switching chats mid-transcription, the
+      // text arrives at the new chat's view, which drops it.
+      onVoiceMainTranscript((text) => {
+        if (mic) composer?.draftText(text);
+      }),
+    ];
+    // Stop each listener as soon as it's registered if the view has gone by then, and the
+    // ones already registered right away when it goes.
+    const stops: (() => void)[] = [];
+    let gone = false;
+    for (const p of pending) void p.then((stop) => (gone ? stop() : stops.push(stop)));
+    return () => {
+      gone = true;
+      // Leaving the chat while listening throws the recording away.
+      if (untrack(() => mic)) void voiceCancel();
+      for (const stop of stops) stop();
+    };
+  });
   const libraries = $derived<Library[]>(settings?.libraries ?? []);
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -607,9 +676,12 @@
 
   /** A system prompt chosen before a new chat has a file; written when the file is created. */
   let pendingPrompt = $state<string | null>(null);
+  /** The system prompt dialog is open (from the ⋯ menu, or under the box in a new chat). */
+  let promptOpen = $state(false);
   const chatPrompt = $derived(
     open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
   );
+  const hasOwnPrompt = $derived(!!chatPrompt?.trim());
 
   // ── Project (task 8.2c) ────────────────────────────────────────────────────────────────
   let projectList = $state<LoadedProject[]>([]);
@@ -1140,10 +1212,13 @@
   }
 </script>
 
+<!-- The ⋯ menu closes on any press outside it (caught before anything else can stop it, and
+     before a press in the title bar turns into a window drag) and when the window loses focus. -->
 <svelte:window
-  onclick={(e) => {
-    if (menuOpen && !(e.target as Element).closest(".menu-wrap")) menuOpen = false;
+  onpointerdowncapture={(e) => {
+    if (menuOpen && !(e.target as Element).closest?.(".menu-wrap")) menuOpen = false;
   }}
+  onblur={() => (menuOpen = false)}
   onkeydown={(e) => e.key === "Escape" && (menuOpen = false)}
 />
 
@@ -1195,6 +1270,15 @@
               <button
                 type="button"
                 role="menuitem"
+                onclick={() => {
+                  menuOpen = false;
+                  promptOpen = true;
+                }}
+                >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
+              >
+              <button
+                type="button"
+                role="menuitem"
                 class="danger"
                 onclick={() => {
                   menuOpen = false;
@@ -1215,13 +1299,6 @@
       missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
       disabled={!open || readOnly || streaming || loading}
       onChange={chooseProject}
-    />
-
-    <SystemPrompt
-      value={chatPrompt}
-      fallback={settings?.defaultSystemPrompt ?? null}
-      disabled={readOnly || streaming || loading}
-      onSave={saveSystemPrompt}
     />
   {/if}
 
@@ -1255,11 +1332,19 @@
       {#if quick}
         <p class="empty-hint">Type or hold your talk key to start.</p>
       {:else}
-        <div class="empty">
-          <div class="cube-wrap"><SpinningCube /></div>
-          <h1>{chatId ? title : "New chat"}</h1>
-          <p>Messages appear here.</p>
-        </div>
+        {#if chatId}
+          <div class="empty">
+            <div class="cube-wrap"><SpinningSolid /></div>
+            <h1>{title}</h1>
+            <p>Messages appear here.</p>
+          </div>
+        {:else}
+          <!-- A new chat greets you, a Platonic solid (a new one each time) beside the words like a mark. -->
+          <div class="empty greeting">
+            <SpinningSolid size={44} />
+            <h1>{greeting()}</h1>
+          </div>
+        {/if}
       {/if}
     {:else}
       {#each messages as message, i (message.meta?.id ?? i)}
@@ -1429,52 +1514,9 @@
           void answerApproval(request.invocationId, allow, reason, always)}
       />
     {/each}
-    {#if providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
-      <div class="model-bar">
-        <select
-          aria-label="Permission mode"
-          class="mode"
-          class:bypass={mode === "bypass"}
-          value={mode}
-          disabled={streaming}
-          title={MODES.find((m) => m.id === mode)?.hint}
-          onchange={(e) => {
-            const next = e.currentTarget.value as PermissionMode;
-            e.currentTarget.value = mode;
-            void chooseMode(next);
-          }}
-        >
-          {#each MODES as m (m.id)}
-            <option value={m.id}>{m.label} (Alt+{m.key})</option>
-          {/each}
-        </select>
-        <select
-          aria-label="Provider"
-          value={pick.providerId}
-          disabled={streaming}
-          onchange={(e) => chooseProvider(e.currentTarget.value)}
-        >
-          {#each providers as p (p.id)}
-            <option value={p.id}>{p.label}</option>
-          {/each}
-        </select>
-        <input
-          aria-label="Model"
-          list="chat-models"
-          value={pick.model}
-          disabled={streaming}
-          placeholder="Model id"
-          autocomplete="off"
-          spellcheck="false"
-          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
-        />
-        <datalist id="chat-models">
-          {#each modelOptions as m (m)}
-            <option value={m}></option>
-          {/each}
-        </datalist>
-      </div>
-    {/if}
+    <!-- The quick window keeps these above its floating pill; the main window puts them under
+         the message box as quiet text, like the Claude app. -->
+    {#if quick}{@render modelBar()}{/if}
     <Composer
       bind:this={composer}
       onSend={send}
@@ -1489,16 +1531,113 @@
       onRemoveAttachment={removePending}
       {attaching}
       redaction={{ categories: settings?.redaction ?? {} }}
-      {voiceLevels}
-      {onVoiceStop}
-      {voiceText}
+      voiceLevels={voiceLevels ?? mic?.levels ?? null}
+      onVoiceStop={onVoiceStop ?? (mic ? () => void voiceStop() : undefined)}
+      voiceText={voiceText ?? (mic ? mic.text : null)}
+      onVoiceStart={micAvailable ? startMic : undefined}
+      onVoiceCancel={mic ? () => void voiceCancel() : undefined}
+      placeholder={quick ? "Message" : messages.length === 0 ? "How can I help today?" : "Reply…"}
     />
+    {#if !quick}{@render modelBar()}{/if}
+    {#if !quick && !action && !chatId && !loading && messages.length === 0}
+      <RecentChats />
+    {/if}
   </div>
+  {#if promptOpen}
+    <SystemPrompt
+      value={chatPrompt}
+      fallback={settings?.defaultSystemPrompt ?? null}
+      disabled={readOnly || streaming || loading}
+      onSave={saveSystemPrompt}
+      onClose={() => (promptOpen = false)}
+    />
+  {/if}
 </section>
+
+{#snippet modelBar()}
+  {@const showPick = providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
+  <!-- A new chat has no ⋯ menu yet, so its system prompt is set from here. -->
+  {@const showPrompt = !quick && !action && !open && !readOnly}
+  {#if showPrompt || showPick}
+    <div class="model-bar">
+      {#if showPrompt}
+        <button
+          type="button"
+          class="prompt"
+          class:set={hasOwnPrompt}
+          disabled={streaming || loading}
+          aria-label="System prompt: {hasOwnPrompt
+            ? "this chat's own"
+            : settings?.defaultSystemPrompt
+              ? 'default'
+              : 'none'}"
+          onclick={() => (promptOpen = true)}
+          >System prompt{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
+        >
+        <span class="bar-gap"></span>
+      {/if}
+      {#if showPick && pick}
+        <span class="pick">
+          <select
+            aria-label="Provider"
+            class="provider"
+            value={pick.providerId}
+            disabled={streaming}
+            onchange={(e) => chooseProvider(e.currentTarget.value)}
+          >
+            {#each providers as p (p.id)}
+              <option value={p.id}>{p.label}</option>
+            {/each}
+          </select>
+        </span>
+        <input
+          aria-label="Model"
+          class="model"
+          list="chat-models"
+          value={pick.model}
+          disabled={streaming}
+          placeholder="Model id"
+          autocomplete="off"
+          spellcheck="false"
+          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+        />
+        <datalist id="chat-models">
+          {#each modelOptions as m (m)}
+            <option value={m}></option>
+          {/each}
+        </datalist>
+        <span class="pick">
+          <select
+            aria-label="Permission mode"
+            class="mode"
+            class:bypass={mode === "bypass"}
+            value={mode}
+            disabled={streaming}
+            title={(() => {
+              const m = MODES.find((x) => x.id === mode);
+              return m ? `${m.hint} (Alt+${m.key})` : undefined;
+            })()}
+            onchange={(e) => {
+              const next = e.currentTarget.value as PermissionMode;
+              e.currentTarget.value = mode;
+              void chooseMode(next);
+            }}
+          >
+            {#each MODES as m (m.id)}
+              <option value={m.id}>{m.label}</option>
+            {/each}
+          </select>
+        </span>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
 
 <style>
   .chat {
     position: relative;
+    /* Its own stacking layer, so the glyph background can sit behind everything in it. */
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -1580,12 +1719,14 @@
     gap: var(--space-2);
     box-sizing: border-box;
     min-height: max(var(--size-titlebar), 2.5rem);
-    padding: var(--space-0) calc(var(--space-3) + 2.2rem) var(--space-0) var(--space-4);
+    padding: var(--space-0) var(--space-4);
     border-bottom: var(--border-width) solid var(--color-border);
   }
+  /* As wide as the title, so the ⋯ menu sits right after it. */
   .title {
-    flex: 1;
-    min-width: var(--space-0);
+    field-sizing: content;
+    min-width: var(--size-model-min);
+    max-width: 100%;
     padding: var(--space-1) var(--space-2);
     font: inherit;
     font-weight: var(--font-weight-semibold);
@@ -1615,15 +1756,24 @@
   .menu-wrap {
     position: relative;
   }
+  /* The ⋯ button: no border, a soft fill on hover. */
   button.icon {
     display: flex;
     align-items: center;
     padding: var(--space-1);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+  }
+  button.icon:hover,
+  button.icon[aria-expanded="true"] {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
   }
   .menu {
     position: absolute;
     top: 100%;
-    right: 0;
+    left: 0;
     z-index: var(--z-raised);
     min-width: var(--size-menu-compact);
     margin-top: var(--space-1);
@@ -1633,8 +1783,12 @@
     border-radius: var(--radius-md);
   }
   .menu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     width: 100%;
     text-align: left;
+    white-space: nowrap;
     border: none;
   }
   .notice {
@@ -1676,6 +1830,18 @@
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
     color: var(--color-text);
+  }
+  .empty.greeting {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+  }
+  .empty.greeting h1 {
+    margin: var(--space-0);
+    font-family: var(--font-serif);
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-regular);
   }
   .message {
     max-width: var(--size-content-max);
@@ -1734,11 +1900,14 @@
     padding: var(--space-0) var(--space-2);
     color: var(--color-text-faint);
   }
+  /* The same column and inset as the messages, so the replies start where their text does. */
   .suggested {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    margin: var(--space-0) var(--space-0) var(--space-3);
+    max-width: var(--size-content-max);
+    margin: var(--space-0) auto var(--space-3);
+    padding: var(--space-0) var(--space-4);
   }
   .suggested button {
     padding: var(--space-1) var(--space-3);
@@ -1846,25 +2015,116 @@
     background: var(--color-accent);
     border-color: var(--color-accent);
   }
-  select.mode.bypass {
-    color: var(--color-danger);
-    border-color: var(--color-danger);
-  }
+  /* Provider, model and mode under the message box: plain text that shows it can be changed
+     on hover, with a small chevron on the menus. */
   .model-bar {
     display: flex;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
   }
-  .model-bar input {
+  /* The system prompt button sits on the left; the provider, model and mode on the right. */
+  .bar-gap {
     flex: 1;
-    min-width: var(--space-0);
+  }
+  .model-bar button.prompt {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--size-control);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-md);
+  }
+  .model-bar button.prompt:hover:not(:disabled) {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  .model-bar button.prompt.set {
+    color: var(--color-text);
+  }
+  .tag {
+    padding: var(--space-0) var(--space-1);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-accent);
+    background: var(--color-accent-subtle);
+    border-radius: var(--radius-sm);
+  }
+  .menu .tag {
+    margin-left: var(--space-3);
+  }
+  .chat.quick .model-bar {
+    justify-content: flex-start;
+    margin: var(--space-0) var(--space-0) var(--space-2);
+  }
+  .pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .pick::after {
+    content: "";
+    position: absolute;
+    right: var(--space-2);
+    width: var(--size-chevron);
+    height: var(--size-chevron);
+    background: currentColor;
+    color: var(--color-text-faint);
+    /* A downward chevron, as a mask so it takes the text colour. */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5 5 6.5 8 3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    pointer-events: none;
+  }
+  .model-bar select,
+  .model-bar input {
+    min-height: var(--size-control);
     padding: var(--space-1) var(--space-2);
     font: inherit;
     font-size: var(--font-size-sm);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: transparent;
+    border: none;
     border-radius: var(--radius-md);
+    outline: none;
+  }
+  .model-bar select {
+    appearance: none;
+    /* As wide as the choice showing, not the longest option. */
+    field-sizing: content;
+    padding-right: calc(var(--space-2) + var(--size-chevron) + var(--space-1));
+    cursor: pointer;
+  }
+  .model-bar select.provider {
+    color: var(--color-text-muted);
+  }
+  .model-bar input {
+    field-sizing: content;
+    min-width: var(--size-model-min);
+    max-width: var(--size-field-max);
+  }
+  .model-bar input::placeholder {
+    color: var(--color-text-faint);
+  }
+  .model-bar select:hover:not(:disabled),
+  .model-bar input:hover:not(:disabled),
+  .model-bar select:focus-visible,
+  .model-bar input:focus {
+    background: var(--color-bg-subtle);
+  }
+  .model-bar select:disabled,
+  .model-bar input:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .model-bar select.mode.bypass {
+    color: var(--color-danger);
+    font-weight: var(--font-weight-medium);
   }
   .message .status {
     margin: var(--space-2) var(--space-0) var(--space-0);

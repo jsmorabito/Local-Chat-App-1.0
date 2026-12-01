@@ -30,6 +30,12 @@
     /** While dictating: what has been heard so far (empty before the first words), shown in
      * italics after anything already typed until the finished text replaces it. */
     voiceText?: string | null;
+    /** What the empty box says. */
+    placeholder?: string;
+    /** Starts dictation into this box: shows the mic button. */
+    onVoiceStart?: () => void;
+    /** Throws away the dictation in progress: a Cancel button beside Done. */
+    onVoiceCancel?: () => void;
   }
   let {
     onSend,
@@ -47,6 +53,9 @@
     voiceLevels = null,
     onVoiceStop,
     voiceText = null,
+    placeholder = "Message",
+    onVoiceStart,
+    onVoiceCancel,
   }: Props = $props();
   /** Dictating: the box shows the live transcript instead of the editable text. */
   const dictating = $derived(voiceLevels !== null || voiceText !== null);
@@ -155,40 +164,16 @@
   {#if willHide}
     <p class="will-hide" role="status">Hidden from the model when sent: {willHide}</p>
   {/if}
-  <div class="row">
-    {#if onAttach}
-      <button
-        type="button"
-        class="attach"
-        aria-label="Attach files"
-        title="Attach files"
-        disabled={disabled || busy || attaching}
-        onclick={onAttach}>{attaching ? "…" : "+"}</button
-      >
-    {/if}
+  <div class="field">
     {#if dictating}
-      <!-- What you typed stays as it is; what's being said follows in italics until it's final,
-           with the waveform under it while listening. -->
+      <!-- What you typed stays as it is; what's being said follows in italics until it's final.
+           The waveform is in the row below, beside Done. -->
       <div class="dictation">
         <p class="live" aria-live="polite">
           {#if text.trim()}<span class="typed">{text.trim()}</span>{" "}{/if}{#if voiceText}<em
               >{voiceText}</em
             >{:else}<em class="waiting">{voiceLevels ? "Listening…" : "Transcribing…"}</em>{/if}
         </p>
-        {#if voiceLevels}
-          <svg
-            class="spectrum"
-            viewBox="0 0 {SPECTRUM_BARS * 4} 16"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Listening"
-          >
-            {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
-              {@const h = 2 + level * 14}
-              <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
-            {/each}
-          </svg>
-        {/if}
       </div>
     {/if}
     <textarea
@@ -199,15 +184,75 @@
       {onpaste}
       oninput={() => onTextChange?.(text)}
       rows="1"
-      placeholder="Message"
+      {placeholder}
       aria-label="Message"
       {disabled}></textarea>
+  </div>
+  <!-- Under the text: attach on the left, the one filled button (send, or stop) on the right. -->
+  <div class="row">
+    {#if onAttach}
+      <button
+        type="button"
+        class="icon attach"
+        aria-label="Attach files"
+        title="Attach files"
+        disabled={disabled || busy || attaching}
+        onclick={onAttach}
+      >
+        {#if attaching}…{:else}
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+        {/if}
+      </button>
+    {/if}
+    <span class="spacer"></span>
+    <!-- While listening: the live waveform on the right, next to Cancel and Done, like Claude's. -->
+    {#if voiceLevels}
+      <svg
+        class="spectrum"
+        viewBox="0 0 {SPECTRUM_BARS * 4} 16"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Listening"
+      >
+        {#each voiceLevels.slice(-SPECTRUM_BARS) as level, i (i)}
+          {@const h = 2 + level * 14}
+          <rect x={i * 4 + 0.5} y={8 - h / 2} width="2.5" height={h} rx="1.25" />
+        {/each}
+      </svg>
+    {/if}
+    {#if onVoiceStart && !dictating && !busy}
+      <button
+        type="button"
+        class="icon mic"
+        aria-label="Dictate"
+        title="Dictate"
+        {disabled}
+        onclick={onVoiceStart}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          ><rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25" /><path
+            d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2"
+          /></svg
+        >
+      </button>
+    {/if}
     {#if voiceLevels && onVoiceStop}
-      <button type="button" class="stop" onclick={onVoiceStop}>Done</button>
+      {#if onVoiceCancel}
+        <button type="button" class="done" onclick={onVoiceCancel}>Cancel</button>
+      {/if}
+      <button type="button" class="done" onclick={onVoiceStop}>Done</button>
     {:else if busy && onStop}
-      <button type="button" class="stop" onclick={onStop}>Stop</button>
+      <button type="button" class="round stop" aria-label="Stop" title="Stop" onclick={onStop}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          ><rect x="4.5" y="4.5" width="7" height="7" rx="1" /></svg
+        >
+      </button>
     {:else}
-      <button type="submit" class="send" disabled={!canSend}>Send</button>
+      <button type="submit" class="round send" aria-label="Send" title="Send" disabled={!canSend}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          ><path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" /></svg
+        >
+      </button>
     {/if}
   </div>
 </form>
@@ -216,26 +261,33 @@
   .composer {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-1);
     padding: var(--space-2);
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
+    border-radius: var(--radius-composer);
+    box-shadow: var(--shadow-md);
+    cursor: text;
   }
   .composer:focus-within {
-    border-color: var(--color-focus-ring);
+    border-color: var(--color-border-strong);
+  }
+  .field {
+    display: flex;
   }
   .row {
     display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .spacer {
+    flex: 1;
   }
   textarea {
     flex: 1;
     resize: none;
     field-sizing: content;
-    min-height: var(--size-control);
+    min-height: var(--size-composer-min);
     max-height: var(--size-composer-max);
     padding: var(--space-1) var(--space-2);
     font: inherit;
@@ -245,45 +297,84 @@
     border: none;
     outline: none;
   }
+  textarea::placeholder {
+    color: var(--color-text-faint);
+  }
   button {
-    padding: var(--space-1) var(--space-4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: var(--size-control);
+    padding: var(--space-1) var(--space-3);
     font: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    color: var(--color-on-accent);
-    background: var(--color-accent);
+    color: var(--color-text);
+    background: transparent;
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  button:disabled {
-    background: var(--color-border-strong);
+  button svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--size-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* Quiet icon buttons: no border, a soft fill on hover. */
+  button.icon {
+    width: var(--size-control);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    border-radius: var(--radius-full);
+  }
+  button.icon:hover:not(:disabled),
+  button.done:hover {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  button.icon:disabled {
+    color: var(--color-text-faint);
     cursor: default;
   }
-  button.stop,
-  button.attach {
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border-strong);
+  /* The one filled button: send, and stop in the same place while a reply is written. */
+  button.round {
+    width: var(--size-control);
+    padding: var(--space-0);
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
   }
-  button.attach {
-    padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-lg);
+  button.round:hover:not(:disabled) {
+    background: var(--color-accent-hover);
   }
-  /* The words, then the waveform under them, side by side with the buttons. */
+  button.round:disabled {
+    color: var(--color-text-faint);
+    background: var(--color-bg-subtle);
+    cursor: default;
+  }
+  button.stop svg {
+    fill: currentColor;
+    stroke: none;
+  }
+  /* The words heard so far, where the text would be. */
   .dictation {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--space-1);
     min-width: var(--space-0);
+    min-height: var(--size-composer-min);
     padding: var(--space-1) var(--space-2);
   }
   .spectrum {
+    flex-shrink: 1;
     width: var(--size-wave-width);
-    max-width: 100%;
+    min-width: var(--space-0);
     height: var(--size-icon);
+    margin-right: var(--space-1);
     fill: var(--color-text-muted);
   }
   .live {
@@ -346,32 +437,31 @@
   :global(html.quick-window) .composer:focus-within {
     border-color: transparent;
   }
-  :global(html.quick-window) .row {
+  :global(html.quick-window) .composer {
+    flex-flow: row wrap;
     align-items: center;
   }
-  :global(html.quick-window) button.attach {
-    padding: var(--space-0);
-    width: var(--size-control);
-    color: var(--color-text-muted);
-    background: transparent;
-    border: none;
-    border-radius: var(--radius-full);
+  /* Attachments and the redaction note keep their own line above the pill's row. */
+  :global(html.quick-window) .chips,
+  :global(html.quick-window) .will-hide {
+    flex-basis: 100%;
+    order: -2;
   }
-  :global(html.quick-window) button.send {
-    width: var(--size-control);
-    padding: var(--space-0);
-    font-size: 0;
-    border-radius: var(--radius-full);
+  :global(html.quick-window) .field {
+    flex: 1;
+    min-width: var(--space-0);
   }
-  :global(html.quick-window) button.send::after {
-    content: "↑";
-    font-size: var(--font-size-lg);
+  :global(html.quick-window) textarea,
+  :global(html.quick-window) .dictation {
+    min-height: var(--size-control);
   }
-  :global(html.quick-window) button.send:disabled {
-    background: var(--color-message-assistant);
-    color: var(--color-text-faint);
+  :global(html.quick-window) .row {
+    display: contents;
   }
-  :global(html.quick-window) button.stop {
-    border-radius: var(--radius-full);
+  :global(html.quick-window) .spacer {
+    display: none;
+  }
+  :global(html.quick-window) .attach {
+    order: -1;
   }
 </style>

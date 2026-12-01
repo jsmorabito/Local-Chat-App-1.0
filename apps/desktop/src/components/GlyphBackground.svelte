@@ -173,9 +173,12 @@
 <canvas bind:this={canvas} aria-hidden="true"></canvas>
 
 <style>
+  /* At the back of the chat (which isolates its layers), so the greeting, pickers and message
+     box all draw over the glyphs. */
   canvas {
     position: absolute;
     inset: 0;
+    z-index: var(--z-behind);
     width: 100%;
     height: 100%;
     pointer-events: none;

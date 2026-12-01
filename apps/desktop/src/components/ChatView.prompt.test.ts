@@ -2,7 +2,7 @@
 // System prompts (task 4.2): the default from Settings, and a chat's own saved in its file.
 import { parseChat } from "@local-chat/chat-format";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HttpEvent } from "../lib/rustFetch";
@@ -85,24 +85,30 @@ describe("system prompts", () => {
   it("uses the default, then the chat's own once set, then the default again", async () => {
     const user = userEvent.setup();
     render(ChatView, { chatId: "lib-1/prompted.md" });
-    const toggle = await screen.findByRole("button", { name: /System prompt: default/ });
+    // A saved chat's system prompt is in its ⋯ menu.
+    const openPrompt = async () => {
+      await user.click(await screen.findByRole("button", { name: "Chat actions" }));
+      await user.click(screen.getByRole("menuitem", { name: /System prompt/ }));
+    };
 
     await user.type(await ready(), "One{Enter}");
     await replyDone(1);
 
-    await user.click(toggle);
+    await openPrompt();
     const field = screen.getByLabelText("System prompt for this chat") as HTMLTextAreaElement;
     expect(field.placeholder).toBe("Default: be brief.");
     await user.type(field, "You are a pirate.{Enter}Answer in rhyme.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onDisk().systemPrompt).toBe("You are a pirate.\nAnswer in rhyme."));
     expect(fs.files.get("lib-1/prompted.md")).toContain("system-prompt: |");
-    expect(screen.getByRole("button", { name: /this chat's own/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Chat actions" }));
+    expect(screen.getByRole("menuitem", { name: /System prompt/ }).textContent).toContain("Custom");
+    await user.click(screen.getByRole("button", { name: "Chat actions" }));
 
     await user.type(await ready(), "Two{Enter}");
     await replyDone(2);
 
-    await user.click(screen.getByRole("button", { name: /System prompt/ }));
+    await openPrompt();
     await user.click(screen.getByRole("button", { name: "Use the default" }));
     await waitFor(() => expect(onDisk().systemPrompt).toBeUndefined());
 
@@ -116,10 +122,26 @@ describe("system prompts", () => {
     ]);
   });
 
+  it("closes the ⋯ menu on a press anywhere outside it, or leaving the window", async () => {
+    const user = userEvent.setup();
+    render(ChatView, { chatId: "lib-1/prompted.md" });
+    const more = await screen.findByRole("button", { name: "Chat actions" });
+    await user.click(more);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // A press, not a full click: in the title bar a press starts a window drag instead.
+    await fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    await user.click(more);
+    await fireEvent.blur(window);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("writes a prompt chosen for a new chat into the file it creates", async () => {
     const user = userEvent.setup();
     render(ChatView, {});
-    await user.click(await screen.findByRole("button", { name: /System prompt/ }));
+    // A new chat has no ⋯ menu yet: the button is under the message box.
+    await user.click(await screen.findByRole("button", { name: "System prompt: default" }));
     await user.type(screen.getByLabelText("System prompt for this chat"), "Be formal.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await user.type(await ready(), "Hello there{Enter}");

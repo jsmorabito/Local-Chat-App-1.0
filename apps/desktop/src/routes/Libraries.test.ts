@@ -139,13 +139,14 @@ describe("libraries", () => {
     await waitFor(() => expect(screen.getByText("No chat folders yet.")).toBeTruthy());
   });
 
-  it("shows chats from every library in the sidebar, one per thread, with labels and problems", async () => {
+  it("shows chats from every library in the sidebar, one per thread, with problems", async () => {
     render(Sidebar, { route: { name: "chat" }, onNewChat: () => {} });
     const list = await screen.findByRole("list", { name: "Chat list" });
     const links = await within(list).findAllByRole("link");
+    // No library tag on each row: every chat is on this computer for now.
     expect(links.map((l) => l.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Saturn V stages Dev Vault 2 branches",
-      "Hello App Chats",
+      "Saturn V stages 2 branches",
+      "Hello",
     ]);
     expect(links[0]!.getAttribute("href")).toBe(
       "#/chat/" + encodeURIComponent("lib-1/LLM Chats/saturn-branch-2.md"),

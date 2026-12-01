@@ -61,6 +61,14 @@ export function watchHeld(chatKey: string, listener: Listener): () => void {
   return () => listeners.delete(l);
 }
 
+/** Follow which chats have a held result waiting; the listener is called right away. */
+export function watchHeldChats(listener: (chatKeys: Set<string>) => void): () => void {
+  const l: Listener = (all) => listener(new Set(all.map((h) => h.chatKey)));
+  listeners.add(l);
+  l([...waiting.values()].map((w) => w.item));
+  return () => listeners.delete(l);
+}
+
 /** For tests. */
 export function resetHeld(): void {
   for (const w of [...waiting.values()]) w.resolve(false);
