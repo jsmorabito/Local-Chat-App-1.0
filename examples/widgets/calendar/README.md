@@ -4,12 +4,17 @@ A month calendar with an agenda for the day you pick. It shows **events** from c
 dates** from task apps and issue trackers, each source in its own colour, with a chip in the legend
 to switch it off.
 
-| Source          | Connector                                                                               | Tool              | Shows                                 |
-| --------------- | --------------------------------------------------------------------------------------- | ----------------- | ------------------------------------- |
-| Google Calendar | the community server `@cocal/google-calendar-mcp` (or Google's own, with `list_events`) | `list-events`     | events                                |
-| Apple Calendar  | `mcp-server-apple-events`                                                               | `calendar_events` | events                                |
-| Task App        | your Task App                                                                           | `list_issues`     | issues with a due date or target date |
-| Linear          | one connector per workspace, with "Linear" in its name                                  | `list_issues`     | your open issues with a due date      |
+| Source                         | Connector                                                                      | Tool              | Shows                                 |
+| ------------------------------ | ------------------------------------------------------------------------------ | ----------------- | ------------------------------------- |
+| Google Calendar                | Google's own connector (Settings › Connectors › Discover › Google Calendar)    | `list_events`     | events                                |
+| Google Calendar (local server) | the community server `@cocal/google-calendar-mcp`; use `"tool": "list-events"` | `list-events`     | events                                |
+| Apple Calendar                 | `mcp-server-apple-events`                                                      | `calendar_events` | events                                |
+| Task App                       | your Task App                                                                  | `list_issues`     | issues with a due date or target date |
+| Linear                         | one connector per workspace, with "Linear" in its name                         | `list_issues`     | your open issues with a due date      |
+
+**On a Mac, the easiest way to see Google events is Apple Calendar.** If your Google account is in
+System Settings › Internet Accounts (with Calendars on), Apple Calendar shows the same events with
+no Google Cloud setup. Connect it and leave Google Calendar out of `widget.json`.
 
 Copy this folder to `widgets/calendar/` in the app's config folder, then edit the `tools` list in
 `widget.json` to match your connectors: `connection` is the connector's name in Settings ›

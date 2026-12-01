@@ -13,6 +13,7 @@
   import { cardState, ready, serverFor, serverInput } from "../lib/connect";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
   import McpImport from "./McpImport.svelte";
+  import ConnectCard from "./ConnectCard.svelte";
   import ConnectorBadge from "./ConnectorBadge.svelte";
   import {
     accessLabel,
@@ -31,6 +32,8 @@
   let tab = $state<"yours" | "discover">("yours");
   /** Show only the connectors that need you. */
   let onlyAttention = $state(false);
+  /** The Discover row whose set-up card is open (a service that needs a sign-in client made first). */
+  let setup = $state<string | null>(null);
   /** The Discover row that is asking for a name for another connection, and what's typed. */
   let another = $state<string | null>(null);
   let anotherName = $state("");
@@ -404,6 +407,13 @@
                 >
               {/if}
             {/if}
+          {:else if c.needs?.type === "oauth-client"}
+            <button
+              type="button"
+              class={setup === c.id ? "secondary" : "primary"}
+              aria-expanded={setup === c.id}
+              onclick={() => (setup = setup === c.id ? null : c.id)}>Set up</button
+            >
           {:else if c.needs?.type === "url" || c.needs?.type === "env"}
             <input
               class="address"
@@ -431,6 +441,18 @@
             <button type="button" onclick={() => startAdd(c.kind, c)}>Add</button>
           {/if}
         </div>
+        {#if setup === c.id}
+          <ConnectCard
+            offer={{ entry: c, reason: null }}
+            dismissible={false}
+            about={false}
+            onConnected={() => {
+              setup = null;
+              tab = "yours";
+              void refresh();
+            }}
+          />
+        {/if}
       </li>
     {:else}
       <li class="empty">Nothing matches “{query}”.</li>

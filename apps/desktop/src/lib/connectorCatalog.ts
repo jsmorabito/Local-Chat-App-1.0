@@ -18,6 +18,18 @@ export type CatalogNeeds =
       helpUrl?: string;
       helpLabel?: string;
     }
+  /**
+   * A service that won't register apps by itself (Google): the user makes a sign-in client in its
+   * console once and gives its ID and secret. `port` is the fixed port the client's redirect
+   * address (`http://127.0.0.1:<port>/callback`) was registered with, and `scopes` what to ask for.
+   */
+  | {
+      type: "oauth-client";
+      scopes: string[];
+      port: number;
+      helpUrl?: string;
+      helpLabel?: string;
+    }
   /** The address of the user's own server, which differs for everyone (it becomes the `url`). */
   | { type: "url"; label: string; placeholder?: string }
   /** A secret sent as a header: `header: prefix + value`. Goes to the keychain, never the chat. */

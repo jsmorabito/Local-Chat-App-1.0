@@ -340,11 +340,26 @@ describe("MCP servers screen", () => {
     });
   });
 
+  it("opens a set-up card for Google Calendar's own connector, with the tip about Apple Calendar", async () => {
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("Google Calendar", { selector: "strong" }).closest("li")!;
+    // The easier way for a Mac is said right in the list.
+    expect(row.textContent).toMatch(/Apple Calendar already shows these events/);
+    expect(within(row).queryByLabelText("Client ID")).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Set up" }));
+    expect(within(row).getByLabelText("Client ID")).toBeTruthy();
+    expect(within(row).getByLabelText("Client secret")).toBeTruthy();
+    await user.click(within(row).getByRole("button", { name: "Set up" }));
+    expect(within(row).queryByLabelText("Client ID")).toBeNull();
+  });
+
   it("asks for the path to Google's credentials file in Discover before connecting", async () => {
     const user = userEvent.setup();
     render(McpSettings);
     await user.click(await screen.findByRole("tab", { name: "Discover" }));
-    const row = screen.getByText("Google Calendar").closest("li")!;
+    const row = screen.getByText("Google Calendar (local server)").closest("li")!;
     const connect = within(row).getByRole("button", { name: "Connect" }) as HTMLButtonElement;
     expect(connect.disabled).toBe(true);
     await user.type(
@@ -354,7 +369,7 @@ describe("MCP servers screen", () => {
     await user.click(connect);
     await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("add_mcp_server"));
     expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
-      name: "Google Calendar",
+      name: "Google Calendar (local server)",
       command: "npx",
       env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
     });

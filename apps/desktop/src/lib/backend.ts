@@ -765,9 +765,19 @@ export async function removeMcpServer(id: string): Promise<McpServer[]> {
 }
 
 /** Opens the server's sign-in page in the browser and resolves once the sign-in is done. */
-export async function signInMcpServer(id: string): Promise<McpServer[]> {
+/** A sign-in client the user made in a service's console (Google), saved for later sign-ins. */
+export interface OAuthClient {
+  clientId: string;
+  clientSecret?: string;
+  scopes?: string[];
+  /** The fixed port its redirect address was registered with. */
+  port?: number;
+}
+
+/** Sign in to a connector in the browser. `client` is one the user made; it is kept for next time. */
+export async function signInMcpServer(id: string, client?: OAuthClient): Promise<McpServer[]> {
   if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
-  return invoke("sign_in_mcp_server", { id });
+  return invoke("sign_in_mcp_server", { id, client: client ?? null });
 }
 
 /** "Don't suggest this" on a Connect card: the assistant stops offering this catalog service. */

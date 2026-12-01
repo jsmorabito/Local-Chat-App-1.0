@@ -421,3 +421,29 @@ with spaces or accents work, and `%2e%2e` is still `..`. If the config folder ca
 **Cost:** a widget can only do what the message API offers, so a use case that needs more means a
 new API method, each one reviewed as a permission change. That is the point of the sandbox, but it
 makes the first versions feel narrow.
+
+## D19 — Sign-in for services that won't register apps: a client the user makes (2026-12-01)
+
+**Decision:** Local Chat's browser sign-in for connectors (D15, `mcp_oauth.rs`) registers itself with
+the server. Google's authorization server has no registration endpoint, so for Google Calendar's own
+connector (`https://calendarmcp.googleapis.com/mcp/v1`) the user makes a sign-in client in Google
+Cloud once and gives Local Chat its ID and secret, and the sign-in uses that: rmcp's
+`with_preregistered_client`. It is kept in the secret store beside the server's other secrets
+(`mcp.<id>.oauthclient`), so a later Sign in or Reconnect needs nothing typed.
+
+- **Fixed port.** A Web-application client's redirect address is matched exactly, so for a client
+  like this the sign-in listens on a fixed port (53681) and the card shows `http://127.0.0.1:53681/callback`
+  to add. Desktop-app clients allow any local port, but Google's guide asks for a Web client here.
+- **Renewing.** Google only hands out a renewable token when asked (`access_type=offline`), so the
+  sign-in adds that and `prompt=consent` for Google's own address, and the client secret is given to
+  the token renewal again, since rmcp's store keeps only the client's id.
+- **Read-only scopes** (`calendar.events.readonly`, `calendar.calendarlist.readonly`).
+
+**Why not ship one client:** Google treats calendar scopes as sensitive; a client for everyone needs
+app verification, and until then tokens made in testing mode expire after 7 days. A client the user
+makes for themselves has neither limit.
+
+**Not verified:** Google's guide says the Calendar server is in developer preview and names only
+Claude's and Antigravity's redirect addresses. That `http://127.0.0.1:53681/callback` is accepted for
+a Web client, or that a Desktop client works here, has not been tried. If it isn't, the local-server
+entry in Discover is the fallback, and on a Mac, Apple Calendar shows Google events with no setup.

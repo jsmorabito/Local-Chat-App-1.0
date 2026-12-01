@@ -14,7 +14,25 @@
   {
     "id": "google-calendar",
     "name": "Google Calendar",
-    "description": "Events from your Google calendars.",
+    "description": "Events from your Google calendars, through Google's own connector. On a Mac with your Google account in System Settings › Internet Accounts, Apple Calendar already shows these events with no setup.",
+    "kind": "url",
+    "url": "https://calendarmcp.googleapis.com/mcp/v1",
+    "needs": {
+      "type": "oauth-client",
+      "scopes": [
+        "https://www.googleapis.com/auth/calendar.events.readonly",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+      ],
+      "port": 53681,
+      "helpUrl": "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server",
+      "helpLabel": "How to set it up in Google Cloud"
+    },
+    "hint": "You make a Google sign-in client once (it works only for your account), then Connect opens your browser to sign in. It only reads your calendar."
+  },
+  {
+    "id": "google-calendar-local",
+    "name": "Google Calendar (local server)",
+    "description": "An alternative that runs on this Mac: needs Node.js and a credentials file from Google Cloud.",
     "kind": "command",
     "command": "npx",
     "args": ["-y", "@cocal/google-calendar-mcp"],
@@ -26,7 +44,7 @@
       "helpUrl": "https://github.com/nspady/google-calendar-mcp/blob/main/docs/authentication.md",
       "helpLabel": "How to create the credentials file"
     },
-    "hint": "Needs Node.js. Create a Desktop-app OAuth client in Google Cloud, save its JSON file, and paste where it is. The first time, Google asks you to sign in in your browser."
+    "hint": "Create a Desktop-app OAuth client in Google Cloud, save its JSON file, and paste where it is. The first time, Google asks you to sign in in your browser."
   },
   {
     "id": "apple-calendar",

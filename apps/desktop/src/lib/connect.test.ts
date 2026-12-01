@@ -6,6 +6,7 @@ import {
   continueMessage,
   mayContinue,
   offerOf,
+  oauthClient,
   ready,
   usesDevice,
   serverFor,
@@ -98,9 +99,9 @@ describe("Connect card logic", () => {
   });
 
   it("passes a calendar's credentials file path to the program as an environment value", () => {
-    const google = catalogEntry("google-calendar")!;
+    const google = catalogEntry("google-calendar-local")!;
     expect(serverInput(google, " /Users/me/gcp-oauth.keys.json ")).toEqual({
-      name: "Google Calendar",
+      name: "Google Calendar (local server)",
       command: "npx",
       args: ["-y", "@cocal/google-calendar-mcp"],
       env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
@@ -116,6 +117,32 @@ describe("Connect card logic", () => {
       args: ["-y", "mcp-server-apple-events"],
     });
     expect(ready(apple, "")).toBe(true);
+  });
+
+  it("connects Google Calendar through Google's own server, with a sign-in client you made", () => {
+    const google = catalogEntry("google-calendar")!;
+    // The address is Google's; nothing from the user goes into the server's settings.
+    expect(serverInput(google, "id.apps.googleusercontent.com")).toEqual({
+      name: "Google Calendar",
+      url: "https://calendarmcp.googleapis.com/mcp/v1",
+    });
+    // It needs both halves of the client before it lets you connect.
+    expect(ready(google, "", false, "")).toBe(false);
+    expect(ready(google, "id", false, "")).toBe(false);
+    expect(ready(google, "", false, "secret")).toBe(false);
+    expect(ready(google, " id ", false, " secret ")).toBe(true);
+    // What the sign-in is given: the client, read-only scopes, and the port the redirect was made for.
+    const client = oauthClient(google, " id.apps.googleusercontent.com ", " s3cret ")!;
+    expect(client).toMatchObject({
+      clientId: "id.apps.googleusercontent.com",
+      clientSecret: "s3cret",
+      port: 53681,
+    });
+    expect(client.scopes?.every((s) => s.endsWith(".readonly"))).toBe(true);
+    // A client with no secret leaves it out.
+    expect(oauthClient(google, "id", " ")).not.toHaveProperty("clientSecret");
+    // Other services have no client.
+    expect(oauthClient(catalogEntry("linear")!, "x", "y")).toBeUndefined();
   });
 
   it("signs GitHub in with a code only once the app is registered", () => {

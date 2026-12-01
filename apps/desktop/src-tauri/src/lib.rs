@@ -1160,6 +1160,7 @@ fn remove_mcp_server(
     }
     state.mcp.forget(&id);
     state.secrets.delete(&mcp_oauth::oauth_key(&id))?;
+    state.secrets.delete(&mcp_oauth::client_key(&id))?;
     state.secrets.delete(&mcp::env_key(&id))?;
     mcp_view(&state)
 }
@@ -1189,6 +1190,7 @@ async fn sign_in_mcp_server(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
+    client: Option<mcp_oauth::PresetClient>,
 ) -> Result<Vec<McpServerView>, String> {
     let config = lock(&state.settings)?
         .load()
@@ -1206,7 +1208,7 @@ async fn sign_in_mcp_server(
         .mcp
         .secret_access()
         .ok_or("The secret store isn't ready yet")?;
-    mcp_oauth::sign_in(access, &id, &url, |page| {
+    mcp_oauth::sign_in(access, &id, &url, client, |page| {
         let page = links::checked_link(page)?;
         app.opener()
             .open_url(page, None::<&str>)

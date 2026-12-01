@@ -9,7 +9,7 @@
 use async_trait::async_trait;
 use rmcp::transport::auth::{
     AuthError, AuthorizationCallback, AuthorizationManager, AuthorizationRequest,
-    AuthorizationSession, CredentialStore, StoredCredentials,
+    AuthorizationSession, CredentialStore, OAuthClientConfig, StoredCredentials,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -32,6 +32,40 @@ pub trait SecretAccess: Send + Sync {
 
 pub fn oauth_key(server_id: &str) -> String {
     format!("mcp.{server_id}.oauth")
+}
+
+/// Where a server's pre-registered OAuth client is kept (see [`PresetClient`]).
+pub fn client_key(server_id: &str) -> String {
+    format!("mcp.{server_id}.oauthclient")
+}
+
+/// An OAuth client made by the user in the service's own console, for a service that won't
+/// register apps by itself (Google). Kept in the secret store with the server's other secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetClient {
+    pub client_id: String,
+    /// Needed to sign in and to renew a token, for a client that has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// What to ask to read; empty lets the server say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scopes: Vec<String>,
+    /// A fixed port for the sign-in's return address, for a client whose redirect address was
+    /// registered exactly (`http://127.0.0.1:<port>/callback`). Otherwise any free port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+}
+
+impl PresetClient {
+    pub fn load(access: &Arc<dyn SecretAccess>, server_id: &str) -> Option<PresetClient> {
+        serde_json::from_str(&access.get(&client_key(server_id))?).ok()
+    }
+
+    pub fn save(&self, access: &Arc<dyn SecretAccess>, server_id: &str) -> Result<(), String> {
+        let json = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        access.set(&client_key(server_id), &json)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -99,21 +133,62 @@ pub async fn saved_manager(
     let mut manager = AuthorizationManager::new(url).await.ok()?;
     manager.set_credential_store(store);
     manager.initialize_from_store().await.ok()?;
+    // Renewing a token needs the client's secret again, and the store only keeps the client's id.
+    if let Some(client) = PresetClient::load(access, server_id) {
+        if let Some(secret) = client.client_secret {
+            let config = OAuthClientConfig::new(client.client_id, "http://127.0.0.1/callback")
+                .with_client_secret(secret);
+            manager.configure_client(config).ok()?;
+        }
+    }
     Some(manager)
+}
+
+/// The address to listen on for the sign-in's return: a fixed port if the client needs one,
+/// otherwise any free one.
+async fn bind(port: Option<u16>) -> Result<(TcpListener, u16), String> {
+    let listener = TcpListener::bind(("127.0.0.1", port.unwrap_or(0)))
+        .await
+        .map_err(|e| match port {
+            Some(p) => format!(
+                "Couldn't listen on port {p} for the sign-in (is another sign-in open?): {e}"
+            ),
+            None => format!("Couldn't listen for the sign-in: {e}"),
+        })?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    Ok((listener, port))
+}
+
+/// Google only hands out a token that can be renewed when asked, and otherwise the sign-in
+/// would expire after an hour.
+fn for_renewable_tokens(auth_url: &str) -> String {
+    if auth_url.starts_with("https://accounts.google.com/") && !auth_url.contains("access_type=") {
+        format!("{auth_url}&access_type=offline&prompt=consent")
+    } else {
+        auth_url.to_string()
+    }
 }
 
 /// Sign in to the server at `url`: `open` shows the sign-in page in the browser, and the
 /// returned future finishes when the browser has been redirected back and the tokens are saved.
+///
+/// `client` is an OAuth client the user made, which is saved for later sign-ins; without one, the
+/// one saved before is used, and without that the app registers itself with the server.
 pub async fn sign_in(
     access: Arc<dyn SecretAccess>,
     server_id: &str,
     url: &str,
+    client: Option<PresetClient>,
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|e| format!("Couldn't listen for the sign-in: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let client = match client {
+        Some(c) => {
+            c.save(&access, server_id)?;
+            Some(c)
+        }
+        None => PresetClient::load(&access, server_id),
+    };
+    let (listener, port) = bind(client.as_ref().and_then(|c| c.port)).await?;
     let redirect = format!("http://127.0.0.1:{port}/callback");
 
     let mut manager = AuthorizationManager::new(url)
@@ -126,11 +201,20 @@ pub async fn sign_in(
         .map_err(|e| format!("This server doesn't offer sign-in: {e}"))?;
     manager.set_metadata(found.metadata);
 
-    let request = AuthorizationRequest::new(redirect).with_client_name("Local Chat");
+    let mut request = AuthorizationRequest::new(redirect).with_client_name("Local Chat");
+    if let Some(c) = &client {
+        request = request.with_preregistered_client(c.client_id.clone());
+        if let Some(secret) = &c.client_secret {
+            request = request.with_client_secret(secret.clone());
+        }
+        if !c.scopes.is_empty() {
+            request = request.with_scopes(c.scopes.clone());
+        }
+    }
     let session = AuthorizationSession::new(manager, request)
         .await
         .map_err(|(_, e)| format!("Couldn't start the sign-in: {e}"))?;
-    open(&session.auth_url)?;
+    open(&for_renewable_tokens(&session.auth_url))?;
 
     let callback = tokio::time::timeout(SIGN_IN_TIMEOUT, wait_for_callback(&listener))
         .await
@@ -231,6 +315,64 @@ mod tests {
 
         a.clear().await.unwrap();
         assert!(a.load().await.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_client_you_made_is_kept_per_server_and_read_back() {
+        let access: Arc<dyn SecretAccess> = Arc::new(Memory::default());
+        assert!(PresetClient::load(&access, "m-1").is_none());
+        let client = PresetClient {
+            client_id: "id.apps.googleusercontent.com".into(),
+            client_secret: Some("s3cret".into()),
+            scopes: vec!["https://www.googleapis.com/auth/calendar.events.readonly".into()],
+            port: Some(53681),
+        };
+        client.save(&access, "m-1").unwrap();
+        assert_eq!(PresetClient::load(&access, "m-1"), Some(client));
+        // Another server doesn't see it, and it lives apart from the tokens.
+        assert!(PresetClient::load(&access, "m-2").is_none());
+        assert_ne!(client_key("m-1"), oauth_key("m-1"));
+        // Nothing but what's needed is written, so no empty fields linger.
+        let bare = PresetClient {
+            client_id: "x".into(),
+            client_secret: None,
+            scopes: vec![],
+            port: None,
+        };
+        bare.save(&access, "m-3").unwrap();
+        assert_eq!(
+            access.get(&client_key("m-3")).unwrap(),
+            r#"{"clientId":"x"}"#
+        );
+    }
+
+    #[test]
+    fn google_is_asked_for_a_token_that_can_be_renewed_and_others_are_left_alone() {
+        let google = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=y";
+        assert_eq!(
+            for_renewable_tokens(google),
+            format!("{google}&access_type=offline&prompt=consent")
+        );
+        // Already says what it wants.
+        let own = "https://accounts.google.com/o/oauth2/v2/auth?access_type=online";
+        assert_eq!(for_renewable_tokens(own), own);
+        let linear = "https://linear.app/oauth/authorize?client_id=x";
+        assert_eq!(for_renewable_tokens(linear), linear);
+        // Only Google's own address, not one that merely contains it.
+        let fake = "https://evil.example/?u=https://accounts.google.com/";
+        assert_eq!(for_renewable_tokens(fake), fake);
+    }
+
+    #[tokio::test]
+    async fn a_fixed_port_is_used_and_a_busy_one_is_explained() {
+        let (first, port) = bind(None).await.unwrap();
+        assert_ne!(port, 0);
+        // The same port again is busy while the first holds it.
+        let err = bind(Some(port)).await.unwrap_err();
+        assert!(err.contains(&format!("port {port}")), "{err}");
+        drop(first);
+        let (_again, same) = bind(Some(port)).await.unwrap();
+        assert_eq!(same, port);
     }
 
     #[tokio::test]

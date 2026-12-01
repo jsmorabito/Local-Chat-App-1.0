@@ -2,7 +2,7 @@
 // card adds, and how the chat continues once it's connected. The card itself is
 // ConnectCard.svelte; Rust decides whether an offer may be shown at all (connections.rs).
 import type { Message, ToolPart } from "@local-chat/chat-format";
-import type { McpServer, McpServerInput } from "./backend";
+import type { McpServer, McpServerInput, OAuthClient } from "./backend";
 import { catalogEntry, matchesEntry, type CatalogEntry } from "./connectorCatalog";
 
 export const OFFER_TOOL = "offer_connection";
@@ -61,11 +61,29 @@ export function usesDevice(entry: CatalogEntry): boolean {
 }
 
 /** The card can't connect until its field is filled in (none for a code sign-in). */
-export function ready(entry: CatalogEntry, value: string, pasting = false): boolean {
+export function ready(entry: CatalogEntry, value: string, pasting = false, secret = ""): boolean {
   if (usesDevice(entry) && !pasting) return true;
+  // A client you made needs both its ID and its secret.
+  if (entry.needs?.type === "oauth-client") return value.trim() !== "" && secret.trim() !== "";
   // An address has to look like one, so a stray word isn't saved as a server.
   if (entry.needs?.type === "url") return /^https?:\/\/\S+$/i.test(value.trim());
   return !entry.needs || value.trim().length > 0;
+}
+
+/** The sign-in client to use for an entry that asks for one, from what the user filled in. */
+export function oauthClient(
+  entry: CatalogEntry,
+  clientId: string,
+  clientSecret: string,
+): OAuthClient | undefined {
+  const needs = entry.needs;
+  if (needs?.type !== "oauth-client") return undefined;
+  return {
+    clientId: clientId.trim(),
+    ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+    scopes: needs.scopes,
+    port: needs.port,
+  };
 }
 
 /** Where a server stands, as the card shows it. */

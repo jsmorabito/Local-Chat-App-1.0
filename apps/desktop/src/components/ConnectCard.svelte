@@ -19,7 +19,15 @@
     type DeviceCode,
     type McpServer,
   } from "../lib/backend";
-  import { cardState, ready, serverFor, serverInput, usesDevice, type Offer } from "../lib/connect";
+  import {
+    cardState,
+    oauthClient,
+    ready,
+    serverFor,
+    serverInput,
+    usesDevice,
+    type Offer,
+  } from "../lib/connect";
   import TypingDots from "./TypingDots.svelte";
 
   interface Props {
@@ -30,8 +38,10 @@
     onConnected?: (name: string) => void;
     /** Offer "Don't suggest this" (an assistant's offer in a chat; not where you asked to connect). */
     dismissible?: boolean;
+    /** Say what the service is under the title (off where the page around it already says). */
+    about?: boolean;
   }
-  let { offer, quick = false, onConnected, dismissible = true }: Props = $props();
+  let { offer, quick = false, onConnected, dismissible = true, about = true }: Props = $props();
 
   type Phase =
     | "loading"
@@ -50,6 +60,8 @@
   const name = $derived(entry.instance ?? entry.name);
   let phase = $state<Phase>("loading");
   let value = $state("");
+  /** The client secret, for a service whose sign-in client you made yourself. */
+  let secret = $state("");
   let error = $state<string | null>(null);
   let tools = $state<string[]>([]);
   /** A code sign-in is available, but the user chose to paste a token instead. */
@@ -109,9 +121,15 @@
       }
       if (mine !== attempt) return;
       server = serverFor(entry, servers);
-      if (server && cardState(server) === "needs-sign-in") {
+      // A client you made is given to the sign-in (and kept for next time), also when the server
+      // is just not connected yet.
+      const client = oauthClient(entry, value, secret);
+      if (
+        server &&
+        (cardState(server) === "needs-sign-in" || (client && cardState(server) !== "connected"))
+      ) {
         phase = "signing-in";
-        servers = await signInMcpServer(server.id);
+        servers = await signInMcpServer(server.id, client);
         if (mine !== attempt) return;
         server = serverFor(entry, servers);
       }
@@ -202,7 +220,7 @@
     <span class="badge" aria-hidden="true">{name.slice(0, 1)}</span>
     <div>
       <p class="title">Connect {name}</p>
-      <p class="muted">{offer.reason ?? entry.description}</p>
+      {#if about}<p class="muted">{offer.reason ?? entry.description}</p>{/if}
     </div>
   </header>
 
@@ -261,6 +279,31 @@
           <button type="button" onclick={chooseFolder}>Choose…</button>
         </div>
       </div>
+    {:else if entry.needs?.type === "oauth-client"}
+      <p class="muted">
+        In Google Cloud, make a <strong>Web application</strong> sign-in client, tick "Use this client
+        for an AI-powered agent", and add this redirect address:
+      </p>
+      <code class="path">{`http://127.0.0.1:${entry.needs.port}/callback`}</code>
+      {#if entry.needs.helpUrl}
+        <button
+          type="button"
+          class="link create"
+          onclick={() =>
+            entry.needs?.type === "oauth-client" &&
+            entry.needs.helpUrl &&
+            void openLink(entry.needs.helpUrl)}
+          >{entry.needs.helpLabel ?? "How to set it up"} ↗</button
+        >
+      {/if}
+      <label class="field">
+        <span class="label">Client ID</span>
+        <input type="text" autocomplete="off" spellcheck="false" bind:value />
+      </label>
+      <label class="field">
+        <span class="label">Client secret</span>
+        <input type="password" autocomplete="off" spellcheck="false" bind:value={secret} />
+      </label>
     {:else if entry.needs?.type === "env"}
       <label class="field">
         <span class="label">{entry.needs.label}</span>
@@ -328,7 +371,7 @@
       <button
         type="button"
         class="primary"
-        disabled={!ready(entry, value, pasting)}
+        disabled={!ready(entry, value, pasting, secret)}
         onclick={() => void connect()}>{phase === "error" ? "Try again" : "Connect"}</button
       >
       {#if usesDevice(entry)}

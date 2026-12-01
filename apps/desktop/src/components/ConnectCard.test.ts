@@ -158,7 +158,7 @@ describe("Connect card", () => {
   it("asks for the Google credentials file, links to how to make one, and keeps it as an environment value", async () => {
     const onConnected = vi.fn();
     render(ConnectCard, {
-      offer: { entry: catalogEntry("google-calendar")!, reason: null },
+      offer: { entry: catalogEntry("google-calendar-local")!, reason: null },
       onConnected,
     });
     const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
@@ -173,13 +173,48 @@ describe("Connect card", () => {
     );
     expect(connect.disabled).toBe(false);
     await userEvent.click(connect);
-    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar"));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar (local server)"));
     expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
-      name: "Google Calendar",
+      name: "Google Calendar (local server)",
       command: "npx",
       args: ["-y", "@cocal/google-calendar-mcp"],
       env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
     });
+  });
+
+  it("signs in to Google with the client you made, kept for next time, and shows the address to register", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("google-calendar")!, reason: null },
+      onConnected,
+    });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    // The redirect address to add in Google Cloud is on the card.
+    expect(screen.getByText("http://127.0.0.1:53681/callback")).toBeTruthy();
+    expect(connect.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Client ID"), "abc.apps.googleusercontent.com");
+    // Not enough with only the ID.
+    expect(connect.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Client secret"), "GOCSPX-secret");
+    expect(connect.disabled).toBe(false);
+    await userEvent.click(connect);
+    expect(await screen.findByText(/Finish signing in to Google Calendar/)).toBeTruthy();
+    // The server is Google's own, with nothing secret in its settings...
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Google Calendar",
+      url: "https://calendarmcp.googleapis.com/mcp/v1",
+    });
+    // ...and the client goes to the sign-in, which keeps it.
+    expect(calls.find((c) => c.cmd === "sign_in_mcp_server")?.args).toMatchObject({
+      id: "s1",
+      client: {
+        clientId: "abc.apps.googleusercontent.com",
+        clientSecret: "GOCSPX-secret",
+        port: 53681,
+      },
+    });
+    finishSignIn!();
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar"));
   });
 
   it("cancelling the wait goes back to Connect, and a late sign-in doesn't carry on", async () => {
