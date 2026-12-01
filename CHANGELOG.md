@@ -18,6 +18,9 @@ Changelog.
 - **Claude Code can use your connectors again.** Chats on "Claude Code (your Claude plan)" were
   told they had no tools, so asking about your Task App, Linear or your notes got "I don't have
   access". The tools are now offered to it directly. Each call still asks you first, as before.
+- **Your messages fit their text.** In the main window, your message is now as wide as its text,
+  on the right in line with the message box, instead of stretching across the whole column. A long
+  message wraps before the edge, and editing a message still uses the full width.
 
 ## 0.1.4 — 2026-11-30
 
