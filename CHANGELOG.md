@@ -29,6 +29,10 @@ Changelog.
   now use the same stronger line colour the main window shows.
 - **The horse is drawn at an exact size.** It is 30 pixels wide, one screen pixel per pixel of the
   art, so it no longer looks thick with its legs run together.
+- **A tool call written as text now counts as a failed reply.** When a model has tools but writes
+  a call out as text (`<tool_call>…`) instead of using one, nothing runs, yet it used to go on to say
+  the task was done. The reply is now marked failed, says that nothing ran, and isn't sent back to
+  the model on the next turn.
 
 ## 0.1.4 — 2026-11-30
 
