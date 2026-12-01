@@ -3,6 +3,12 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **Connect the Task App in one click.** In Settings › MCP servers › Discover, Task App now has a
+  Connect button. It adds the server and opens your browser to sign in, so there is no folder to
+  pick and no database to start. Services that need a token first, like GitHub, still use Add.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.

@@ -142,9 +142,18 @@ describe("Connect card", () => {
     expect(onConnected).not.toHaveBeenCalled();
   });
 
-  it("asks for the Task App folder before connecting", async () => {
+  it("asks for a folder before connecting a local program", async () => {
     const onConnected = vi.fn();
-    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null }, onConnected });
+    const entry: CatalogEntry = {
+      id: "local-task-app",
+      name: "Task App",
+      description: "A local Task app.",
+      kind: "command",
+      command: "pnpm",
+      args: ["--silent", "--dir", "/Users/you/Task-App-1.0", "mcp"],
+      needs: { type: "folder", arg: 2, label: "Your Task-App-1.0 folder" },
+    };
+    render(ConnectCard, { offer: { entry, reason: null }, onConnected });
     const connect = await screen.findByRole("button", { name: "Connect" });
     expect((connect as HTMLButtonElement).disabled).toBe(true);
     picked = "/Users/me/Task-App-1.0";

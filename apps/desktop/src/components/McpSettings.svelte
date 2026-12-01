@@ -10,6 +10,7 @@
     type McpServer,
     type McpServerInput,
   } from "../lib/backend";
+  import { cardState, serverFor, serverInput } from "../lib/connect";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
   import McpImport from "./McpImport.svelte";
   import { CONNECTOR_CATALOG, matchesEntry, type CatalogEntry } from "../lib/connectorCatalog";
@@ -112,6 +113,19 @@
       return false;
     } finally {
       busy = null;
+    }
+  }
+
+  /**
+   * A connector that needs nothing from you first (no folder, no token): add it, and if it asks
+   * you to sign in, open the browser for that, like the Connect card in a chat.
+   */
+  async function connectEntry(entry: CatalogEntry) {
+    if (!(await run(`Adding ${entry.name}…`, () => addMcpServer(serverInput(entry, ""))))) return;
+    tab = "yours";
+    const added = serverFor(entry, servers);
+    if (added && cardState(added) === "needs-sign-in") {
+      await run("Waiting for you to sign in in your browser…", () => signInMcpServer(added.id));
     }
   }
 
@@ -297,6 +311,13 @@
         <div class="actions">
           {#if added}
             <span class="state connected">Added</span>
+          {:else if !c.needs}
+            <button
+              type="button"
+              class="primary"
+              disabled={busy !== null}
+              onclick={() => void connectEntry(c)}>Connect</button
+            >
           {:else}
             <button type="button" onclick={() => startAdd(c.kind, c)}>Add</button>
           {/if}

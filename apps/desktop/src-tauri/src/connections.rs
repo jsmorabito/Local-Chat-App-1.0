@@ -355,7 +355,7 @@ mod tests {
 
         let servers = [
             server("a", "Linear", Some("https://mcp.linear.app/mcp"), true),
-            server("b", "task app", None, true),
+            server("b", "Task App", task.url.as_deref(), true),
         ];
         assert_eq!(standing(&linear, &servers, &[]), Standing::Connecting);
         assert_eq!(
@@ -387,7 +387,8 @@ mod tests {
 
     #[test]
     fn list_says_where_each_service_stands() {
-        let servers = [server("b", "Task App", None, true)];
+        let task = entry("task-app");
+        let servers = [server("b", "Task App", task.url.as_deref(), true)];
         let statuses = [status("b", ServerState::Connected, false)];
         let off = ["notion".to_string()];
         let view = View {
@@ -473,7 +474,18 @@ mod tests {
         let github = o("github");
         assert!(github.contains("enter the short code") && !github.contains("paste"));
         assert!(o("linear").contains("sign in to Linear in their browser"));
-        assert!(o("task-app").contains("pick the Task App folder"));
+        assert!(o("task-app").contains("sign in to Task App in their browser"));
+    }
+
+    #[test]
+    fn a_service_that_needs_a_folder_says_so() {
+        // No catalog entry asks for a folder now, but the card still can.
+        let e: Entry = serde_json::from_value(json!({
+            "id": "local-tool", "name": "Local Tool", "description": "x", "kind": "command",
+            "needs": { "type": "folder", "arg": 0, "label": "Its folder" }
+        }))
+        .unwrap();
+        assert!(e.how().contains("pick the Local Tool folder"));
     }
 
     #[test]
