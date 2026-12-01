@@ -1,0 +1,114 @@
+// The messages between the Widgets page and a widget's sandboxed iframe (docs/decisions.md D18).
+// A widget can ask for data and nothing else; Rust checks every request against what you
+// allowed, so this file only keeps the messages well formed.
+import type { GateOutcome } from "./backend";
+
+/** What a widget sends. */
+export interface WidgetRequest {
+  source: "local-chat-widget";
+  type: "call";
+  id: string;
+  connection: string;
+  tool: string;
+  args?: unknown;
+}
+
+/** What the page sends back (a result, or the theme's colors). */
+export type HostMessage =
+  | { source: "local-chat-host"; type: "result"; id: string; ok: true; result: string }
+  | { source: "local-chat-host"; type: "result"; id: string; ok: false; error: string }
+  | { source: "local-chat-host"; type: "theme"; vars: Record<string, string> };
+
+/** The request in a message from a widget, or null if it isn't a well-formed one. */
+export function parseRequest(data: unknown): WidgetRequest | null {
+  if (typeof data !== "object" || data === null) return null;
+  const d = data as Record<string, unknown>;
+  if (d.source !== "local-chat-widget" || d.type !== "call") return null;
+  const short = (v: unknown): v is string =>
+    typeof v === "string" && v.length > 0 && v.length <= 200;
+  if (!short(d.id) || !short(d.connection) || !short(d.tool)) return null;
+  return {
+    source: "local-chat-widget",
+    type: "call",
+    id: d.id,
+    connection: d.connection,
+    tool: d.tool,
+    args: d.args,
+  };
+}
+
+function failure(outcome: GateOutcome): string {
+  const text = outcome.reason ?? outcome.result;
+  if (text) return text;
+  return outcome.status === "cancelled"
+    ? "The call was cancelled"
+    : `The call ended: ${outcome.status}`;
+}
+
+/** The answer to send back for one request. Never throws: a failed call becomes an error reply. */
+export async function answer(
+  request: WidgetRequest,
+  call: (connection: string, tool: string, args: unknown) => Promise<GateOutcome>,
+): Promise<HostMessage> {
+  try {
+    const outcome = await call(request.connection, request.tool, request.args ?? {});
+    if (outcome.status === "ok") {
+      return {
+        source: "local-chat-host",
+        type: "result",
+        id: request.id,
+        ok: true,
+        result: outcome.result ?? "",
+      };
+    }
+    return {
+      source: "local-chat-host",
+      type: "result",
+      id: request.id,
+      ok: false,
+      error: failure(outcome),
+    };
+  } catch (e) {
+    return {
+      source: "local-chat-host",
+      type: "result",
+      id: request.id,
+      ok: false,
+      error: String(e),
+    };
+  }
+}
+
+/** Where a widget's page is served (Rust's `widget://` scheme; Windows uses an http form). */
+export function widgetUrl(
+  id: string,
+  entry: string,
+  windows = /Windows/.test(navigator.userAgent),
+) {
+  const path = [id, ...entry.split("/")].map(encodeURIComponent).join("/");
+  return windows ? `http://widget.localhost/${path}` : `widget://localhost/${path}`;
+}
+
+/** The app's color tokens as they are now, so a widget can match light and dark. */
+export function themeVars(doc: Document = document): Record<string, string> {
+  const names = new Set<string>();
+  for (const sheet of Array.from(doc.styleSheets)) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (const rule of Array.from(rules)) {
+      if (!(rule instanceof CSSStyleRule)) continue;
+      for (const name of Array.from(rule.style)) if (name.startsWith("--color-")) names.add(name);
+    }
+  }
+  const computed = getComputedStyle(doc.documentElement);
+  const vars: Record<string, string> = {};
+  for (const name of names) {
+    const value = computed.getPropertyValue(name).trim();
+    if (value) vars[name] = value;
+  }
+  return vars;
+}

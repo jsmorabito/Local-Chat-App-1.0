@@ -1135,3 +1135,46 @@ export async function onOpenRoute(handler: (route: string) => void): Promise<() 
   if (!inTauri()) return () => {};
   return listen<string>("open-route", (e) => handler(e.payload));
 }
+
+/** An MCP tool a widget declares, and whether you've let it run the tool without asking. */
+export interface WidgetTool {
+  connection: string;
+  tool: string;
+  granted: boolean;
+  /** The connection is set up and offers the tool right now. */
+  available: boolean;
+}
+
+export interface WidgetInfo {
+  id: string;
+  name: string;
+  version: string;
+  entry: string;
+  tools: WidgetTool[];
+}
+
+/** The widgets installed in the app's config folder (`widgets/<id>/widget.json`). */
+export async function listWidgets(): Promise<{ widgets: WidgetInfo[]; problems: string[] }> {
+  if (!inTauri()) return { widgets: [], problems: [] };
+  return invoke("list_widgets");
+}
+
+/** Sets which of a widget's declared tools it may run without asking (Rust drops the rest). */
+export async function setWidgetGrants(
+  widgetId: string,
+  tools: { connection: string; tool: string }[],
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("set_widget_grants", { widgetId, tools });
+}
+
+/** A widget's request for data. Rust checks it against the widget's own grants. */
+export async function widgetToolCall(
+  widgetId: string,
+  connection: string,
+  tool: string,
+  input: unknown,
+): Promise<GateOutcome> {
+  if (!inTauri()) return { status: "error", result: "Widgets only run in the desktop app" };
+  return invoke("widget_tool_call", { widgetId, connection, tool, input });
+}

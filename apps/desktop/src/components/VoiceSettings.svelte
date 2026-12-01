@@ -18,6 +18,7 @@
   import { createProvider } from "../lib/providerFactory";
   import { LOCAL_PRESETS, quickActionBlocker } from "../lib/replyTarget";
   import { href } from "../lib/router";
+  import { createScope } from "../lib/scope";
 
   let settings = $state<Settings | null>(null);
   let status = $state<VoiceStatus | null>(null);
@@ -50,18 +51,14 @@
       })
       .catch((e: unknown) => (error = String(e)));
     void refresh();
-    let stop: (() => void) | undefined;
-    let gone = false;
-    onModelProgress((p) => {
-      progress = { ...progress, [p.id]: p };
-      if (p.phase === "done" || p.phase === "failed") void refresh();
-    })
-      .then((fn) => (gone ? fn() : (stop = fn)))
-      .catch(() => {});
-    return () => {
-      gone = true;
-      stop?.();
-    };
+    const scope = createScope();
+    scope.keep(
+      onModelProgress((p) => {
+        progress = { ...progress, [p.id]: p };
+        if (p.phase === "done" || p.phase === "failed") void refresh();
+      }),
+    );
+    return scope.dispose;
   });
 
   /** Saves a change; false (with the error shown) if it wasn't saved. */

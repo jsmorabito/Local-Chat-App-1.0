@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { createScope } from "../lib/scope";
   import ChatView from "./ChatView.svelte";
   import {
     listChats,
@@ -96,11 +97,9 @@
   onMount(() => {
     // The app starts pinned; tell it if you'd unpinned it last time.
     void quickSetPinned(pinned).catch(() => {});
-    const stops: Array<() => void> = [];
-    let gone = false;
+    const scope = createScope();
+    const keep = scope.keep;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const keep = (p: Promise<() => void>) =>
-      p.then((stop) => (gone ? stop() : stops.push(stop))).catch(() => {});
     // A quick action handed its chat over ("Continue in floating chat").
     keep(
       onFloatingOpenChat((key) => {
@@ -123,9 +122,8 @@
     );
     void refresh();
     return () => {
-      gone = true;
       clearTimeout(timer);
-      for (const stop of stops) stop();
+      scope.dispose();
     };
   });
 

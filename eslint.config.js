@@ -54,6 +54,11 @@ export default tseslint.config(
     },
   },
   {
+    // Example widgets are plain browser scripts; `host` comes from their host.js.
+    files: ["examples/widgets/**/*.js"],
+    languageOptions: { globals: { ...globals.browser, host: "readonly" } },
+  },
+  {
     files: ["scripts/**", "**/*.config.{js,ts,mjs}"],
     languageOptions: { globals: globals.node },
   },

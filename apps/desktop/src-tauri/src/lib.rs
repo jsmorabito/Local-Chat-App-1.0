@@ -30,6 +30,7 @@ pub mod shell_tool;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
+pub mod widgets;
 
 use libraries::{ChatList, LibraryProblem};
 use pathguard::PathGuard;
@@ -1464,12 +1465,166 @@ fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open the link: {e}"))
 }
 
+/// A widget as the Widgets page shows it: what it declares and what you've allowed.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetView {
+    id: String,
+    name: String,
+    version: String,
+    entry: String,
+    tools: Vec<WidgetToolView>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetToolView {
+    connection: String,
+    tool: String,
+    /// You've allowed this widget to run it without asking.
+    granted: bool,
+    /// The connection is set up and offers the tool right now.
+    available: bool,
+}
+
+#[derive(serde::Serialize)]
+struct WidgetList {
+    widgets: Vec<WidgetView>,
+    /// One line for each folder that isn't a usable widget.
+    problems: Vec<String>,
+}
+
+fn widgets_dir_of(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(widgets::widgets_dir(&config))
+}
+
+/// The widgets installed in the app's config folder, with their tool grants.
+#[tauri::command]
+fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
+    let dir = widgets_dir_of(&app)?;
+    let (manifests, problems) = widgets::load_all(&dir);
+    let grants = widgets::Grants::load(&dir);
+    let state = app.state::<AppState>();
+    let offered: std::collections::HashSet<String> =
+        state.gate.list().into_iter().map(|t| t.name).collect();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let widgets = manifests
+        .into_iter()
+        .map(|m| WidgetView {
+            tools: m
+                .tools
+                .iter()
+                .map(|t| WidgetToolView {
+                    granted: grants.of(&m.id).contains(t),
+                    available: widgets::qualified_for(&servers, t)
+                        .is_some_and(|name| offered.contains(&name)),
+                    connection: t.connection.clone(),
+                    tool: t.tool.clone(),
+                })
+                .collect(),
+            id: m.id,
+            name: m.name,
+            version: m.version,
+            entry: m.entry,
+        })
+        .collect();
+    Ok(WidgetList { widgets, problems })
+}
+
+/// Sets which of a widget's declared tools it may run without asking. Anything the widget
+/// doesn't declare is dropped.
+#[tauri::command]
+fn set_widget_grants(
+    app: tauri::AppHandle,
+    widget_id: String,
+    tools: Vec<widgets::ToolRef>,
+) -> Result<(), String> {
+    let dir = widgets_dir_of(&app)?;
+    let manifest = widgets::load_one(&dir, &widget_id)?;
+    // Read, change and write as one step, so two changes at once can't lose one.
+    let _one_at_a_time = widgets::GRANTS_LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    let mut grants = widgets::Grants::load(&dir);
+    grants.set(&manifest, tools);
+    grants.save(&dir)
+}
+
+static WIDGET_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A widget's request for data: one MCP tool it declared and you allowed. The grant is checked
+/// here against the widget's own manifest, and the gate still applies the hard limits.
+#[tauri::command]
+async fn widget_tool_call(
+    app: tauri::AppHandle,
+    widget_id: String,
+    connection: String,
+    tool: String,
+    input: serde_json::Value,
+) -> Result<gate::Outcome, String> {
+    let dir = widgets_dir_of(&app)?;
+    let manifest = widgets::load_one(&dir, &widget_id)?;
+    let grants = widgets::Grants::load(&dir);
+    let call = widgets::ToolRef { connection, tool };
+    widgets::may_call(&manifest, &grants, &call)?;
+    let state = app.state::<AppState>();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let name = widgets::qualified_for(&servers, &call).ok_or_else(|| {
+        format!(
+            "There is no connector named \"{}\". Add it in Settings › MCP servers.",
+            call.connection
+        )
+    })?;
+    // Held until the call is over.
+    let _slot = widgets::LIMITER.start(&widget_id, std::time::Instant::now())?;
+    let id = format!(
+        "widget-{}",
+        WIDGET_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    Ok(state
+        .gate
+        .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
+        .await)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_uri_scheme_protocol(widgets::SCHEME, |ctx, request| {
+            // Without the config folder there is nothing to serve; never fall back to some other
+            // folder.
+            let Ok(dir) = widgets_dir_of(ctx.app_handle()) else {
+                return tauri::http::Response::builder()
+                    .status(500)
+                    .body(Vec::new())
+                    .unwrap_or_default();
+            };
+            let served = widgets::serve(&dir, request.uri().path());
+            let origin = widgets::origin_of(
+                request.uri().scheme_str(),
+                request.uri().authority().map(|a| a.as_str()),
+            )
+            .unwrap_or_else(|| format!("{}://localhost", widgets::SCHEME));
+            let mut response = tauri::http::Response::builder()
+                .status(served.status)
+                .header("Content-Type", served.content_type);
+            for (name, value) in widgets::headers(&origin) {
+                response = response.header(name, value);
+            }
+            response.body(served.body).unwrap_or_default()
+        })
         .on_window_event(|window, event| {
             // The quick-chat panel goes away when you click elsewhere, like Raycast's window.
             // Coming back to the app (say, after allowing it in System Settings) is the moment to
@@ -1598,6 +1753,9 @@ pub fn run() {
             update_provider,
             remove_provider,
             open_link,
+            list_widgets,
+            set_widget_grants,
+            widget_tool_call,
             choose_attachments,
             add_pasted_attachment,
             read_attachment,

@@ -40,9 +40,10 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
 - Backend calls go through `lib/backend.ts`, which works outside Tauri too (a browser preview or a
   test) with safe fallbacks.
 - Event listeners (`onVoiceState`, `onChatFileChanged`, …) return a promise of an unlisten
-  function. Stop the ones already registered synchronously in the cleanup, and stop late ones as
-  they arrive (see the `gone`/`stops` pattern in `ActionWindow.svelte`); calling `.then(stop)` in
-  the cleanup leaves listeners running after tests clear their mocks.
+  function. Hand each one to a `createScope()` (`lib/scope.ts`): `scope.keep(promise)` stops it as
+  soon as it arrives if the component has gone, and `scope.dispose()` in the cleanup stops the
+  rest. Calling `.then(stop)` in the cleanup leaves listeners running after tests clear their
+  mocks.
 - A chat's key is `"<library id>/<path>"` (`keyOf` in `lib/chats.ts`); approvals, held results
   and routes all use it.
 - Tests use `test-support/fake-fs.ts`, an in-memory backend behind mocked IPC. Pass `extra` for

@@ -5,6 +5,7 @@ export type Route =
   | { name: "settings"; section?: string }
   /** `project` is `<library id>/<project folder>`, for example `lib-1/AI/Projects/apollo`. */
   | { name: "projects"; project?: string }
+  | { name: "widgets" }
   | { name: "styleguide" }
   /** The floating chat's own window. */
   | { name: "quick" }
@@ -20,6 +21,7 @@ export function parseRoute(hash: string): Route {
     return parts[1] ? { name: "chat", chatId: parts[1] } : { name: "chat" };
   if (parts[0] === "settings" && parts.length <= 2)
     return parts[1] ? { name: "settings", section: parts[1] } : { name: "settings" };
+  if (parts[0] === "widgets" && parts.length === 1) return { name: "widgets" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
   if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
   if (parts[0] === "action" && parts.length === 1) return { name: "action" };
@@ -34,6 +36,8 @@ export function href(route: Route): string {
       return route.chatId ? `#/chat/${encodeURIComponent(route.chatId)}` : "#/";
     case "settings":
       return route.section ? `#/settings/${encodeURIComponent(route.section)}` : "#/settings";
+    case "widgets":
+      return "#/widgets";
     case "styleguide":
       return "#/styleguide";
     case "quick":
