@@ -17,6 +17,8 @@ describe("MCP servers screen", () => {
   let needsSignIn: boolean;
   /** What macOS says when asked to let Local Chat read the calendars. */
   let calendarAnswer: string;
+  /** Where macOS says calendar access stands, as the settings screen reads it. */
+  let calendarStatus: string;
 
   const view = () => structuredClone(servers);
 
@@ -27,6 +29,7 @@ describe("MCP servers screen", () => {
     next = 1;
     needsSignIn = false;
     calendarAnswer = "full-access";
+    calendarStatus = "full-access";
     mockIPC((cmd, raw) => {
       const a = (raw ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args: a });
@@ -97,7 +100,11 @@ describe("MCP servers screen", () => {
         case "reconnect_mcp_server":
           return view();
         case "request_calendar_access":
+          // Asking is what lets the answer change.
+          calendarStatus = calendarAnswer;
           return calendarAnswer;
+        case "calendar_access_status":
+          return calendarStatus;
         case "open_calendar_privacy_settings":
           return null;
         case "sign_in_mcp_server": {
@@ -365,6 +372,70 @@ describe("MCP servers screen", () => {
       ...over,
     });
     const order = () => calls.map((c) => c.cmd);
+
+    it("says on a connected Apple Calendar that Local Chat hasn't asked for access, and asks when you press Allow", async () => {
+      calendarStatus = "not-determined";
+      servers = [
+        apple({ status: { id: "apple-1", name: "Apple Calendar", state: "connected", tools: [] } }),
+      ];
+      const user = userEvent.setup();
+      render(McpSettings);
+      const note = await screen.findByText(/hasn't asked macOS to read your calendars yet/);
+      expect(note).toBeTruthy();
+      // The connector is "Connected": the missing permission is why reading events fails.
+      expect(screen.getByText(/Connected/)).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Allow calendar access" }));
+      await waitFor(() => expect(order()).toContain("request_calendar_access"));
+      // Once allowed, the note goes.
+      await waitFor(() => expect(screen.queryByText(/hasn't asked macOS/)).toBeNull());
+    });
+
+    it("points to Privacy settings when access was turned off", async () => {
+      calendarStatus = "denied";
+      servers = [
+        apple({ status: { id: "apple-1", name: "Apple Calendar", state: "connected", tools: [] } }),
+      ];
+      const user = userEvent.setup();
+      render(McpSettings);
+      expect(await screen.findByText(/isn't letting Local Chat read your calendars/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Allow calendar access" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: /Open Privacy settings/ }));
+      await waitFor(() => expect(order()).toContain("open_calendar_privacy_settings"));
+    });
+
+    it("says nothing when access is fine, and nothing on other connectors", async () => {
+      servers = [
+        apple({ status: { id: "apple-1", name: "Apple Calendar", state: "connected", tools: [] } }),
+        {
+          ...apple(),
+          id: "gh",
+          name: "GitHub",
+          args: ["-y", "other"],
+          status: { id: "gh", name: "GitHub", state: "connected", tools: [] },
+        },
+      ];
+      render(McpSettings);
+      await screen.findByRole("list", { name: "Connectors" });
+      await waitFor(() => expect(order()).toContain("calendar_access_status"));
+      expect(screen.queryByRole("status")).toBeNull();
+      // Not asked about at all when there's no Apple Calendar.
+      cleanup();
+      calls.length = 0;
+      calendarStatus = "not-determined";
+      servers = [
+        {
+          ...apple(),
+          id: "gh",
+          name: "GitHub",
+          args: ["-y", "other"],
+          status: { id: "gh", name: "GitHub", state: "connected", tools: [] },
+        },
+      ];
+      render(McpSettings);
+      await screen.findByRole("list", { name: "Connectors" });
+      expect(order()).not.toContain("calendar_access_status");
+      expect(screen.queryByText(/hasn't asked macOS/)).toBeNull();
+    });
 
     it("asks macOS for calendar access before connecting, so Local Chat is listed in Privacy settings", async () => {
       const user = userEvent.setup();

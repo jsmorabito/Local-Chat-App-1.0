@@ -29,6 +29,9 @@ Changelog.
   shows up under System Settings › Privacy & Security › Calendars to switch on, and an Apple Calendar
   that isn't working has an Allow calendar access button. If access was denied, the error opens
   Privacy settings for you.
+  With Apple Calendar set up, Local Chat also asks once when it starts, an Apple Calendar row says
+  right on it when calendar access hasn't been given, and the calendar widget shows a failing
+  source's error as text under its legend.
 - **Hide a widget's Connect card.** The Connect card a widget shows for a connector you haven't set
   up now has a × to hide it, and the widget keeps working with the connectors it has. The widget's
   header then offers "Show hidden prompts", and Settings › Connectors › Widgets has Show the Connect

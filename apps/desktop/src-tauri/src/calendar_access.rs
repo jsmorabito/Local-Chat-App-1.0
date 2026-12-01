@@ -72,6 +72,13 @@ pub fn request() -> Status {
     "unsupported"
 }
 
+/// Whether a saved connector is Apple Calendar: from the catalog (by its name) or added by hand
+/// (by the program it starts).
+pub fn is_apple_calendar(name: &str, args: &[String]) -> bool {
+    name.trim().eq_ignore_ascii_case("Apple Calendar")
+        || args.iter().any(|a| a.contains("mcp-server-apple-events"))
+}
+
 /// Opens System Settings at Privacy & Security › Calendars.
 pub fn open_privacy_settings() -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -88,6 +95,23 @@ pub fn open_privacy_settings() -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     Err("This is only on a Mac".into())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::is_apple_calendar;
+
+    #[test]
+    fn apple_calendar_is_found_by_name_or_by_the_program_it_starts() {
+        assert!(is_apple_calendar("Apple Calendar", &[]));
+        assert!(is_apple_calendar("  apple calendar ", &[]));
+        assert!(is_apple_calendar(
+            "My calendar",
+            &["-y".into(), "mcp-server-apple-events".into()]
+        ));
+        assert!(!is_apple_calendar("Linear", &["-y".into(), "other".into()]));
+        assert!(!is_apple_calendar("Google Calendar", &[]));
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

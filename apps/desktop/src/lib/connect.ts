@@ -4,6 +4,7 @@
 import type { Message, ToolPart } from "@local-chat/chat-format";
 import {
   requestCalendarAccess,
+  type CalendarAccess,
   type McpServer,
   type McpServerInput,
   type OAuthClient,
@@ -133,7 +134,7 @@ export const usesCalendar = (entry: { id: string }) => entry.id === "apple-calen
 export function isAppleCalendar(server: Pick<McpServer, "name" | "args">): boolean {
   return (
     server.name.trim().toLowerCase() === "apple calendar" ||
-    server.args.some((a) => a.includes("mcp-server-apple-events"))
+    (server.args ?? []).some((a) => a.includes("mcp-server-apple-events"))
   );
 }
 
@@ -145,4 +146,20 @@ export function isAppleCalendar(server: Pick<McpServer, "name" | "args">): boole
 export async function calendarAccessGranted(): Promise<boolean> {
   const answer = await requestCalendarAccess();
   return answer === "full-access" || answer === "unsupported";
+}
+
+/** What to tell the user about where calendar access stands, or null when nothing is wrong. */
+export function calendarAccessNote(status: CalendarAccess | null): string | null {
+  switch (status) {
+    case "not-determined":
+      return "Local Chat hasn't asked macOS to read your calendars yet, so Apple Calendar can't show any events.";
+    case "denied":
+      return "macOS isn't letting Local Chat read your calendars. Turn it on in Privacy & Security › Calendars.";
+    case "restricted":
+      return "Calendar access is restricted on this Mac, so Local Chat can't read your calendars.";
+    case "write-only":
+      return "Local Chat can add calendar events but not read them. Turn on full access in Privacy & Security › Calendars.";
+    default:
+      return null;
+  }
 }

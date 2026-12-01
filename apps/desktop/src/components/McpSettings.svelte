@@ -1,8 +1,10 @@
 <script lang="ts">
   import {
     addMcpServer,
+    calendarAccessStatus,
     listMcpServers,
     openCalendarPrivacySettings,
+    type CalendarAccess,
     reconnectMcpServer,
     signInMcpServer,
     setMcpTool,
@@ -14,6 +16,7 @@
   import {
     CALENDAR_DENIED,
     calendarAccessGranted,
+    calendarAccessNote,
     cardState,
     isAppleCalendar,
     ready,
@@ -186,6 +189,29 @@
    */
   /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
   let calendarDenied = $state(false);
+  /** Where Local Chat's access to the calendars stands, while an Apple Calendar connector exists. */
+  let calendarStatus = $state<CalendarAccess | null>(null);
+  const hasApple = $derived(servers.some(isAppleCalendar));
+
+  async function refreshCalendarStatus() {
+    try {
+      calendarStatus = await calendarAccessStatus();
+    } catch {
+      calendarStatus = null;
+    }
+  }
+  $effect(() => {
+    if (hasApple) void refreshCalendarStatus();
+  });
+
+  /** The Allow button under an Apple Calendar: asks macOS (its dialog shows the first time). */
+  async function askForCalendar() {
+    await run("Asking macOS for calendar access…", async () => {
+      await mayReadCalendars();
+      await refreshCalendarStatus();
+      return listMcpServers();
+    });
+  }
 
   /** Asks macOS for calendar access; if it isn't given, says so and returns false. */
   async function mayReadCalendars(): Promise<boolean> {
@@ -584,6 +610,25 @@
           {#if s.status?.error}
             <span class="meta error">{s.status.error}</span>
           {/if}
+          {#if isAppleCalendar(s) && calendarAccessNote(calendarStatus)}
+            <div class="access" role="status">
+              <span class="meta">{calendarAccessNote(calendarStatus)}</span>
+              {#if calendarStatus === "not-determined"}
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={busy !== null}
+                  onclick={() => void askForCalendar()}>Allow calendar access</button
+                >
+              {:else}
+                <button
+                  type="button"
+                  class="link"
+                  onclick={() => void openCalendarPrivacySettings()}>Open Privacy settings ↗</button
+                >
+              {/if}
+            </div>
+          {/if}
           {#if expanded === s.id}
             <div class="details">
               <span class="meta"
@@ -823,6 +868,15 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+  }
+  .access {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-md);
   }
   .identity-text {
     display: flex;

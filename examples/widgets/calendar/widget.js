@@ -138,6 +138,28 @@ function renderLegend() {
   }
 }
 
+/** What went wrong with a source, in words, under the legend, not only in a tooltip. */
+function renderProblems() {
+  const box = $("problems");
+  box.replaceChildren();
+  for (const s of sources) {
+    if (!s.on || s.state !== "error") continue;
+    const line = el("p");
+    line.append(el("strong", null, `${s.connection}: `), document.createTextNode(s.error));
+    box.append(line);
+    // Apple Calendar fails this way until macOS has been asked to let Local Chat read calendars.
+    if (/apple/i.test(s.connection)) {
+      box.append(
+        el(
+          "p",
+          "hint",
+          "If this is about access, open Settings › Connectors in Local Chat and press Allow calendar access.",
+        ),
+      );
+    }
+  }
+}
+
 function renderMonth(all) {
   const month = $("month");
   month.replaceChildren();
@@ -210,6 +232,7 @@ function render() {
   $("title").textContent = `${MONTHS[shown.getMonth()]} ${shown.getFullYear()}`;
   const all = items();
   renderLegend();
+  renderProblems();
   renderMonth(all);
   renderAgenda(all);
 }

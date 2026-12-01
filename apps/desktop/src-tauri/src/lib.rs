@@ -1796,6 +1796,16 @@ pub fn run() {
                     return;
                 };
                 let settings = settings.settings;
+                // macOS lists an app under Privacy & Security › Calendars only once it has asked.
+                // With Apple Calendar set up and the question never asked, ask now (in the
+                // background: the dialog waits for you, and the other connectors needn't).
+                let wants_calendar = settings
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.enabled && calendar_access::is_apple_calendar(&s.name, &s.args));
+                if wants_calendar && calendar_access::status() == "not-determined" {
+                    tauri::async_runtime::spawn_blocking(calendar_access::request);
+                }
                 state
                     .mcp
                     .connect_all(&settings, |id| mcp_secrets(&state.secrets, id))

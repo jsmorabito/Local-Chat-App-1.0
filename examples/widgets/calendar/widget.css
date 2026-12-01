@@ -81,6 +81,18 @@ button:hover {
   border-radius: 50%;
   background: var(--tone);
 }
+.problems:empty {
+  display: none;
+}
+.problems p {
+  margin: 0 0 0.2rem;
+  color: #c62828;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.problems .hint {
+  color: var(--color-text-muted);
+}
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 16rem;
