@@ -133,6 +133,8 @@
     transparent var(--space-6),
     rgb(0 0 0) calc(var(--space-6) * 2)
   );
+  /* How tall a widget's frame is on the Widgets page. */
+  --size-widget-height: 24rem;
   --size-icon: 16px;
   /* The Latest button's pulsing dots while a reply is being written. */
   --size-latest-dot: 4px;

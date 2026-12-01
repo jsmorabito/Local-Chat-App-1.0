@@ -16,6 +16,7 @@
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
+  import Widgets from "./routes/Widgets.svelte";
   import StyleGuide from "./StyleGuide.svelte";
 
   // Paint with the last-known theme, then apply the one in the settings file.
@@ -162,6 +163,8 @@
       {/key}
     {:else if route.name === "projects"}
       <Projects project={route.project} />
+    {:else if route.name === "widgets"}
+      <Widgets />
     {:else}
       <main class="not-found">
         <h1>Page not found</h1>

@@ -3,6 +3,14 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **Widgets (early preview).** A new Widgets page shows small web pages that live in a folder in
+  the app's config folder (`widgets/<id>/`, with a `widget.json`). A widget runs in a sandbox with
+  no network and no access to your chats or keys. It can only read data by running MCP tools you
+  allow for it, and you see the list before you allow anything. `examples/widgets/` has an active
+  projects widget to copy.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.

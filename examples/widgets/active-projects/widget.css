@@ -1,0 +1,33 @@
+:root {
+  /* The app sends its colors; these only show before they arrive. */
+  --color-text: #1b1b22;
+  --color-text-muted: #5b5b6b;
+  --color-border: #dcdce2;
+}
+body {
+  margin: 0;
+  padding: 0.75rem;
+  color: var(--color-text);
+  font:
+    0.9375rem/1.4 system-ui,
+    sans-serif;
+}
+#status {
+  margin: 0 0 0.5rem;
+  color: var(--color-text-muted);
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+small {
+  color: var(--color-text-muted);
+}

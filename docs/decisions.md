@@ -358,14 +358,17 @@ data. It can't do anything else.
   widget shows that list, and the user approves it once. The grant is stored by the app per
   (widget, connection, tool), outside the widget's folder.
 - **Where it's enforced.** In Rust, like every other permission (D12, `docs/permissions.md`): a new
-  `widget_tool_call` command accepts only a (widget, tool) pair that was granted, takes the
-  widget's id from the protocol the page was loaded from (not from the message), and runs the tool
-  through the same registry and hard limits as a chat call. Tokens stay in Rust. A widget never
-  sees them.
-- **Read-only grants only, at first.** What a server says about its own tools isn't trusted
-  (`docs/permissions.md`), so the user marks each tool as safe to run unasked when they approve
-  the widget. A tool that changes things isn't offered that choice: those still ask every time,
-  with a prompt that names the widget.
+  `widget_tool_call` command accepts only a (widget, tool) pair that is in the widget's manifest
+  and was granted, and runs the tool through the gate (`Gate::call_granted`): MCP tools only,
+  with the hard limits checked as for any call. Tokens stay in Rust. A widget never sees them.
+  The page host learns which widget a message came from by checking that it was sent by that
+  widget's own iframe window (`event.source`), never from the message's contents. The host page
+  is trusted, as it already is for answering approval prompts.
+- **A grant means "runs without asking".** The app can't tell a read tool from a write tool
+  (what a server says about its own tools isn't trusted, `docs/permissions.md`), and a widget
+  chooses the arguments it sends. So the approval card says exactly that, lists each tool, and
+  nothing else about a widget is trusted. Granting is per tool and can be taken back. Letting
+  changing tools still ask, with a prompt that names the widget, is not built yet.
 - **Lifecycle.** A widget's listeners and iframe are tracked in a `createScope()` (`lib/scope.ts`),
   so disabling or removing it undoes everything it registered.
 
@@ -380,6 +383,11 @@ data. It can't do anything else.
    TypeScript-only runtime where nearly everything is swappable. Here the core is Rust behind a
    fixed trust boundary, and nobody has asked to replace it.
 4. _Sandboxed widgets with declared, granted tools_ (chosen).
+
+**Prototype status:** the gate path, grants, manifest and file-serving checks are covered by
+Rust tests, and the host component by front-end tests. The `widget://` scheme, the `frame-src`
+setting and the iframe sandbox have **not been run in the real app yet**; the browser preview can't
+load `widget://`. Do that before building more on this.
 
 **Not decided yet:**
 
