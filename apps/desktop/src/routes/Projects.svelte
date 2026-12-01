@@ -2,7 +2,13 @@
   // Projects (task 8.2b, chat-format.md §7): every project in every library; create one; edit
   // its name, description, shared instructions and reference files. The files are the
   // plugin's PROJECT.md, so Obsidian sees the same projects.
-  import { getSettings, listChats, listLibraryNotes, type Library } from "../lib/backend";
+  import {
+    chatLibraries,
+    getSettings,
+    listChats,
+    listLibraryNotes,
+    type Library,
+  } from "../lib/backend";
   import { toItem, type SidebarItem } from "../lib/chatList";
   import { createChatFile } from "../lib/chats";
   import { chatProject } from "../lib/projectContext";
@@ -39,7 +45,8 @@
       projects = list.projects;
       folders = list.projectsFolders;
       problems = list.problems;
-      libraries = s.settings.libraries;
+      // Projects live beside chats, in chat folders.
+      libraries = chatLibraries(s.settings.libraries);
       error = null;
     } catch (e) {
       error = `Couldn't load projects: ${String(e)}`;

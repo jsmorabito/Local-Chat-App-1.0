@@ -1,9 +1,13 @@
 <script lang="ts">
   import {
+    chatLibraries,
     chooseLibraryFolder,
     getSettings,
     relabelLibrary,
     removeLibrary,
+    setLibraryRole,
+    type Library,
+    type LibraryRole,
     saveSettings,
     secretStorageStatus,
     type Settings,
@@ -52,11 +56,11 @@
 
   let adding = $state(false);
 
-  async function addLibrary() {
+  async function addLibrary(role: LibraryRole) {
     adding = true;
     error = null;
     try {
-      const updated = await chooseLibraryFolder();
+      const updated = await chooseLibraryFolder(role);
       if (updated) settings = updated;
     } catch (e) {
       error = String(e);
@@ -76,9 +80,28 @@
     }
   }
 
-  async function forgetLibrary(id: string, label: string) {
-    if (!confirm(`Remove “${label}” from Local Chat? The folder and its chats stay on disk.`))
+  async function changeRole(id: string, role: LibraryRole) {
+    const lib = settings?.libraries.find((l) => l.id === id);
+    if (
+      role === "vault" &&
+      !confirm(
+        `Make “${lib?.label ?? "this folder"}” a vault? Its chats stop showing in Local Chat (they stay on disk), and new chats won't be saved there.`,
+      )
+    )
       return;
+    try {
+      settings = await setLibraryRole(id, role);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  const vaults = $derived((settings?.libraries ?? []).filter((l) => l.role === "vault"));
+
+  async function forgetLibrary(id: string, label: string, vault: boolean) {
+    const kept = vault ? "its notes" : "its chats";
+    if (!confirm(`Remove “${label}” from Local Chat? The folder and ${kept} stay on disk.`)) return;
     try {
       settings = await removeLibrary(id);
       error = null;
@@ -189,6 +212,34 @@
   };
 </script>
 
+{#snippet libraryRow(lib: Library, vault: boolean)}
+  <li>
+    <label class="label-field">
+      <span class="visually-hidden">Label for {lib.path}</span>
+      <input
+        type="text"
+        value={lib.label}
+        maxlength="80"
+        aria-label="Label"
+        onchange={(e) => renameLibrary(lib.id, e.currentTarget.value)}
+      />
+    </label>
+    <code class="path">{lib.path}</code>
+    <button
+      type="button"
+      class="secondary"
+      title={vault
+        ? "Save and list chats here too"
+        : "Only for the assistant to work in; chats here stop showing in the list"}
+      onclick={() => changeRole(lib.id, vault ? "chats" : "vault")}
+      >{vault ? "Make chat folder" : "Make vault"}</button
+    >
+    <button type="button" class="secondary" onclick={() => forgetLibrary(lib.id, lib.label, vault)}
+      >Remove</button
+    >
+  </li>
+{/snippet}
+
 <div class="settings">
   <nav aria-label="Settings sections">
     <a href={href({ name: "chat" })} class="back">← Back to chat</a>
@@ -287,36 +338,39 @@
     {:else if section === "libraries"}
       <h1>Libraries</h1>
       <p class="hint">
-        Chat folders. Local Chat lists chats from all of them, and can only read and write inside
-        them.
+        Folders on this Mac that Local Chat can read and write inside, and nowhere else. Chat
+        folders hold your chats. Vaults are for the assistant to work in: it can read and change
+        their notes, but Local Chat doesn't look through them for chats.
       </p>
-      {#if settings && settings.libraries.length > 0}
+      <h2>Chat folders</h2>
+      {#if settings && chatLibraries(settings.libraries).length > 0}
+        <p class="hint">New chats are saved in the first one.</p>
         <ul class="libraries" aria-label="Chat folders">
-          {#each settings.libraries as lib (lib.id)}
-            <li>
-              <label class="label-field">
-                <span class="visually-hidden">Label for {lib.path}</span>
-                <input
-                  type="text"
-                  value={lib.label}
-                  maxlength="80"
-                  aria-label="Label"
-                  onchange={(e) => renameLibrary(lib.id, e.currentTarget.value)}
-                />
-              </label>
-              <code class="path">{lib.path}</code>
-              <button
-                type="button"
-                class="secondary"
-                onclick={() => forgetLibrary(lib.id, lib.label)}>Remove</button
-              >
-            </li>
+          {#each chatLibraries(settings.libraries) as lib (lib.id)}
+            {@render libraryRow(lib, false)}
           {/each}
         </ul>
       {:else if settings}
         <p class="hint">No chat folders yet.</p>
       {/if}
-      <button type="button" onclick={addLibrary} disabled={adding}>Add folder…</button>
+      <button type="button" onclick={() => addLibrary("chats")} disabled={adding}
+        >Add chat folder…</button
+      >
+      <h2>Vaults</h2>
+      {#if vaults.length > 0}
+        <ul class="libraries" aria-label="Vaults">
+          {#each vaults as lib (lib.id)}
+            {@render libraryRow(lib, true)}
+          {/each}
+        </ul>
+      {:else if settings}
+        <p class="hint">
+          No vaults yet. Add an Obsidian vault, or any folder of notes, for the assistant to work
+          in.
+        </p>
+      {/if}
+      <button type="button" onclick={() => addLibrary("vault")} disabled={adding}>Add vault…</button
+      >
     {:else if section === "providers"}
       <h1>Providers</h1>
       {#if storage}
@@ -528,9 +582,14 @@
     gap: var(--space-2);
     margin-bottom: var(--space-4);
   }
+  h2 {
+    margin: var(--space-6) var(--space-0) var(--space-2);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+  }
   .libraries li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3);

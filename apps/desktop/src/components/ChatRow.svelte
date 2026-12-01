@@ -273,7 +273,6 @@
   .row a {
     display: block;
     padding: var(--space-2);
-    padding-right: var(--space-8);
     color: var(--color-text-muted);
     text-decoration: none;
     border-radius: var(--radius-md);
@@ -295,6 +294,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--font-size-sm);
+  }
+  /* The title runs to the row's edge; while the ⋯ button shows, it fades out under it. */
+  .row:hover .title,
+  .row:focus-within .title,
+  .row.open .title {
+    text-overflow: clip;
+    mask-image: var(--size-fade-under-button);
   }
   .title.unreadable {
     color: var(--color-text-faint);

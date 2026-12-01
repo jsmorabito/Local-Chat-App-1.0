@@ -354,6 +354,7 @@ mod tests {
             id: "v".into(),
             label: "Vault".into(),
             path: library.to_string_lossy().into_owned(),
+            role: Default::default(),
         });
         store.save(&settings).unwrap();
         let mut guard = PathGuard::new(vec![config.clone()]);

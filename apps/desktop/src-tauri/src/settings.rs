@@ -52,12 +52,26 @@ pub struct ProviderConfig {
     pub default_model: Option<String>,
 }
 
+/// What a library folder is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryRole {
+    /// Chats are saved here and listed from here (every library before roles existed).
+    #[default]
+    Chats,
+    /// A vault the assistant can read and change, but that isn't searched for chats or used to
+    /// save new ones, so a large vault doesn't slow the chat list down.
+    Vault,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
     pub id: String,
     pub label: String,
     pub path: String,
+    #[serde(default)]
+    pub role: LibraryRole,
 }
 
 /// Secret-redaction categories (task 1.7 / 4.6); all on by default.
@@ -520,6 +534,7 @@ mod tests {
             id: "lib-1".into(),
             label: "Chats".into(),
             path: "/tmp/chats".into(),
+            role: Default::default(),
         });
         s.save(&settings).unwrap();
         let loaded = s.load().unwrap();
@@ -635,6 +650,7 @@ mod tests {
             id: "a".into(),
             label: "Relative".into(),
             path: "chats".into(),
+            role: Default::default(),
         });
         assert!(s.save(&settings).is_err());
         settings.libraries[0].path = "/abs".into();
@@ -665,6 +681,7 @@ mod tests {
             id: "lib-1".into(),
             label: "Chats".into(),
             path: "/approved".into(),
+            role: Default::default(),
         });
         let mut incoming = stored.clone();
         incoming.theme = Theme::Dark;
@@ -672,6 +689,7 @@ mod tests {
             id: "evil".into(),
             label: "Everything".into(),
             path: "/".into(),
+            role: Default::default(),
         }];
         incoming_providers_check(&stored);
         let merged = merge_ui_update(&stored, incoming);

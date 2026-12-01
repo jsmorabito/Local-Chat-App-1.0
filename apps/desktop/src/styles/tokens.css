@@ -71,7 +71,8 @@
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
-  --font-size-quick: 0.9375rem;
+  /* Chat messages and the composer, a step under the 16px default, like Claude's own apps. */
+  --font-size-chat: 0.9375rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.375rem;
   --font-size-2xl: 1.75rem;
@@ -82,6 +83,8 @@
   --line-height-tight: 1.25;
   --line-height-normal: 1.5;
   --line-height-relaxed: 1.7;
+  /* Chat messages and the composer, like Linear's: room for link chips between lines. */
+  --line-height-chat: 1.6;
 
   /* Spacing (4px scale) */
   --space-0: 0;
@@ -113,7 +116,28 @@
   /* Sizes */
   --size-sidebar: 280px;
   --size-content-max: 760px;
+  /* The message box's width inside that column (it has side padding), which the messages match. */
+  --size-message-max: calc(var(--size-content-max) - 2 * var(--space-4));
+  /* How far the main chat's messages fade out above the message box, and the mask that does it. */
+  --size-fade-bottom: 3rem;
+  --size-fade-bottom-mask: linear-gradient(
+    to bottom,
+    rgb(0 0 0) calc(100% - var(--size-fade-bottom)),
+    transparent
+  );
+  /* A mask layer that hides nothing, for the parts of a masked element that mustn't fade. */
+  --size-mask-solid: linear-gradient(rgb(0 0 0), rgb(0 0 0));
+  /* A sidebar chat's title fades out under its ⋯ button (as wide as the button, then a fade). */
+  --size-fade-under-button: linear-gradient(
+    to left,
+    transparent var(--space-6),
+    rgb(0 0 0) calc(var(--space-6) * 2)
+  );
   --size-icon: 16px;
+  /* The Latest button's pulsing dots while a reply is being written. */
+  --size-latest-dot: 4px;
+  /* Scroll bars: a thin rounded thumb on a clear track, like Linear's. */
+  --size-scrollbar: 10px;
   --size-control: 32px;
   --size-composer-max: 240px;
   /* The empty message box shows about two lines, so it reads as a place to write. */
@@ -173,6 +197,8 @@
   --size-icon-sm: 1.1rem;
   --size-toggle: 28px;
   --size-toggle-left: 84px;
+  /* Where a header can start while the sidebar is collapsed: past the traffic lights and toggle. */
+  --size-chrome-clear: calc(var(--size-toggle-left) + var(--size-toggle) + var(--space-2));
   --size-menu-compact: 140px;
   --border-width-medium: 1.5px;
   --shadow-sidebar: 4px 0 24px rgb(0 0 0 / 0.18);

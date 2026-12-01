@@ -3,6 +3,42 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **A channel's own folders.** In a channel's ⋯ menu, Folders… chooses which of your chat folders
+  and vaults the assistant can read and change there. Everything else is blocked in every
+  permission mode, and the assistant is told which folders it has. The choice is saved in the
+  channel's file.
+- **A chat can't change its own file.** The assistant can still edit, merge and delete other
+  chats, but never the chat it's in, so it can't widen its own folders.
+- **Vaults.** Settings › Libraries now has two kinds of folder. Chat folders hold your chats, as
+  before. Vaults are for the assistant to work in: it can read and change their notes, but Local
+  Chat doesn't look through them for chats or save new chats there, so a large Obsidian vault
+  doesn't slow the chat list. Your existing folders stay chat folders; switch one with Make vault.
+- **A greeting in new channels.** An empty channel says hello and offers to suggest tasks it can
+  do there, with Yes, No and Not now. No hides it for that channel for good. The message box
+  reads "Message #channel", and the channel's header shows the assistant's horse, galloping while
+  it replies, as in the quick chat.
+- **Smaller chat text.** Messages and the message box use 15px text instead of 16px, the same
+  size as the quick action window, with a little more room between lines for link chips.
+- **Fixed:** holding the talk key while you're typing in Local Chat's message box puts the words in
+  that box, as the mic button does, instead of opening the quick action window.
+- **No warning when dictation hears nothing.** The message box just goes back to how it was.
+- **Fixed:** with the sidebar collapsed, the chat title no longer sits under the window buttons
+  and the sidebar toggle.
+- **Fixed:** a long chat's messages no longer shift left of the message box when the scroll bar
+  shows.
+- **A Latest button.** When you scroll up in a chat, a Latest button above the message box takes
+  you back to the newest text; while a reply is still being written, dots pulse in place of its
+  arrow. Messages also fade out as they reach the message box.
+- **Longer chat titles in the sidebar.** Titles run to the sidebar's edge, and fade out under the
+  ⋯ button when it shows.
+- **Message tools under the message.** Edit (on your messages) and Regenerate (on replies) are
+  now small icons under the message, shown while you point at it.
+- **Your messages line up with the message box.** Their bubble is now exactly as wide as the
+  box under them.
+- **Thinner scroll bars.** Scroll bars are a thin rounded thumb that darkens when you point at it.
+
 ## 0.1.3 — 2026-11-30
 
 - **A new start screen.** New chats greet you by the time of day beside a slowly turning Platonic

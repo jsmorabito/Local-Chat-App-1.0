@@ -326,6 +326,7 @@ pub fn read_reference(
 mod tests {
     use super::*;
     use crate::libraries::add_library;
+    use crate::settings::LibraryRole;
     use std::fs;
 
     fn copy_dir(from: &Path, to: &Path) {
@@ -359,8 +360,22 @@ mod tests {
         fs::create_dir_all(&own).unwrap();
         let mut settings = Settings::default();
         let mut guard = PathGuard::new(vec![]);
-        add_library(&mut settings, &mut guard, &vault, Some("Dev Vault")).unwrap();
-        add_library(&mut settings, &mut guard, &own, Some("App")).unwrap();
+        add_library(
+            &mut settings,
+            &mut guard,
+            &vault,
+            Some("Dev Vault"),
+            LibraryRole::Chats,
+        )
+        .unwrap();
+        add_library(
+            &mut settings,
+            &mut guard,
+            &own,
+            Some("App"),
+            LibraryRole::Chats,
+        )
+        .unwrap();
         Fx {
             _tmp: tmp,
             vault,

@@ -191,6 +191,7 @@ mod tests {
                 label: "Lib".into(),
             }],
             shell_enabled: shell,
+            ..Default::default()
         };
         Fx {
             _tmp: tmp,

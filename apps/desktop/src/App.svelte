@@ -213,6 +213,11 @@
     transform: translateX(0);
     box-shadow: var(--shadow-sidebar);
   }
+  /* With the sidebar collapsed, the chat header shares its row with the traffic lights and the
+     toggle, so its title starts after them. */
+  .collapsed :global(.chat > header) {
+    --chat-header-start: var(--size-chrome-clear);
+  }
   .sidebar-toggle {
     position: fixed;
     top: calc((var(--size-titlebar) - var(--size-toggle)) / 2);

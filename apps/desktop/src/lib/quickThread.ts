@@ -95,3 +95,22 @@ export async function quickContext(
     ...(instructions ? { instructions } : {}),
   });
 }
+
+/**
+ * For a chat limited to some folders (its `folders` list): tells the assistant which ones it can
+ * use, so it names them in its note tools. The backend blocks the rest either way. "" when the
+ * chat isn't limited.
+ */
+export function foldersBlock(
+  folders: readonly string[] | undefined,
+  libraries: readonly { id: string; label: string; role?: string }[],
+): string {
+  if (!folders) return "";
+  const usable = libraries.filter((l) => folders.includes(l.id));
+  if (usable.length === 0)
+    return "In this chat you can't use any of the user's folders: your note tools are blocked here.";
+  const names = usable
+    .map((l) => `"${l.label}" (${l.role === "vault" ? "a vault of notes" : "a chat folder"})`)
+    .join(", ");
+  return `In this chat you can only use these folders, by name in your note tools' library field: ${names}. Anything outside them is blocked.`;
+}

@@ -64,4 +64,18 @@ describe("following the bottom of a list", () => {
     await settle();
     expect(el.scrollTop).toBe(0);
   });
+
+  it("says when you scroll away from the bottom and back", async () => {
+    const { el } = list(300);
+    const heard: boolean[] = [];
+    const stop = followBottom(el, undefined, (f) => heard.push(f));
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event("scroll"));
+    el.scrollTop = 200;
+    el.dispatchEvent(new Event("scroll"));
+    // Only changes are reported, after the first.
+    el.dispatchEvent(new Event("scroll"));
+    expect(heard).toEqual([true, false, true]);
+    stop();
+  });
 });

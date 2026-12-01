@@ -12,6 +12,12 @@ neither can a chat file or the assistant.
 
 - **Only your approved folders.** The app reads and writes only inside the folders you add in
   Settings › Libraries.
+- **Not its own file.** A chat can read its own chat file, but never change or delete it, so it
+  can't change its own settings (such as its folders). It can still change, merge and delete
+  other chats.
+- **A chat's own folders.** A chat with a `folders` list (chosen in a channel's ⋯ menu ›
+  Folders…) can only use those folders. The app reads the list from the chat file on every call.
+  Commands and MCP tools aren't covered: they don't name folders the app can check.
 - **Never `.obsidian`.** A vault's settings folder is never read or written, however the path is
   written.
 - **No escaping.** Paths with `..`, links that lead outside an approved folder, and absolute paths

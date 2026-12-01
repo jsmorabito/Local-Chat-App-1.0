@@ -37,6 +37,8 @@ export interface ChatFields {
   permissionMode?: string;
   projectId?: string;
   systemPrompt?: string;
+  /** Ids of the app's folders this chat's tools may use; absent means every folder. */
+  folders?: string[];
   branch?: BranchRef;
 }
 
@@ -188,6 +190,13 @@ const FIELDS: FieldSpec[] = [
   { key: "id", field: "id", read: readString, write: writeQuoted },
   { key: "permission-mode", field: "permissionMode", read: readString, write: writeQuoted },
   { key: "project-id", field: "projectId", read: readString, write: writeQuoted },
+  // Before the system prompt, which can be long, so the list stays near the top of the file.
+  {
+    key: "folders",
+    field: "folders",
+    read: readStringList,
+    write: (k, v: string[]) => writeList(k, v, q),
+  },
   {
     key: "system-prompt",
     field: "systemPrompt",

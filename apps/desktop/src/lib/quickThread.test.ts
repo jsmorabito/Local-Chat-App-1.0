@@ -3,6 +3,7 @@ import {
   ACTION_TAG,
   MEMORY_PATH,
   channelMemory,
+  foldersBlock,
   isActionChat,
   isQuickChat,
   isTopicChannel,
@@ -77,5 +78,20 @@ describe("quick chats", () => {
     // A channel is not a quick chat: it keeps its own project context and full history.
     expect(isQuickChat(["llm-chats", "channel"])).toBe(false);
     expect(isTopicChannel(["channel"])).toBe(true);
+  });
+});
+
+describe("a chat's folders", () => {
+  const libs = [
+    { id: "c", label: "Chats", role: "chats" },
+    { id: "v", label: "Work", role: "vault" },
+  ];
+  it("names only the folders the chat can use", () => {
+    expect(foldersBlock(undefined, libs)).toBe("");
+    const text = foldersBlock(["v"], libs);
+    expect(text).toContain('"Work" (a vault of notes)');
+    expect(text).not.toContain("Chats");
+    expect(foldersBlock([], libs)).toContain("can't use any");
+    expect(foldersBlock(["gone"], libs)).toContain("can't use any");
   });
 });

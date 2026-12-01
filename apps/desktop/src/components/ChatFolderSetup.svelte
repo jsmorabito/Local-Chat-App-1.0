@@ -4,6 +4,7 @@
     defaultChatFolder,
     getSettings,
     useDefaultChatFolder,
+    chatLibraries,
   } from "../lib/backend";
 
   const DISMISSED_KEY = "local-chat:chat-folder-setup-dismissed";
@@ -26,7 +27,7 @@
     if (dismissedThisSession()) return;
     void Promise.all([getSettings(), defaultChatFolder()])
       .then(([{ settings }, path]) => {
-        if (settings.libraries.length === 0) {
+        if (chatLibraries(settings.libraries).length === 0) {
           folder = path;
           visible = true;
         }

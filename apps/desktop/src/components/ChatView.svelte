@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
+  import HorseOrb from "./HorseOrb.svelte";
   import SpinningSolid from "./SpinningSolid.svelte";
   import RecentChats from "./RecentChats.svelte";
   import { greeting } from "../lib/greeting";
@@ -20,7 +21,10 @@
     chooseAttachments,
     removeAttachment,
     inTauri,
+    chatLibraries,
     onVoiceLevel,
+    onVoiceMainKey,
+    voiceMainInputFocus,
     onVoiceMainTranscript,
     onVoicePartial,
     onVoiceState,
@@ -69,10 +73,17 @@
   import Composer from "./Composer.svelte";
   import Markdown from "./Markdown.svelte";
   import SystemPrompt from "./SystemPrompt.svelte";
+  import ChatFolders from "./ChatFolders.svelte";
   import Thinking from "./Thinking.svelte";
   import TypingDots from "./TypingDots.svelte";
   import { followBottom } from "../lib/followBottom";
-  import { channelMemory, isQuickChat, isTopicChannel, quickContext } from "../lib/quickThread";
+  import {
+    channelMemory,
+    foldersBlock,
+    isQuickChat,
+    isTopicChannel,
+    quickContext,
+  } from "../lib/quickThread";
   import ToolGroup from "./ToolGroup.svelte";
   import ConnectCard from "./ConnectCard.svelte";
   import { continueMessage, mayContinue, offerOf } from "../lib/connect";
@@ -257,10 +268,14 @@
     }
   }
 
-  // Only the dictation this window started: the talk key's goes to the quick window.
+  // Only the dictation for this window: its mic button's, or the talk key's while the window has
+  // focus. Otherwise the talk key's goes to the quick window.
   $effect(() => {
     if (quick || action) return;
     const pending = [
+      onVoiceMainKey(() => {
+        if (!mic) mic = { levels: Array(MIC_BARS).fill(0), text: "" };
+      }),
       onVoiceState((e) => {
         if (!mic) return;
         if (e.state === "transcribing") mic = { ...mic, levels: null };
@@ -268,10 +283,8 @@
           mic = null;
           setNotice(e.detail ?? "Dictation didn't work.");
         } else if (e.state === "idle") {
+          // Nothing heard just leaves the box as it was.
           mic = null;
-          // Done with nothing said: say so, or it looks like the button did nothing.
-          if (e.detail === "silence" || e.detail === "too-short")
-            setNotice("Didn't hear anything. Try again a little closer to the mic.");
         }
       }),
       onVoiceLevel((level) => {
@@ -298,7 +311,8 @@
       for (const stop of stops) stop();
     };
   });
-  const libraries = $derived<Library[]>(settings?.libraries ?? []);
+  // Chats are saved in, and moved between, chat folders only; vaults are for the assistant.
+  const libraries = $derived<Library[]>(chatLibraries(settings?.libraries ?? []));
   let loading = $state(false);
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
@@ -311,6 +325,11 @@
   let list: HTMLElement | undefined = $state(undefined);
   /** The list keeps the newest text in view, unless you've scrolled up to read. */
   let messageCount = 0;
+  /** Scrolled up from the newest text: the Latest button shows. */
+  let awayFromBottom = $state(false);
+  function toLatest() {
+    list?.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+  }
   $effect(() => {
     // Opening another chat starts again at its bottom.
     void chatId;
@@ -318,11 +337,15 @@
     messageCount = untrack(() => messages.length);
     // Sending your own message brings you back to the bottom; the assistant's dots and streaming
     // text don't pull you away from what you're reading.
-    return followBottom(list, () => {
-      const added = messages.length > messageCount;
-      messageCount = messages.length;
-      return added && messages.at(-1)?.role === "user";
-    });
+    return followBottom(
+      list,
+      () => {
+        const added = messages.length > messageCount;
+        messageCount = messages.length;
+        return added && messages.at(-1)?.role === "user";
+      },
+      (following) => (awayFromBottom = !following),
+    );
   });
   /** Provider and model for the next reply; starts from the chat's own, can be switched. */
   let pick = $state<Pick | null>(null);
@@ -381,6 +404,49 @@
   const messages = $derived(open?.chat.body.messages ?? []);
   const title = $derived(open?.chat.frontmatter.fields.title ?? "New chat");
   const readOnly = $derived(open?.chat.readOnly ?? false);
+
+  // A channel with nothing in it yet greets you and offers to suggest what it can do there.
+  const channel = $derived(!quick && !!open && isTopicChannel(open.chat.frontmatter.fields.tags));
+  /** "No" hides the greeting for this channel for good; "Not now" until you open it again. */
+  const INTRO_OFF = "channel-intro-off:";
+  /** Remembered by the chat's own id, so renaming or moving the channel keeps the answer. */
+  const introKey = $derived(open?.chat.frontmatter.fields.id ?? chatId ?? null);
+  let introNotNow = $state(false);
+  let introAnswered = $state(0);
+  const introOff = $derived.by(() => {
+    void introAnswered;
+    if (!introKey) return false;
+    try {
+      return localStorage.getItem(INTRO_OFF + introKey) === "1";
+    } catch {
+      // Storage can be blocked; the greeting just shows again.
+      return false;
+    }
+  });
+  const channelIntro = $derived(
+    channel && !loading && !readOnly && messages.length === 0 && !introOff && !introNotNow,
+  );
+  function hideIntro(forGood: boolean) {
+    introNotNow = true;
+    if (!forGood || !introKey) return;
+    try {
+      localStorage.setItem(INTRO_OFF + introKey, "1");
+      introAnswered++;
+    } catch {
+      // Not remembered; it shows again next time.
+    }
+  }
+  /** When the channel was made, as "Today 9:26 PM" or "Nov 28, 9:26 PM". */
+  const introTime = $derived.by(() => {
+    const created = open?.chat.frontmatter.fields.created;
+    const when = created ? new Date(created) : new Date();
+    if (Number.isNaN(when.getTime())) return "";
+    const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const today = when.toDateString() === new Date().toDateString();
+    return today
+      ? `Today ${time}`
+      : `${when.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+  });
   const otherLibraries = $derived(libraries.filter((l) => l.id !== open?.ref.libraryId));
 
   $effect(() => {
@@ -598,7 +664,10 @@
    * reply, so edits in the project (here or in Obsidian) apply to the next message.
    */
   async function projectContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
-    const base = await ownContextFor(o);
+    const own = await ownContextFor(o);
+    // A chat limited to some folders is told which ones it can use.
+    const folders = foldersBlock(o.chat.frontmatter.fields.folders, settings?.libraries ?? []);
+    const base = folders ? { ...own, text: [own.text, folders].filter(Boolean).join("\n\n") } : own;
     // A channel keeps its own project context and also shares the quick chat's memory note.
     if (!isTopicChannel(o.chat.frontmatter.fields.tags)) return base;
     const memory = await channelMemory(o.ref.libraryId);
@@ -678,6 +747,9 @@
   let pendingPrompt = $state<string | null>(null);
   /** The system prompt dialog is open (from the ⋯ menu, or under the box in a new chat). */
   let promptOpen = $state(false);
+  /** The channel's Folders dialog (which folders its tools may use). */
+  let foldersOpen = $state(false);
+  const chatFolders = $derived(open?.chat.frontmatter.fields.folders);
   const chatPrompt = $derived(
     open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
   );
@@ -754,6 +826,25 @@
       setNotice(saved.notice ?? null);
     } catch (e) {
       error = `Couldn't save the system prompt: ${String(e)}`;
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Saves which folders this chat's tools may use; null lets it use every folder. */
+  async function saveFolders(folders: string[] | null) {
+    if (!open) return;
+    error = null;
+    saving = true;
+    try {
+      const next = $state.snapshot(open) as OpenChat;
+      if (folders === null) delete next.chat.frontmatter.fields.folders;
+      else next.chat.frontmatter.fields.folders = folders;
+      const saved = await saveChatFile(next);
+      open = saved;
+      setNotice(saved.notice ?? null);
+    } catch (e) {
+      error = `Couldn't save the folders: ${String(e)}`;
     } finally {
       saving = false;
     }
@@ -1225,70 +1316,94 @@
 <section
   class="chat"
   class:headed={!!open}
-  class:centered={!loading && messages.length === 0}
+  class:centered={!loading && messages.length === 0 && !channel}
   class:quick
   aria-label="Chat"
 >
   {#if open && !quick}
-    <header>
-      <input
-        class="title"
-        aria-label="Chat title"
-        value={title}
-        disabled={readOnly || streaming}
-        onchange={(e) => rename(e.currentTarget.value)}
-        onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      />
-      {#if otherLibraries.length > 0 && !readOnly && !streaming}
-        <select aria-label="Move to library" onchange={(e) => moveTo(e.currentTarget.value)}>
-          <option value="">Move to…</option>
-          {#each otherLibraries as lib (lib.id)}
-            <option value={lib.id}>{lib.label}</option>
-          {/each}
-        </select>
+    <header class:with-orb={channel}>
+      {#if channel}
+        <!-- The channel's assistant, centered like the quick chat's: it gallops while replying. -->
+        <span class="orb-slot"><HorseOrb working={streaming} /></span>
       {/if}
-      {#if !readOnly && !streaming}
-        <div class="menu-wrap">
-          <button
-            type="button"
-            class="icon"
-            aria-label="Chat actions"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onclick={() => (menuOpen = !menuOpen)}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-              <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle
-                cx="13"
-                cy="8"
-                r="1.4"
-              />
-            </svg>
-          </button>
-          {#if menuOpen}
-            <div class="menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onclick={() => {
-                  menuOpen = false;
-                  promptOpen = true;
-                }}
-                >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
+      <!-- The title and its controls, kept clear of the orb in a channel. -->
+      <div class="header-start">
+        <input
+          class="title"
+          aria-label="Chat title"
+          value={title}
+          disabled={readOnly || streaming}
+          onchange={(e) => rename(e.currentTarget.value)}
+          onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        {#if otherLibraries.length > 0 && !readOnly && !streaming}
+          <select aria-label="Move to library" onchange={(e) => moveTo(e.currentTarget.value)}>
+            <option value="">Move to…</option>
+            {#each otherLibraries as lib (lib.id)}
+              <option value={lib.id}>{lib.label}</option>
+            {/each}
+          </select>
+        {/if}
+        {#if !readOnly && !streaming}
+          <div class="menu-wrap">
+            <button
+              type="button"
+              class="icon"
+              aria-label="Chat actions"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onclick={() => (menuOpen = !menuOpen)}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                fill="currentColor"
+                aria-hidden="true"
               >
-              <button
-                type="button"
-                role="menuitem"
-                class="danger"
-                onclick={() => {
-                  menuOpen = false;
-                  remove();
-                }}>Delete chat</button
-              >
-            </div>
-          {/if}
-        </div>
-      {/if}
+                <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle
+                  cx="13"
+                  cy="8"
+                  r="1.4"
+                />
+              </svg>
+            </button>
+            {#if menuOpen}
+              <div class="menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onclick={() => {
+                    menuOpen = false;
+                    promptOpen = true;
+                  }}
+                  >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
+                >
+                {#if channel}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onclick={() => {
+                      menuOpen = false;
+                      foldersOpen = true;
+                    }}
+                    >Folders…{#if chatFolders}<span class="tag">Limited</span>{/if}</button
+                  >
+                {/if}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="danger"
+                  onclick={() => {
+                    menuOpen = false;
+                    remove();
+                  }}>Delete chat</button
+                >
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
     </header>
   {/if}
 
@@ -1322,7 +1437,7 @@
     </p>
   {/if}
 
-  {#if !loading && messages.length === 0 && !quick}
+  {#if !loading && messages.length === 0 && !quick && !channel}
     <GlyphBackground />
   {/if}
   <div class="messages" role="log" aria-live="polite" bind:this={list}>
@@ -1332,7 +1447,28 @@
       {#if quick}
         <p class="empty-hint">Type or hold your talk key to start.</p>
       {:else}
-        {#if chatId}
+        {#if channelIntro}
+          <!-- At the bottom, by the message box, like a first message in the channel. -->
+          <div class="channel-intro">
+            {#if introTime}<p class="intro-time">{introTime}</p>{/if}
+            <p class="intro-bubble">
+              Hello, here in channels we can focus on specific topics or work streams. Want me to
+              suggest tasks I can do here?
+            </p>
+            <div class="suggested" role="group" aria-label="Answers">
+              <button
+                type="button"
+                onclick={() =>
+                  void sendText("Suggest a few tasks you can do for me in this channel.", true)}
+                >Yes</button
+              >
+              <button type="button" onclick={() => hideIntro(true)}>No</button>
+              <button type="button" onclick={() => hideIntro(false)}>Not now</button>
+            </div>
+          </div>
+        {:else if channel}
+          <!-- Nothing here yet, and the greeting was turned down. -->
+        {:else if chatId}
           <div class="empty">
             <div class="cube-wrap"><SpinningSolid /></div>
             <h1>{title}</h1>
@@ -1371,112 +1507,129 @@
             {/if}
           </nav>
         {/if}
-        <article
-          class="message {message.role}"
-          aria-busy={label === null && message.meta?.status === "streaming"}
-        >
-          {#if message.role === "assistant" && message.parts?.some((p) => p.type === "tool")}
-            <!-- Each run of tool calls folds into one line between the text. -->
-            {#each groupReply(message.parts ?? []) as item (item.key)}
-              {#if item.kind === "text"}
-                <Markdown
-                  text={item.text}
-                  rendering={settings?.rendering}
-                  streaming={streaming && i === messages.length - 1}
-                />
-              {:else}
-                <ToolGroup calls={item.calls} />
-                {#each item.calls as call, c (c)}
-                  {@const offer = offerOf(call)}
-                  {#if offer}
-                    <ConnectCard {offer} {quick} onConnected={(name) => connectedFrom(i, name)} />
-                  {/if}
-                {/each}
+        <!-- The message and, under it, its tools (shown while you point at it). -->
+        <div class="turn {message.role}">
+          <article
+            class="message {message.role}"
+            aria-busy={label === null && message.meta?.status === "streaming"}
+          >
+            {#if message.role === "assistant" && message.parts?.some((p) => p.type === "tool")}
+              <!-- Each run of tool calls folds into one line between the text. -->
+              {#each groupReply(message.parts ?? []) as item (item.key)}
+                {#if item.kind === "text"}
+                  <Markdown
+                    text={item.text}
+                    rendering={settings?.rendering}
+                    streaming={streaming && i === messages.length - 1}
+                  />
+                {:else}
+                  <ToolGroup calls={item.calls} />
+                  {#each item.calls as call, c (c)}
+                    {@const offer = offerOf(call)}
+                    {#if offer}
+                      <ConnectCard {offer} {quick} onConnected={(name) => connectedFrom(i, name)} />
+                    {/if}
+                  {/each}
+                {/if}
+              {/each}
+              {#if streaming && i === messages.length - 1 && thinkingAfterTools(message.parts ?? [])}
+                <!-- The tools are done and the model hasn't written more yet: it's thinking. -->
+                {#if quick}
+                  <TypingDots />
+                {:else}
+                  <Thinking />
+                {/if}
               {/if}
-            {/each}
-            {#if streaming && i === messages.length - 1 && thinkingAfterTools(message.parts ?? [])}
-              <!-- The tools are done and the model hasn't written more yet: it's thinking. -->
+            {:else if message.role === "assistant" && streaming && i === messages.length - 1 && !messageText(message).trim()}
+              <!-- The model hasn't said anything yet; the small windows show typing dots. -->
               {#if quick}
                 <TypingDots />
               {:else}
                 <Thinking />
               {/if}
-            {/if}
-          {:else if message.role === "assistant" && streaming && i === messages.length - 1 && !messageText(message).trim()}
-            <!-- The model hasn't said anything yet; the small windows show typing dots. -->
-            {#if quick}
-              <TypingDots />
-            {:else}
-              <Thinking />
-            {/if}
-          {:else if message.role === "assistant"}
-            <Markdown
-              text={messageText(message)}
-              rendering={settings?.rendering}
-              streaming={streaming && i === messages.length - 1}
-            />
-          {:else if editingIndex === i}
-            <form
-              class="edit"
-              onsubmit={(e) => {
-                e.preventDefault();
-                void branchFrom(i, "edit");
-              }}
-            >
-              <textarea aria-label="Edit message" bind:value={editText} rows="3"></textarea>
-              <p class="hint">Sending the edit starts a new branch; this version stays as it is.</p>
-              <div class="edit-actions">
-                <button type="submit" class="primary" disabled={branching || !editText.trim()}
-                  >Send edit</button
-                >
-                <button type="button" onclick={() => (editingIndex = null)}>Cancel</button>
-              </div>
-            </form>
-          {:else}
-            <p class="plain">{messageText(message)}</p>
-            {@const files = messageAttachments(message)}
-            {#if files.length > 0}
-              <ul class="attachments" aria-label="Attached files">
-                {#each files as f (f.href)}
-                  <li>
-                    <span>{f.meta.name ?? f.label}</span>
-                    {#if typeof f.meta.size === "number"}
-                      <span class="size">{formatSize(f.meta.size)}</span>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          {/if}
-          {#if message.role === "assistant"}
-            {@const who = replyLabel(message.meta, message.modelLabel, providers)}
-            {@const hidden = hiddenFor(message.meta?.id)}
-            {#if who}
-              <p class="model">{who}</p>
-            {/if}
-            {#if hidden}
-              <p
-                class="redacted"
-                title="Replaced with placeholders like [REDACTED:api_key#1] in what the model received. Your chat file keeps the original."
+            {:else if message.role === "assistant"}
+              <Markdown
+                text={messageText(message)}
+                rendering={settings?.rendering}
+                streaming={streaming && i === messages.length - 1}
+              />
+            {:else if editingIndex === i}
+              <form
+                class="edit"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  void branchFrom(i, "edit");
+                }}
               >
-                Hidden from the model: {describeCounts(hidden)}
-              </p>
+                <textarea aria-label="Edit message" bind:value={editText} rows="3"></textarea>
+                <p class="hint">
+                  Sending the edit starts a new branch; this version stays as it is.
+                </p>
+                <div class="edit-actions">
+                  <button type="submit" class="primary" disabled={branching || !editText.trim()}
+                    >Send edit</button
+                  >
+                  <button type="button" onclick={() => (editingIndex = null)}>Cancel</button>
+                </div>
+              </form>
+            {:else}
+              <p class="plain">{messageText(message)}</p>
+              {@const files = messageAttachments(message)}
+              {#if files.length > 0}
+                <ul class="attachments" aria-label="Attached files">
+                  {#each files as f (f.href)}
+                    <li>
+                      <span>{f.meta.name ?? f.label}</span>
+                      {#if typeof f.meta.size === "number"}
+                        <span class="size">{formatSize(f.meta.size)}</span>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             {/if}
-          {/if}
-          {#if label}
-            <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
-          {/if}
+            {#if message.role === "assistant"}
+              {@const who = replyLabel(message.meta, message.modelLabel, providers)}
+              {@const hidden = hiddenFor(message.meta?.id)}
+              {#if who}
+                <p class="model">{who}</p>
+              {/if}
+              {#if hidden}
+                <p
+                  class="redacted"
+                  title="Replaced with placeholders like [REDACTED:api_key#1] in what the model received. Your chat file keeps the original."
+                >
+                  Hidden from the model: {describeCounts(hidden)}
+                </p>
+              {/if}
+            {/if}
+            {#if label}
+              <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
+            {/if}
+          </article>
           {#if canBranch && !action && editingIndex !== i && message.meta?.status !== "streaming"}
             <div class="actions">
               {#if message.role === "user"}
-                <button type="button" onclick={() => startEdit(i)}>Edit</button>
+                <button type="button" aria-label="Edit" title="Edit" onclick={() => startEdit(i)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"
+                    ><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></svg
+                  >
+                </button>
               {:else}
-                <button type="button" onclick={() => branchFrom(i, "regenerate")}>Regenerate</button
+                <button
+                  type="button"
+                  aria-label="Regenerate"
+                  title="Regenerate"
+                  onclick={() => branchFrom(i, "regenerate")}
                 >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"
+                    ><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4h-4" /></svg
+                  >
+                </button>
               {/if}
             </div>
           {/if}
-        </article>
+        </div>
         {#if i === messages.length - 1 && !streaming && !readOnly}
           {@const replies = suggestedReplies(message)}
           {#if replies.length > 0}
@@ -1491,6 +1644,24 @@
     {/if}
   </div>
   <div class="input" class:asking={approvals.length > 0 || held.length > 0}>
+    {#if awayFromBottom && !quick}
+      <!-- Floats just above the message box while you've scrolled up. -->
+      <!-- While a reply is being written below, dots pulse where the arrow was. -->
+      <button
+        type="button"
+        class="latest"
+        aria-label={streaming ? "Latest (reply in progress)" : "Latest"}
+        onclick={toLatest}
+      >
+        {#if streaming}
+          <span class="latest-dots" aria-hidden="true"><span></span><span></span><span></span></span
+          >
+        {:else}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+        {/if}
+        Latest
+      </button>
+    {/if}
     {#if mode === "bypass"}
       <p class="bypass-banner" role="status">
         <strong>Bypass is on.</strong> The assistant changes notes, runs commands and uses MCP tools
@@ -1536,7 +1707,14 @@
       voiceText={voiceText ?? (mic ? mic.text : null)}
       onVoiceStart={micAvailable ? startMic : undefined}
       onVoiceCancel={mic ? () => void voiceCancel() : undefined}
-      placeholder={quick ? "Message" : messages.length === 0 ? "How can I help today?" : "Reply…"}
+      onFocusChange={quick || action ? undefined : (f) => void voiceMainInputFocus(f)}
+      placeholder={quick
+        ? "Message"
+        : channel
+          ? `Message #${title}`
+          : messages.length === 0
+            ? "How can I help today?"
+            : "Reply…"}
     />
     {#if !quick}{@render modelBar()}{/if}
     {#if !quick && !action && !chatId && !loading && messages.length === 0}
@@ -1550,6 +1728,15 @@
       disabled={readOnly || streaming || loading}
       onSave={saveSystemPrompt}
       onClose={() => (promptOpen = false)}
+    />
+  {/if}
+  {#if foldersOpen}
+    <ChatFolders
+      value={chatFolders}
+      libraries={settings?.libraries ?? []}
+      disabled={readOnly || streaming || loading}
+      onSave={saveFolders}
+      onClose={() => (foldersOpen = false)}
     />
   {/if}
 </section>
@@ -1643,6 +1830,8 @@
     height: 100%;
     min-height: var(--space-0);
     padding-top: var(--size-titlebar);
+    font-size: var(--font-size-chat);
+    line-height: var(--line-height-chat);
   }
   /* The header shares the title bar's row with the system prompt gear (top right). */
   .chat.headed {
@@ -1656,6 +1845,8 @@
     flex: none;
     overflow: visible;
     padding-bottom: var(--space-4);
+    /* Just the greeting: nothing to fade. */
+    mask-image: none;
   }
   .chat.centered .empty {
     margin: var(--space-0) auto;
@@ -1669,8 +1860,6 @@
     flex: 1;
     height: auto;
     min-height: var(--space-0);
-    font-size: var(--font-size-quick);
-    line-height: var(--line-height-normal);
     padding-top: var(--space-0);
     justify-content: flex-start;
   }
@@ -1682,6 +1871,8 @@
     padding: calc(var(--quick-header-room, var(--size-quick-bar)) + var(--space-3)) var(--space-4)
       calc(var(--size-quick-composer) + var(--space-2));
     overflow-y: auto;
+    /* The main window's room for the scroll bar on both sides would only narrow these windows. */
+    scrollbar-gutter: auto;
     mask-image: var(--size-fade-edges);
   }
   /* Each message is its own frosted card floating on the window's blur. */
@@ -1695,6 +1886,24 @@
   .chat.quick .message.user {
     margin-left: auto;
     margin-right: var(--space-0);
+  }
+  /* The cards keep their own spacing, and a card's tools sit beside it rather than in a row of
+     their own under it: left of your cards, right of the assistant's. */
+  .chat.quick .turn {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-1);
+    margin-bottom: var(--space-0);
+  }
+  .chat.quick .turn.user {
+    flex-direction: row-reverse;
+  }
+  .chat.quick .turn .message {
+    margin-inline: var(--space-0);
+  }
+  .chat.quick .actions {
+    flex: none;
+    margin: var(--space-0) var(--space-0) var(--space-2);
   }
   /* Long approval prompts scroll instead of pushing the window past the screen. */
   .chat.quick .input {
@@ -1714,13 +1923,43 @@
     margin: var(--space-1) auto;
   }
   header {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-2);
     box-sizing: border-box;
     min-height: max(var(--size-titlebar), 2.5rem);
     padding: var(--space-0) var(--space-4);
+    /* Further in while the sidebar is collapsed (App.svelte), past the traffic lights. */
+    padding-left: var(--chat-header-start, var(--space-4));
     border-bottom: var(--border-width) solid var(--color-border);
+  }
+  .header-start {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: var(--space-0);
+  }
+  /* In a channel the orb sits at the header's center, so the title and its controls stop short
+     of it: half the width, less half the orb and a gap, and less half of any extra left padding
+     (which moves the center right of where this side's half would put it, less than it). */
+  header.with-orb .header-start {
+    max-width: calc(
+      50% - var(--size-orb) / 2 - var(--space-2) -
+        (var(--chat-header-start, var(--space-4)) - var(--space-4)) / 2
+    );
+  }
+  header.with-orb .title {
+    flex: 0 1 auto;
+    min-width: var(--space-0);
+  }
+  .orb-slot {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
   }
   /* As wide as the title, so the ⋯ menu sits right after it. */
   .title {
@@ -1812,7 +2051,48 @@
     position: relative;
     flex: 1;
     overflow-y: auto;
-    padding: var(--space-6) var(--space-4);
+    /* Room for the scroll bar on both sides, so the messages stay centered over the message box
+       whether or not the list scrolls. That room counts toward the side padding, so in a narrow
+       window the messages are as wide as the box too. */
+    scrollbar-gutter: stable both-edges;
+    padding: var(--space-6) calc(var(--space-4) - var(--size-scrollbar)) var(--size-fade-bottom);
+    /* Text fades out as it reaches the message box, as if sliding under it. The padding above
+       keeps the last message clear of the fade once you're at the bottom. The scroll bar's strip
+       at the right edge gets a solid layer, so the scroll bar never fades. */
+    mask-image: var(--size-fade-bottom-mask), var(--size-mask-solid);
+    mask-size:
+      calc(100% - var(--size-scrollbar)) 100%,
+      var(--size-scrollbar) 100%;
+    mask-position:
+      left top,
+      right top;
+    mask-repeat: no-repeat;
+  }
+  /* A channel's greeting sits at the bottom of the list, by the message box. */
+  .channel-intro {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    max-width: var(--size-message-max);
+    min-height: 100%;
+    margin: var(--space-0) auto;
+  }
+  .intro-time {
+    margin: var(--space-0) var(--space-0) var(--space-3);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    text-align: center;
+  }
+  .intro-bubble {
+    max-width: var(--size-bubble-max);
+    margin: var(--space-0) var(--space-0) var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-surface);
+    border-radius: var(--radius-lg);
+  }
+  .channel-intro .suggested {
+    width: 100%;
+    margin: var(--space-0);
   }
   .empty,
   .empty-hint {
@@ -1843,9 +2123,13 @@
     font-size: var(--font-size-display);
     font-weight: var(--font-weight-regular);
   }
+  /* As wide as the message box, so your bubble lines up with it. */
+  .turn {
+    margin-bottom: var(--space-4);
+  }
   .message {
-    max-width: var(--size-content-max);
-    margin: var(--space-0) auto var(--space-4);
+    max-width: var(--size-message-max);
+    margin: var(--space-0) auto;
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-lg);
   }
@@ -1854,6 +2138,11 @@
   }
   .message.assistant {
     background: var(--color-message-assistant);
+  }
+  /* The main window's replies have no background, so their text starts at the box's edge rather
+     than inset like your bubble's. The small windows' replies are cards and keep their padding. */
+  .chat:not(.quick) .message.assistant {
+    padding-inline: var(--space-0);
   }
   .message .plain {
     margin: var(--space-0);
@@ -1900,14 +2189,13 @@
     padding: var(--space-0) var(--space-2);
     color: var(--color-text-faint);
   }
-  /* The same column and inset as the messages, so the replies start where their text does. */
+  /* The same column as the replies, so they start where a reply's text does. */
   .suggested {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    max-width: var(--size-content-max);
+    max-width: var(--size-message-max);
     margin: var(--space-0) auto var(--space-3);
-    padding: var(--space-0) var(--space-4);
   }
   .suggested button {
     padding: var(--space-1) var(--space-3);
@@ -1922,12 +2210,48 @@
   .suggested button:hover {
     background: var(--color-accent-subtle);
   }
+  /* A message's tools sit under it, at your bubble's right edge or a reply's left, and show
+     while you point at the message or move to them with the keyboard. */
   .actions {
     display: flex;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
+    gap: var(--space-1);
+    max-width: var(--size-message-max);
+    margin: var(--space-1) auto var(--space-0);
+    opacity: 0;
+    transition: opacity var(--duration-fast) ease;
   }
-  .actions button,
+  .turn.user .actions {
+    justify-content: flex-end;
+  }
+  .turn:hover .actions,
+  .actions:focus-within {
+    opacity: 1;
+  }
+  .actions button {
+    display: grid;
+    place-items: center;
+    width: var(--size-toggle);
+    height: var(--size-toggle);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .actions button:hover {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+  .actions svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--size-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   .edit-actions button {
     padding: var(--space-0) var(--space-2);
     font: inherit;
@@ -2139,5 +2463,77 @@
     max-width: var(--size-content-max);
     margin: var(--space-0) auto;
     padding: var(--space-0) var(--space-4) var(--space-4);
+  }
+  /* The main window's message box anchors the Latest button. */
+  .chat:not(.quick) .input {
+    position: relative;
+  }
+  .latest {
+    position: absolute;
+    bottom: calc(100% + var(--space-2));
+    inset-inline: var(--space-0);
+    z-index: var(--z-raised);
+    width: fit-content;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-full);
+    box-shadow: var(--shadow-md);
+    cursor: pointer;
+  }
+  .latest:hover {
+    background: var(--color-surface);
+  }
+  .latest-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    height: var(--size-icon);
+  }
+  .latest-dots span {
+    width: var(--size-latest-dot);
+    height: var(--size-latest-dot);
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
+    animation: latest-pulse var(--duration-pulse) ease-in-out infinite;
+  }
+  .latest-dots span:nth-child(2) {
+    animation-delay: calc(var(--duration-pulse) / 6);
+  }
+  .latest-dots span:nth-child(3) {
+    animation-delay: calc(var(--duration-pulse) / 3);
+  }
+  @keyframes latest-pulse {
+    0%,
+    80%,
+    100% {
+      opacity: 0.3;
+      transform: translateY(var(--space-0));
+    }
+    40% {
+      opacity: 1;
+      transform: translateY(calc(var(--size-latest-dot) / -2));
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .latest-dots span {
+      animation: none;
+    }
+  }
+  .latest svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--size-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 </style>

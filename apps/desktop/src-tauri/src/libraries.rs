@@ -7,10 +7,13 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 use crate::pathguard::{GuardError, PathGuard};
-use crate::settings::{Library, Settings};
+use crate::settings::{Library, LibraryRole, Settings};
 
 /// Only this much of each file is read when listing; frontmatter is near the top.
 const PREFIX_BYTES: usize = 16 * 1024;
+/// How much of a chat file is read to find its `folders` list: enough for the longest system
+/// prompt (100,000 characters, up to four bytes each) and the rest of the frontmatter.
+const FRONTMATTER_BYTES: usize = 512 * 1024;
 const MAX_DEPTH: usize = 8;
 const MAX_CHATS_PER_LIBRARY: usize = 20_000;
 
@@ -66,6 +69,7 @@ pub fn add_library(
     guard: &mut PathGuard,
     path: &Path,
     label: Option<&str>,
+    role: LibraryRole,
 ) -> Result<Library, String> {
     let canonical =
         std::fs::canonicalize(path).map_err(|e| format!("Can't use that folder: {e}"))?;
@@ -87,6 +91,7 @@ pub fn add_library(
         id,
         label,
         path: canonical.to_string_lossy().into_owned(),
+        role,
     };
     settings.libraries.push(library.clone());
     Ok(library)
@@ -103,6 +108,31 @@ pub fn remove_library(
         return Err(format!("There is no library with id \"{id}\""));
     }
     guard.remove_root(id);
+    Ok(())
+}
+
+/// The ids of the chat folders (not vaults): the libraries chats are listed and watched in.
+pub fn chat_library_ids(settings: &Settings) -> Vec<String> {
+    settings
+        .libraries
+        .iter()
+        .filter(|l| l.role == LibraryRole::Chats)
+        .map(|l| l.id.clone())
+        .collect()
+}
+
+/// Makes a library a chat folder or a vault. The folder stays approved either way.
+pub fn set_library_role(
+    settings: &mut Settings,
+    id: &str,
+    role: LibraryRole,
+) -> Result<(), String> {
+    let lib = settings
+        .libraries
+        .iter_mut()
+        .find(|l| l.id == id)
+        .ok_or_else(|| format!("There is no library with id \"{id}\""))?;
+    lib.role = role;
     Ok(())
 }
 
@@ -158,14 +188,91 @@ pub fn chat_frontmatter(prefix: &[u8]) -> Option<String> {
     is_chat.then(|| fm.to_string())
 }
 
+/// A chat's `folders` list (chat-format.md §2.6): the library ids its tools may use, or None when
+/// the chat doesn't limit them. A `folders` key that can't be read limits the chat to nothing,
+/// so a mistake never widens what it can reach.
+pub fn chat_folders(frontmatter: &str) -> Option<Vec<String>> {
+    let mut lines = frontmatter.lines();
+    // The key as the app writes it, or quoted, as YAML allows.
+    let rest = lines
+        .by_ref()
+        .find_map(|l| {
+            ["folders:", "\"folders\":", "'folders':"]
+                .iter()
+                .find_map(|key| l.strip_prefix(key))
+        })?
+        .trim();
+    let unquote = |s: &str| -> Option<String> {
+        let s = s.trim();
+        if s.starts_with('"') {
+            serde_json::from_str::<String>(s).ok()
+        } else if let Some(inner) = s.strip_prefix('\'').and_then(|r| r.strip_suffix('\'')) {
+            Some(inner.replace("''", "'"))
+        } else {
+            (!s.is_empty()).then(|| s.to_string())
+        }
+    };
+    if let Some(inner) = rest.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        if inner.trim().is_empty() {
+            return Some(Vec::new());
+        }
+        return inner
+            .split(',')
+            .map(unquote)
+            .collect::<Option<Vec<_>>>()
+            .or(Some(Vec::new()));
+    }
+    if !rest.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    for line in lines {
+        let Some(item) = line.trim_start().strip_prefix("- ") else {
+            break;
+        };
+        if !line.starts_with(' ') && !line.starts_with('-') {
+            break;
+        }
+        match unquote(item) {
+            Some(id) => out.push(id),
+            None => return Some(Vec::new()),
+        }
+    }
+    Some(out)
+}
+
+/// The `folders` list of the chat at `chat_key` ("<library id>/<path>"), read from its file
+/// through the guard. None when the chat doesn't limit its folders or its file can't be read.
+/// Frontmatter too long to read whole limits the chat to nothing, so it can't hide a list.
+pub fn chat_folders_of(guard: &PathGuard, chat_key: &str) -> Option<Vec<String>> {
+    let (library, path) = chat_key.split_once('/')?;
+    let file = guard.resolve(Some(library), path).ok()?;
+    let prefix = guard.read_prefix(&file, FRONTMATTER_BYTES).ok()?;
+    match chat_frontmatter(&prefix) {
+        Some(frontmatter) => chat_folders(&frontmatter),
+        None if prefix.len() >= FRONTMATTER_BYTES && opens_frontmatter(&prefix) => Some(Vec::new()),
+        None => None,
+    }
+}
+
+/// Whether a file starts a frontmatter block (`---` on its first line).
+fn opens_frontmatter(prefix: &[u8]) -> bool {
+    let text = prefix.strip_prefix("\u{feff}".as_bytes()).unwrap_or(prefix);
+    text.starts_with(b"---\n") || text.starts_with(b"---\r\n")
+}
+
 fn skip_dir(name: &str) -> bool {
     name.starts_with('.') || name == "attachments" || name == "node_modules"
 }
 
-/// List chats in every library.
+/// List chats in every chat library. Vaults aren't searched for chats.
 pub fn list_chats(settings: &Settings, guard: &PathGuard) -> ChatList {
     let mut out = ChatList::default();
-    for lib in &settings.libraries {
+    for lib in settings
+        .libraries
+        .iter()
+        .filter(|l| l.role == LibraryRole::Chats)
+    {
         let mut found = Vec::new();
         if let Err(e) = scan(guard, lib, PathBuf::new(), 0, &mut found) {
             out.problems.push(LibraryProblem {
@@ -264,15 +371,19 @@ mod tests {
         let mut settings = Settings::default();
         let mut guard = PathGuard::new(vec![]);
 
-        let lib = add_library(&mut settings, &mut guard, &chats, None).unwrap();
+        let lib = add_library(&mut settings, &mut guard, &chats, None, LibraryRole::Chats).unwrap();
         assert_eq!(lib.label, "My Chats");
         assert!(Path::new(&lib.path).is_absolute());
         assert!(guard.resolve(Some(&lib.id), "x.md").is_ok());
-        assert!(
-            add_library(&mut settings, &mut guard, &chats, Some("again"))
-                .unwrap_err()
-                .contains("already")
-        );
+        assert!(add_library(
+            &mut settings,
+            &mut guard,
+            &chats,
+            Some("again"),
+            LibraryRole::Chats
+        )
+        .unwrap_err()
+        .contains("already"));
 
         relabel_library(&mut settings, &lib.id, "  Work  ").unwrap();
         assert_eq!(settings.libraries[0].label, "Work");
@@ -298,9 +409,23 @@ mod tests {
         fs::create_dir_all(&config).unwrap();
         let mut settings = Settings::default();
         let mut guard = PathGuard::new(vec![config.clone()]);
-        assert!(add_library(&mut settings, &mut guard, &vault.join(".obsidian"), None).is_err());
-        assert!(add_library(&mut settings, &mut guard, &config, None).is_err());
-        assert!(add_library(&mut settings, &mut guard, &tmp.path().join("missing"), None).is_err());
+        assert!(add_library(
+            &mut settings,
+            &mut guard,
+            &vault.join(".obsidian"),
+            None,
+            LibraryRole::Chats
+        )
+        .is_err());
+        assert!(add_library(&mut settings, &mut guard, &config, None, LibraryRole::Chats).is_err());
+        assert!(add_library(
+            &mut settings,
+            &mut guard,
+            &tmp.path().join("missing"),
+            None,
+            LibraryRole::Chats
+        )
+        .is_err());
         assert!(settings.libraries.is_empty());
     }
 
@@ -326,8 +451,15 @@ mod tests {
 
         let mut settings = Settings::default();
         let mut guard = PathGuard::new(vec![]);
-        add_library(&mut settings, &mut guard, &vault, Some("Dev Vault")).unwrap();
-        add_library(&mut settings, &mut guard, &own, None).unwrap();
+        add_library(
+            &mut settings,
+            &mut guard,
+            &vault,
+            Some("Dev Vault"),
+            LibraryRole::Chats,
+        )
+        .unwrap();
+        add_library(&mut settings, &mut guard, &own, None, LibraryRole::Chats).unwrap();
 
         let list = list_chats(&settings, &guard);
         assert!(list.problems.is_empty());
@@ -360,13 +492,157 @@ mod tests {
     }
 
     #[test]
+    fn vaults_are_not_searched_for_chats_but_stay_approved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let chats = tmp.path().join("Chats");
+        let vault = tmp.path().join("Notes");
+        fs::create_dir_all(&chats).unwrap();
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(chats.join("a.md"), "---\ntype: Chat\ntitle: \"A\"\n---\n").unwrap();
+        fs::write(vault.join("b.md"), "---\ntype: Chat\ntitle: \"B\"\n---\n").unwrap();
+        let mut settings = Settings::default();
+        let mut guard = PathGuard::new(vec![]);
+        add_library(&mut settings, &mut guard, &chats, None, LibraryRole::Chats).unwrap();
+        let notes =
+            add_library(&mut settings, &mut guard, &vault, None, LibraryRole::Vault).unwrap();
+        assert_eq!(notes.role, LibraryRole::Vault);
+
+        let paths = |s: &Settings| -> Vec<String> {
+            list_chats(s, &guard)
+                .chats
+                .into_iter()
+                .map(|c| c.path)
+                .collect()
+        };
+        assert_eq!(paths(&settings), vec!["a.md"]);
+        // The assistant can still reach the vault.
+        assert!(guard.resolve(Some(&notes.id), "b.md").is_ok());
+
+        // Made a chat folder, its chats are listed too.
+        set_library_role(&mut settings, &notes.id, LibraryRole::Chats).unwrap();
+        let mut both = paths(&settings);
+        both.sort();
+        assert_eq!(both, vec!["a.md", "b.md"]);
+        assert!(set_library_role(&mut settings, "missing", LibraryRole::Vault).is_err());
+    }
+
+    #[test]
+    fn reads_a_chats_folders() {
+        assert_eq!(chat_folders("type: Chat\ntitle: \"A\"\n"), None);
+        assert_eq!(
+            chat_folders(
+                "type: Chat\nfolders:\n  - \"lib-1\"\n  - vault-2\nbranch:\n  root: \"x\"\n"
+            ),
+            Some(vec!["lib-1".to_string(), "vault-2".to_string()])
+        );
+        assert_eq!(chat_folders("folders: []\n"), Some(vec![]));
+        assert_eq!(
+            chat_folders("folders: [\"a\", 'b']\n"),
+            Some(vec!["a".to_string(), "b".to_string()])
+        );
+        // Unreadable lists limit the chat to nothing rather than to everything.
+        assert_eq!(chat_folders("folders: lib-1\n"), Some(vec![]));
+        assert_eq!(chat_folders("folders:\n  - \"broken\n"), Some(vec![]));
+    }
+
+    #[test]
+    fn reads_a_chats_folders_from_its_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Chats");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("research.md"),
+            "---\ntype: Chat\nfolders:\n  - \"v1\"\n---\n\n## User\n\nhi\n",
+        )
+        .unwrap();
+        fs::write(dir.join("plain.md"), "---\ntype: Chat\n---\n").unwrap();
+        let mut settings = Settings::default();
+        let mut guard = PathGuard::new(vec![]);
+        let lib = add_library(&mut settings, &mut guard, &dir, None, LibraryRole::Chats).unwrap();
+        let key = |p: &str| format!("{}/{p}", lib.id);
+        assert_eq!(
+            chat_folders_of(&guard, &key("research.md")),
+            Some(vec!["v1".to_string()])
+        );
+        assert_eq!(chat_folders_of(&guard, &key("plain.md")), None);
+        assert_eq!(chat_folders_of(&guard, &key("missing.md")), None);
+        assert_eq!(chat_folders_of(&guard, "no-slash"), None);
+    }
+
+    #[test]
+    fn finds_folders_after_a_long_system_prompt_and_fails_closed_past_the_limit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Chats");
+        fs::create_dir_all(&dir).unwrap();
+        let prompt = format!("system-prompt: |\n  {}\n", "x".repeat(30_000));
+        fs::write(
+            dir.join("long.md"),
+            format!("---\ntype: Chat\n{prompt}folders:\n  - \"v1\"\n---\n"),
+        )
+        .unwrap();
+        let huge = format!("system-prompt: |\n  {}\n", "x".repeat(FRONTMATTER_BYTES));
+        fs::write(
+            dir.join("huge.md"),
+            format!("---\ntype: Chat\n{huge}folders:\n  - \"v1\"\n---\n"),
+        )
+        .unwrap();
+        let mut settings = Settings::default();
+        let mut guard = PathGuard::new(vec![]);
+        let lib = add_library(&mut settings, &mut guard, &dir, None, LibraryRole::Chats).unwrap();
+        assert_eq!(
+            chat_folders_of(&guard, &format!("{}/long.md", lib.id)),
+            Some(vec!["v1".to_string()])
+        );
+        assert_eq!(
+            chat_folders_of(&guard, &format!("{}/huge.md", lib.id)),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn reads_a_quoted_folders_key() {
+        assert_eq!(
+            chat_folders("\"folders\": [\"v1\"]\n"),
+            Some(vec!["v1".to_string()])
+        );
+        assert_eq!(
+            chat_folders("'folders':\n  - v1\n"),
+            Some(vec!["v1".to_string()])
+        );
+    }
+
+    #[test]
+    fn only_chat_folders_are_watched() {
+        let mut settings = Settings::default();
+        for (id, role) in [("c", LibraryRole::Chats), ("v", LibraryRole::Vault)] {
+            settings.libraries.push(Library {
+                id: id.into(),
+                label: id.into(),
+                path: format!("/{id}"),
+                role,
+            });
+        }
+        assert_eq!(chat_library_ids(&settings), vec!["c"]);
+    }
+
+    #[test]
+    fn libraries_saved_before_roles_are_chat_folders() {
+        let lib: Library =
+            serde_json::from_str(r#"{"id":"lib-1","label":"Chats","path":"/x"}"#).unwrap();
+        assert_eq!(lib.role, LibraryRole::Chats);
+        let vault: Library =
+            serde_json::from_str(r#"{"id":"v","label":"V","path":"/v","role":"vault"}"#).unwrap();
+        assert_eq!(vault.role, LibraryRole::Vault);
+    }
+
+    #[test]
     fn reports_a_library_whose_folder_disappeared() {
         let tmp = tempfile::tempdir().unwrap();
         let gone = tmp.path().join("Gone");
         fs::create_dir_all(&gone).unwrap();
         let mut settings = Settings::default();
         let mut guard = PathGuard::new(vec![]);
-        let lib = add_library(&mut settings, &mut guard, &gone, None).unwrap();
+        let lib = add_library(&mut settings, &mut guard, &gone, None, LibraryRole::Chats).unwrap();
         fs::remove_dir_all(&gone).unwrap();
         let list = list_chats(&settings, &guard);
         assert_eq!(list.problems.len(), 1);
@@ -412,7 +688,14 @@ mod tests {
         std::os::unix::fs::symlink(&outside, lib_dir.join("link")).unwrap();
         let mut settings = Settings::default();
         let mut guard = PathGuard::new(vec![]);
-        add_library(&mut settings, &mut guard, &lib_dir, None).unwrap();
+        add_library(
+            &mut settings,
+            &mut guard,
+            &lib_dir,
+            None,
+            LibraryRole::Chats,
+        )
+        .unwrap();
         let list = list_chats(&settings, &guard);
         assert!(list.chats.is_empty());
     }

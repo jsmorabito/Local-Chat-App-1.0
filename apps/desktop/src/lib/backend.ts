@@ -17,11 +17,21 @@ export interface ProviderConfig {
   defaultModel?: string;
 }
 
+/** What a library folder is for: chats are saved and listed in "chats" folders; a "vault" is
+ *  only for the assistant to read and change, and isn't searched for chats. */
+export type LibraryRole = "chats" | "vault";
+
 export interface Library {
   id: string;
   label: string;
   path: string;
+  /** Missing in settings saved before roles existed: those are all chat folders. */
+  role?: LibraryRole;
 }
+
+/** The libraries chats are saved in and listed from, in order (new chats go to the first). */
+export const chatLibraries = <L extends Pick<Library, "role">>(libraries: readonly L[]): L[] =>
+  libraries.filter((l) => l.role !== "vault");
 
 export type TriggerKey = "right-option" | "right-command" | "right-control" | "fn";
 export type SpeechEngine = "whisper" | "apple";
@@ -171,9 +181,9 @@ function librariesChanged(): void {
 }
 
 /** Opens the native folder picker (in Rust) and adds the chosen folder. Null if cancelled. */
-export async function chooseLibraryFolder(): Promise<Settings | null> {
-  if (!inTauri()) throw new Error("Chat folders can only be added in the desktop app");
-  const settings = await invoke<Settings | null>("choose_library_folder");
+export async function chooseLibraryFolder(role: LibraryRole = "chats"): Promise<Settings | null> {
+  if (!inTauri()) throw new Error("Folders can only be added in the desktop app");
+  const settings = await invoke<Settings | null>("choose_library_folder", { role });
   if (settings) librariesChanged();
   return settings;
 }
@@ -202,6 +212,21 @@ export async function removeLibrary(id: string): Promise<Settings> {
     return structuredClone(memorySettings);
   }
   const settings = await invoke<Settings>("remove_library", { id });
+  librariesChanged();
+  return settings;
+}
+
+/** Makes a library a chat folder or a vault. */
+export async function setLibraryRole(id: string, role: LibraryRole): Promise<Settings> {
+  if (!inTauri()) {
+    memorySettings = {
+      ...memorySettings,
+      libraries: memorySettings.libraries.map((l) => (l.id === id ? { ...l, role } : l)),
+    };
+    librariesChanged();
+    return structuredClone(memorySettings);
+  }
+  const settings = await invoke<Settings>("set_library_role", { id, role });
   librariesChanged();
   return settings;
 }
@@ -1043,7 +1068,22 @@ export async function voiceStartMain(): Promise<void> {
   if (inTauri()) await invoke("voice_start_main");
 }
 
-/** Text from dictation the main window's mic button started, for its message box. */
+/** Tells the backend whether the main window's message box has the keyboard: only then does the
+ *  talk key dictate into it instead of the quick action window. */
+export async function voiceMainInputFocus(focused: boolean): Promise<void> {
+  // Only a flag: if it can't be set, the talk key goes to the quick action window as before.
+  if (inTauri()) await invoke("voice_main_input_focus", { focused }).catch(() => {});
+}
+
+/** The talk key started dictation for the main window (its message box had the keyboard), as
+ *  its mic button does. */
+export async function onVoiceMainKey(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("voice-main-key", () => handler());
+}
+
+/** Text from dictation for the main window (its mic button, or the talk key while it has
+ *  focus), for its message box. */
 export async function onVoiceMainTranscript(handler: (text: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));

@@ -70,6 +70,7 @@ These come after the version 0 keys, in this order:
 | `id`              | string (UUID)                                              | see 2.4              | stable chat ID                                                              |
 | `permission-mode` | `manual` \| `accept-edits` \| `plan` \| `bypass` \| `auto` | `manual`             | tool permission mode for this chat (see 2.5)                                |
 | `project-id`      | string (UUID)                                              | none                 | `id` of the chat's project (section 7)                                      |
+| `folders`         | list of strings                                            | none                 | the folders this chat's note tools may use (see 2.6)                        |
 | `system-prompt`   | string (YAML block scalar `\|`)                            | none                 | system prompt override for this chat; when missing, the app default is used |
 | `branch`          | map                                                        | none                 | present only on branch files (section 6)                                    |
 
@@ -104,6 +105,29 @@ through vault tools. So the file's `permission-mode` is a **request**, not somet
 - Any value the app doesn't recognise means `manual`.
 - Tools MUST NOT be allowed to change `permission-mode`. The app's own path guard rejects writes
   to an open chat file that change this key.
+
+
+### 2.6 Folders
+
+`folders` lists the ids of the app's folders (Settings › Libraries) that this chat's note tools may
+use, for example a channel that should only work in one vault:
+
+```yaml
+folders:
+  - "lib-1"
+  - "lib-19a2c3"
+```
+
+- When `folders` is missing, the chat's tools may use every folder, as before.
+- An empty list (`folders: []`) means no folder at all.
+- The ids belong to one Mac's settings. On another Mac, ids it doesn't have are ignored, which
+  leaves the chat with only the listed folders that Mac has (none, until you choose some there).
+  Writers MUST keep ids they don't have when they change the list, so each Mac's choices survive.
+- Readers that can't read the whole frontmatter, or can't read the list, MUST treat the chat as
+  limited to no folders. Writers put `folders` before `system-prompt`, so it stays near the top.
+- The app enforces this in its backend: it reads the list from the chat file for every tool call.
+- Until the plugin keeps unknown keys on save (plugin change 1), saving a chat in the plugin drops
+  `folders`, and the chat can use every folder again.
 
 ## 3. Body
 
