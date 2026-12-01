@@ -73,7 +73,8 @@ describe("Connect card", () => {
         }
         case "sign_in_mcp_server":
           await new Promise<void>((done) => (finishSignIn = done));
-          servers = [linear(connected)];
+          // Whichever server was added is the one that signed in.
+          servers = servers.map((s) => ({ ...s, status: { ...connected, name: s.name } }));
           return structuredClone(servers);
         case "stop_connection_suggestion":
           return null;
@@ -129,6 +130,29 @@ describe("Connect card", () => {
     finishSignIn!();
     expect(await screen.findByText(/Connected · 1 tool/)).toBeTruthy();
     expect(onConnected).toHaveBeenCalledWith("Linear");
+  });
+
+  it("asks for your own Task App's address before connecting", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null }, onConnected });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Your Task App's address"), "tasks");
+    expect(connect.disabled).toBe(true);
+    await userEvent.clear(screen.getByLabelText("Your Task App's address"));
+    await userEvent.type(
+      screen.getByLabelText("Your Task App's address"),
+      "https://tasks.example.com/mcp",
+    );
+    expect(connect.disabled).toBe(false);
+    await userEvent.click(connect);
+    expect(await screen.findByText(/Finish signing in to Task App in your browser/)).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Task App",
+      url: "https://tasks.example.com/mcp",
+    });
+    finishSignIn!();
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Task App"));
   });
 
   it("cancelling the wait goes back to Connect, and a late sign-in doesn't carry on", async () => {

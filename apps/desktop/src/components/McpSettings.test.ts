@@ -285,21 +285,45 @@ describe("MCP servers screen", () => {
     expect(parseHeaders("\nbad").error).toBe("Line 2: use Name: value");
   });
 
-  it("connects the Task App from Discover with one click, then signs in", async () => {
+  it("connects the Task App from Discover once you give its address, then signs in", async () => {
     needsSignIn = true;
     const user = userEvent.setup();
     render(McpSettings);
     await user.click(await screen.findByRole("tab", { name: "Discover" }));
     const row = screen.getByText("Task App").closest("li")!;
-    await user.click(within(row).getByRole("button", { name: "Connect" }));
+    const connect = within(row).getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+    // Nothing to connect to until there is an address.
+    expect(connect.disabled).toBe(true);
+    await user.type(within(row).getByLabelText("Your Task App's address"), "not an address");
+    expect(connect.disabled).toBe(true);
+    await user.clear(within(row).getByLabelText("Your Task App's address"));
+    await user.type(
+      within(row).getByLabelText("Your Task App's address"),
+      "https://tasks.example.com/mcp",
+    );
+    await user.click(connect);
     await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("sign_in_mcp_server"));
-    // No form to fill in: it was added as the catalog says, by URL.
+    // The address is the one typed in; none comes from the shipped catalog.
     expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
       name: "Task App",
-      url: "https://task-app-1-0-0r2w.onrender.com/mcp",
+      url: "https://tasks.example.com/mcp",
     });
     const list = await screen.findByRole("list", { name: "Connectors" });
     await waitFor(() => expect(within(list).getByText(/Connected/)).toBeTruthy());
+  });
+
+  it("connects Linear from Discover with one click", async () => {
+    needsSignIn = true;
+    const user = userEvent.setup();
+    render(McpSettings);
+    await user.click(await screen.findByRole("tab", { name: "Discover" }));
+    const row = screen.getByText("Linear").closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.map((c) => c.cmd)).toContain("sign_in_mcp_server"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")!.args.input).toMatchObject({
+      name: "Linear",
+      url: "https://mcp.linear.app/mcp",
+    });
   });
 
   it("still asks for a token before adding GitHub from Discover", async () => {

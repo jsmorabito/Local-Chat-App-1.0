@@ -4,7 +4,12 @@
     "name": "Task App",
     "description": "Create, find and update issues in your own Task app.",
     "kind": "url",
-    "url": "https://task-app-1-0-0r2w.onrender.com/mcp"
+    "needs": {
+      "type": "url",
+      "label": "Your Task App's address",
+      "placeholder": "https://tasks.example.com/mcp"
+    },
+    "hint": "The address of your Task App's MCP endpoint, which ends in /mcp. You'll sign in in your browser."
   },
   {
     "id": "linear",

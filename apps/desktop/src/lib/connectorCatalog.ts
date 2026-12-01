@@ -8,6 +8,8 @@ import catalog from "./connectorCatalog.json";
 export type CatalogNeeds =
   /** A folder, put into `args[arg]`. */
   | { type: "folder"; arg: number; label: string }
+  /** The address of the user's own server, which differs for everyone (it becomes the `url`). */
+  | { type: "url"; label: string; placeholder?: string }
   /** A secret sent as a header: `header: prefix + value`. Goes to the keychain, never the chat. */
   | {
       type: "token";
@@ -47,6 +49,8 @@ export function matchesEntry(
   entry: CatalogEntry,
   server: { name: string; url?: string; command: string },
 ): boolean {
-  if (entry.kind === "url") return server.url === entry.url;
+  // A service with one address is found by it. One the user types the address of, or a local
+  // program, is found by its name.
+  if (entry.kind === "url" && entry.url) return server.url === entry.url;
   return server.name.toLowerCase() === entry.name.toLowerCase();
 }
