@@ -1882,6 +1882,12 @@
     margin: var(--space-0) auto var(--space-2) var(--space-0);
     border-radius: var(--radius-card);
   }
+  /* The reply card is tinted, so the page's neutral line colour fades into it. Inside the card, the
+     rules, boxes and tables (tool lists, code, Markdown) use the next step up, which keeps the
+     look the main window has. */
+  .chat.quick .message.assistant {
+    --color-border: var(--color-border-strong);
+  }
   /* Like a phone chat: yours on the right, hugging its text; the assistant's on the left. */
   .chat.quick .message.user {
     margin-left: auto;
