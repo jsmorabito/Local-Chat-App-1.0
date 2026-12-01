@@ -3,6 +3,13 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **A tool call written as text now counts as a failed reply.** When a model has tools but writes
+  a call out as text (`<tool_call>…`) instead of using one, nothing runs, yet it used to go on to say
+  the task was done. The reply is now marked failed, says that nothing ran, and isn't sent back to
+  the model on the next turn.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.
