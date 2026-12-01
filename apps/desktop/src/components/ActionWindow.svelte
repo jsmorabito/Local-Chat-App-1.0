@@ -18,6 +18,7 @@
     type VoiceStateEvent,
   } from "../lib/backend";
   import { ACTION_TAG } from "../lib/quickThread";
+  import { createScope } from "../lib/scope";
 
   /** The chat this action made ("<library id>/<path>"); none until the request is sent. */
   let chatKey = $state<string | undefined>(undefined);
@@ -192,10 +193,8 @@
   }
 
   onMount(() => {
-    const stops: Array<() => void> = [];
-    let gone = false;
-    const keep = (p: Promise<() => void>) =>
-      p.then((stop) => (gone ? stop() : stops.push(stop))).catch(() => {});
+    const scope = createScope();
+    const keep = scope.keep;
     keep(onVoiceState(onVoice));
     keep(onVoiceTranscript((text) => void deliver(text)));
     keep(
@@ -211,9 +210,8 @@
       }),
     );
     return () => {
-      gone = true;
       clearTimeout(errorTimer);
-      for (const stop of stops) stop();
+      scope.dispose();
     };
   });
 

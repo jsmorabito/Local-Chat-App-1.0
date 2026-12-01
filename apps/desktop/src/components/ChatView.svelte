@@ -77,6 +77,7 @@
   import Thinking from "./Thinking.svelte";
   import TypingDots from "./TypingDots.svelte";
   import { followBottom } from "../lib/followBottom";
+  import { createScope } from "../lib/scope";
   import {
     channelMemory,
     foldersBlock,
@@ -299,16 +300,13 @@
         if (mic) composer?.draftText(text);
       }),
     ];
-    // Stop each listener as soon as it's registered if the view has gone by then, and the
-    // ones already registered right away when it goes.
-    const stops: (() => void)[] = [];
-    let gone = false;
-    for (const p of pending) void p.then((stop) => (gone ? stop() : stops.push(stop)));
+    // A listener that registers after the view has gone is stopped as it arrives.
+    const scope = createScope();
+    for (const p of pending) scope.keep(p);
     return () => {
-      gone = true;
       // Leaving the chat while listening throws the recording away.
       if (untrack(() => mic)) void voiceCancel();
-      for (const stop of stops) stop();
+      scope.dispose();
     };
   });
   // Chats are saved in, and moved between, chat folders only; vaults are for the assistant.
