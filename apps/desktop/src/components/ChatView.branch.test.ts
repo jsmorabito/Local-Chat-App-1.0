@@ -161,7 +161,8 @@ describe("branching in the chat view", () => {
     // It sits right before the message that differs (the last reply).
     const log = screen.getByRole("log");
     const articles = [...log.querySelectorAll("article")];
-    expect(nav.nextElementSibling).toBe(articles[3]);
+    // (The message sits in a wrapper with its tools under it.)
+    expect(nav.nextElementSibling?.querySelector("article")).toBe(articles[3]);
     cleanup();
 
     render(ChatView, { chatId: "lib-1/saturn-v-branch-1.md" });

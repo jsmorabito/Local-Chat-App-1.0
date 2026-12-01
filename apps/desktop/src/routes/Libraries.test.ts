@@ -29,10 +29,20 @@ describe("libraries", () => {
             return { settings, warnings: [] };
           case "secret_storage_status":
             return { backend: "keychain", warning: null };
-          case "choose_library_folder":
+          case "choose_library_folder": {
             if (!pickResult) return null;
-            settings = { ...settings, libraries: [...settings.libraries, pickResult] };
+            const { role } = args as { role: Library["role"] };
+            settings = { ...settings, libraries: [...settings.libraries, { ...pickResult, role }] };
             return settings;
+          }
+          case "set_library_role": {
+            const { id, role } = args as { id: string; role: Library["role"] };
+            settings = {
+              ...settings,
+              libraries: settings.libraries.map((l) => (l.id === id ? { ...l, role } : l)),
+            };
+            return settings;
+          }
           case "relabel_library": {
             const { id, label } = args as { id: string; label: string };
             settings = {
@@ -96,10 +106,48 @@ describe("libraries", () => {
     render(SettingsPage, { section: "libraries" });
     const list = await screen.findByRole("list", { name: "Chat folders" });
     expect(within(list).getByDisplayValue("Dev Vault")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Add folder…" }));
+    await user.click(screen.getByRole("button", { name: "Add chat folder…" }));
     await waitFor(() => expect(within(list).getByDisplayValue("App Chats")).toBeTruthy());
     // The webview never sends a path: the picker runs in Rust.
-    expect(calls.find((c) => c.cmd === "choose_library_folder")?.args).toEqual({});
+    expect(calls.find((c) => c.cmd === "choose_library_folder")?.args).toEqual({ role: "chats" });
+  });
+
+  it("adds a vault, separate from the chat folders", async () => {
+    pickResult = lib("lib-2", "Work", "/Users/x/Work");
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "libraries" });
+    await screen.findByRole("list", { name: "Chat folders" });
+    expect(screen.getByText(/No vaults yet/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add vault…" }));
+    const vaults = await screen.findByRole("list", { name: "Vaults" });
+    expect(within(vaults).getByDisplayValue("Work")).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "choose_library_folder")?.args).toEqual({ role: "vault" });
+    const chats = screen.getByRole("list", { name: "Chat folders" });
+    expect(within(chats).queryByDisplayValue("Work")).toBeNull();
+  });
+
+  it("turns a chat folder into a vault, after asking, and back", async () => {
+    const user = userEvent.setup();
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    render(SettingsPage, { section: "libraries" });
+    await screen.findByRole("list", { name: "Chat folders" });
+    await user.click(screen.getByRole("button", { name: "Make vault" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("chats stop showing"));
+    expect(calls.some((c) => c.cmd === "set_library_role")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Make vault" }));
+    const vaults = await screen.findByRole("list", { name: "Vaults" });
+    expect(within(vaults).getByDisplayValue("Dev Vault")).toBeTruthy();
+    expect(screen.getByText("No chat folders yet.")).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "set_library_role")?.args).toEqual({
+      id: "lib-1",
+      role: "vault",
+    });
+    await user.click(screen.getByRole("button", { name: "Make chat folder" }));
+    const chats = await screen.findByRole("list", { name: "Chat folders" });
+    expect(within(chats).getByDisplayValue("Dev Vault")).toBeTruthy();
   });
 
   it("does nothing when the picker is cancelled", async () => {
@@ -107,7 +155,7 @@ describe("libraries", () => {
     const user = userEvent.setup();
     render(SettingsPage, { section: "libraries" });
     await screen.findByRole("list", { name: "Chat folders" });
-    await user.click(screen.getByRole("button", { name: "Add folder…" }));
+    await user.click(screen.getByRole("button", { name: "Add chat folder…" }));
     expect(screen.getAllByRole("textbox", { name: "Label" })).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -163,7 +211,7 @@ describe("libraries", () => {
     render(SettingsPage, { section: "libraries" });
     render(Sidebar, { route: { name: "chat" }, onNewChat: () => {} });
     await screen.findAllByRole("list", { name: "Chat list" });
-    await user.click(screen.getByRole("button", { name: "Add folder…" }));
+    await user.click(screen.getByRole("button", { name: "Add chat folder…" }));
     await waitFor(() =>
       expect(calls.filter((c) => c.cmd === "list_chats").length).toBeGreaterThan(before + 1),
     );

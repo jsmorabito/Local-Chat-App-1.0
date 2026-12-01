@@ -121,6 +121,9 @@ export function fakeFs(
         case "resume_auto":
           // Choosing Auto (task 7.4): whether the chat had fallen back.
           return options.resumeAuto?.(a.chatKey as string) ?? false;
+        case "voice_main_input_focus":
+          // Every main window message box reports its focus; nothing comes back.
+          return null;
         default:
           if (options.extra) return options.extra(cmd, a);
           throw new Error(`unexpected ${cmd}`);

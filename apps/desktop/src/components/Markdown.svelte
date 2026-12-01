@@ -153,6 +153,15 @@
       if (link.hasAttribute("data-external")) void openLink(link.getAttribute("href") ?? "");
     }
   }
+
+  /**
+   * Moves the card to the end of the page. The message list fades out at its edges with a mask,
+   * which would also fade or cut off a card that sits near or past those edges.
+   */
+  function toBody(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -186,6 +195,7 @@
 {#if card}
   <!-- Like Linear's issue card: what the chip opens, before you click. -->
   <div
+    use:toBody
     class="chat-card"
     class:above={card.above}
     role="tooltip"
@@ -276,7 +286,6 @@
     border-top: var(--border-width) solid var(--color-border);
   }
   .markdown {
-    line-height: var(--line-height-normal);
     overflow-wrap: anywhere;
   }
   .markdown :global(:first-child) {

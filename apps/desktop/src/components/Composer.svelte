@@ -36,6 +36,9 @@
     onVoiceStart?: () => void;
     /** Throws away the dictation in progress: a Cancel button beside Done. */
     onVoiceCancel?: () => void;
+    /** Told when the box gains or loses the keyboard. Dictating hides the box without
+     *  counting as losing it, and the box takes the keyboard back when dictation ends. */
+    onFocusChange?: (focused: boolean) => void;
   }
   let {
     onSend,
@@ -56,9 +59,32 @@
     placeholder = "Message",
     onVoiceStart,
     onVoiceCancel,
+    onFocusChange,
   }: Props = $props();
   /** Dictating: the box shows the live transcript instead of the editable text. */
   const dictating = $derived(voiceLevels !== null || voiceText !== null);
+
+  /** The box had the keyboard, counting the time it's hidden while dictating. */
+  let focused = false;
+  function setFocused(now: boolean) {
+    if (now === focused) return;
+    focused = now;
+    onFocusChange?.(now);
+  }
+  // Give the keyboard back once dictation ends, so the next press of the talk key comes here too,
+  // unless you moved to something else meanwhile: then the box has lost it.
+  let wasDictating = false;
+  $effect(() => {
+    if (wasDictating && !dictating && focused) {
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        if (!now || now === document.body || now === field) field?.focus();
+        else setFocused(false);
+      });
+    }
+    wasDictating = dictating;
+  });
+  $effect(() => () => setFocused(false));
 
   // svelte-ignore state_referenced_locally
   let text = $state(initialText);
@@ -182,6 +208,10 @@
       bind:value={text}
       {onkeydown}
       {onpaste}
+      onfocus={() => setFocused(true)}
+      onblur={() => {
+        if (!dictating) setFocused(false);
+      }}
       oninput={() => onTextChange?.(text)}
       rows="1"
       {placeholder}
@@ -291,7 +321,6 @@
     max-height: var(--size-composer-max);
     padding: var(--space-1) var(--space-2);
     font: inherit;
-    line-height: var(--line-height-normal);
     color: var(--color-text);
     background: transparent;
     border: none;
@@ -381,7 +410,6 @@
     max-height: var(--size-composer-max);
     margin: var(--space-0);
     overflow-y: auto;
-    line-height: var(--line-height-normal);
     overflow-wrap: anywhere;
   }
   .live em {

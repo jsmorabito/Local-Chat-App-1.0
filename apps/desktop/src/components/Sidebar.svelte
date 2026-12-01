@@ -3,6 +3,7 @@
   import {
     CHATS_CHANGED,
     LIBRARIES_CHANGED,
+    chatLibraries,
     getSettings,
     listChats,
     onChatFileChanged,
@@ -38,7 +39,13 @@
       .then((r) => (projects = r.projects))
       .catch(() => (projects = []));
     void getSettings()
-      .then((r) => (allLibraries = r.settings.libraries.map((l) => ({ id: l.id, label: l.label }))))
+      .then(
+        (r) =>
+          (allLibraries = chatLibraries(r.settings.libraries).map((l) => ({
+            id: l.id,
+            label: l.label,
+          }))),
+      )
       .catch(() => {});
     try {
       const list = await listChats();

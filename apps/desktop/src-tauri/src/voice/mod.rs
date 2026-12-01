@@ -32,9 +32,13 @@ pub const FLOATING_OPEN_CHAT: &str = "floating-open-chat";
 pub const VOICE_LEVEL: &str = "voice-level";
 /// Event with finished text, ready to send (payload: `TranscriptEvent`).
 pub const VOICE_TRANSCRIPT: &str = "voice-transcript";
-/// Event with finished text from dictation the main window started with its mic button
-/// (payload: `TranscriptEvent`); it goes into that window's message box, not the quick chat.
+/// Event with finished text from dictation for the main window, from its mic button or the talk
+/// key while it has focus (payload: `TranscriptEvent`); it goes into that window's message box,
+/// not the quick chat.
 pub const VOICE_MAIN_TRANSCRIPT: &str = "voice-main-transcript";
+/// Event telling the main window that the talk key started dictation for it (its message box had
+/// the keyboard), so it shows the listening state as it does for its mic button.
+pub const VOICE_MAIN_KEY: &str = "voice-main-key";
 /// The main window's label.
 const MAIN_LABEL: &str = "main";
 /// Event asking a small window to close itself (payload: its label).
@@ -76,7 +80,8 @@ pub struct TranscriptEvent {
 enum Dest {
     /// The talk key: the quick action window (or a text field in another app).
     Action,
-    /// The main window's mic button: that window's message box. The quick window stays hidden.
+    /// The main window's message box: from its mic button, or the talk key while that window
+    /// has focus. The quick window stays hidden.
     Main,
 }
 
@@ -109,8 +114,11 @@ pub struct VoiceState {
     /// The sizes the app recently gave each window itself, to tell its resizes from the user's.
     chat_sized: Mutex<Vec<(i32, i32)>>,
     action_sized: Mutex<Vec<(i32, i32)>>,
-    /// The recording in progress was started by the main window's mic button.
+    /// The recording in progress is for the main window's message box.
     to_main: AtomicBool,
+    /// The main window's message box has the keyboard (as that window last said), so the talk
+    /// key dictates into it while the window has focus.
+    main_input_focused: AtomicBool,
     /// The quick action window shows its chat (resizable) rather than its listening card.
     action_expanded: AtomicBool,
     /// The quick action window was already on screen when this recording started, so typing
@@ -135,6 +143,7 @@ impl Default for VoiceState {
             problem: Mutex::new(None),
             session: Mutex::new(Session::Idle),
             to_main: AtomicBool::new(false),
+            main_input_focused: AtomicBool::new(false),
             engine: Mutex::new(None),
             downloading: Mutex::new(HashSet::new()),
             placed: Mutex::new(Vec::new()),
@@ -169,8 +178,8 @@ fn emit_state(app: &AppHandle, state: &'static str, detail: Option<String>) {
 }
 
 /// Sends a dictation event to the windows following this recording: just the main window for
-/// its mic button's, every window for the talk key's. The quick action window reacts to the
-/// talk key's events, so it mustn't see the mic button's.
+/// its own (its mic button, or the talk key while it has focus), every window otherwise. The
+/// quick action window reacts to every event it gets, so it mustn't see the main window's.
 fn emit_voice<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
     let to_main = voice_state(app).is_some_and(|s| s.voice.to_main.load(Ordering::SeqCst));
     let _ = if to_main {
@@ -338,7 +347,7 @@ fn on_edge(app: &AppHandle, edge: keys::KeyEdge) {
     match (edge, listening_state(app)) {
         // Tapping the key while hands-free listening is on sends what you said.
         (keys::KeyEdge::Down, Some((true, _))) => finish(app, voice),
-        (keys::KeyEdge::Down, _) => begin(app, &voice, Dest::Action),
+        (keys::KeyEdge::Down, _) => begin(app, &voice, key_dest(app), false),
         // Releasing after a quick tap keeps listening (hands-free); after a hold, it sends.
         (keys::KeyEdge::Up, Some((false, held))) if held < TAP_MAX => latch(app),
         (keys::KeyEdge::Up, Some((false, _))) => finish(app, voice),
@@ -403,7 +412,26 @@ fn spawn_latch_timeout(app: &AppHandle, level: audio::Level) {
     });
 }
 
-fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
+/// Where the talk key's dictation goes: the main window's message box while it has the keyboard
+/// (the window has focus and so does its box), so talking there types into it; the quick action
+/// window otherwise.
+fn key_dest(app: &AppHandle) -> Dest {
+    let input_focused =
+        voice_state(app).is_some_and(|s| s.voice.main_input_focused.load(Ordering::SeqCst));
+    let main_focused = input_focused
+        && app
+            .get_webview_window(MAIN_LABEL)
+            .is_some_and(|w| w.is_focused().unwrap_or(false));
+    if main_focused {
+        Dest::Main
+    } else {
+        Dest::Action
+    }
+}
+
+/// Starts a recording for `dest`. `latched` starts it hands-free (the mic button); otherwise it
+/// is the talk key, held down.
+fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, latched: bool) {
     let Some(state) = voice_state(app) else {
         return;
     };
@@ -420,6 +448,10 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
         .voice
         .to_main
         .store(dest == Dest::Main, Ordering::SeqCst);
+    // The talk key into the main window: tell it first, so it follows this recording's events.
+    if dest == Dest::Main && !latched {
+        let _ = app.emit_to(MAIN_LABEL, VOICE_MAIN_KEY, ());
+    }
     // Say so before recording if the speech model isn't there yet.
     if voice.engine == SpeechEngine::Whisper {
         let ready = config_dir(app)
@@ -457,8 +489,6 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
             spawn_level_meter(app, recording.level());
             spawn_preview(app, voice.clone(), recording.level(), recording.so_far());
             let level = recording.level();
-            // The mic button is hands-free from the start: it listens until Done.
-            let latched = dest == Dest::Main;
             if let Ok(mut session) = state.voice.session.lock() {
                 *session = Session::Listening(recording, Instant::now(), latched);
             }
@@ -480,8 +510,8 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest) {
     }
 }
 
-/// The talk key's recordings show in the quick action window; the mic button's stay in the main
-/// window, which shows the listening state and any error itself.
+/// Recordings for the quick action window show there; the main window's show the listening
+/// state and any error itself.
 fn show_action_panel(app: &AppHandle, dest: Dest) {
     if dest == Dest::Action {
         let _ = panel::show_inactive(app, panel::Kind::Action);
@@ -913,8 +943,25 @@ pub fn voice_start_main(app: AppHandle) -> Result<(), String> {
     if !idle {
         return Err("Dictation is already running.".into());
     }
-    begin(&app, &voice, Dest::Main);
+    // The mic button is hands-free from the start: it listens until Done.
+    begin(&app, &voice, Dest::Main, true);
     Ok(())
+}
+
+/// The main window says whether its message box has the keyboard. Other windows' boxes don't
+/// count: the talk key already dictates into the quick action window.
+#[tauri::command]
+pub fn voice_main_input_focus(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    focused: bool,
+) {
+    if window.label() == MAIN_LABEL {
+        state
+            .voice
+            .main_input_focused
+            .store(focused, Ordering::SeqCst);
+    }
 }
 
 /// Sends what hands-free listening has heard (the panel's Done button).

@@ -63,9 +63,11 @@ bundle from the **Build app bundles** workflow run in GitHub Actions (artifacts
 
 ## First run
 
-1. **Settings › Libraries › Add folder…**: choose a chat folder. It can be an empty folder, or a
-   folder inside an Obsidian vault (for example the plugin's chat folder). The app can only read
-   and write inside the folders you add, and never touches a vault's `.obsidian` folder.
+1. **Settings › Libraries › Add chat folder…**: choose a chat folder. It can be an empty folder,
+   or a folder inside an Obsidian vault (for example the plugin's chat folder). To let the
+   assistant work in a whole vault without the app looking through it for chats, use **Add
+   vault…** instead. The app can only read and write inside the folders you add, and never
+   touches a vault's `.obsidian` folder.
 2. **Settings › Providers**: add a provider and its API key (local servers need none).
 3. Start a chat. New chats are in **Manual** mode: the app asks before every change.
 

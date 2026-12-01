@@ -60,9 +60,13 @@ pub struct LibraryRef {
 /// What a tool knows while planning and running, besides its input.
 #[derive(Debug, Clone, Default)]
 pub struct ToolEnv {
+    /// The folders the call may use: every library, or only the chat's own (`folders`).
     pub libraries: Vec<LibraryRef>,
     /// Settings › Permissions › "Let the assistant run commands" (off by default).
     pub shell_enabled: bool,
+    /// The chat limits its tools to some folders (its `folders` list): `libraries` is already
+    /// just those, and calls with targets anywhere else are blocked.
+    pub limited: bool,
 }
 
 impl ToolEnv {
@@ -76,6 +80,7 @@ impl ToolEnv {
                 .ok_or_else(|| format!("There is no library called \"{n}\". {}", self.names())),
             None => match self.libraries.as_slice() {
                 [only] => Ok(only),
+                [] if self.limited => Err(LIMITED_TO_NONE.into()),
                 [] => Err("No chat folders or vaults are set up yet".into()),
                 _ => Err(format!("Say which library. {}", self.names())),
             },
@@ -91,6 +96,77 @@ impl ToolEnv {
         format!("Libraries: {}", names.join(", "))
     }
 }
+
+const LIMITED_TO_NONE: &str =
+    "This chat can't use any of your folders. Choose its folders in the chat's ⋯ menu.";
+
+/// Why a call reaches outside the chat's own folders, if it does (and the chat limits them).
+/// An absolute path is outside every folder the chat chose.
+pub fn outside_chat_folders(action: &Action, env: &ToolEnv) -> Option<String> {
+    if !env.limited {
+        return None;
+    }
+    let inside = |t: &Target| {
+        t.library_id
+            .as_deref()
+            .is_some_and(|id| env.libraries.iter().any(|l| l.id == id))
+    };
+    let outside = action.targets.iter().find(|t| !inside(t))?;
+    Some(if env.libraries.is_empty() {
+        format!("{}: {LIMITED_TO_NONE}", outside.path)
+    } else {
+        format!(
+            "{}: this chat can only use its own folders. {}",
+            outside.path,
+            env.names()
+        )
+    })
+}
+
+/// Whether a call that changes things touches the chat's own file (`chat_key`, "<library
+/// id>/<path>"). A chat may change and delete other chats, but never itself: its file holds its
+/// own settings, such as the folders it may use. Files are compared as files, not by how their
+/// path is written, so a different spelling of the name (in case, on macOS) still matches, and
+/// on a case-sensitive disk a file that only differs in case doesn't.
+pub fn changes_own_chat(action: &Action, chat_key: &str, guard: &PathGuard) -> bool {
+    if action.kind == ToolKind::Read {
+        return false;
+    }
+    let Some((library, path)) = chat_key.split_once('/') else {
+        return false;
+    };
+    let Ok(own) = guard.resolve(Some(library), path) else {
+        return false;
+    };
+    action.targets.iter().any(|t| {
+        guard
+            .resolve(t.library_id.as_deref(), &t.path)
+            .is_ok_and(|p| same_file(&p.absolute, &own.absolute))
+    })
+}
+
+/// Whether two paths are the same file on disk. A path that doesn't exist yet (a note about to be
+/// created) is no file at all.
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows file systems ignore case.
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    }
+}
+
+const OWN_CHAT: &str = "A chat can't change or delete its own file.";
 
 pub struct ToolContext<'a> {
     pub guard: &'a PathGuard,
@@ -672,13 +748,21 @@ impl Gate {
         };
         let decision = match guard.lock() {
             Ok(g) => {
-                let d = decide_call(
-                    self.effective_mode(&req.chat_key, &req.mode),
-                    &action,
-                    &g,
-                    tool.trusted(),
-                    tool.server_id().is_some(),
-                );
+                // A chat limited to some folders can't reach past them, in any mode.
+                let d = match outside_chat_folders(&action, env) {
+                    Some(reason) => Decision::Block(reason),
+                    // Nor change its own file, in any mode.
+                    None if changes_own_chat(&action, &req.chat_key, &g) => {
+                        Decision::Block(OWN_CHAT.into())
+                    }
+                    None => decide_call(
+                        self.effective_mode(&req.chat_key, &req.mode),
+                        &action,
+                        &g,
+                        tool.trusted(),
+                        tool.server_id().is_some(),
+                    ),
+                };
                 if matches!(d, Decision::Allow | Decision::Ask | Decision::Review(_)) {
                     let targets = action.targets.clone();
                     let ctx = ToolContext { guard: &g, env };
@@ -1094,6 +1178,137 @@ mod tests {
             .build()
             .unwrap()
             .block_on(f)
+    }
+
+    #[test]
+    fn a_chat_limited_to_some_folders_cant_reach_others_in_any_mode() {
+        let f = fx();
+        // A second approved folder the chat didn't choose.
+        let other = f.outside.join("Other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("note.md"), "other").unwrap();
+        f.guard.lock().unwrap().add_root("o", &other).unwrap();
+        let env = ToolEnv {
+            libraries: vec![LibraryRef {
+                id: "v".into(),
+                label: "Dev Vault".into(),
+            }],
+            limited: true,
+            ..Default::default()
+        };
+        for mode in ["manual", "bypass", "auto"] {
+            let mut asked = false;
+            let out = run(f.gate.call(
+                &f.guard,
+                &env,
+                req(
+                    "c1",
+                    mode,
+                    "write_file",
+                    json!({"library": "o", "path": "note.md", "text": "x"}),
+                ),
+                |_| asked = true,
+            ));
+            assert_eq!(out.status, OutcomeStatus::Blocked, "{mode}");
+            assert!(out.reason.unwrap().contains("only use its own folders"));
+            assert!(!asked);
+        }
+        assert_eq!(fs::read_to_string(other.join("note.md")).unwrap(), "other");
+        // Its own folder works as usual.
+        let out = run(f.gate.call(
+            &f.guard,
+            &env,
+            req(
+                "c2",
+                "manual",
+                "read_file",
+                json!({"library": "v", "path": "note.md"}),
+            ),
+            |_| {},
+        ));
+        assert_eq!(out.status, OutcomeStatus::Ok);
+    }
+
+    #[test]
+    fn a_chat_cant_change_its_own_file_but_can_read_it_and_change_others() {
+        let f = fx();
+        fs::write(f.root.join("Other chat.md"), "other").unwrap();
+        // Bypass applies only once it's confirmed for the chat (otherwise it asks, as Manual).
+        f.gate.confirm_bypass("v/note.md");
+        let own = |id: &str, mode: &str, name: &str, input: Value| CallRequest {
+            chat_key: "v/note.md".into(),
+            ..req(id, mode, name, input)
+        };
+        for mode in ["manual", "accept-edits", "bypass", "auto"] {
+            let mut asked = false;
+            let out = run(f.gate.call(
+                &f.guard,
+                &f.env,
+                // Written differently, as the model might: still the same file.
+                own(
+                    "c1",
+                    mode,
+                    "write_file",
+                    json!({"library": "v", "path": "NOTE.md", "text": "x"}),
+                ),
+                |_| asked = true,
+            ));
+            assert_eq!(out.status, OutcomeStatus::Blocked, "{mode}");
+            assert_eq!(out.reason.as_deref(), Some(OWN_CHAT));
+            assert!(!asked);
+        }
+        assert_eq!(fs::read_to_string(f.root.join("note.md")).unwrap(), "hello");
+        // Reading it is fine.
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            own(
+                "c2",
+                "manual",
+                "read_file",
+                json!({"library": "v", "path": "note.md"}),
+            ),
+            |_| {},
+        ));
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        // Another chat goes through the mode as usual (Bypass lets it through).
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            own(
+                "c3",
+                "bypass",
+                "write_file",
+                json!({"library": "v", "path": "Other chat.md", "text": "merged"}),
+            ),
+            |_| {},
+        ));
+        assert_eq!(out.status, OutcomeStatus::Ok);
+    }
+
+    #[test]
+    fn same_file_goes_by_the_file_not_the_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a.md");
+        let b = tmp.path().join("b.md");
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        assert!(same_file(&a, &a));
+        assert!(!same_file(&a, &b));
+        // A note about to be created is no file yet.
+        assert!(!same_file(&tmp.path().join("new.md"), &a));
+        // Another spelling of the same file matches wherever the disk ignores case (macOS).
+        let upper = tmp.path().join("A.md");
+        assert_eq!(same_file(&upper, &a), upper.exists());
+    }
+
+    #[test]
+    fn a_chat_limited_to_no_folders_says_how_to_choose_some() {
+        let env = ToolEnv {
+            limited: true,
+            ..Default::default()
+        };
+        assert!(env.library(None).unwrap_err().contains("⋯ menu"));
     }
 
     #[test]

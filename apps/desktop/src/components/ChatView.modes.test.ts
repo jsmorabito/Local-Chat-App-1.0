@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/sv
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetApprovals } from "../lib/approvals";
-import { modeForShortcut, modeFromFile } from "../lib/modes";
+import { autoChats, modeForShortcut, modeFromFile } from "../lib/modes";
 import type { HttpEvent } from "../lib/rustFetch";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
 import ChatView from "./ChatView.svelte";
@@ -210,6 +210,28 @@ describe("permission modes in the chat view", () => {
     const { select } = await show();
     expect(await screen.findByText(/This chat was set to Auto/)).toBeTruthy();
     expect(select.value).toBe("manual");
+  });
+
+  it("remembers Auto you chose yourself, past a restart, and follows a rename", async () => {
+    cleanup();
+    autoChats.clear();
+    setup("manual");
+    const user = userEvent.setup();
+    const first = await show();
+    await user.selectOptions(first.select, "auto");
+    await waitFor(() =>
+      expect(fs.files.get("lib-1/modes.md")).toContain('permission-mode: "auto"'),
+    );
+    cleanup();
+    // A restart: the remembered choice is read back from the app's storage.
+    expect(JSON.parse(localStorage.getItem("local-chat:auto-chats")!)).toEqual(["lib-1/modes.md"]);
+    const again = await show();
+    expect(again.select.value).toBe("auto");
+    expect(screen.queryByText(/This chat was set to Auto/)).toBeNull();
+    autoChats.follow("lib-1/modes.md", "lib-1/renamed.md");
+    expect(autoChats.has("lib-1/renamed.md")).toBe(true);
+    expect(autoChats.has("lib-1/modes.md")).toBe(false);
+    autoChats.clear();
   });
 
   it("maps file values and shortcuts", () => {

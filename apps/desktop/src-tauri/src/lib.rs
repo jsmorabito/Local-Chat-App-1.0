@@ -35,7 +35,7 @@ use libraries::{ChatList, LibraryProblem};
 use pathguard::PathGuard;
 use secrets::{SecretStore, StorageStatus};
 use serde::Serialize;
-use settings::{Settings, SettingsStore};
+use settings::{LibraryRole, Settings, SettingsStore};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
@@ -87,10 +87,17 @@ pub const TOOL_REVIEW_REQUESTED: &str = "tool-review-requested";
 /// Event the frontend listens to for chat files changed outside the app.
 pub const CHAT_FILE_CHANGED: &str = "chat-file-changed";
 
-/// (Re)start the watcher for the current libraries.
+/// (Re)start the watcher for the current chat folders. Vaults aren't watched: their chats
+/// aren't listed or searched, and their notes change too often to rescan the list each time.
 fn restart_watcher(app: &tauri::AppHandle, state: &AppState) -> Result<(), String> {
+    let chat_ids: Vec<String> = {
+        let store = lock(&state.settings)?;
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        libraries::chat_library_ids(&settings)
+    };
     let roots: Vec<_> = lock(&state.guard)?
         .roots()
+        .filter(|r| chat_ids.contains(&r.id))
         .map(|r| (r.id.clone(), r.canonical.clone()))
         .collect();
     // The libraries changed: the index is rebuilt on the next search.
@@ -193,13 +200,18 @@ fn delete_api_key(state: tauri::State<'_, AppState>, name: String) -> Result<(),
 async fn choose_library_folder(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    role: Option<LibraryRole>,
 ) -> Result<Option<Settings>, String> {
+    let role = role.unwrap_or_default();
     let picker = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         picker
             .dialog()
             .file()
-            .set_title("Choose a folder for chats")
+            .set_title(match role {
+                LibraryRole::Chats => "Choose a folder for chats",
+                LibraryRole::Vault => "Choose a vault for the assistant to work in",
+            })
             .blocking_pick_folder()
     })
     .await
@@ -208,7 +220,7 @@ async fn choose_library_folder(
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
-    register_library(&app, &state, &path).map(Some)
+    register_library(&app, &state, &path, role).map(Some)
 }
 
 /// Approves `path` as a library, saves settings and restarts the watcher.
@@ -216,11 +228,12 @@ fn register_library(
     app: &tauri::AppHandle,
     state: &AppState,
     path: &std::path::Path,
+    role: LibraryRole,
 ) -> Result<Settings, String> {
     let store = lock(&state.settings)?;
     let mut settings = store.load().map_err(|e| e.to_string())?.settings;
     let mut guard = lock(&state.guard)?;
-    let library = libraries::add_library(&mut settings, &mut guard, path, None)?;
+    let library = libraries::add_library(&mut settings, &mut guard, path, None, role)?;
     if let Err(e) = store.save(&settings) {
         guard.remove_root(&library.id);
         return Err(e);
@@ -257,7 +270,7 @@ fn use_default_chat_folder(
 ) -> Result<Settings, String> {
     let path = default_chat_folder_path(&app)?;
     std::fs::create_dir_all(&path).map_err(|e| format!("Can't create {}: {e}", path.display()))?;
-    register_library(&app, &state, &path)
+    register_library(&app, &state, &path, LibraryRole::Chats)
 }
 
 #[tauri::command]
@@ -271,6 +284,25 @@ fn remove_library(
         let mut settings = store.load().map_err(|e| e.to_string())?.settings;
         let mut guard = lock(&state.guard)?;
         libraries::remove_library(&mut settings, &mut guard, &id)?;
+        store.save(&settings)?;
+        settings
+    };
+    restart_watcher(&app, &state)?;
+    Ok(settings)
+}
+
+/// Makes a library a chat folder or a vault. Chat listing changes, so the watcher restarts.
+#[tauri::command]
+fn set_library_role(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+    role: LibraryRole,
+) -> Result<Settings, String> {
+    let settings = {
+        let store = lock(&state.settings)?;
+        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+        libraries::set_library_role(&mut settings, &id, role)?;
         store.save(&settings)?;
         settings
     };
@@ -808,6 +840,12 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
             connections::offer(&view, &state.offers, &request.chat_key, &request.input)
         });
     }
+    // A chat can limit its tools to some folders (its `folders` list); that is read from the
+    // chat's own file here, never taken from the webview.
+    let folders = {
+        let guard = lock(&state.guard)?;
+        libraries::chat_folders_of(&guard, &request.chat_key)
+    };
     let env = {
         let store = lock(&state.settings)?;
         let settings = store.load().map_err(|e| e.to_string())?.settings;
@@ -815,12 +853,14 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
             libraries: settings
                 .libraries
                 .iter()
+                .filter(|l| folders.as_ref().is_none_or(|f| f.contains(&l.id)))
                 .map(|l| gate::LibraryRef {
                     id: l.id.clone(),
                     label: l.label.clone(),
                 })
                 .collect(),
             shell_enabled: settings.tools.shell,
+            limited: folders.is_some(),
         }
     };
     let approval_app = app.clone();
@@ -1540,6 +1580,7 @@ pub fn run() {
             use_default_chat_folder,
             remove_library,
             relabel_library,
+            set_library_role,
             list_chats,
             search_chats,
             read_chat,
@@ -1597,6 +1638,7 @@ pub fn run() {
             voice::voice_download_model,
             voice::voice_delete_model,
             voice::voice_start_main,
+            voice::voice_main_input_focus,
             voice::voice_stop,
             voice::voice_cancel,
             voice::quick_show,

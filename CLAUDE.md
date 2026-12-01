@@ -55,8 +55,8 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
 
 - Commands live in `apps/desktop/src-tauri/src` and are registered in `lib.rs`.
 - Dictation (`voice/mod.rs`) has two destinations: the talk key's recordings go to the quick
-  action window, the main window mic button's only to the main window (`emit_voice` routes by
-  `to_main`). The quick action window reacts to every voice event it gets, so keep it that way.
+  action window, unless the main window's message box has the keyboard; those and the main window mic button's go only
+  to the main window (`emit_voice` routes by `to_main`). The quick action window reacts to every voice event it gets, so keep it that way.
 
 ## Writing
 

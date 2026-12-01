@@ -247,4 +247,15 @@ describe("system prompt block scalars", () => {
       expect(yaml.split("\n").slice(1)).not.toContain("---");
     });
   }
+
+  it("reads and writes a chat's folders", () => {
+    const fm = newFrontmatter({ type: "Chat", title: "Research", folders: ["lib-1", "vault-2"] });
+    const text = serializeFrontmatter(fm);
+    expect(text).toContain('folders:\n  - "lib-1"\n  - "vault-2"\n');
+    expect(parseFrontmatter(text).frontmatter.fields.folders).toEqual(["lib-1", "vault-2"]);
+    const none = serializeFrontmatter(newFrontmatter({ type: "Chat", folders: [] }));
+    expect(none).toContain("folders: []\n");
+    expect(parseFrontmatter(none).frontmatter.fields.folders).toEqual([]);
+    expect(parseFrontmatter("type: Chat\n").frontmatter.fields.folders).toBeUndefined();
+  });
 });

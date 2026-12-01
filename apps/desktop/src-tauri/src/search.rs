@@ -425,6 +425,7 @@ mod tests {
                 id: id.into(),
                 label: id.into(),
                 path: path.to_string_lossy().into_owned(),
+                role: Default::default(),
             });
         }
         Fixture {

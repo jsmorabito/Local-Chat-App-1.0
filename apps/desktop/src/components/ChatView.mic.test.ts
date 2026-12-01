@@ -86,7 +86,7 @@ describe("mic button in the main window", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeTruthy();
   });
 
-  it("says so when it heard nothing", async () => {
+  it("goes back to the box quietly when it heard nothing", async () => {
     setup();
     const user = userEvent.setup();
     render(ChatView);
@@ -94,7 +94,9 @@ describe("mic button in the main window", () => {
     await fs.listening("voice-state");
     await emit("voice-state", { state: "transcribing", detail: null });
     await emit("voice-state", { state: "idle", detail: "silence" });
-    expect(await screen.findByText(/Didn't hear anything/)).toBeTruthy();
+    const box = (await screen.findByRole("textbox", { name: "Message" })) as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    expect(screen.queryByText(/hear/i)).toBeNull();
   });
 
   it("drops a transcript in a chat that didn't start the dictation", async () => {
@@ -122,6 +124,77 @@ describe("mic button in the main window", () => {
     expect((screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement).value).toBe(
       "",
     );
+  });
+
+  it("follows the talk key's dictation while the window has focus", async () => {
+    setup();
+    render(ChatView);
+    await screen.findByRole("button", { name: "Dictate" });
+    await fs.listening("voice-main-key");
+    // The backend sends this before the recording's events when the main window had focus.
+    await emit("voice-main-key", null);
+    await waitFor(() => expect(screen.getByRole("img", { name: "Listening" })).toBeTruthy());
+    await emit("voice-state", { state: "listening", detail: null });
+    await emit("voice-state", { state: "transcribing", detail: null });
+    await emit("voice-main-transcript", { text: "Said while holding the key." });
+    await emit("voice-state", { state: "idle", detail: null });
+
+    const box = (await screen.findByRole("textbox", { name: "Message" })) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe("Said while holding the key."));
+    expect(called("voice_start_main")).toBe(0);
+    expect(called("write_chat")).toBe(0);
+  });
+
+  it("tells the backend while the message box has the keyboard", async () => {
+    setup();
+    render(ChatView);
+    const box = await screen.findByRole("textbox", { name: "Message" });
+    const focusCalls = () =>
+      fs.calls.filter((c) => c.cmd === "voice_main_input_focus").map((c) => c.args.focused);
+    box.focus();
+    await waitFor(() => expect(focusCalls()).toEqual([true]));
+    box.blur();
+    await waitFor(() => expect(focusCalls()).toEqual([true, false]));
+  });
+
+  it("keeps the keyboard through dictation and takes it back after", async () => {
+    setup();
+    render(ChatView);
+    const box = await screen.findByRole("textbox", { name: "Message" });
+    box.focus();
+    await fs.listening("voice-main-key");
+    await emit("voice-main-key", null);
+    await waitFor(() => expect(screen.getByRole("img", { name: "Listening" })).toBeTruthy());
+    await emit("voice-state", { state: "idle", detail: "cancelled" });
+    const after = await screen.findByRole("textbox", { name: "Message" });
+    await waitFor(() => expect(document.activeElement).toBe(after));
+    // Hidden while listening, but never reported as losing the keyboard.
+    expect(
+      fs.calls.filter((c) => c.cmd === "voice_main_input_focus").map((c) => c.args.focused),
+    ).toEqual([true]);
+  });
+
+  it("leaves the keyboard where you moved it during dictation", async () => {
+    setup();
+    render(ChatView);
+    const box = await screen.findByRole("textbox", { name: "Message" });
+    box.focus();
+    await fs.listening("voice-main-key");
+    await emit("voice-main-key", null);
+    await waitFor(() => expect(screen.getByRole("img", { name: "Listening" })).toBeTruthy());
+    // You click into another field while it listens.
+    const other = document.createElement("input");
+    document.body.append(other);
+    other.focus();
+    await emit("voice-state", { state: "idle", detail: "cancelled" });
+    await screen.findByRole("textbox", { name: "Message" });
+    await waitFor(() =>
+      expect(
+        fs.calls.filter((c) => c.cmd === "voice_main_input_focus").map((c) => c.args.focused),
+      ).toEqual([true, false]),
+    );
+    expect(document.activeElement).toBe(other);
+    other.remove();
   });
 
   it("has no mic button when dictation is off", async () => {

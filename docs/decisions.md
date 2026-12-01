@@ -91,6 +91,10 @@ tools) can write. If the file were trusted, a prompt injection that edits the ch
 turn off every permission prompt. This is similar to the hard limits in the build plan,
 section 3, but it doesn't replace them.
 
+**Update (0.1.4):** Auto you choose yourself is remembered across restarts in the app's own
+storage on this Mac, keyed by chat, which tools and other apps can't write. The file still can't
+turn Auto on by itself. Bypass still needs confirming every session.
+
 ## D6 — Tool results are stored, capped and redacted (task 0.3, 2026-10-16)
 
 **Decision:** store the full input and result of each tool call. Results are capped at 64 KiB

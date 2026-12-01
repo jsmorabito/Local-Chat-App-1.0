@@ -43,12 +43,54 @@ export function modeFromFile(value: string | undefined): PermissionMode {
   return MODES.some((m) => m.id === value) ? (value as PermissionMode) : "manual";
 }
 
+const AUTO_KEY = "local-chat:auto-chats";
+
 /**
- * Chats made in Auto during this session. Their file says Manual (D5), so a view that reopens
- * one (the page remounts after a new chat's first send) restores Auto from here, never from the
- * file. Kept in memory only: a restart opens them in Manual.
+ * Chats you put in Auto yourself, by chat key. A chat file's `auto` is only a request (D5), so a
+ * view restores Auto from here, never from the file. Kept in the app's own storage on this Mac,
+ * which tools and other apps can't write, so the choice survives a restart.
  */
-export const autoChats = new Set<string>();
+class AutoChats {
+  #keys = new Set<string>();
+  constructor() {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(AUTO_KEY) ?? "[]");
+      if (Array.isArray(saved)) for (const k of saved) if (typeof k === "string") this.#keys.add(k);
+    } catch {
+      // Storage can be blocked or hold something else; start empty.
+    }
+  }
+  #save() {
+    try {
+      localStorage.setItem(AUTO_KEY, JSON.stringify([...this.#keys]));
+    } catch {
+      // Not remembered past this session; the chat asks again after a restart.
+    }
+  }
+  has(key: string): boolean {
+    return this.#keys.has(key);
+  }
+  add(key: string): void {
+    if (this.#keys.has(key)) return;
+    this.#keys.add(key);
+    this.#save();
+  }
+  delete(key: string): void {
+    if (this.#keys.delete(key)) this.#save();
+  }
+  /** A renamed or moved chat keeps Auto under its new key. */
+  follow(from: string, to: string): void {
+    if (from === to || !this.#keys.delete(from)) return;
+    this.#keys.add(to);
+    this.#save();
+  }
+  clear(): void {
+    this.#keys.clear();
+    this.#save();
+  }
+}
+
+export const autoChats = new AutoChats();
 
 /** Alt+1…5 (by physical key, since Alt changes the character on macOS). */
 export function modeForShortcut(event: {
