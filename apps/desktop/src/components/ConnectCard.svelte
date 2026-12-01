@@ -41,8 +41,20 @@
     dismissible?: boolean;
     /** Say what the service is under the title (off where the page around it already says). */
     about?: boolean;
+    /** Shows a close button in the corner that calls this (the widget it was shown for hides it). */
+    onHide?: () => void;
+    /** What the close button says it does, as a tooltip. */
+    hideHint?: string;
   }
-  let { offer, quick = false, onConnected, dismissible = true, about = true }: Props = $props();
+  let {
+    offer,
+    quick = false,
+    onConnected,
+    dismissible = true,
+    about = true,
+    onHide,
+    hideHint = "",
+  }: Props = $props();
 
   type Phase =
     | "loading"
@@ -232,6 +244,15 @@
       <p class="title">Connect {name}</p>
       {#if about}<p class="muted">{offer.reason ?? entry.description}</p>{/if}
     </div>
+    {#if onHide}
+      <button
+        type="button"
+        class="close"
+        aria-label="Hide this prompt"
+        title={hideHint}
+        onclick={onHide}>×</button
+      >
+    {/if}
   </header>
 
   {#if phase === "loading"}
@@ -414,6 +435,21 @@
   .connect.quick {
     padding: var(--space-2) var(--space-3);
     max-width: none;
+  }
+  .close {
+    align-self: flex-start;
+    margin-left: auto;
+    padding: var(--space-0) var(--space-2);
+    font-size: var(--font-size-lg);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .close:hover {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
   }
   header {
     display: flex;

@@ -2,8 +2,20 @@
   // Settings › Connectors › Widgets: the widgets installed in the app's config folder, and which
   // connector tools each may run without asking (docs/decisions.md D18). The widgets themselves
   // are shown on the Widgets page; this is where access is given and taken back.
-  import { listWidgets, setWidgetGrants, type WidgetInfo, type WidgetTool } from "../lib/backend";
+  import {
+    listWidgets,
+    setWidgetGrants,
+    setWidgetPromptHidden,
+    type WidgetInfo,
+    type WidgetTool,
+  } from "../lib/backend";
   import { href } from "../lib/router";
+
+  interface Props {
+    /** Asked to take you to connecting this connector (Connectors › Discover). */
+    onConnect?: (connection: string) => void;
+  }
+  let { onConnect }: Props = $props();
 
   let widgets = $state<WidgetInfo[]>([]);
   let problems = $state<string[]>([]);
@@ -47,6 +59,19 @@
       await reload();
       redraw += 1;
       error = message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Hides or shows the widget's Connect card for a connector, then reads the list again. */
+  async function setHidden(widget: WidgetInfo, connection: string, hidden: boolean) {
+    busy = true;
+    try {
+      await setWidgetPromptHidden(widget.id, connection, hidden);
+      await reload();
+    } catch (e) {
+      error = String(e);
     } finally {
       busy = false;
     }
@@ -104,7 +129,21 @@
                   />
                   <code>{t.tool}</code> on <strong>{t.connection}</strong>
                 </label>
-                {#if !t.available}<span class="meta">Not connected</span>{/if}
+                {#if !t.available}
+                  <span class="meta">Not connected</span>
+                  <button type="button" class="link" onclick={() => onConnect?.(t.connection)}
+                    >Connect…</button
+                  >
+                  <button
+                    type="button"
+                    class="link"
+                    disabled={busy}
+                    onclick={() => void setHidden(widget, t.connection, !t.promptHidden)}
+                    >{t.promptHidden
+                      ? "Show the Connect prompt"
+                      : "Hide the Connect prompt"}</button
+                  >
+                {/if}
               </li>
             {/each}
           </ul>
@@ -197,6 +236,18 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+  }
+  button.link {
+    padding: var(--space-0) var(--space-1);
+    font: inherit;
+    color: var(--color-accent);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+  }
+  button.link:disabled {
+    color: var(--color-text-faint);
+    cursor: default;
   }
   .tools label {
     display: flex;

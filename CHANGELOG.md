@@ -25,6 +25,10 @@ Changelog.
   card shows the redirect address to add and links to how), paste its ID and secret, and Connect
   opens your browser to sign in. The sign-in is kept and renewed, and only reads your calendar. A
   local-server alternative needs Node.js and a credentials file.
+- **Hide a widget's Connect card.** The Connect card a widget shows for a connector you haven't set
+  up now has a × to hide it, and the widget keeps working with the connectors it has. The widget's
+  header then offers "Show hidden prompts", and Settings › Connectors › Widgets has Show the Connect
+  prompt for each, plus Connect…, which takes you to that connector in Discover.
 - **A calendar widget.** `examples/widgets/calendar/` is a month calendar for the Dashboard. It
   shows events from Google Calendar and Apple Calendar, and due dates from your Task App and Linear
   (one connector per workspace), each in its own colour, with an agenda for the day you pick and a

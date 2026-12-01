@@ -318,6 +318,88 @@ describe("a widget on the Widgets page", () => {
     });
   });
 
+  describe("hiding a connect prompt", () => {
+    const withHidden = (hidden: boolean[], available = [false, true]): WidgetInfo => ({
+      ...widget(true),
+      tools: [
+        {
+          connection: "Google Calendar",
+          tool: "list_events",
+          granted: true,
+          available: available[0]!,
+          promptHidden: hidden[0]!,
+        },
+        {
+          connection: "Task App",
+          tool: "list_issues",
+          granted: true,
+          available: available[1]!,
+          promptHidden: hidden[1]!,
+        },
+      ],
+    });
+
+    it("lets you hide a Connect card, and says it's kept in Settings", async () => {
+      const onChange = vi.fn();
+      render(WidgetHost, { widget: withHidden([false, false]), onChange });
+      await userEvent.click(await screen.findByRole("button", { name: "Hide this prompt" }));
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(calls.find((c) => c.cmd === "set_widget_prompt_hidden")?.args).toEqual({
+        widgetId: "active-projects",
+        connection: "Google Calendar",
+        hidden: true,
+      });
+      expect(
+        screen.getByRole("button", { name: "Hide this prompt" }).getAttribute("title"),
+      ).toMatch(/Settings/);
+    });
+
+    it("shows no card for a hidden prompt, but the widget still shows", () => {
+      render(WidgetHost, { widget: withHidden([true, false]), onChange: () => {} });
+      expect(screen.queryByText("Connect Google Calendar")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Hide this prompt" })).toBeNull();
+      expect(document.querySelector("iframe")).not.toBeNull();
+    });
+
+    it("brings the hidden prompts back from the tile", async () => {
+      const onChange = vi.fn();
+      render(WidgetHost, { widget: withHidden([true, false]), onChange });
+      await userEvent.click(screen.getByRole("button", { name: "Show hidden prompts (1)" }));
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(calls.find((c) => c.cmd === "set_widget_prompt_hidden")?.args).toEqual({
+        widgetId: "active-projects",
+        connection: "Google Calendar",
+        hidden: false,
+      });
+    });
+
+    it("says what it is waiting for when everything it needs is hidden and not connected", async () => {
+      const onChange = vi.fn();
+      render(WidgetHost, {
+        widget: withHidden([true, true], [false, false]),
+        onChange,
+      });
+      expect(document.querySelector("iframe")).toBeNull();
+      expect(screen.getByText(/nothing to show until Google Calendar or Task App/)).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Show the prompts" }));
+      await waitFor(() =>
+        expect(calls.filter((c) => c.cmd === "set_widget_prompt_hidden")).toHaveLength(2),
+      );
+    });
+
+    it("says so when it can't hide the prompt", async () => {
+      mockIPC((cmd, args) => {
+        calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+        if (cmd === "set_widget_prompt_hidden") throw "disk full";
+        if (cmd === "list_mcp_servers") return [];
+        return null;
+      });
+      render(WidgetHost, { widget: withHidden([false, false]), onChange: () => {} });
+      await userEvent.click(await screen.findByRole("button", { name: "Hide this prompt" }));
+      expect((await screen.findByRole("alert")).textContent).toMatch(/disk full/);
+    });
+  });
+
   it("takes access back", async () => {
     const onChange = vi.fn();
     render(WidgetHost, { widget: widget(true), onChange });

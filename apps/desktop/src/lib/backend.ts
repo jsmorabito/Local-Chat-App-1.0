@@ -1159,6 +1159,8 @@ export interface WidgetTool {
   granted: boolean;
   /** The connection is set up and offers the tool right now. */
   available: boolean;
+  /** You hid this connector's Connect card on the widget (Settings › Connectors › Widgets shows it again). */
+  promptHidden?: boolean;
 }
 
 export interface WidgetInfo {
@@ -1214,4 +1216,14 @@ export async function getDashboardLayout(): Promise<DashboardTile[]> {
 export async function setDashboardLayout(tiles: DashboardTile[]): Promise<DashboardTile[]> {
   if (!inTauri()) return tiles;
   return invoke("set_dashboard_layout", { tiles });
+}
+
+/** Hides or shows a widget's Connect card for one connector. Only the card is affected. */
+export async function setWidgetPromptHidden(
+  widgetId: string,
+  connection: string,
+  hidden: boolean,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("set_widget_prompt_hidden", { widgetId, connection, hidden });
 }

@@ -33,6 +33,7 @@ describe("Widgets in Settings", () => {
     mockIPC((cmd, args) => {
       calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
       if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
+      if (cmd === "set_widget_prompt_hidden") return null;
       if (cmd === "set_widget_grants") {
         const a = args as { widgetId: string; tools: { connection: string }[] };
         const w = widgets.find((x) => x.id === a.widgetId)!;
@@ -130,6 +131,47 @@ describe("Widgets in Settings", () => {
       ).toBe(false),
     );
     fail = false;
+  });
+
+  it("offers Connect for a connector that isn't there, which goes to finding it", async () => {
+    const asked: string[] = [];
+    const user = userEvent.setup();
+    render(WidgetsSettings, { onConnect: (c: string) => asked.push(c) });
+    const list = await screen.findByRole("list", { name: "Widgets" });
+    // Only the connector that isn't connected (Linear) has it.
+    await user.click(await within(list).findByRole("button", { name: "Connect…" }));
+    expect(asked).toEqual(["Linear (Fielder)"]);
+    expect(within(list).getAllByRole("button", { name: "Connect…" })).toHaveLength(1);
+  });
+
+  it("hides and shows a widget's Connect prompt for a connector", async () => {
+    const user = userEvent.setup();
+    render(WidgetsSettings);
+    await user.click(await screen.findByRole("button", { name: "Hide the Connect prompt" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.cmd === "set_widget_prompt_hidden")?.args).toEqual({
+        widgetId: "active-projects",
+        connection: "Linear (Fielder)",
+        hidden: true,
+      }),
+    );
+    // Back on the list, it now offers to show it again.
+    widgets = [
+      {
+        ...widgets[0]!,
+        tools: widgets[0]!.tools.map((t) => (t.available ? t : { ...t, promptHidden: true })),
+      },
+    ];
+    cleanup();
+    render(WidgetsSettings);
+    await user.click(await screen.findByRole("button", { name: "Show the Connect prompt" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "set_widget_prompt_hidden").at(-1)?.args).toEqual({
+        widgetId: "active-projects",
+        connection: "Linear (Fielder)",
+        hidden: false,
+      }),
+    );
   });
 
   it("says what to do when no widgets are installed", async () => {

@@ -11,6 +11,8 @@
   let { onAttention }: Props = $props();
 
   let tab = $state<"connectors" | "widgets">("connectors");
+  /** A connector to find in Discover, when you came from a widget that needs it. */
+  let focus = $state<string | undefined>(undefined);
 </script>
 
 <div class="kinds" role="tablist" aria-label="What to manage">
@@ -19,7 +21,10 @@
     role="tab"
     class:active={tab === "connectors"}
     aria-selected={tab === "connectors"}
-    onclick={() => (tab = "connectors")}>Connectors</button
+    onclick={() => {
+      focus = undefined;
+      tab = "connectors";
+    }}>Connectors</button
   >
   <button
     type="button"
@@ -31,9 +36,14 @@
 </div>
 
 {#if tab === "connectors"}
-  <McpSettings {onAttention} />
+  <McpSettings {onAttention} {focus} />
 {:else}
-  <WidgetsSettings />
+  <WidgetsSettings
+    onConnect={(connection) => {
+      focus = connection;
+      tab = "connectors";
+    }}
+  />
 {/if}
 
 <style>

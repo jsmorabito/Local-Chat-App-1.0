@@ -2,7 +2,12 @@
   // One widget on the Widgets page (docs/decisions.md D18). Until you've allowed the tools it
   // declares, only a card showing them is rendered, not the widget's page. After that its page
   // runs in a sandboxed iframe and can ask this component for data, nothing else.
-  import { setWidgetGrants, widgetToolCall, type WidgetInfo } from "../lib/backend";
+  import {
+    setWidgetGrants,
+    setWidgetPromptHidden,
+    widgetToolCall,
+    type WidgetInfo,
+  } from "../lib/backend";
   import { CONNECTOR_CATALOG, type CatalogEntry } from "../lib/connectorCatalog";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
@@ -33,6 +38,24 @@
   const missing = $derived([
     ...new Set(widget.tools.filter((t) => !t.available).map((t) => t.connection)),
   ]);
+  const HIDE_HINT = "Hide this. You can turn it back on in Settings › Connectors › Widgets.";
+
+  /** Whether the user hid the Connect card for a connector (all of the widget's tools on it). */
+  const isHidden = (connection: string) =>
+    widget.tools.filter((t) => t.connection === connection).every((t) => t.promptHidden === true);
+  /** The Connect cards shown, and the connectors whose card was hidden. */
+  const prompts = $derived(missing.filter((c) => !isHidden(c)));
+  const hidden = $derived(missing.filter(isHidden));
+
+  async function setHidden(connections: string[], on: boolean) {
+    try {
+      for (const connection of connections) await setWidgetPromptHidden(widget.id, connection, on);
+      error = null;
+      onChange();
+    } catch (e) {
+      error = String(e);
+    }
+  }
   /**
    * The widget has something to show: it needs no connector, or at least one is there. One that
    * isn't connected yet gets its own Connect card, and the widget says what's missing itself.
@@ -125,26 +148,58 @@
 <section class="widget" class:fill aria-label={widget.name}>
   <header>
     <h2>{widget.name}</h2>
-    {#if allowed && widget.tools.length > 0}
-      <button type="button" class="quiet" onclick={() => void grant([])}>Remove access</button>
-    {/if}
+    <div class="header-actions">
+      {#if hidden.length > 0 && usable}
+        <button
+          type="button"
+          class="quiet"
+          title="Show the Connect cards you hid. They can also be turned back on in Settings › Connectors › Widgets."
+          onclick={() => void setHidden(hidden, false)}
+          >Show hidden prompts ({hidden.length})</button
+        >
+      {/if}
+      {#if allowed && widget.tools.length > 0}
+        <button type="button" class="quiet" onclick={() => void grant([])}>Remove access</button>
+      {/if}
+    </div>
   </header>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  {#each missing as connection (connection)}
+  {#each prompts as connection (connection)}
     {@const entry = catalogFor(connection)}
     <div class="connect">
       {#if entry}
-        <ConnectCard offer={{ entry, reason: null }} dismissible={false} onConnected={connected} />
+        <ConnectCard
+          offer={{ entry, reason: null }}
+          dismissible={false}
+          onConnected={connected}
+          onHide={() => void setHidden([connection], true)}
+          hideHint={HIDE_HINT}
+        />
       {:else}
         <p>{connection} isn't connected. {widget.name} needs it to show anything.</p>
         <a class="button primary" href={href({ name: "settings", section: "connectors" })}
           >Connect</a
         >
+        <button
+          type="button"
+          class="quiet hide"
+          aria-label="Hide this prompt"
+          title={HIDE_HINT}
+          onclick={() => void setHidden([connection], true)}>Hide this prompt</button
+        >
       {/if}
     </div>
   {/each}
+  {#if !usable && prompts.length === 0 && hidden.length > 0}
+    <p class="muted">
+      {widget.name} has nothing to show until {hidden.join(" or ")} is connected.
+      <button type="button" class="quiet" onclick={() => void setHidden(hidden, false)}
+        >Show the prompt{hidden.length > 1 ? "s" : ""}</button
+      >
+    </p>
+  {/if}
 
   {#if allowed}
     <!-- With none of its connectors the widget has nothing to show, so only Connect cards are. -->
@@ -212,6 +267,14 @@
     border: 0;
     border-radius: var(--radius-md);
     background: var(--color-bg);
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  button.hide {
+    align-self: flex-start;
   }
   .connect {
     display: flex;

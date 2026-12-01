@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 pub const SCHEME: &str = "widget";
 const MANIFEST: &str = "widget.json";
 const GRANTS_FILE: &str = "grants.json";
+const HIDDEN_FILE: &str = "hidden-prompts.json";
 const MAX_FILE: u64 = 5 * 1024 * 1024;
 /// One MCP tool a widget uses: the connector it comes from (its name in Settings › Connectors,
 /// or its id; any case) and the server's own name for the tool.
@@ -312,6 +313,54 @@ pub fn qualified_for(
 
 /// Grants are read, changed and written back as a whole; two changes at once would lose one.
 pub static GRANTS_LOCK: Mutex<()> = Mutex::new(());
+
+/// The connect prompts the user has hidden: for each widget, the connectors whose "Connect" card it
+/// no longer shows. Only the card is hidden; the widget still lists the connector and can be used
+/// with the others, and Settings › Connectors › Widgets turns the card back on.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct HiddenPrompts(BTreeMap<String, Vec<String>>);
+
+impl HiddenPrompts {
+    pub fn load(dir: &Path) -> HiddenPrompts {
+        fs::read_to_string(dir.join(HIDDEN_FILE))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn is_hidden(&self, widget_id: &str, connection: &str) -> bool {
+        self.0
+            .get(widget_id)
+            .is_some_and(|list| list.iter().any(|c| c == connection))
+    }
+
+    /// Hides or shows the card for one of the connectors the widget declares; anything else is
+    /// ignored, so the file can't grow with names that mean nothing.
+    pub fn set(&mut self, manifest: &Manifest, connection: &str, hidden: bool) {
+        if !manifest.tools.iter().any(|t| t.connection == connection) {
+            return;
+        }
+        let list = self.0.entry(manifest.id.clone()).or_default();
+        list.retain(|c| c != connection);
+        if hidden {
+            list.push(connection.to_string());
+            list.sort();
+        }
+        if list.is_empty() {
+            self.0.remove(&manifest.id);
+        }
+    }
+
+    pub fn save(&self, dir: &Path) -> Result<(), String> {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        crate::fsutil::write_private_atomic(&dir.join(HIDDEN_FILE), text.as_bytes())
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// Changes to the hidden prompts are read, changed and written back as a whole too.
+pub static HIDDEN_LOCK: Mutex<()> = Mutex::new(());
 
 /// Most calls a widget may have running at once, and most it may start in a second. A loop in a
 /// widget can't hammer a connector with calls you never saw.
@@ -622,6 +671,47 @@ mod tests {
         }
         // `%252e` is the text `%2e`, a file name that isn't there, not `.`.
         assert_eq!(serve(&dir, "/runway/%252e%252e/settings.json").status, 404);
+    }
+
+    #[test]
+    fn a_hidden_prompt_is_remembered_per_widget_and_can_be_shown_again() {
+        let (tmp, dir) = setup();
+        let manifest = load_one(&dir, "runway").unwrap();
+        let mut hidden = HiddenPrompts::default();
+        assert!(!hidden.is_hidden("runway", "sheets"));
+        hidden.set(&manifest, "sheets", true);
+        assert!(hidden.is_hidden("runway", "sheets"));
+        // Another widget's prompt for the same connector is its own.
+        assert!(!hidden.is_hidden("calendar", "sheets"));
+        hidden.save(&dir).unwrap();
+        assert!(HiddenPrompts::load(&dir).is_hidden("runway", "sheets"));
+        // Kept with the app's files, not the widget's folder.
+        assert!(tmp.path().join("widgets/hidden-prompts.json").exists());
+        assert!(!dir.join("runway/hidden-prompts.json").exists());
+        let mut again = HiddenPrompts::load(&dir);
+        again.set(&manifest, "sheets", false);
+        assert!(!again.is_hidden("runway", "sheets"));
+        // Nothing left to remember, nothing kept.
+        assert!(again.0.is_empty());
+    }
+
+    #[test]
+    fn only_a_connector_the_widget_declares_can_be_hidden() {
+        let (_tmp, dir) = setup();
+        let manifest = load_one(&dir, "runway").unwrap();
+        let mut hidden = HiddenPrompts::default();
+        hidden.set(&manifest, "not-declared", true);
+        assert!(hidden.0.is_empty());
+        hidden.set(&manifest, "sheets", true);
+        hidden.set(&manifest, "sheets", true);
+        assert_eq!(hidden.0["runway"], vec!["sheets".to_string()]);
+    }
+
+    #[test]
+    fn a_damaged_hidden_file_means_nothing_is_hidden() {
+        let (_tmp, dir) = setup();
+        fs::write(dir.join(HIDDEN_FILE), "{ not json").unwrap();
+        assert!(!HiddenPrompts::load(&dir).is_hidden("runway", "sheets"));
     }
 
     #[test]

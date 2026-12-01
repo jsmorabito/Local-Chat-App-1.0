@@ -26,8 +26,10 @@
   interface Props {
     /** Told how many connectors need you (to sign in, or because they stopped working). */
     onAttention?: (count: number) => void;
+    /** A connector to look for in Discover (you came from a widget that needs it). */
+    focus?: string;
   }
-  let { onAttention }: Props = $props();
+  let { onAttention, focus }: Props = $props();
 
   let tab = $state<"yours" | "discover">("yours");
   /** Show only the connectors that need you. */
@@ -107,6 +109,13 @@
     ),
   );
   const groups = $derived(groupConnectors(shownServers));
+
+  // Coming from a widget that needs a connector: Discover, with it searched for.
+  $effect(() => {
+    if (!focus) return;
+    tab = "discover";
+    query = focus;
+  });
 
   // Only once the list is here: before that the count is 0 because nothing has loaded, and
   // saying so would wipe the count the menu already has.

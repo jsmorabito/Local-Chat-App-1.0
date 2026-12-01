@@ -1497,6 +1497,8 @@ struct WidgetToolView {
     granted: bool,
     /// The connection is set up and offers the tool right now.
     available: bool,
+    /// The user hid this connector's Connect card on the widget.
+    prompt_hidden: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -1517,6 +1519,7 @@ fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
     let dir = widgets_dir_of(&app)?;
     let (manifests, problems) = widgets::load_all(&dir);
     let grants = widgets::Grants::load(&dir);
+    let hidden = widgets::HiddenPrompts::load(&dir);
     let state = app.state::<AppState>();
     let offered: std::collections::HashSet<String> =
         state.gate.list().into_iter().map(|t| t.name).collect();
@@ -1535,6 +1538,7 @@ fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
                     granted: grants.of(&m.id).contains(t),
                     available: widgets::qualified_for(&servers, t)
                         .is_some_and(|name| offered.contains(&name)),
+                    prompt_hidden: hidden.is_hidden(&m.id, &t.connection),
                     connection: t.connection.clone(),
                     tool: t.tool.clone(),
                 })
@@ -1589,6 +1593,25 @@ fn set_dashboard_layout(
         .lock()
         .map_err(|_| "internal lock poisoned".to_string())?;
     dashboard::save(&config, tiles)
+}
+
+/// Hides or shows a widget's Connect card for one connector. Only the card: nothing else about the
+/// widget or the connector changes.
+#[tauri::command]
+fn set_widget_prompt_hidden(
+    app: tauri::AppHandle,
+    widget_id: String,
+    connection: String,
+    hidden: bool,
+) -> Result<(), String> {
+    let dir = widgets_dir_of(&app)?;
+    let manifest = widgets::load_one(&dir, &widget_id)?;
+    let _one_at_a_time = widgets::HIDDEN_LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    let mut prompts = widgets::HiddenPrompts::load(&dir);
+    prompts.set(&manifest, &connection, hidden);
+    prompts.save(&dir)
 }
 
 static WIDGET_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1793,6 +1816,7 @@ pub fn run() {
             get_dashboard_layout,
             set_dashboard_layout,
             set_widget_grants,
+            set_widget_prompt_hidden,
             widget_tool_call,
             choose_attachments,
             add_pasted_attachment,
