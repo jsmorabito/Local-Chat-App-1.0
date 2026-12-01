@@ -889,7 +889,7 @@
     const key = openKey;
     if (!key || modeFor === key) return;
     modeFor = key;
-    // A chat made in Auto this session keeps it when the view reopens it; its file says Manual (D5).
+    // A chat you put in Auto keeps it, after a restart too; the file alone can't turn it on (D5).
     if (autoChats.has(key)) {
       mode = "auto";
       return;
@@ -1252,6 +1252,7 @@
     if (!open || next.trim() === title || !next.trim()) return;
     try {
       const renamed = await renameChatFile($state.snapshot(open) as OpenChat, next);
+      autoChats.follow(keyOf(open.ref), keyOf(renamed.ref));
       chatsChanged();
       go(keyOf(renamed.ref));
     } catch (e) {
@@ -1263,6 +1264,7 @@
     if (!open || !libraryId) return;
     try {
       const moved = await moveChatFile($state.snapshot(open) as OpenChat, libraryId);
+      autoChats.follow(keyOf(open.ref), keyOf(moved.ref));
       chatsChanged();
       go(keyOf(moved.ref));
     } catch (e) {

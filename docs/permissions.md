@@ -40,8 +40,9 @@ Starting mode**, which has two pickers:
   "Same as new chats". Stored as `voice.quickPermissionMode`; the global one is
   `defaultPermissionMode`.
 
-Bypass can never be a starting mode. A new chat that starts in Auto stays in Auto until you
-switch it or quit the app; its file says Manual (D5), so after a restart it opens in Manual.
+Bypass can never be a starting mode. A chat you put in Auto yourself, or that starts in Auto,
+stays in Auto after a restart: the app remembers your choice on this Mac, outside the chat file.
+A file that only says `auto` (D5) opens in Manual until you choose Auto there.
 
 | Mode                     | Reading and searching notes | Changing notes | Commands and MCP tools |
 | ------------------------ | --------------------------- | -------------- | ---------------------- |

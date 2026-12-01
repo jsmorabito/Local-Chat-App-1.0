@@ -5,6 +5,8 @@ Changelog.
 
 ## 0.1.4 — 2026-11-30
 
+- **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.
+  The app keeps that choice itself, so a chat file still can't switch Auto on by itself.
 - **A channel's own folders.** In a channel's ⋯ menu, Folders… chooses which of your chat folders
   and vaults the assistant can read and change there. Everything else is blocked in every
   permission mode, and the assistant is told which folders it has. The choice is saved in the
