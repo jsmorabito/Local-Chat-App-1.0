@@ -20,8 +20,10 @@
     widget: WidgetInfo;
     /** Called after the grants changed, so the page reloads the list. */
     onChange: () => void;
+    /** Fill the space it's given (a Dashboard tile) instead of a set height. */
+    fill?: boolean;
   }
-  let { widget, onChange }: Props = $props();
+  let { widget, onChange, fill = false }: Props = $props();
 
   let frame = $state<HTMLIFrameElement>();
   let error = $state<string | null>(null);
@@ -120,7 +122,7 @@
   });
 </script>
 
-<section class="widget" aria-label={widget.name}>
+<section class="widget" class:fill aria-label={widget.name}>
   <header>
     <h2>{widget.name}</h2>
     {#if allowed && widget.tools.length > 0}
@@ -192,6 +194,17 @@
     margin: 0;
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
+  }
+  /* On the Dashboard the tile sets the size: the page takes what's left under the title. */
+  .widget.fill {
+    height: 100%;
+    min-height: var(--space-0);
+    overflow: auto;
+  }
+  .widget.fill iframe {
+    flex: 1;
+    height: auto;
+    min-height: var(--space-0);
   }
   iframe {
     width: 100%;

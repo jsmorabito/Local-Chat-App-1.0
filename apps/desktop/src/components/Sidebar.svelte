@@ -186,8 +186,8 @@
       </a>
       <a
         class="nav-item"
-        href={href({ name: "widgets" })}
-        aria-current={route.name === "widgets" ? "page" : undefined}
+        href={href({ name: "dashboard" })}
+        aria-current={route.name === "dashboard" ? "page" : undefined}
       >
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1" /><rect
@@ -205,7 +205,7 @@
             rx="1"
           />
         </svg>
-        Widgets
+        Dashboard
       </a>
     </div>
 

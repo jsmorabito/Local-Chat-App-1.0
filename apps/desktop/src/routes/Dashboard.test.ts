@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+// The Dashboard: widgets on a grid, in a layout you can change and that is kept. Pointer dragging
+// needs real layout, which jsdom doesn't have; the arithmetic is in lib/dashboardLayout.test.ts and
+// the keyboard path through the same functions is tested here.
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { DashboardTile, WidgetInfo } from "../lib/backend";
+import Dashboard from "./Dashboard.svelte";
+
+const widget = (id: string, name: string, size?: { cols: number; rows: number }): WidgetInfo => ({
+  id,
+  name,
+  version: "1.0.0",
+  entry: "index.html",
+  tools: [],
+  ...(size ? { size } : {}),
+});
+
+describe("the Dashboard", () => {
+  let widgets: WidgetInfo[];
+  let saved: DashboardTile[];
+  let calls: { cmd: string; args: Record<string, unknown> }[];
+  let failSave: boolean;
+  let failLoad: boolean;
+
+  beforeEach(() => {
+    widgets = [
+      widget("calendar", "Calendar", { cols: 12, rows: 8 }),
+      widget("projects", "Projects"),
+    ];
+    saved = [];
+    calls = [];
+    failSave = false;
+    failLoad = false;
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
+      if (cmd === "get_dashboard_layout") {
+        if (failLoad) throw "no layout";
+        return structuredClone(saved);
+      }
+      if (cmd === "set_dashboard_layout") {
+        if (failSave) throw "disk full";
+        saved = (args as { tiles: DashboardTile[] }).tiles;
+        return structuredClone(saved);
+      }
+      throw new Error(`unexpected ${cmd}`);
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    clearMocks();
+  });
+
+  const tile = (id: string) => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
+  /** The widgets as they sit on the grid: by CSS order, since the elements keep their place. */
+  const order = () =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-tile]"))
+      .sort((x, y) => Number(x.style.order) - Number(y.style.order))
+      .map((e) => e.dataset.tile);
+
+  it("lays widgets out at the size they ask for, or a default", async () => {
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    expect(tile("calendar").style.getPropertyValue("--cols")).toBe("12");
+    expect(tile("calendar").style.getPropertyValue("--rows")).toBe("8");
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("6");
+    expect(tile("projects").style.getPropertyValue("--rows")).toBe("4");
+  });
+
+  it("uses the saved layout: its order and sizes, with new widgets added at the end", async () => {
+    saved = [
+      { id: "projects", cols: 4, rows: 3 },
+      { id: "gone", cols: 6, rows: 4 },
+    ];
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("4");
+    // A widget that isn't there any more takes no place.
+    expect(tile("gone")).toBeNull();
+  });
+
+  it("falls back to the default layout if the saved one can't be read", async () => {
+    failLoad = true;
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+  });
+
+  it("says how to get a widget when there are none, and offers no editing", async () => {
+    widgets = [];
+    render(Dashboard);
+    expect(await screen.findByText(/No widgets yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit layout" })).toBeNull();
+  });
+
+  it("shows the grips and corners only while editing the layout", async () => {
+    const user = userEvent.setup();
+    render(Dashboard);
+    await waitFor(() => expect(order().length).toBe(2));
+    expect(screen.queryByRole("button", { name: "Move Calendar" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    expect(screen.getByRole("button", { name: "Move Calendar" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resize Projects" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("button", { name: "Move Calendar" })).toBeNull();
+  });
+
+  it("moves a widget with the arrow keys and keeps the new order", async () => {
+    const user = userEvent.setup();
+    render(Dashboard);
+    await waitFor(() => expect(order().length).toBe(2));
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    screen.getByRole("button", { name: "Move Calendar" }).focus();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    await waitFor(() => expect(saved.map((t) => t.id)).toEqual(["projects", "calendar"]));
+    // Past the end stays put.
+    await user.keyboard("{ArrowRight}");
+    expect(order()).toEqual(["projects", "calendar"]);
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+  });
+
+  it("resizes a widget with the arrow keys, within the grid", async () => {
+    const user = userEvent.setup();
+    render(Dashboard);
+    await waitFor(() => expect(order().length).toBe(2));
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    screen.getByRole("button", { name: "Resize Projects" }).focus();
+    await user.keyboard("{ArrowRight}{ArrowDown}");
+    await waitFor(() =>
+      expect(saved.find((t) => t.id === "projects")).toMatchObject({ cols: 7, rows: 5 }),
+    );
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("7");
+    // The calendar is already the full width, so wider does nothing.
+    screen.getByRole("button", { name: "Resize Calendar" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tile("calendar").style.getPropertyValue("--cols")).toBe("12");
+  });
+
+  it("says so when the layout can't be saved", async () => {
+    failSave = true;
+    const user = userEvent.setup();
+    render(Dashboard);
+    await waitFor(() => expect(order().length).toBe(2));
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+    screen.getByRole("button", { name: "Move Calendar" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(/Couldn't save the layout/)).toBeTruthy();
+  });
+
+  it("doesn't write anything just by opening it", async () => {
+    render(Dashboard);
+    await waitFor(() => expect(order().length).toBe(2));
+    expect(calls.some((c) => c.cmd === "set_dashboard_layout")).toBe(false);
+  });
+});

@@ -22,6 +22,14 @@ pub struct ToolRef {
     pub tool: String,
 }
 
+/// How big a widget would like to be on the Dashboard, in grid columns (of 12) and rows. The
+/// Dashboard keeps it within bounds, and the user can resize it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Size {
+    pub cols: u32,
+    pub rows: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub id: String,
@@ -32,6 +40,9 @@ pub struct Manifest {
     pub entry: String,
     #[serde(default)]
     pub tools: Vec<ToolRef>,
+    /// The size to start at on the Dashboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Size>,
 }
 
 /// Lowercase letters, digits and `-`, so an id is safe as a folder name and in a URL.

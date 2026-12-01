@@ -143,6 +143,8 @@
   --size-control: 32px;
   /* The box for the address of your own server, in Settings › Connectors › Discover. */
   --size-address-input: 18rem;
+  /* One row of the Dashboard's grid; a widget's height is a number of these. */
+  --size-dashboard-row: 5rem;
   --size-composer-max: 240px;
   /* The small windows' message box stops growing at about six lines, then scrolls. */
   --size-composer-max-quick: 9.5rem;

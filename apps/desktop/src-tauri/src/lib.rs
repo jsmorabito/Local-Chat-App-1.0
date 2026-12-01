@@ -6,6 +6,7 @@ pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
 pub mod connections;
+pub mod dashboard;
 pub mod device_auth;
 mod fsutil;
 pub mod gate;
@@ -1474,6 +1475,9 @@ struct WidgetView {
     version: String,
     entry: String,
     tools: Vec<WidgetToolView>,
+    /// The size it would like on the Dashboard, if it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<widgets::Size>,
 }
 
 #[derive(serde::Serialize)]
@@ -1531,6 +1535,7 @@ fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
             name: m.name,
             version: m.version,
             entry: m.entry,
+            size: m.size,
         })
         .collect();
     Ok(WidgetList { widgets, problems })
@@ -1553,6 +1558,29 @@ fn set_widget_grants(
     let mut grants = widgets::Grants::load(&dir);
     grants.set(&manifest, tools);
     grants.save(&dir)
+}
+
+/// The Dashboard's saved layout (which widgets, in what order and size).
+#[tauri::command]
+fn get_dashboard_layout(app: tauri::AppHandle) -> Result<Vec<dashboard::Tile>, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let _one_at_a_time = dashboard::LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    Ok(dashboard::load(&config))
+}
+
+/// Saves the Dashboard's layout; what comes back is what was kept, with sizes in range.
+#[tauri::command]
+fn set_dashboard_layout(
+    app: tauri::AppHandle,
+    tiles: Vec<dashboard::Tile>,
+) -> Result<Vec<dashboard::Tile>, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let _one_at_a_time = dashboard::LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    dashboard::save(&config, tiles)
 }
 
 static WIDGET_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1754,6 +1782,8 @@ pub fn run() {
             remove_provider,
             open_link,
             list_widgets,
+            get_dashboard_layout,
+            set_dashboard_layout,
             set_widget_grants,
             widget_tool_call,
             choose_attachments,

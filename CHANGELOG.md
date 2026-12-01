@@ -14,6 +14,10 @@ Changelog.
   next load. A widget can list the connectors it declares, so one widget can show several —
   the example shows each connector's active projects in its own section, and a second Linear for
   another workspace connects as "Linear (Fielder)" from the widget's card.
+- **A Dashboard for your widgets.** The Widgets page in the sidebar is now the Dashboard, a hub
+  where widgets sit on a grid. Press Edit layout, then drag a widget by its grip to move it and
+  drag its corner to resize it (or use the arrow keys on the grip or corner). The layout is kept
+  between launches, and a widget can ask for the size it starts at in its `widget.json`.
 - **MCP servers are now Connectors.** Settings › MCP servers is Settings › Connectors, and
   Providers is Models. Each connector has a badge and says how it signs in. One that needs you
   shows its Sign in or Reconnect button in the row, with a count beside Connectors in the menu and a

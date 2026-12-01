@@ -1151,6 +1151,8 @@ export interface WidgetInfo {
   version: string;
   entry: string;
   tools: WidgetTool[];
+  /** The size it asks for on the Dashboard, in grid columns and rows. */
+  size?: { cols: number; rows: number };
 }
 
 /** The widgets installed in the app's config folder (`widgets/<id>/widget.json`). */
@@ -1177,4 +1179,23 @@ export async function widgetToolCall(
 ): Promise<GateOutcome> {
   if (!inTauri()) return { status: "error", result: "Widgets only run in the desktop app" };
   return invoke("widget_tool_call", { widgetId, connection, tool, input });
+}
+
+/** One widget's place on the Dashboard: how many columns wide and rows tall (lib/dashboardLayout.ts). */
+export interface DashboardTile {
+  id: string;
+  cols: number;
+  rows: number;
+}
+
+/** The Dashboard's saved layout, in order. Empty until the user has changed it. */
+export async function getDashboardLayout(): Promise<DashboardTile[]> {
+  if (!inTauri()) return [];
+  return invoke("get_dashboard_layout");
+}
+
+/** Saves the layout; what comes back is what was kept, with sizes in range. */
+export async function setDashboardLayout(tiles: DashboardTile[]): Promise<DashboardTile[]> {
+  if (!inTauri()) return tiles;
+  return invoke("set_dashboard_layout", { tiles });
 }

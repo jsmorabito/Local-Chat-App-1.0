@@ -80,7 +80,7 @@
             {#if widget.version}<span class="meta">v{widget.version}</span>{/if}
           </div>
           <div class="actions">
-            <a href={href({ name: "widgets" })}>Open</a>
+            <a href={href({ name: "dashboard" })}>Open Dashboard</a>
             <button
               type="button"
               disabled={busy || !widget.tools.some((t) => t.granted)}
