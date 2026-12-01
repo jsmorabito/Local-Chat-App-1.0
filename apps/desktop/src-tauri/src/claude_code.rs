@@ -172,6 +172,12 @@ fn command(claude: &Path) -> Command {
         // Claude Code holds MCP tools back and loads them through its own ToolSearch tool. This
         // app turns every built-in tool off (`--tools ""`), ToolSearch included, so held-back
         // tools would never be offered and Claude Code would answer that it has none.
+        //
+        // Allowing only ToolSearch instead was tried against a stub server with 45 tools: the
+        // model searched, didn't find the tool and gave up, while with tool search off it called
+        // the tool first time. The price is that every enabled tool's description and schema is
+        // in each prompt, so many large connectors make replies slower and costlier. Tools can be
+        // turned off one by one in Settings › MCP servers to shrink that.
         .env("ENABLE_TOOL_SEARCH", "false")
         .kill_on_drop(true);
     cmd
