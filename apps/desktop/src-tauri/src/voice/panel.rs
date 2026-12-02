@@ -10,7 +10,7 @@
 use crate::AppState;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use tauri::window::{Effect, EffectsBuilder};
+use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -128,9 +128,15 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
-    // Frosted glass behind the page, as macOS popovers have.
+    // Frosted glass behind the page, as macOS popovers have. It stays frosted when the window
+    // isn't the active one; by default macOS turns an inactive window's glass pale and flat.
     let builder = if cfg!(target_os = "macos") {
-        builder.effects(EffectsBuilder::new().effect(Effect::Popover).build())
+        builder.effects(
+            EffectsBuilder::new()
+                .effect(Effect::Popover)
+                .state(EffectState::Active)
+                .build(),
+        )
     } else {
         builder
     };

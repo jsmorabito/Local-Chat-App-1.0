@@ -260,6 +260,38 @@ pub fn init(app: &AppHandle) {
     }
 }
 
+/// Registers the shortcut that shows or hides the floating window, replacing any registered
+/// before. It works with hold-to-talk off too: the floating window is useful on its own.
+fn register_panel_shortcut(app: &AppHandle, voice: &VoiceSettings) {
+    let shortcuts = app.global_shortcut();
+    let _ = shortcuts.unregister_all();
+    if let Ok(shortcut) = voice.panel_shortcut.parse::<Shortcut>() {
+        let handle = app.clone();
+        let registered = shortcuts.on_shortcut(shortcut, move |_app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                let _ = panel::toggle(&handle, panel::Kind::Chat);
+            }
+        });
+        set_problem(
+            app,
+            registered
+                .err()
+                .map(|e| format!("Couldn't use that shortcut (another app may have it): {e}")),
+        );
+    }
+}
+
+/// Lets Settings record a new shortcut: while it listens, the current one is switched off so
+/// pressing it reaches the page like any other keys.
+#[tauri::command]
+pub fn voice_pause_shortcut(app: AppHandle, paused: bool) {
+    if paused {
+        let _ = app.global_shortcut().unregister_all();
+    } else if let Some(voice) = current_settings(&app) {
+        register_panel_shortcut(&app, &voice);
+    }
+}
+
 /// Starts or updates the key listener and the panel shortcut to match the settings.
 pub fn apply(app: &AppHandle, voice: &VoiceSettings) {
     let Some(state) = voice_state(app) else {
@@ -267,25 +299,7 @@ pub fn apply(app: &AppHandle, voice: &VoiceSettings) {
     };
     state.voice.key.set(voice.trigger_key);
 
-    // The panel shortcut.
-    let shortcuts = app.global_shortcut();
-    let _ = shortcuts.unregister_all();
-    if voice.enabled {
-        if let Ok(shortcut) = voice.panel_shortcut.parse::<Shortcut>() {
-            let handle = app.clone();
-            let registered = shortcuts.on_shortcut(shortcut, move |_app, _shortcut, event| {
-                if event.state() == ShortcutState::Pressed {
-                    let _ = panel::toggle(&handle, panel::Kind::Chat);
-                }
-            });
-            set_problem(
-                app,
-                registered
-                    .err()
-                    .map(|e| format!("Couldn't use that shortcut (another app may have it): {e}")),
-            );
-        }
-    }
+    register_panel_shortcut(app, voice);
 
     preload(app, voice);
 
@@ -1220,6 +1234,50 @@ mod tests {
     #[test]
     fn default_settings_are_valid() {
         assert!(validate(&VoiceSettings::default()).is_ok());
+    }
+
+    #[test]
+    fn every_shortcut_the_recorder_can_produce_is_accepted() {
+        // Keep in step with `keyName` and the modifiers in src/lib/accelerator.ts.
+        let mut keys: Vec<String> = ('A'..='Z').map(String::from).collect();
+        keys.extend((0..=9).map(|d| d.to_string()));
+        keys.extend((1..=24).map(|n| format!("F{n}")));
+        keys.extend(
+            [
+                "Space",
+                "Enter",
+                "Tab",
+                "Backspace",
+                "Delete",
+                "Home",
+                "End",
+                "PageUp",
+                "PageDown",
+                "Up",
+                "Down",
+                "Left",
+                "Right",
+                "Minus",
+                "Equal",
+                "BracketLeft",
+                "BracketRight",
+                "Semicolon",
+                "Quote",
+                "Comma",
+                "Period",
+                "Slash",
+                "Backslash",
+                "Backquote",
+            ]
+            .map(String::from),
+        );
+        for key in keys {
+            let accelerator = format!("Control+Alt+Shift+Command+{key}");
+            assert!(
+                accelerator.parse::<Shortcut>().is_ok(),
+                "{accelerator} isn't accepted"
+            );
+        }
     }
 
     #[test]

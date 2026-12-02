@@ -1105,6 +1105,11 @@ export async function onVoiceMainTranscript(handler: (text: string) => void): Pr
   return listen<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));
 }
 
+/** Switches the floating window's global shortcut off while Settings records a new one. */
+export async function voicePauseShortcut(paused: boolean): Promise<void> {
+  if (inTauri()) await invoke("voice_pause_shortcut", { paused });
+}
+
 /** Hands-free listening: send what was heard. */
 export async function voiceStop(): Promise<void> {
   if (inTauri()) await invoke("voice_stop");

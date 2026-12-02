@@ -27,6 +27,8 @@ export interface FakeFsOptions {
   resumeAuto?: (chatKey: string) => boolean;
   /** What `list_tools` returns (default: no tools). */
   tools?: unknown[];
+  /** Makes `read_chat` fail with this message for a path (say, "Permission denied"). */
+  readError?: (path: string) => string | undefined;
   /** Handles commands the fake file system doesn't (provider_request, for example). */
   extra?: (cmd: string, args: Record<string, unknown>) => unknown;
 }
@@ -51,6 +53,8 @@ export function fakeFs(
             warnings: [],
           };
         case "read_chat": {
+          const failure = options.readError?.(a.path as string);
+          if (failure) throw new Error(failure);
           const text = files.get(k(a.library, a.path));
           if (text === undefined) throw new Error("No such file");
           return { text, modifiedMs: 1, version: version(text) };

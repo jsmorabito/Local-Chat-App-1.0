@@ -5,6 +5,16 @@ Changelog.
 
 ## Unreleased
 
+- **Choose the keys for the floating window.** In Settings › Voice, press Record and then the keys
+  you want (with ⌘, Ctrl or Alt held); Reset puts back Alt+Space. The shortcut now works with
+  hold-to-talk off, and it appears in the shortcuts list either way.
+- **Opening a chat in the floating window shows the chat.** It used to stay on the note if that was
+  the mode you'd left it in.
+- **The floating window stays frosted when it isn't the active window.**
+- **Notes mode in the floating window.** A two-icon switch beside the window's buttons (or ⌘1 and
+  ⌘2) flips between chat and a plain note. The note saves as you type to `Notes/Floating note.md` in
+  your first chat folder, so Obsidian sees it, and it comes back as you left it. The window opens in
+  the mode you last used.
 - **The floating chat's buttons fit at any width.** When you make the window narrow, the chat title
   shortens instead of pushing the buttons out of view.
 

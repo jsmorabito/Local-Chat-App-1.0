@@ -89,10 +89,13 @@ export function shortcutGroups(
       shortcuts: [
         { keys: [`Hold ${talk}`], what: `Talk, then let go to ${done}` },
         { keys: [`Tap ${talk}`], what: `Talk hands-free; tap again to ${done}` },
-        { keys: keycaps(voice.panelShortcut, mac), what: "Floating chat" },
       ],
     });
   }
+  groups.push({
+    title: "Floating window",
+    shortcuts: [{ keys: keycaps(voice.panelShortcut, mac), what: "Show or hide it, from any app" }],
+  });
   return groups;
 }
 
