@@ -275,17 +275,13 @@ describe("requests", () => {
     });
   });
 
-  it("only sends temperature to models that accept it, and fallbacks to models that support them", () => {
-    expect(buildAnthropicBody({ ...conversation, model: "claude-sonnet-4-6" })).toMatchObject({
-      temperature: 0.3,
-    });
+  it("never sends temperature, and sends fallbacks only to models that support them", () => {
     expect(buildAnthropicBody({ ...conversation, model: "claude-sonnet-4-6" })).not.toHaveProperty(
       "fallbacks",
     );
-    expect(buildAnthropicBody({ ...conversation, model: "claude-haiku-4-5" })).toHaveProperty(
-      "temperature",
-    );
     for (const model of [
+      "claude-sonnet-4-6",
+      "claude-haiku-4-5",
       "claude-opus-5-5",
       "claude-fable-5-1",
       "claude-sonnet-5-5",

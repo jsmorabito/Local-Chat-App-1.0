@@ -63,10 +63,6 @@ const FALLBACK_MODELS = new Set([
 ]);
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
-/** Models that still accept `temperature`; newer ones return a 400 for it. */
-const TEMPERATURE_OK =
-  /^claude-(3|opus-4-[0156]|opus-4(-\d{8})?$|sonnet-4-[056]|sonnet-4(-\d{8})?$|haiku-4-5)/;
-
 /** Default `max_tokens` when the request doesn't set one (streaming, so large is fine). */
 export function defaultMaxTokens(model: string): number {
   if (/^claude-3-(haiku|opus|sonnet)/.test(model)) return 4096;
@@ -155,8 +151,8 @@ export function buildAnthropicBody(
       eager_input_streaming: true,
     }));
   }
-  if (request.temperature !== undefined && TEMPERATURE_OK.test(request.model))
-    body.temperature = request.temperature;
+  // `temperature` is never sent: the API version SDK 1.x uses (2026-10-21) rejects it, and the
+  // top_p and top_k sampling parameters, on every Claude model.
   if (options.promptCaching !== false) body.cache_control = { type: "ephemeral" };
   if (
     options.refusalFallbacks !== false &&
@@ -453,8 +449,13 @@ export class AnthropicProvider implements Provider {
   private readonly client: Anthropic;
 
   constructor(private readonly options: AnthropicOptions) {
+    const apiKey = options.apiKey ?? "added-by-transport";
     this.client = new Anthropic({
-      apiKey: options.apiKey ?? "added-by-transport",
+      apiKey,
+      // SDK 1.x sends the key as `Authorization: Bearer` by default. Keep the long-standing
+      // `X-Api-Key` header instead (what browsers' CORS preflight and Anthropic's docs expect for
+      // `dangerouslyAllowBrowser` clients); `Authorization: null` stops the bearer copy.
+      defaultHeaders: { "X-Api-Key": apiKey, Authorization: null },
       ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
       ...(options.fetch ? { fetch: sdkFetch(options.fetch) as never } : {}),
       maxRetries: options.maxRetries ?? 2,
