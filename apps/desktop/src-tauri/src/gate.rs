@@ -1396,17 +1396,23 @@ mod tests {
             chat_key: "v/note.md".into(),
             ..req(id, mode, name, input)
         };
+        let different_spelling = if cfg!(target_os = "macos") {
+            "NOTE.md"
+        } else {
+            "./note.md"
+        };
         for mode in ["manual", "accept-edits", "bypass", "auto"] {
             let mut asked = false;
             let out = run(f.gate.call(
                 &f.guard,
                 &f.env,
-                // Written differently, as the model might: still the same file.
+                // Written differently, as the model might: still the same file. (A different
+                // case is the same file only where the file system ignores case, as on a Mac.)
                 own(
                     "c1",
                     mode,
                     "write_file",
-                    json!({"library": "v", "path": "NOTE.md", "text": "x"}),
+                    json!({"library": "v", "path": different_spelling, "text": "x"}),
                 ),
                 |_| asked = true,
             ));
