@@ -1,8 +1,6 @@
 :root {
   /* The app tells the widget which; this is for before it does, and for opening the page alone. */
   color-scheme: light dark;
-  /* Scrollbars take the app's colors; the browser may not re-theme its own after the page loads. */
-  scrollbar-color: var(--color-border) transparent;
   /* The app sends its colors; these only show before they arrive. */
   --color-text: #1b1b22;
   --color-text-muted: #5b5b6b;
@@ -222,4 +220,20 @@ button:hover {
 }
 .empty {
   color: var(--color-text-muted);
+}
+
+/* WebKit draws its own light scrollbar in a dark widget, so these take the app's colors. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
 }
