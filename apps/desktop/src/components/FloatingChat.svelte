@@ -292,11 +292,15 @@
     align-self: stretch;
   }
   .spacer {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
     align-self: stretch;
   }
+  /* The title gives way first when the window is narrow; the buttons never shrink. */
   .chooser {
     display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
     align-items: center;
     gap: var(--space-1);
     max-width: var(--size-switch-max);
@@ -329,6 +333,7 @@
     stroke-linejoin: round;
   }
   .pill {
+    flex: none;
     display: flex;
     align-items: center;
     gap: var(--space-1);

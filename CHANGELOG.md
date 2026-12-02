@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- **The floating chat's buttons fit at any width.** When you make the window narrow, the chat title
+  shortens instead of pushing the buttons out of view.
+
 ## 0.2.1 — 2026-12-02
 
 - **Tasks in a reply look like Linear's.** A link to an issue in your task app (an address ending in
