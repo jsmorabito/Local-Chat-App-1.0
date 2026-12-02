@@ -125,6 +125,29 @@ describe("a widget on the Widgets page", () => {
     expect(calls.some((c) => c.cmd === "widget_tool_call")).toBe(false);
   });
 
+  it("tells the widget the app's colour scheme with its colours, and again when the theme changes", async () => {
+    document.documentElement.dataset.theme = "dark";
+    try {
+      render(WidgetHost, { widget: widget(true), onChange: () => {} });
+      const frame = document.querySelector("iframe")!;
+      const post = vi.spyOn(frame.contentWindow!, "postMessage");
+      frame.dispatchEvent(new Event("load"));
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      expect(post.mock.calls[0]![0]).toMatchObject({
+        source: "local-chat-host",
+        type: "theme",
+        scheme: "dark",
+      });
+      // Switching to light sends the new scheme.
+      post.mockClear();
+      document.documentElement.dataset.theme = "light";
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      expect(post.mock.calls.at(-1)![0]).toMatchObject({ scheme: "light" });
+    } finally {
+      delete document.documentElement.dataset.theme;
+    }
+  });
+
   it("ignores messages from anywhere else, and malformed ones", async () => {
     render(WidgetHost, { widget: widget(true), onChange: () => {} });
     const frame = document.querySelector("iframe")!;

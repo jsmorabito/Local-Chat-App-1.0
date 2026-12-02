@@ -10,6 +10,9 @@
     const m = event.data;
     if (!m || m.source !== "local-chat-host") return;
     if (m.type === "theme") {
+      // Say which scheme the app is in, so the browser doesn't paint an opaque white page behind
+      // a widget in dark mode.
+      if (m.scheme) document.documentElement.style.colorScheme = m.scheme;
       for (const [name, value] of Object.entries(m.vars)) {
         document.documentElement.style.setProperty(name, value);
       }

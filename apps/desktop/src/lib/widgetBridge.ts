@@ -24,7 +24,13 @@ export interface ToolsRequest {
 export type HostMessage =
   | { source: "local-chat-host"; type: "result"; id: string; ok: true; result: string }
   | { source: "local-chat-host"; type: "result"; id: string; ok: false; error: string }
-  | { source: "local-chat-host"; type: "theme"; vars: Record<string, string> };
+  | {
+      source: "local-chat-host";
+      type: "theme";
+      vars: Record<string, string>;
+      /** Whether the app is light or dark now, so the widget's page can say it supports it. */
+      scheme: "light" | "dark";
+    };
 
 /** The request in a message from a widget, or null if it isn't a well-formed one. */
 export function parseRequest(data: unknown): WidgetRequest | null {
@@ -146,4 +152,18 @@ export function themeVars(doc: Document = document): Record<string, string> {
     if (value) vars[name] = value;
   }
   return vars;
+}
+
+/**
+ * Whether the app is showing its light or dark theme: the one you chose, or the system's. A
+ * widget's page must declare the same scheme, or the browser paints an opaque white behind it.
+ */
+export function themeScheme(
+  root: HTMLElement = document.documentElement,
+  prefersDark: boolean = typeof matchMedia === "function" &&
+    matchMedia("(prefers-color-scheme: dark)").matches,
+): "light" | "dark" {
+  if (root.dataset.theme === "dark") return "dark";
+  if (root.dataset.theme === "light") return "light";
+  return prefersDark ? "dark" : "light";
 }

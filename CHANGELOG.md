@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- **Widgets follow the app's dark theme.** The app now also tells a widget whether it is in light
+  or dark mode, so the browser no longer paints a white page behind a widget in dark mode. The
+  example widgets use it.
 - **Widgets (early preview).** A new Widgets page shows small web pages that live in a folder in
   the app's config folder (`widgets/<id>/`, with a `widget.json`). A widget runs in a sandbox with
   no network and no access to your chats or keys. It can only read data by running MCP tools you

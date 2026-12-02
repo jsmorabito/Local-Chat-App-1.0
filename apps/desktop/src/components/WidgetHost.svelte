@@ -15,6 +15,7 @@
     answer,
     parseRequest,
     parseToolsRequest,
+    themeScheme,
     themeVars,
     toolsReply,
     widgetUrl,
@@ -126,7 +127,8 @@
     window.addEventListener("message", onMessage);
     scope.add(() => window.removeEventListener("message", onMessage));
 
-    const sendTheme = () => post({ source: "local-chat-host", type: "theme", vars: themeVars() });
+    const sendTheme = () =>
+      post({ source: "local-chat-host", type: "theme", vars: themeVars(), scheme: themeScheme() });
     el.addEventListener("load", sendTheme);
     scope.add(() => el.removeEventListener("load", sendTheme));
     const watcher = new MutationObserver(sendTheme);

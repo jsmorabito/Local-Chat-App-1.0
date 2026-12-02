@@ -1,8 +1,10 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import {
   answer,
   parseRequest,
   parseToolsRequest,
+  themeScheme,
   toolsReply,
   widgetUrl,
   type WidgetRequest,
@@ -121,5 +123,23 @@ describe("widgetUrl", () => {
     expect(widgetUrl("runway", "app/main.html", true)).toBe(
       "http://widget.localhost/runway/app/main.html",
     );
+  });
+});
+
+describe("themeScheme", () => {
+  const root = (theme?: string) => {
+    const el = document.createElement("div");
+    if (theme) el.dataset.theme = theme;
+    return el;
+  };
+
+  it("follows the theme you chose over the system's", () => {
+    expect(themeScheme(root("dark"), false)).toBe("dark");
+    expect(themeScheme(root("light"), true)).toBe("light");
+  });
+
+  it("follows the system's when you haven't chosen", () => {
+    expect(themeScheme(root(), true)).toBe("dark");
+    expect(themeScheme(root(), false)).toBe("light");
   });
 });
