@@ -3,6 +3,8 @@
   import { createScope } from "../lib/scope";
   import ChatView from "./ChatView.svelte";
   import NotesPad from "./NotesPad.svelte";
+  import TasksPad from "./TasksPad.svelte";
+  import CalendarPad from "./CalendarPad.svelte";
   import {
     listChats,
     onChatFileChanged,
@@ -40,13 +42,16 @@
   }
   /** Where the mode choice is kept between launches. */
   const MODE_KEY = "floating-chat-mode";
-  type Mode = "chat" | "notes";
-  /** Chat, or a plain note you can jot in; the window opens in whichever you left it. */
+  type Mode = "chat" | "notes" | "tasks" | "calendar";
+  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar"];
+  const HEADINGS = { notes: "Notes", tasks: "Tasks", calendar: "Calendar" } as const;
+  /** Chat, a note, your tasks or your calendar; the window opens in whichever you left it. */
   let mode = $state<Mode>(readMode());
 
   function readMode(): Mode {
     try {
-      return localStorage.getItem(MODE_KEY) === "notes" ? "notes" : "chat";
+      const saved = localStorage.getItem(MODE_KEY);
+      return MODES.find((m) => m === saved) ?? "chat";
     } catch {
       return "chat";
     }
@@ -159,12 +164,9 @@
       // Esc closes the chat list first, then the window.
       if (listOpen) listOpen = false;
       else void quickHide();
-    } else if ((event.metaKey || event.ctrlKey) && event.key === "1") {
+    } else if ((event.metaKey || event.ctrlKey) && /^[1-4]$/.test(event.key)) {
       event.preventDefault();
-      setMode("chat");
-    } else if ((event.metaKey || event.ctrlKey) && event.key === "2") {
-      event.preventDefault();
-      setMode("notes");
+      setMode(MODES[Number(event.key) - 1] ?? "chat");
     } else if (
       mode === "chat" &&
       (event.metaKey || event.ctrlKey) &&
@@ -196,7 +198,7 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
     {:else}
-      <span class="heading">Notes</span>
+      <span class="heading">{HEADINGS[mode]}</span>
     {/if}
     <span class="spacer" data-tauri-drag-region></span>
     <div class="modes" role="group" aria-label="Mode">
@@ -226,6 +228,34 @@
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="mode"
+        class:on={mode === "tasks"}
+        aria-label="Tasks"
+        aria-pressed={mode === "tasks"}
+        title="Tasks (⌘3)"
+        onclick={() => setMode("tasks")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="mode"
+        class:on={mode === "calendar"}
+        aria-label="Calendar"
+        aria-pressed={mode === "calendar"}
+        title="Calendar (⌘4)"
+        onclick={() => setMode("calendar")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
+          />
         </svg>
       </button>
     </div>
@@ -337,6 +367,10 @@
   </div>
   {#if mode === "notes"}
     <div class="body"><NotesPad /></div>
+  {:else if mode === "tasks"}
+    <div class="body"><TasksPad /></div>
+  {:else if mode === "calendar"}
+    <div class="body"><CalendarPad /></div>
   {/if}
 </div>
 

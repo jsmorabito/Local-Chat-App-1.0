@@ -1,0 +1,294 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    CALENDAR_TOOLS,
+    addDays,
+    collect,
+    dayLabel,
+    eventArgs,
+    eventsFrom,
+    onDay,
+    sortItems,
+    startOfDay,
+    timeText,
+    type AgendaItem,
+  } from "../lib/agenda";
+  import { openLink } from "../lib/backend";
+  import { callTool, missingSources, sourcesOf, type Sources } from "../lib/connectorData";
+
+  const WIDGET = "calendar";
+  /** Days in the strip, starting with today. */
+  const DAYS = 7;
+
+  let sources = $state<Sources | undefined>(undefined);
+  let items = $state<AgendaItem[]>([]);
+  let errors = $state<string[]>([]);
+  let loading = $state(true);
+  let offset = $state(0);
+  let now = $state(new Date());
+
+  const missing = $derived(sources ? missingSources(WIDGET, sources) : null);
+  const today = $derived(startOfDay(now));
+  const days = $derived(Array.from({ length: DAYS }, (_, i) => addDays(today, i)));
+  const day = $derived(days[offset] ?? today);
+  const shown = $derived(sortItems(items.filter((i) => onDay(i, day))));
+  /** The next event that hasn't ended, for the line at the top of today. */
+  const next = $derived(
+    offset === 0
+      ? sortItems(items).find(
+          (i) =>
+            i.kind === "event" &&
+            !i.allDay &&
+            (i.end ?? i.start).getTime() > now.getTime() &&
+            onDay(i, today),
+        )
+      : undefined,
+  );
+  const hasEvents = $derived(shown.length > 0);
+
+  /** Whether an event is going on at this moment. */
+  const isNow = (i: AgendaItem) =>
+    i.kind === "event" &&
+    !i.allDay &&
+    i.start.getTime() <= now.getTime() &&
+    (i.end ?? i.start).getTime() > now.getTime();
+
+  async function load() {
+    now = new Date();
+    loading = true;
+    try {
+      sources = await sourcesOf(WIDGET);
+      if (missingSources(WIDGET, sources)) {
+        items = [];
+        return;
+      }
+      const from = startOfDay(now);
+      const to = addDays(from, DAYS);
+      const found: AgendaItem[] = [];
+      const failed: string[] = [];
+      await Promise.all(
+        sources.tools
+          .filter((t) => t.granted && t.available)
+          .map(async (t) => {
+            try {
+              if (CALENDAR_TOOLS.includes(t.tool)) {
+                const result = await callTool(
+                  WIDGET,
+                  t.connection,
+                  t.tool,
+                  eventArgs(t.tool, from, to),
+                );
+                found.push(...eventsFrom(result, t.connection, t.tool));
+              } else {
+                const result = await callTool(WIDGET, t.connection, t.tool, {
+                  assignee: "me",
+                  limit: 250,
+                });
+                found.push(...collect(result, t.connection, { tasks: true }));
+              }
+            } catch (e) {
+              failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
+            }
+          }),
+      );
+      items = found;
+      errors = failed;
+    } catch (e) {
+      errors = [`Couldn't load your calendar: ${String(e)}`];
+    } finally {
+      loading = false;
+    }
+  }
+
+  onMount(() => {
+    void load();
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    // Keeps "now" and the next event current while the window stays open.
+    const tick = setInterval(() => (now = new Date()), 60_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      clearInterval(tick);
+    };
+  });
+</script>
+
+<div class="calendar">
+  <div class="strip" role="group" aria-label="Day">
+    {#each days as d, i (d.getTime())}
+      <button
+        type="button"
+        class="day"
+        class:on={i === offset}
+        aria-pressed={i === offset}
+        aria-label={dayLabel(d, now)}
+        onclick={() => (offset = i)}
+      >
+        <span class="dow">{d.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
+        <span class="num">{d.getDate()}</span>
+      </button>
+    {/each}
+  </div>
+  <div class="agenda">
+    <h3>{dayLabel(day, now)}</h3>
+    {#if next}
+      <p class="next">
+        Next: <strong>{next.title}</strong> at {next.start.toLocaleTimeString(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+        })}
+      </p>
+    {/if}
+    {#if missing}
+      <p class="empty">{missing}</p>
+    {:else if loading && items.length === 0}
+      <p class="empty">Loading…</p>
+    {:else if !hasEvents}
+      <p class="empty">Nothing on this day.</p>
+    {/if}
+    <ul>
+      {#each shown as item (item.id)}
+        <li class:due={item.kind === "due"} class:now={isNow(item)}>
+          <span class="when">{item.kind === "due" ? "Due" : timeText(item)}</span>
+          <button
+            type="button"
+            class="what"
+            disabled={!item.url}
+            title={item.url ? "Open" : item.title}
+            onclick={() => openLink(item.url)}
+          >
+            {item.title}
+          </button>
+          {#if item.detail}<span class="detail">{item.detail}</span>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#each errors as line (line)}
+      <p class="error">{line}</p>
+    {/each}
+  </div>
+</div>
+
+<style>
+  /* The floating header sits over the top of the page, so the content starts below it. */
+  .calendar {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: var(--space-0);
+    padding-top: var(--size-quick-bar);
+  }
+  .strip {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+    padding: var(--space-0) var(--space-4) var(--space-2);
+  }
+  .day {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-0);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .day:hover {
+    background: var(--color-bg-subtle);
+  }
+  .day.on {
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+  }
+  .num {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+  }
+  .agenda {
+    flex: 1;
+    min-height: var(--space-0);
+    padding: var(--space-0) var(--space-4) var(--space-4);
+    overflow-y: auto;
+  }
+  h3 {
+    margin: var(--space-2) var(--space-0) var(--space-1);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text);
+  }
+  .next {
+    margin: var(--space-0) var(--space-0) var(--space-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  ul {
+    margin: var(--space-0);
+    padding: var(--space-0);
+    list-style: none;
+  }
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-0) var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    border-left: var(--space-1) solid var(--color-accent);
+  }
+  li.due {
+    border-left-color: var(--color-warning);
+  }
+  li.now {
+    background: var(--color-accent-subtle);
+  }
+  .when {
+    flex: none;
+    min-width: var(--space-12);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .what {
+    flex: 1;
+    min-width: var(--space-0);
+    padding: var(--space-0);
+    overflow: hidden;
+    font: inherit;
+    color: var(--color-text);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+  .what:disabled {
+    cursor: default;
+  }
+  .what:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+  .detail {
+    flex: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
+  .empty {
+    margin: var(--space-4) var(--space-0);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    text-align: center;
+  }
+  .error {
+    margin: var(--space-2) var(--space-0);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-danger);
+    background: var(--color-danger-subtle);
+    border-radius: var(--radius-md);
+  }
+</style>

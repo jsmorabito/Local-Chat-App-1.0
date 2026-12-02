@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { createNoteEditor, type NoteEditor } from "../lib/noteEditor";
   import { createScope } from "../lib/scope";
   import {
     chatLibraries,
@@ -25,7 +26,8 @@
   let blocked = $state(false);
   /** Set when no chat folder exists to keep the note in. */
   let problem = $state<string | null>(null);
-  let area: HTMLTextAreaElement | undefined = $state(undefined);
+  let host: HTMLDivElement | undefined = $state(undefined);
+  let editor = $state.raw<NoteEditor | undefined>(undefined);
 
   let library = $state<string | undefined>(undefined);
   /** Where the note is on disk; unset until it has been saved once. */
@@ -67,7 +69,7 @@
       }
     }
     ready = true;
-    queueMicrotask(() => area?.focus());
+    queueMicrotask(() => editor?.focus());
   }
 
   /** Take a newer copy from disk. Edits you hadn't saved yet are kept below it, not dropped. */
@@ -125,12 +127,30 @@
     return chain;
   }
 
-  function oninput() {
+  function oninput(next: string) {
+    text = next;
     problem = null;
     scheduleSave();
   }
 
+  // The editor follows reloads from disk (and merges); typing flows the other way.
+  $effect(() => {
+    editor?.setText(text);
+  });
+  $effect(() => {
+    editor?.setEditable(ready && !!library && !blocked);
+  });
+
   onMount(() => {
+    if (host) {
+      editor = createNoteEditor(host, {
+        text: "",
+        label: "Note",
+        placeholder: "Start typing…",
+        editable: false,
+        onChange: oninput,
+      });
+    }
     const scope = createScope();
     // The note changed outside this window (say, in Obsidian): show it unless you're mid-edit.
     scope.keep(
@@ -152,19 +172,13 @@
       window.removeEventListener("blur", onblur);
       void flush();
       scope.dispose();
+      editor?.destroy();
     };
   });
 </script>
 
 <div class="notes">
-  <textarea
-    bind:this={area}
-    bind:value={text}
-    {oninput}
-    disabled={!ready || !library || blocked}
-    placeholder="Start typing…"
-    aria-label="Note"
-    spellcheck="true"></textarea>
+  <div class="editor" bind:this={host}></div>
   {#if problem}
     <p class="problem" role="alert">{problem}</p>
   {/if}
@@ -179,21 +193,87 @@
     height: 100%;
     min-height: var(--space-0);
   }
-  /* The floating header sits over the top of the page, so the text starts below it. */
-  textarea {
+  .editor {
     flex: 1;
     min-height: var(--space-0);
-    padding: var(--size-quick-bar) var(--space-4) var(--space-8);
-    font: inherit;
+  }
+  /* The floating header sits over the top of the page, so the text starts below it. */
+  .editor :global(.cm-editor) {
+    height: 100%;
     font-size: var(--font-size-chat);
     line-height: var(--line-height-chat);
     color: var(--color-text);
-    resize: none;
     background: none;
-    border: none;
+  }
+  .editor :global(.cm-editor.cm-focused) {
     outline: none;
   }
-  textarea::placeholder {
+  .editor :global(.cm-scroller) {
+    padding: var(--size-quick-bar) var(--space-4) var(--space-8);
+    font-family: inherit;
+    line-height: inherit;
+  }
+  .editor :global(.cm-content) {
+    padding: var(--space-0);
+    caret-color: var(--color-text);
+  }
+  .editor :global(.cm-line) {
+    padding: var(--space-0);
+  }
+  .editor :global(.cm-cursor) {
+    border-left-color: var(--color-text);
+  }
+  .editor :global(.cm-selectionBackground),
+  .editor :global(.cm-focused .cm-selectionBackground) {
+    background: var(--color-accent-subtle);
+  }
+  .editor :global(.cm-placeholder) {
+    color: var(--color-text-faint);
+  }
+  /* The Markdown, drawn as you write it. */
+  .editor :global(.note-h1) {
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+  }
+  .editor :global(.note-h2) {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+  }
+  .editor :global(.note-h3) {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+  }
+  .editor :global(.note-quote) {
+    padding-left: var(--space-3);
+    color: var(--color-text-muted);
+    border-left: var(--border-width-strong) solid var(--color-border-strong);
+  }
+  .editor :global(.note-bullet),
+  .editor :global(.note-number) {
+    color: var(--color-accent);
+  }
+  .editor :global(.note-link) {
+    color: var(--color-accent);
+    text-decoration: underline;
+  }
+  .editor :global(.note-strong) {
+    font-weight: var(--font-weight-semibold);
+  }
+  .editor :global(.note-em) {
+    font-style: italic;
+  }
+  .editor :global(.note-strike) {
+    text-decoration: line-through;
+  }
+  .editor :global(.note-code) {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    color: var(--color-code-text);
+    background: var(--color-code-bg);
+    border-radius: var(--radius-sm);
+  }
+  .editor :global(.note-mark) {
     color: var(--color-text-faint);
   }
   .count {

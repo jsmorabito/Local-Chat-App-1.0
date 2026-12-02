@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+// The note editor draws Markdown styled while the text stays plain.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createNoteEditor, type NoteEditor } from "./noteEditor";
+
+describe("note editor", () => {
+  let parent: HTMLElement;
+  let editor: NoteEditor;
+  const changes: string[] = [];
+
+  beforeEach(() => {
+    // jsdom has no layout, which the editor asks about when it measures text.
+    const none = { length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] };
+    const box = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+    Range.prototype.getClientRects = () => none as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
+    parent = document.createElement("div");
+    document.body.append(parent);
+    changes.length = 0;
+    editor = createNoteEditor(parent, {
+      text: "# Title\n\n- first\n- see https://example.com/a.\n\nplain **bold**",
+      label: "Note",
+      editable: true,
+      onChange: (t) => changes.push(t),
+    });
+    // Put the cursor on the last line, away from the heading.
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
+  });
+  afterEach(() => {
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("styles headings, bullets, addresses and bold without changing the text", () => {
+    expect(parent.querySelector(".note-h1")?.textContent).toBe("Title");
+    expect(parent.querySelectorAll(".note-bullet")).toHaveLength(2);
+    // A bare address is underlined, without the full stop that ends the sentence.
+    expect(parent.querySelector(".note-link")?.textContent).toBe("https://example.com/a");
+    expect(parent.querySelector(".note-strong")?.textContent).toContain("bold");
+    expect(editor.view.state.doc.toString()).toContain("# Title\n\n- first");
+  });
+
+  it("shows the Markdown marks only on the line your cursor is on", () => {
+    // The heading's "# " is hidden while the cursor is elsewhere.
+    expect(parent.querySelector(".note-h1")?.textContent).toBe("Title");
+    editor.view.dispatch({ selection: { anchor: 3 } });
+    expect(parent.querySelector(".note-h1")?.textContent).toBe("# Title");
+    expect(parent.querySelector(".note-mark")?.textContent).toBe("#");
+  });
+
+  it("reports typing but not a reload", () => {
+    editor.view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" });
+    expect(changes).toHaveLength(1);
+    editor.setText("replaced");
+    expect(changes).toHaveLength(1);
+    expect(editor.view.state.doc.toString()).toBe("replaced");
+  });
+});

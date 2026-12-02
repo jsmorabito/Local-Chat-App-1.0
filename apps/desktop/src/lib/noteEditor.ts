@@ -1,0 +1,214 @@
+// The floating note's editor: plain Markdown text that is drawn styled as you type, like
+// Raycast's notes. Headings are larger, "- " shows as a bullet, links are underlined, and the
+// Markdown marks (#, **, _) fade away except on the line your cursor is on. The text itself is
+// never changed by the styling, so the file stays ordinary Markdown.
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { markdown } from "@codemirror/lang-markdown";
+import { syntaxTree } from "@codemirror/language";
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  RangeSetBuilder,
+  type Range,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+  keymap,
+  placeholder,
+} from "@codemirror/view";
+
+/** A bullet drawn in place of "-", "*" or "+". */
+class Bullet extends WidgetType {
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "note-bullet";
+    el.textContent = "•";
+    return el;
+  }
+  eq(): boolean {
+    return true;
+  }
+}
+const BULLET = Decoration.replace({ widget: new Bullet() });
+const HIDDEN = Decoration.replace({});
+
+const LINE_CLASSES: Record<string, string> = {
+  ATXHeading1: "note-h1",
+  ATXHeading2: "note-h2",
+  ATXHeading3: "note-h3",
+  ATXHeading4: "note-h3",
+  ATXHeading5: "note-h3",
+  ATXHeading6: "note-h3",
+  Blockquote: "note-quote",
+};
+const MARK_CLASSES: Record<string, string> = {
+  StrongEmphasis: "note-strong",
+  Emphasis: "note-em",
+  InlineCode: "note-code",
+  Strikethrough: "note-strike",
+  Link: "note-link",
+  URL: "note-link",
+};
+/** Marks that fade when your cursor isn't on their line. */
+const FADING = new Set(["HeaderMark", "EmphasisMark", "CodeMark", "QuoteMark"]);
+const URL_PATTERN = /\bhttps?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g;
+
+function decorate(view: EditorView): DecorationSet {
+  const { state } = view;
+  const active = new Set<number>();
+  for (const r of state.selection.ranges) {
+    const from = state.doc.lineAt(r.from).number;
+    const to = state.doc.lineAt(r.to).number;
+    for (let n = from; n <= to; n++) active.add(n);
+  }
+  const found: Range<Decoration>[] = [];
+  const linked: [number, number][] = [];
+
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(state).iterate({
+      from,
+      to,
+      enter: (node) => {
+        const line = state.doc.lineAt(node.from);
+        const lineClass = LINE_CLASSES[node.name];
+        if (lineClass) {
+          for (let pos = node.from; pos <= node.to;) {
+            const l = state.doc.lineAt(pos);
+            found.push(Decoration.line({ class: lineClass }).range(l.from));
+            pos = l.to + 1;
+          }
+        }
+        const markClass = MARK_CLASSES[node.name];
+        if (markClass && node.to > node.from) {
+          found.push(Decoration.mark({ class: markClass }).range(node.from, node.to));
+          if (node.name === "Link" || node.name === "URL") linked.push([node.from, node.to]);
+        }
+        if (node.name === "ListMark") {
+          const text = state.doc.sliceString(node.from, node.to);
+          if (/^[-*+]$/.test(text)) {
+            found.push(BULLET.range(node.from, node.to));
+          } else {
+            found.push(Decoration.mark({ class: "note-number" }).range(node.from, node.to));
+          }
+        } else if (FADING.has(node.name) && node.to > node.from) {
+          if (active.has(line.number)) {
+            found.push(Decoration.mark({ class: "note-mark" }).range(node.from, node.to));
+          } else {
+            // A heading's mark takes the space after it too, so the text lines up flush left.
+            const end =
+              node.name === "HeaderMark" || node.name === "QuoteMark"
+                ? Math.min(node.to + 1, line.to)
+                : node.to;
+            found.push(HIDDEN.range(node.from, end));
+          }
+        }
+      },
+    });
+    // Bare addresses aren't links to the Markdown parser; underline them too.
+    const text = state.doc.sliceString(from, to);
+    for (const m of text.matchAll(URL_PATTERN)) {
+      const start = from + (m.index ?? 0);
+      const end = start + m[0].length;
+      if (!linked.some(([a, b]) => start < b && end > a)) {
+        found.push(Decoration.mark({ class: "note-link" }).range(start, end));
+      }
+    }
+  }
+  const builder = new RangeSetBuilder<Decoration>();
+  found
+    .sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide)
+    .forEach((r) => builder.add(r.from, r.to, r.value));
+  return builder.finish();
+}
+
+const styling = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = decorate(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged || update.selectionSet) {
+        this.decorations = decorate(update.view);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+/** Marks a change the app made (a reload), so it isn't mistaken for typing. */
+const fromApp = Annotation.define<boolean>();
+
+export interface NoteEditor {
+  view: EditorView;
+  /** Replaces the text (a reload from disk) without reporting it as an edit. */
+  setText(text: string): void;
+  setEditable(editable: boolean): void;
+  focus(): void;
+  destroy(): void;
+}
+
+export function createNoteEditor(
+  parent: HTMLElement,
+  options: {
+    text: string;
+    label: string;
+    placeholder?: string;
+    editable: boolean;
+    onChange: (text: string) => void;
+  },
+): NoteEditor {
+  const editable = new Compartment();
+  const view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: options.text,
+      extensions: [
+        history(),
+        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        markdown(),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({
+          "aria-label": options.label,
+          spellcheck: "true",
+        }),
+        editable.of(EditorView.editable.of(options.editable)),
+        styling,
+        placeholder(options.placeholder ?? ""),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged && !update.transactions.some((t) => t.annotation(fromApp))) {
+            options.onChange(update.state.doc.toString());
+          }
+        }),
+      ],
+    }),
+  });
+  return {
+    view,
+    setText(text) {
+      const current = view.state.doc.toString();
+      if (text === current) return;
+      const at = Math.min(view.state.selection.main.head, text.length);
+      view.dispatch({
+        changes: { from: 0, to: current.length, insert: text },
+        selection: { anchor: at },
+        annotations: fromApp.of(true),
+      });
+    },
+    setEditable(value) {
+      view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(value)) });
+    },
+    focus() {
+      view.focus();
+    },
+    destroy() {
+      view.destroy();
+    },
+  };
+}
