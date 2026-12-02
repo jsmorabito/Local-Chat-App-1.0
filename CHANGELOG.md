@@ -5,6 +5,33 @@ Changelog.
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-02
+
+- **Tasks and Calendar in the floating window.** Two more buttons in the mode switch (⌘3 and ⌘4).
+  Tasks lists your open issues from a connected Task App or Linear under Overdue, Today, Upcoming
+  and No date, has a field to add one (assigned to you, due today if "Today" is ticked), and a
+  circle to mark one done. With no task app connected it is a plain checklist, kept as `- [ ]`
+  lines in `Notes/Checklist.md` in your first chat folder. Calendar shows today and the next six
+  days: events from Google Calendar or Apple Calendar, and task due dates, with a "Next" line for the
+  event coming up. It asks you to connect a calendar if there is none, and is read-only. Nothing
+  needs setting up: connect the connector in Settings › Connectors and the view uses it.
+- **The floating note is styled as you write.** Headings are larger, `- ` shows as a bullet,
+  addresses and links are underlined, and bold, italic and code are drawn (the Markdown marks fade
+  except on the line you're on). Tab indents a list item and Enter continues the list. The file is
+  still plain Markdown.
+- **Choose the keys for the floating window.** In Settings › Voice, press Record and then the keys
+  you want (with ⌘, Ctrl or Alt held); Reset puts back Alt+Space. The shortcut now works with
+  hold-to-talk off, and it appears in the shortcuts list either way.
+- **Opening a chat in the floating window shows the chat.** It used to stay on the note if that was
+  the mode you'd left it in.
+- **The floating window stays frosted when it isn't the active window.**
+- **Notes mode in the floating window.** A two-icon switch beside the window's buttons (or ⌘1 and
+  ⌘2) flips between chat and a plain note. The note saves as you type to `Notes/Floating note.md` in
+  your first chat folder, so Obsidian sees it, and it comes back as you left it. The window opens in
+  the mode you last used.
+- **The floating chat's buttons fit at any width.** When you make the window narrow, the chat title
+  shortens instead of pushing the buttons out of view.
+
 ## 0.2.1 — 2026-12-02
 
 - **Tasks in a reply look like Linear's.** A link to an issue in your task app (an address ending in

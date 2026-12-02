@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { beforeEach, vi } from "vitest";
+import { groupTasks, loadTasks, tasksIn, writers, readers } from "./taskList";
+import * as data from "./connectorData";
+import type { WidgetTool } from "./backend";
+
+const issue = (identifier: string, extra: Record<string, unknown> = {}) => ({
+  identifier,
+  title: `Task ${identifier}`,
+  status: { name: "Todo", type: "unstarted" },
+  ...extra,
+});
+
+describe("tasksIn", () => {
+  it("finds open issues wherever they sit and drops finished ones", () => {
+    const result = {
+      issues: [
+        issue("TSK-1", { dueDate: "2026-12-03", priority: 2 }),
+        issue("TSK-2", { status: { name: "Done", type: "completed" } }),
+        issue("TSK-3", { statusType: "canceled" }),
+      ],
+    };
+    const tasks = tasksIn(result, "Task App");
+    expect(tasks.map((t) => t.identifier)).toEqual(["TSK-1"]);
+    expect(tasks[0]?.priority).toBe(2);
+    expect(tasks[0]?.due?.getDate()).toBe(3);
+  });
+
+  it("reads a midnight-UTC due date as that calendar day", () => {
+    const [t] = tasksIn([issue("ENG-5", { dueDate: "2026-12-25T00:00:00.000Z" })], "Linear");
+    expect(t?.due?.getDate()).toBe(25);
+  });
+
+  it("ignores objects that aren't issues", () => {
+    expect(tasksIn([{ title: "A project", id: "x" }], "Task App")).toEqual([]);
+  });
+});
+
+describe("groupTasks", () => {
+  it("splits by day, urgent first, and leaves empty groups out", () => {
+    const now = new Date(2026, 11, 3, 10);
+    const tasks = tasksIn(
+      [
+        issue("A-1", { dueDate: "2026-12-01" }),
+        issue("A-2", { dueDate: "2026-12-03", priority: 4 }),
+        issue("A-3", { dueDate: "2026-12-03", priority: 1 }),
+        issue("A-4", { dueDate: "2026-12-09" }),
+        issue("A-5"),
+      ],
+      "Task App",
+    );
+    const groups = groupTasks(tasks, now);
+    expect(groups.map((g) => g.name)).toEqual(["Overdue", "Today", "Upcoming", "No date"]);
+    expect(groups[1]?.tasks.map((t) => t.identifier)).toEqual(["A-3", "A-2"]);
+    expect(groupTasks([], now)).toEqual([]);
+  });
+});
+
+describe("which connectors can read and write", () => {
+  const tool = (connection: string, name: string, over: Partial<WidgetTool> = {}): WidgetTool => ({
+    connection,
+    tool: name,
+    granted: true,
+    available: true,
+    ...over,
+  });
+  it("needs a tool that is allowed and connected, and the right add tool for each app", () => {
+    const tools = [
+      tool("Task App", "list_issues"),
+      tool("Task App", "create_issue"),
+      tool("Linear", "list_issues", { granted: false }),
+      tool("Linear", "save_issue"),
+      tool("Other", "create_issue", { available: false }),
+    ];
+    expect(readers(tools).map((t) => t.connection)).toEqual(["Task App"]);
+    expect(writers(tools).map((t) => t.connection)).toEqual(["Task App", "Linear"]);
+  });
+});
+
+describe("a target period is not a due date", () => {
+  it("leaves a task with only a target month undated", () => {
+    const [t] = tasksIn([issue("TSK-7", { targetDate: "2026-12" })], "Task App");
+    expect(t?.due).toBeNull();
+  });
+});
+
+describe("loadTasks", () => {
+  const tool = (connection: string): WidgetTool => ({
+    connection,
+    tool: "list_issues",
+    granted: true,
+    available: true,
+  });
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("asks the Task App for each open state so finished issues can't fill the limit", async () => {
+    const calls: Record<string, unknown>[] = [];
+    vi.spyOn(data, "callTool").mockImplementation(async (_c, _t, args) => {
+      calls.push(args as Record<string, unknown>);
+      const a = args as { stateType: string };
+      return { issues: [issue(`TSK-${calls.length}`, { title: a.stateType })] };
+    });
+    const { tasks, errors } = await loadTasks([tool("Task App")]);
+    expect(calls.map((c) => c.stateType)).toEqual(["unstarted", "started", "backlog"]);
+    expect(tasks).toHaveLength(3);
+    expect(errors).toEqual([]);
+  });
+
+  it("follows Linear's pages", async () => {
+    const seen: unknown[] = [];
+    vi.spyOn(data, "callTool").mockImplementation(async (_c, _t, args) => {
+      const cursor = (args as { cursor?: string }).cursor;
+      seen.push(cursor);
+      return cursor
+        ? { issues: [issue("ENG-2")], hasNextPage: false }
+        : { issues: [issue("ENG-1")], hasNextPage: true, cursor: "c1" };
+    });
+    const { tasks } = await loadTasks([tool("Linear")]);
+    expect(seen).toEqual([undefined, "c1"]);
+    expect(tasks.map((t) => t.identifier).sort()).toEqual(["ENG-1", "ENG-2"]);
+  });
+
+  it("never has more than three calls running at once", async () => {
+    let running = 0;
+    let peak = 0;
+    vi.spyOn(data, "callTool").mockImplementation(async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return {};
+    });
+    await loadTasks(["A Linear", "B Linear", "C Linear", "D Linear", "E Linear"].map(tool));
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(peak).toBeGreaterThan(1);
+  });
+
+  it("reports a connector that failed and keeps the others", async () => {
+    vi.spyOn(data, "callTool").mockImplementation(async (c) => {
+      if (c === "Linear") throw new Error("Sign in again");
+      return { issues: [issue("TSK-1")] };
+    });
+    const { tasks, errors } = await loadTasks([tool("Task App"), tool("Linear")]);
+    expect(tasks).toHaveLength(1);
+    expect(errors).toEqual(["Linear: Sign in again"]);
+  });
+});

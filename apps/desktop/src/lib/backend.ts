@@ -1105,6 +1105,11 @@ export async function onVoiceMainTranscript(handler: (text: string) => void): Pr
   return listen<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));
 }
 
+/** Switches the floating window's global shortcut off while Settings records a new one. */
+export async function voicePauseShortcut(paused: boolean): Promise<void> {
+  if (inTauri()) await invoke("voice_pause_shortcut", { paused });
+}
+
 /** Hands-free listening: send what was heard. */
 export async function voiceStop(): Promise<void> {
   if (inTauri()) await invoke("voice_stop");
@@ -1197,6 +1202,22 @@ export async function widgetToolCall(
 ): Promise<GateOutcome> {
   if (!inTauri()) return { status: "error", result: "Widgets only run in the desktop app" };
   return invoke("widget_tool_call", { widgetId, connection, tool, input });
+}
+
+/** A connector tool the floating window's Tasks and Calendar views can use right now. */
+export async function floatingSources(): Promise<WidgetTool[]> {
+  if (!inTauri()) return [];
+  return invoke("floating_sources");
+}
+
+/** One call from the floating window's Tasks or Calendar view; Rust allows only their tools. */
+export async function floatingToolCall(
+  connection: string,
+  tool: string,
+  input: unknown,
+): Promise<GateOutcome> {
+  if (!inTauri()) return { status: "error", result: "Connectors only work in the desktop app" };
+  return invoke("floating_tool_call", { connection, tool, input });
 }
 
 /** One widget's place on the Dashboard: how many columns wide and rows tall (lib/dashboardLayout.ts). */

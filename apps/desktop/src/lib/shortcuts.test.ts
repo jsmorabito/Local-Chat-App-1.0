@@ -17,16 +17,17 @@ describe("keyboard shortcuts", () => {
 
   it("lists the mode keys, and dictation only while it's on", () => {
     const off = shortcutGroups(voice, true);
-    expect(off.map((g) => g.title)).toEqual(["App", "Message box", "Permission mode"]);
+    expect(off.map((g) => g.title)).toEqual([
+      "App",
+      "Message box",
+      "Permission mode",
+      "Floating window",
+    ]);
     expect(off[2]!.shortcuts[1]).toEqual({ keys: ["⌥", "2"], what: "Accept edits" });
 
     const on = shortcutGroups({ ...voice, enabled: true, triggerKey: "fn" }, true);
     const dictation = on.find((g) => g.title === "Dictation")!;
-    expect(dictation.shortcuts.map((s) => s.keys.join(" "))).toEqual([
-      "Hold fn",
-      "Tap fn",
-      "⌥ Space",
-    ]);
+    expect(dictation.shortcuts.map((s) => s.keys.join(" "))).toEqual(["Hold fn", "Tap fn"]);
   });
 
   it("says dictated words wait for review unless auto-send is on", () => {
@@ -42,6 +43,8 @@ describe("keyboard shortcuts", () => {
     const groups = shortcutGroups(voice, false);
     expect(groups[0]!.shortcuts[0]!.keys).toEqual(["Ctrl", ","]);
     expect(groups[2]!.shortcuts[0]!.keys).toEqual(["Alt", "1"]);
+    // The floating window's key is listed whether or not dictation is on.
+    expect(groups[3]!.shortcuts[0]!.keys).toEqual(["Alt", "Space"]);
   });
 
   it("matches ⌘/ even where the slash needs Shift", () => {

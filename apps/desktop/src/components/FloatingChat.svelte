@@ -2,6 +2,9 @@
   import { onMount } from "svelte";
   import { createScope } from "../lib/scope";
   import ChatView from "./ChatView.svelte";
+  import NotesPad from "./NotesPad.svelte";
+  import TasksPad from "./TasksPad.svelte";
+  import CalendarPad from "./CalendarPad.svelte";
   import {
     listChats,
     onChatFileChanged,
@@ -37,6 +40,32 @@
       return true;
     }
   }
+  /** Where the mode choice is kept between launches. */
+  const MODE_KEY = "floating-chat-mode";
+  type Mode = "chat" | "notes" | "tasks" | "calendar";
+  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar"];
+  const HEADINGS = { notes: "Notes", tasks: "Tasks", calendar: "Calendar" } as const;
+  /** Chat, a note, your tasks or your calendar; the window opens in whichever you left it. */
+  let mode = $state<Mode>(readMode());
+
+  function readMode(): Mode {
+    try {
+      const saved = localStorage.getItem(MODE_KEY);
+      return MODES.find((m) => m === saved) ?? "chat";
+    } catch {
+      return "chat";
+    }
+  }
+
+  function setMode(next: Mode) {
+    mode = next;
+    listOpen = false;
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // No storage: the choice lasts until the app quits.
+    }
+  }
   /** Something that went wrong (say, the main window couldn't be opened), shown under the bar. */
   let problem = $state<string | null>(null);
   let search: HTMLInputElement | undefined = $state(undefined);
@@ -55,6 +84,8 @@
   }
 
   function open(key: string | undefined) {
+    // Opening a chat (one handed over from the app, say) shows it, not the note.
+    setMode("chat");
     chatKey = key;
     generation++;
     listOpen = false;
@@ -133,7 +164,14 @@
       // Esc closes the chat list first, then the window.
       if (listOpen) listOpen = false;
       else void quickHide();
-    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") {
+    } else if ((event.metaKey || event.ctrlKey) && /^[1-4]$/.test(event.key)) {
+      event.preventDefault();
+      setMode(MODES[Number(event.key) - 1] ?? "chat");
+    } else if (
+      mode === "chat" &&
+      (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === "n"
+    ) {
       event.preventDefault();
       open(undefined);
     }
@@ -147,28 +185,92 @@
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
     <span class="spacer" data-tauri-drag-region></span>
-    <button
-      type="button"
-      class="chooser"
-      aria-haspopup="listbox"
-      aria-expanded={listOpen}
-      aria-label="Choose a chat"
-      onclick={toggleList}
-    >
-      <span class="name">{title}</span>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-    </button>
-    <span class="spacer" data-tauri-drag-region></span>
-    <div class="pill" role="toolbar" aria-label="Window actions">
+    {#if mode === "chat"}
       <button
         type="button"
-        class="icon"
-        aria-label="New chat"
-        title="New chat (⌘N)"
-        onclick={() => open(undefined)}
+        class="chooser"
+        aria-haspopup="listbox"
+        aria-expanded={listOpen}
+        aria-label="Choose a chat"
+        onclick={toggleList}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+        <span class="name">{title}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
+    {:else}
+      <span class="heading">{HEADINGS[mode]}</span>
+    {/if}
+    <span class="spacer" data-tauri-drag-region></span>
+    <div class="modes" role="group" aria-label="Mode">
+      <button
+        type="button"
+        class="mode"
+        class:on={mode === "chat"}
+        aria-label="Chat"
+        aria-pressed={mode === "chat"}
+        title="Chat (⌘1)"
+        onclick={() => setMode("chat")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
+          />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="mode"
+        class:on={mode === "notes"}
+        aria-label="Notes"
+        aria-pressed={mode === "notes"}
+        title="Notes (⌘2)"
+        onclick={() => setMode("notes")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="mode"
+        class:on={mode === "tasks"}
+        aria-label="Tasks"
+        aria-pressed={mode === "tasks"}
+        title="Tasks (⌘3)"
+        onclick={() => setMode("tasks")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="mode"
+        class:on={mode === "calendar"}
+        aria-label="Calendar"
+        aria-pressed={mode === "calendar"}
+        title="Calendar (⌘4)"
+        onclick={() => setMode("calendar")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
+          />
+        </svg>
+      </button>
+    </div>
+    <div class="pill" role="toolbar" aria-label="Window actions">
+      {#if mode === "chat"}
+        <button
+          type="button"
+          class="icon"
+          aria-label="New chat"
+          title="New chat (⌘N)"
+          onclick={() => open(undefined)}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+        </button>
+      {/if}
       <button
         type="button"
         class="icon"
@@ -180,15 +282,17 @@
           <circle cx="8" cy="8" r="3.5" /><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5" />
         </svg>
       </button>
-      <button
-        type="button"
-        class="icon"
-        aria-label="Open in app"
-        title="Open this chat in the main window"
-        onclick={openInApp}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
-      </button>
+      {#if mode === "chat"}
+        <button
+          type="button"
+          class="icon"
+          aria-label="Open in app"
+          title="Open this chat in the main window"
+          onclick={openInApp}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
+        </button>
+      {/if}
       <button
         type="button"
         class="icon"
@@ -204,7 +308,7 @@
       </button>
     </div>
   </div>
-  {#if problem || listOpen}
+  {#if mode === "chat" && (problem || listOpen)}
     <div class="drop">
       {#if problem}
         <p class="problem" role="alert">
@@ -255,9 +359,19 @@
       {/if}
     </div>
   {/if}
-  {#key `${generation}:${chatKey ?? ""}`}
-    <ChatView chatId={chatKey} quick {onChatKey} />
-  {/key}
+  <!-- The chat stays mounted while you write a note, so a reply in progress carries on. -->
+  <div class="body" hidden={mode !== "chat"}>
+    {#key `${generation}:${chatKey ?? ""}`}
+      <ChatView chatId={chatKey} quick {onChatKey} />
+    {/key}
+  </div>
+  {#if mode === "notes"}
+    <div class="body"><NotesPad /></div>
+  {:else if mode === "tasks"}
+    <div class="body"><TasksPad /></div>
+  {:else if mode === "calendar"}
+    <div class="body"><CalendarPad /></div>
+  {/if}
 </div>
 
 <style>
@@ -292,11 +406,15 @@
     align-self: stretch;
   }
   .spacer {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
     align-self: stretch;
   }
+  /* The title gives way first when the window is narrow; the buttons never shrink. */
   .chooser {
     display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
     align-items: center;
     gap: var(--space-1);
     max-width: var(--size-switch-max);
@@ -328,7 +446,57 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  .heading {
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text);
+  }
+  /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
+  .modes {
+    flex: none;
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-full);
+  }
+  .mode {
+    display: grid;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .mode:hover {
+    color: var(--color-text);
+  }
+  .mode.on {
+    color: var(--color-text);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sm);
+  }
+  .mode svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .body {
+    position: absolute;
+    inset: 0;
+  }
+  .body[hidden] {
+    display: none;
+  }
   .pill {
+    flex: none;
     display: flex;
     align-items: center;
     gap: var(--space-1);

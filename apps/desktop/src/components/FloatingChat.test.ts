@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The floating chat: a browser of all your chats. Open one, search, start a new one, and take over
 // a chat a quick action hands across.
+import { EditorView } from "@codemirror/view";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
@@ -8,6 +9,25 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
 import FloatingChat from "./FloatingChat.svelte";
+
+const editorOf = (note: HTMLElement) =>
+  EditorView.findFromDOM(note.closest(".cm-editor") as HTMLElement)!;
+const noteText = (note: HTMLElement) => editorOf(note).state.doc.toString();
+/** Types at the end of the note, as an edit (not a reload). */
+const typeInto = (note: HTMLElement, text: string) => {
+  const view = editorOf(note);
+  view.dispatch({
+    changes: { from: view.state.doc.length, insert: text },
+    userEvent: "input.type",
+  });
+};
+const replaceNote = (note: HTMLElement, text: string) => {
+  const view = editorOf(note);
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    userEvent: "input.type",
+  });
+};
 
 const SATURN = `---
 type: Chat
@@ -65,6 +85,7 @@ describe("floating chat", () => {
   let opened: unknown[];
   let failOpen: boolean;
   let pins: boolean[];
+  let readError: ((path: string) => string | undefined) | undefined;
 
   beforeEach(() => {
     // jsdom has no ResizeObserver; the window uses one to fit itself to its content.
@@ -75,18 +96,26 @@ describe("floating chat", () => {
         disconnect() {}
       },
     );
+    // jsdom has no layout, which the note editor asks about when it measures text.
+    const none = { length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] };
+    const box = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+    Range.prototype.getClientRects = () => none as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => ({ ...box, toJSON: () => box }) as DOMRect;
     window.location.hash = "#/quick";
     hidden = 0;
     heights = [];
     opened = [];
     failOpen = false;
     pins = [];
+    readError = undefined;
     localStorage.clear();
     fs = fakeFs(undefined, {
+      readError: (path) => readError?.(path),
       extra: (cmd, args) => {
         if (cmd === "quick_hide") hidden++;
         else if (cmd === "quick_set_pinned") pins.push(args.pinned as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
+        else if (cmd === "floating_sources") return [];
         else if (cmd === "open_in_main_window") {
           opened.push(args.chatKey);
           if (failOpen) throw "The main window isn't set up.";
@@ -225,5 +254,104 @@ describe("floating chat", () => {
     const list = await screen.findByRole("listbox", { name: "Chats" });
     await waitFor(() => expect(list.textContent).toContain("Trip planning"));
     expect(list.textContent).not.toContain("Old news");
+  });
+
+  it("switches to notes, saves what you type as a Markdown file, and remembers the mode", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Notes" }));
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+    typeInto(note, "buy milk");
+    await waitFor(() => expect(fs.files.get("lib-1/Notes/Floating note.md")).toBe("buy milk"));
+    expect(screen.getByText("8 characters")).toBeTruthy();
+    expect(localStorage.getItem("floating-chat-mode")).toBe("notes");
+    // The chat's own buttons give way to the note's.
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
+    // Notes aren't chats, so they stay out of the chat list.
+    await user.click(screen.getByRole("button", { name: "Chat" }));
+    await user.click(await screen.findByRole("button", { name: "Choose a chat" }));
+    const list = await screen.findByRole("listbox", { name: "Chats" });
+    await waitFor(() => expect(list.textContent).toContain("Trip planning"));
+    expect(list.textContent).not.toContain("Floating note");
+  });
+
+  it("opens in the mode you left it and shows the note you wrote before", async () => {
+    localStorage.setItem("floating-chat-mode", "notes");
+    fs.files.set("lib-1/Notes/Floating note.md", "from last time");
+    render(FloatingChat);
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(noteText(note)).toBe("from last time"));
+  });
+
+  it("keeps your edits below a newer copy when the note changed elsewhere", async () => {
+    localStorage.setItem("floating-chat-mode", "notes");
+    fs.files.set("lib-1/Notes/Floating note.md", "one");
+    render(FloatingChat);
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(noteText(note)).toBe("one"));
+    fs.beforeNextWrite(() => fs.files.set("lib-1/Notes/Floating note.md", "one, from Obsidian"));
+    typeInto(note, " two");
+    await waitFor(() => expect(noteText(note)).toBe("one, from Obsidian\n\n---\n\none two"));
+    await waitFor(() =>
+      expect(fs.files.get("lib-1/Notes/Floating note.md")).toBe(
+        "one, from Obsidian\n\n---\n\none two",
+      ),
+    );
+  });
+
+  it("keeps text typed while a save was running when the note changed elsewhere", async () => {
+    localStorage.setItem("floating-chat-mode", "notes");
+    fs.files.set("lib-1/Notes/Floating note.md", "one");
+    render(FloatingChat);
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(noteText(note)).toBe("one"));
+    fs.beforeNextWrite(() => {
+      fs.files.set("lib-1/Notes/Floating note.md", "one, from Obsidian");
+      // More typing lands while the write is in flight.
+      replaceNote(note, "one two three");
+    });
+    typeInto(note, " two");
+    await waitFor(() => expect(noteText(note)).toBe("one, from Obsidian\n\n---\n\none two three"));
+  });
+
+  it("leaves a note it can't read alone instead of writing a second copy", async () => {
+    localStorage.setItem("floating-chat-mode", "notes");
+    fs.files.set("lib-1/Notes/Floating note.md", "precious");
+    readError = (path) => (path === "Notes/Floating note.md" ? "Permission denied" : undefined);
+    render(FloatingChat);
+    const alert = await screen.findByText(/Couldn't open the note/);
+    expect(alert.textContent).toContain("Permission denied");
+    const note = screen.getByRole("textbox", { name: "Note" });
+    expect(note.getAttribute("contenteditable")).toBe("false");
+    await new Promise((r) => setTimeout(r, 600));
+    expect([...fs.files.keys()].filter((k) => k.includes("Floating note"))).toEqual([
+      "lib-1/Notes/Floating note.md",
+    ]);
+  });
+
+  it("switches to tasks and calendar with the buttons or ⌘3 and ⌘4, and remembers the mode", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Tasks" }));
+    expect(screen.getByText("Tasks", { selector: ".heading" })).toBeTruthy();
+    expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
+    await user.keyboard("{Meta>}4{/Meta}");
+    expect(screen.getByText("Calendar", { selector: ".heading" })).toBeTruthy();
+    expect(localStorage.getItem("floating-chat-mode")).toBe("calendar");
+    await user.keyboard("{Meta>}1{/Meta}");
+    expect(screen.getByRole("button", { name: "Choose a chat" })).toBeTruthy();
+  });
+
+  it("shows the chat, not the note, when a chat is opened from elsewhere", async () => {
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await screen.findByRole("textbox", { name: "Note" });
+    await fs.listening("floating-open-chat");
+    await emit("floating-open-chat", "lib-1/trip.md");
+    expect(await screen.findByText("Italy.")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    expect(localStorage.getItem("floating-chat-mode")).toBe("chat");
   });
 });
