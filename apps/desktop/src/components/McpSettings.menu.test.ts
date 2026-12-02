@@ -154,7 +154,7 @@ describe("connector menu", () => {
     render(McpSettings);
     const menu = await menuFor(user, "GitHub");
     await user.click(within(menu).getByRole("menuitem", { name: "Edit" }));
-    const form = await screen.findByRole("form", { name: "Edit MCP server" });
+    const form = await screen.findByRole("form", { name: "Edit connector" });
     expect((within(form).getByLabelText("Name") as HTMLInputElement).value).toBe("GitHub");
   });
 

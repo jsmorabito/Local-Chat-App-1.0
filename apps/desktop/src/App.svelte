@@ -5,6 +5,7 @@
   import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
+  import { createScope } from "./lib/scope";
   import {
     getSettings,
     onOpenChat,
@@ -15,6 +16,7 @@
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
+  import Dashboard from "./routes/Dashboard.svelte";
   import StyleGuide from "./StyleGuide.svelte";
 
   // Paint with the last-known theme, then apply the one in the settings file.
@@ -41,10 +43,8 @@
   // window, so the small ones leave it to the main one.
   $effect(() => {
     if (smallWindowHash) return;
-    const stops: Array<() => void> = [];
-    let gone = false;
-    const keep = (p: Promise<() => void>) =>
-      p.then((fn) => (gone ? fn() : stops.push(fn))).catch(() => {});
+    const scope = createScope();
+    const keep = scope.keep;
     keep(onOpenChat((key) => (location.hash = href({ name: "chat", chatId: key }))));
     // A small window's link to another page (a settings section).
     keep(
@@ -53,10 +53,7 @@
         if (target.name !== "quick" && target.name !== "action") location.hash = href(target);
       }),
     );
-    return () => {
-      gone = true;
-      for (const stop of stops) stop();
-    };
+    return scope.dispose;
   });
 
   $effect(() => {
@@ -166,6 +163,8 @@
       {/key}
     {:else if route.name === "projects"}
       <Projects project={route.project} />
+    {:else if route.name === "dashboard"}
+      <Dashboard />
     {:else}
       <main class="not-found">
         <h1>Page not found</h1>

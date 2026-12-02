@@ -10,10 +10,12 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let saved: Settings[] = [];
   let more: Partial<Settings> = {};
   let status: { backend: string; warning: string | null } = { backend: "keychain", warning: null };
+  let connectors: unknown[] = [];
 
   beforeEach(() => {
     saved = [];
     more = {};
+    connectors = [];
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     mockIPC(
@@ -29,6 +31,8 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
           return s;
         }
         if (cmd === "secret_storage_status") return status;
+        if (cmd === "list_mcp_servers") return connectors;
+        if (cmd === "list_widgets") return { widgets: [], problems: [] };
         throw new Error(`unexpected command ${cmd}`);
       },
       { shouldMockEvents: true },
@@ -162,5 +166,47 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/readable only by your user account/)).toBeTruthy();
     expect(screen.getByText(/stored in a private file/)).toBeTruthy();
+  });
+
+  describe("the menu and the Connectors page", () => {
+    const broken = (id: string) => ({
+      id,
+      name: `Linear (${id})`,
+      command: "",
+      args: [],
+      envNames: [],
+      url: "https://mcp.linear.app/mcp",
+      enabled: true,
+      status: { id, name: id, state: "failed", needsAuth: true, tools: [] },
+    });
+
+    it("calls them Models and Connectors", async () => {
+      render(SettingsPage);
+      const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+      const links = Array.from(nav.querySelectorAll("li a")).map((a) => a.textContent?.trim());
+      expect(links).toContain("Models");
+      expect(links.some((l) => l?.startsWith("Connectors"))).toBe(true);
+      expect(links).not.toContain("Providers");
+      expect(links.some((l) => l?.includes("MCP"))).toBe(false);
+    });
+
+    it("opens Connectors, with its Widgets tab, and still honours the old mcp link", async () => {
+      render(SettingsPage, { section: "mcp" });
+      expect(await screen.findByRole("heading", { name: "Connectors" })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "Widgets" })).toBeTruthy();
+    });
+
+    it("shows how many connectors need you beside the menu item", async () => {
+      connectors = [broken("a"), broken("b")];
+      render(SettingsPage);
+      expect(await screen.findByRole("img", { name: "2 need attention" })).toBeTruthy();
+    });
+
+    it("shows no count when all is well", async () => {
+      render(SettingsPage);
+      await screen.findByRole("navigation", { name: "Settings sections" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByRole("img", { name: /need attention/ })).toBeNull();
+    });
   });
 });

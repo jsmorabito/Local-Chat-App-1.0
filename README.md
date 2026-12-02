@@ -17,7 +17,7 @@ the Obsidian LLM plugin, so a chat folder can live inside an Obsidian vault.
 - Projects: shared instructions and reference files for a group of chats, stored as
   `PROJECT.md`, the same projects the Obsidian plugin uses.
 - Tools the assistant can use, with your permission: your notes (list, read, search, create,
-  edit, move, delete), shell commands (off by default) and MCP servers.
+  edit, move, delete), shell commands (off by default) and connectors (MCP servers).
 - Permission modes, from asking before every change to an AI reviewer. See
   [How permissions work](docs/permissions.md).
 - API keys stay in the macOS Keychain or the Linux Secret Service, never in the chat files or the
@@ -59,7 +59,7 @@ bundle from the **Build app bundles** workflow run in GitHub Actions (artifacts
    ```
 
 3. API keys are kept in the Secret Service (GNOME Keyring, KWallet). Without one, the app stores
-   them in a file in its settings folder and shows a warning in Settings › Providers.
+   them in a file in its settings folder and shows a warning in Settings › Models.
 
 ## First run
 
@@ -68,7 +68,7 @@ bundle from the **Build app bundles** workflow run in GitHub Actions (artifacts
    assistant work in a whole vault without the app looking through it for chats, use **Add
    vault…** instead. The app can only read and write inside the folders you add, and never
    touches a vault's `.obsidian` folder.
-2. **Settings › Providers**: add a provider and its API key (local servers need none).
+2. **Settings › Models**: add a provider and its API key (local servers need none).
 3. Start a chat. New chats are in **Manual** mode: the app asks before every change.
 
 Settings live in `~/Library/Application Support/app.localchat.desktop/` on macOS and

@@ -697,6 +697,69 @@ impl Gate {
             .await
     }
 
+    /// Runs an MCP tool for a widget the user has already granted it to. The caller (`widgets.rs`)
+    /// checks the grant; this skips the prompt but nothing else: only MCP tools qualify, the tool
+    /// plans the call itself, and the hard limits are checked before and after, as for any call.
+    pub async fn call_granted(
+        &self,
+        guard: &Mutex<PathGuard>,
+        env: &ToolEnv,
+        invocation_id: &str,
+        name: &str,
+        input: &Value,
+    ) -> Outcome {
+        if let Err(e) = check_invocation_id(invocation_id) {
+            return Outcome::of(OutcomeStatus::Error, Some(e), None);
+        }
+        let Some(tool) = self.find(name) else {
+            return Outcome::of(
+                OutcomeStatus::Error,
+                Some(format!("There is no tool named \"{name}\"")),
+                None,
+            );
+        };
+        if tool.server_id().is_none() {
+            return Outcome::of(
+                OutcomeStatus::Blocked,
+                None,
+                Some("Widgets can only use tools from connectors".into()),
+            );
+        }
+        let action = match tool.plan(input, env) {
+            Ok(a) => Action {
+                kind: tool.kind(),
+                ..a
+            },
+            Err(e) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
+        };
+        let job = {
+            let Ok(g) = guard.lock() else {
+                return Outcome::of(
+                    OutcomeStatus::Error,
+                    Some("internal lock poisoned".into()),
+                    None,
+                );
+            };
+            // Bypass here only means "don't ask": a path that breaks a hard limit still blocks.
+            if let Decision::Block(reason) = decide_call(Mode::Bypass, &action, &g, false, true) {
+                return Outcome::of(OutcomeStatus::Blocked, None, Some(reason));
+            }
+            let ctx = ToolContext { guard: &g, env };
+            match tool.prepare_async(input, &ctx) {
+                Some(Ok(job)) => job,
+                Some(Err(e)) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
+                None => {
+                    return Outcome::of(
+                        OutcomeStatus::Error,
+                        Some("This tool can't run for a widget".into()),
+                        None,
+                    )
+                }
+            }
+        };
+        self.run_async(invocation_id, job).await
+    }
+
     /// `call`, with Auto's reviewer: a call the rules engine marks "needs review" is sent to
     /// `review` and waits for `answer_review`; allow runs it, deny refuses it, and ask (or no
     /// reviewer) goes to the user as usual.
@@ -1180,6 +1243,100 @@ mod tests {
             .block_on(f)
     }
 
+    /// Acts like an MCP tool: from a server, asks in every chat mode but Bypass, runs async.
+    struct FakeMcp {
+        /// A path it claims to touch, to check the hard limits still apply.
+        touches: Option<Target>,
+    }
+
+    impl Tool for FakeMcp {
+        fn name(&self) -> &str {
+            "mcp__tasks__list_projects"
+        }
+        fn description(&self) -> &str {
+            "List projects"
+        }
+        fn input_schema(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn kind(&self) -> ToolKind {
+            ToolKind::Execute
+        }
+        fn server_id(&self) -> Option<&str> {
+            Some("tasks")
+        }
+        fn plan(&self, _input: &Value, _env: &ToolEnv) -> Result<Action, String> {
+            Ok(Action {
+                kind: ToolKind::Execute,
+                summary: "List projects".into(),
+                details: String::new(),
+                targets: self.touches.clone().into_iter().collect(),
+            })
+        }
+        fn run(&self, _input: &Value, _ctx: &ToolContext) -> Result<String, String> {
+            Err("runs async".into())
+        }
+        fn prepare_async(
+            &self,
+            _input: &Value,
+            _ctx: &ToolContext,
+        ) -> Option<Result<AsyncJob, String>> {
+            Some(Ok(Box::pin(async { Ok("[\"Website\"]".to_string()) })))
+        }
+    }
+
+    #[test]
+    fn a_granted_mcp_call_runs_without_asking() {
+        let mut f = fx();
+        Arc::get_mut(&mut f.gate)
+            .unwrap()
+            .register(Box::new(FakeMcp { touches: None }));
+        let out = run(f.gate.call_granted(
+            &f.guard,
+            &f.env,
+            "w1",
+            "mcp__tasks__list_projects",
+            &json!({}),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        assert_eq!(out.result.as_deref(), Some("[\"Website\"]"));
+    }
+
+    #[test]
+    fn a_granted_call_still_stops_at_the_hard_limits() {
+        let mut f = fx();
+        Arc::get_mut(&mut f.gate)
+            .unwrap()
+            .register(Box::new(FakeMcp {
+                touches: Some(Target {
+                    library_id: Some("v".into()),
+                    path: ".obsidian/app.json".into(),
+                }),
+            }));
+        let out = run(f.gate.call_granted(
+            &f.guard,
+            &f.env,
+            "w2",
+            "mcp__tasks__list_projects",
+            &json!({}),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Blocked);
+    }
+
+    #[test]
+    fn a_widget_cant_use_the_apps_own_tools() {
+        let f = fx();
+        let out = run(f.gate.call_granted(
+            &f.guard,
+            &f.env,
+            "w3",
+            "write_file",
+            &json!({"library": "v", "path": "note.md", "text": "x"}),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Blocked);
+        assert_eq!(fs::read_to_string(f.root.join("note.md")).unwrap(), "hello");
+    }
+
     #[test]
     fn a_chat_limited_to_some_folders_cant_reach_others_in_any_mode() {
         let f = fx();
@@ -1239,17 +1396,23 @@ mod tests {
             chat_key: "v/note.md".into(),
             ..req(id, mode, name, input)
         };
+        let different_spelling = if cfg!(target_os = "macos") {
+            "NOTE.md"
+        } else {
+            "./note.md"
+        };
         for mode in ["manual", "accept-edits", "bypass", "auto"] {
             let mut asked = false;
             let out = run(f.gate.call(
                 &f.guard,
                 &f.env,
-                // Written differently, as the model might: still the same file.
+                // Written differently, as the model might: still the same file. (A different
+                // case is the same file only where the file system ignores case, as on a Mac.)
                 own(
                     "c1",
                     mode,
                     "write_file",
-                    json!({"library": "v", "path": "NOTE.md", "text": "x"}),
+                    json!({"library": "v", "path": different_spelling, "text": "x"}),
                 ),
                 |_| asked = true,
             ));

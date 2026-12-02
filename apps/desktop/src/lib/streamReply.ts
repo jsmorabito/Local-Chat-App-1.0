@@ -18,6 +18,7 @@ import { buildProviderMessages, type AttachmentLoader } from "./attachmentConten
 import { readAttachment } from "./backend";
 import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
+import { hasTextToolCall, TEXT_TOOL_CALL_ERROR } from "./textToolCall";
 import { combineSystem } from "./projectContext";
 import { QUICK_LIMITS, windowConversation } from "./contextWindow";
 import { isQuickChat } from "./quickThread";
@@ -368,6 +369,18 @@ export async function streamReply(
       status = "error";
       error = e instanceof ProviderError ? e.message : String(e);
     }
+  }
+
+  // A call written out as text, with tools on offer and none run, never happened. Say so rather
+  // than let the reply read as done; the text stays, and the failed reply isn't sent back later.
+  if (
+    status === "complete" &&
+    tools.length > 0 &&
+    toolParts().length === 0 &&
+    hasTextToolCall(segments.map((p) => (p.type === "text" ? p.text : "")).join("\n"))
+  ) {
+    status = "error";
+    error = TEXT_TOOL_CALL_ERROR;
   }
 
   // Calls still waiting when the reply ended never ran.

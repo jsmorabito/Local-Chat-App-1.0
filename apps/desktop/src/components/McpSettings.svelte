@@ -1,7 +1,10 @@
 <script lang="ts">
   import {
     addMcpServer,
+    calendarAccessStatus,
     listMcpServers,
+    openCalendarPrivacySettings,
+    type CalendarAccess,
     reconnectMcpServer,
     signInMcpServer,
     setMcpTool,
@@ -10,11 +13,45 @@
     type McpServer,
     type McpServerInput,
   } from "../lib/backend";
+  import {
+    CALENDAR_DENIED,
+    calendarAccessGranted,
+    calendarAccessNote,
+    cardState,
+    isAppleCalendar,
+    ready,
+    serverFor,
+    serverInput,
+    usesCalendar,
+  } from "../lib/connect";
   import { parseArgs, parseEnv, parseHeaders } from "../lib/mcpForm";
   import McpImport from "./McpImport.svelte";
+  import ConnectCard from "./ConnectCard.svelte";
+  import ConnectorBadge from "./ConnectorBadge.svelte";
+  import {
+    accessLabel,
+    attentionCount,
+    groupConnectors,
+    needsAttention,
+  } from "../lib/connectorGroups";
   import { CONNECTOR_CATALOG, matchesEntry, type CatalogEntry } from "../lib/connectorCatalog";
 
+  interface Props {
+    /** Told how many connectors need you (to sign in, or because they stopped working). */
+    onAttention?: (count: number) => void;
+    /** A connector to look for in Discover (you came from a widget that needs it). */
+    focus?: string;
+  }
+  let { onAttention, focus }: Props = $props();
+
   let tab = $state<"yours" | "discover">("yours");
+  /** Show only the connectors that need you. */
+  let onlyAttention = $state(false);
+  /** The Discover row whose set-up card is open (a service that needs a sign-in client made first). */
+  let setup = $state<string | null>(null);
+  /** The Discover row that is asking for a name for another connection, and what's typed. */
+  let another = $state<string | null>(null);
+  let anotherName = $state("");
   let query = $state("");
   let expanded = $state<string | null>(null);
   let addMenu = $state(false);
@@ -67,8 +104,9 @@
     command = entry?.command ?? "";
     args = (entry?.args ?? []).join("\n");
     url = entry?.url ?? "";
-    envText = headersText = "";
-    formNote = entry?.note ?? null;
+    envText = entry?.needs?.type === "env" ? `${entry.needs.env}=` : "";
+    headersText = "";
+    formNote = entry?.note ?? entry?.hint ?? null;
     enabled = true;
     error = null;
     addMenu = false;
@@ -76,9 +114,36 @@
   }
 
   const needle = $derived(query.trim().toLowerCase());
+  const attention = $derived(attentionCount(servers));
   const shownServers = $derived(
-    servers.filter((s) => !needle || s.name.toLowerCase().includes(needle)),
+    servers.filter(
+      (s) =>
+        (!needle || s.name.toLowerCase().includes(needle)) && (!onlyAttention || needsAttention(s)),
+    ),
   );
+  const groups = $derived(groupConnectors(shownServers));
+
+  // Coming from a widget that needs a connector: Discover, with it searched for.
+  $effect(() => {
+    if (!focus) return;
+    tab = "discover";
+    query = focus;
+  });
+
+  // Only once the list is here: before that the count is 0 because nothing has loaded, and
+  // saying so would wipe the count the menu already has.
+  $effect(() => {
+    if (loaded) onAttention?.(attention);
+  });
+  // Nothing left to show in the filter: back to the whole list.
+  $effect(() => {
+    if (onlyAttention && attention === 0) onlyAttention = false;
+  });
+
+  /** The name for another connection of a service: "Linear (Fielder)". */
+  const anotherFullName = (entry: CatalogEntry) => `${entry.name} (${anotherName.trim()})`;
+  const anotherTaken = (entry: CatalogEntry) =>
+    servers.some((s) => s.name.toLowerCase() === anotherFullName(entry).toLowerCase());
   const shownCatalog = $derived(
     CONNECTOR_CATALOG.filter(
       (c) =>
@@ -112,6 +177,67 @@
       return false;
     } finally {
       busy = null;
+    }
+  }
+
+  /** What's typed in a Discover row that asks for the address of your own server, by entry. */
+  let typed = $state<Record<string, string>>({});
+
+  /**
+   * A connector that needs no folder or token (at most the address of your own server): add it,
+   * and if it asks you to sign in, open the browser for that, like the Connect card in a chat.
+   */
+  /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
+  let calendarDenied = $state(false);
+  /** Where Local Chat's access to the calendars stands, while an Apple Calendar connector exists. */
+  let calendarStatus = $state<CalendarAccess | null>(null);
+  const hasApple = $derived(servers.some(isAppleCalendar));
+
+  async function refreshCalendarStatus() {
+    try {
+      calendarStatus = await calendarAccessStatus();
+    } catch {
+      calendarStatus = null;
+    }
+  }
+  $effect(() => {
+    if (hasApple) void refreshCalendarStatus();
+  });
+
+  /** The Allow button under an Apple Calendar: asks macOS (its dialog shows the first time). */
+  async function askForCalendar() {
+    await run("Asking macOS for calendar access…", async () => {
+      await mayReadCalendars();
+      await refreshCalendarStatus();
+      return listMcpServers();
+    });
+  }
+
+  /** Asks macOS for calendar access; if it isn't given, says so and returns false. */
+  async function mayReadCalendars(): Promise<boolean> {
+    calendarDenied = false;
+    if (await calendarAccessGranted()) return true;
+    calendarDenied = true;
+    error = CALENDAR_DENIED;
+    return false;
+  }
+
+  /** Apple Calendar that stopped working: ask macOS for access (the usual reason), then reconnect. */
+  async function allowCalendar(s: McpServer) {
+    await run("Asking macOS for calendar access…", async () => {
+      if (!(await mayReadCalendars())) throw new Error(CALENDAR_DENIED);
+      return reconnectMcpServer(s.id);
+    });
+  }
+
+  async function connectEntry(entry: CatalogEntry, value = "") {
+    if (usesCalendar(entry) && !(await mayReadCalendars())) return;
+    if (!(await run(`Adding ${entry.name}…`, () => addMcpServer(serverInput(entry, value)))))
+      return;
+    tab = "yours";
+    const added = serverFor(entry, servers);
+    if (added && cardState(added) === "needs-sign-in") {
+      await run("Waiting for you to sign in in your browser…", () => signInMcpServer(added.id));
     }
   }
 
@@ -204,7 +330,7 @@
   async function remove(s: McpServer) {
     if (
       !confirm(
-        `Remove the MCP server “${s.name}”? Its saved environment values and headers are deleted too.`,
+        `Remove the connector “${s.name}”? Its saved environment values and headers are deleted too.`,
       )
     )
       return;
@@ -244,9 +370,18 @@
     placeholder="Search"
     aria-label="Search connectors"
   />
+  {#if attention > 0 && tab === "yours"}
+    <button
+      type="button"
+      class="secondary attention"
+      aria-pressed={onlyAttention}
+      onclick={() => (onlyAttention = !onlyAttention)}>Needs attention · {attention}</button
+    >
+  {/if}
   <div class="add-menu">
     <button
       type="button"
+      class="primary"
       aria-haspopup="menu"
       aria-expanded={addMenu}
       onclick={() => (addMenu = !addMenu)}>+ Add ▾</button
@@ -280,6 +415,11 @@
 
 {#if error}
   <p class="notice danger" role="alert">{error}</p>
+  {#if calendarDenied}
+    <button type="button" class="link" onclick={() => void openCalendarPrivacySettings()}
+      >Open Privacy settings ↗</button
+    >
+  {/if}
 {/if}
 {#if busy}
   <p class="hint" role="status">{busy}</p>
@@ -290,17 +430,100 @@
     {#each shownCatalog as c (c.id)}
       {@const added = servers.some((s) => matchesEntry(c, s))}
       <li>
-        <div class="summary">
-          <strong>{c.name}</strong>
-          <span class="meta">{c.description}</span>
+        <div class="identity">
+          <ConnectorBadge name={c.name} />
+          <div class="summary">
+            <strong>{c.name}</strong>
+            <span class="meta">{c.description}</span>
+          </div>
         </div>
         <div class="actions">
           {#if added}
-            <span class="state connected">Added</span>
+            <span class="state connected">✓ Added</span>
+            {#if c.multiple && !c.needs}
+              {#if another === c.id}
+                <input
+                  class="address"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label={`A name for this ${c.name} connection, such as a workspace`}
+                  placeholder="e.g. Fielder"
+                  bind:value={anotherName}
+                />
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={busy !== null || anotherName.trim() === "" || anotherTaken(c)}
+                  onclick={() => {
+                    const entry = { ...c, instance: anotherFullName(c) };
+                    another = null;
+                    anotherName = "";
+                    void connectEntry(entry);
+                  }}>Connect</button
+                >
+                <button type="button" class="link" onclick={() => (another = null)}>Cancel</button>
+                {#if anotherName.trim() !== "" && anotherTaken(c)}
+                  <span class="meta error" role="alert"
+                    >You already have “{anotherFullName(c)}”.</span
+                  >
+                {/if}
+              {:else}
+                <button
+                  type="button"
+                  class="secondary"
+                  onclick={() => {
+                    another = c.id;
+                    anotherName = "";
+                  }}>Add another</button
+                >
+              {/if}
+            {/if}
+          {:else if c.needs?.type === "oauth-client"}
+            <button
+              type="button"
+              class={setup === c.id ? "secondary" : "primary"}
+              aria-expanded={setup === c.id}
+              onclick={() => (setup = setup === c.id ? null : c.id)}>Set up</button
+            >
+          {:else if c.needs?.type === "url" || c.needs?.type === "env"}
+            <input
+              class="address"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label={c.needs.label}
+              placeholder={c.needs.placeholder ?? "https://"}
+              bind:value={typed[c.id]}
+            />
+            <button
+              type="button"
+              class="primary"
+              disabled={busy !== null || !ready(c, typed[c.id] ?? "")}
+              onclick={() => void connectEntry(c, typed[c.id] ?? "")}>Connect</button
+            >
+          {:else if !c.needs}
+            <button
+              type="button"
+              class="primary"
+              disabled={busy !== null}
+              onclick={() => void connectEntry(c)}>Connect</button
+            >
           {:else}
             <button type="button" onclick={() => startAdd(c.kind, c)}>Add</button>
           {/if}
         </div>
+        {#if setup === c.id}
+          <ConnectCard
+            offer={{ entry: c, reason: null }}
+            dismissible={false}
+            about={false}
+            onConnected={() => {
+              setup = null;
+              tab = "yours";
+              void refresh();
+            }}
+          />
+        {/if}
       </li>
     {:else}
       <li class="empty">Nothing matches “{query}”.</li>
@@ -312,103 +535,145 @@
   {/if}
 
   <ul class="servers" aria-label="Connectors">
-    {#each shownServers as s (s.id)}
-      <li class:open={expanded === s.id}>
-        <div class="row">
-          <button
-            type="button"
-            class="name"
-            aria-expanded={expanded === s.id}
-            onclick={() => (expanded = expanded === s.id ? null : s.id)}
-          >
-            <strong>{s.name}</strong>
-            <span class="meta">{s.url ? "Web" : "Local"}</span>
-          </button>
-          <span class="state {s.status?.state ?? 'disabled'}">
-            {#if s.status?.state === "failed"}⚠{:else if s.status?.state === "connected"}✓{/if}
-            {stateLabel[s.status?.state ?? (s.enabled ? "connecting" : "disabled")]}
-            {#if s.status?.state === "connected"}
-              · {s.status.tools.length === 1 ? "1 tool" : `${s.status.tools.length} tools`}{/if}
-          </span>
-          {#if s.enabled && s.status?.needsAuth}
+    {#each groups as group (group.key)}
+      {#if group.servers.length > 1}
+        <li class="group-head" aria-label={`${group.label}, ${group.servers.length} accounts`}>
+          <ConnectorBadge name={group.label} />
+          <strong>{group.label}</strong>
+          <span class="meta">{group.servers.length} accounts</span>
+        </li>
+      {/if}
+      {#each group.servers as s (s.id)}
+        <li class:open={expanded === s.id} class:member={group.servers.length > 1}>
+          <div class="row">
             <button
               type="button"
-              disabled={busy !== null}
-              onclick={() =>
-                run("Waiting for you to sign in in your browser…", () => signInMcpServer(s.id))}
-              >Sign in</button
+              class="name"
+              aria-expanded={expanded === s.id}
+              onclick={() => (expanded = expanded === s.id ? null : s.id)}
             >
-          {:else if s.enabled && s.status?.state === "failed"}
-            <button
-              type="button"
-              disabled={busy !== null}
-              onclick={() => run("Reconnecting…", () => reconnectMcpServer(s.id))}>Reconnect</button
-            >
-          {/if}
-          <button
-            type="button"
-            class="more"
-            aria-label={`Actions for ${s.name}`}
-            aria-haspopup="menu"
-            aria-expanded={menu?.id === s.id}
-            onclick={(e) => openMenu(e, s)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-              <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
-                cx="13"
-                cy="8"
-                r="1.3"
-              />
-            </svg>
-          </button>
-        </div>
-        {#if s.status?.error}
-          <span class="meta error">{s.status.error}</span>
-        {/if}
-        {#if expanded === s.id}
-          <div class="details">
-            <span class="meta"
-              >{s.url ?? [s.command, ...s.args].join(" ")}{#if s.envNames.length > 0}
-                · env: {s.envNames.join(", ")}{/if}{#if (s.headerNames ?? []).length > 0}
-                · headers: {s.headerNames!.join(", ")}{/if}</span
-            >
-            {#if s.status?.state === "connected" && s.status.tools.length > 0}
-              <ul class="tools" aria-label="Tools">
-                {#each s.status.tools as t (t.name)}
-                  <li>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={t.enabled}
-                        disabled={busy !== null}
-                        aria-label={`${t.tool} on`}
-                        onchange={(e) =>
-                          run("Updating…", () =>
-                            setMcpTool(s.id, t.tool, { enabled: e.currentTarget.checked }),
-                          )}
-                      />
-                      <code>{t.tool}</code>
-                    </label>
-                    {#if t.description}<span class="tool-desc">{t.description}</span>{/if}
-                    {#if t.trusted}
-                      <span class="trusted"
-                        >Always allowed in Accept edits
-                        <button
-                          type="button"
-                          class="link"
-                          onclick={() =>
-                            run("Updating…", () => setMcpTool(s.id, t.tool, { trusted: false }))}
-                          >Ask again</button
-                        ></span
-                      >
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
+              <ConnectorBadge name={s.name} />
+              <span class="identity-text">
+                <strong>{s.name}</strong>
+                <span class="meta">{accessLabel(s)}</span>
+              </span>
+            </button>
+            <span class="state {s.status?.state ?? 'disabled'}">
+              {#if s.status?.state === "failed"}⚠{:else if s.status?.state === "connected"}✓{/if}
+              {stateLabel[s.status?.state ?? (s.enabled ? "connecting" : "disabled")]}
+              {#if s.status?.state === "connected"}
+                · {s.status.tools.length === 1 ? "1 tool" : `${s.status.tools.length} tools`}{/if}
+            </span>
+            {#if s.enabled && s.status?.needsAuth}
+              <button
+                type="button"
+                class="primary"
+                disabled={busy !== null}
+                onclick={() =>
+                  run("Waiting for you to sign in in your browser…", () => signInMcpServer(s.id))}
+                >Sign in</button
+              >
+            {:else if s.enabled && s.status?.state === "failed" && isAppleCalendar(s)}
+              <button
+                type="button"
+                class="primary"
+                disabled={busy !== null}
+                title="macOS only lists Local Chat under Privacy & Security › Calendars once it has asked."
+                onclick={() => void allowCalendar(s)}>Allow calendar access</button
+              >
+            {:else if s.enabled && s.status?.state === "failed"}
+              <button
+                type="button"
+                class="primary"
+                disabled={busy !== null}
+                onclick={() => run("Reconnecting…", () => reconnectMcpServer(s.id))}
+                >Reconnect</button
+              >
             {/if}
+            <button
+              type="button"
+              class="more"
+              aria-label={`Actions for ${s.name}`}
+              aria-haspopup="menu"
+              aria-expanded={menu?.id === s.id}
+              onclick={(e) => openMenu(e, s)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+                <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
+                  cx="13"
+                  cy="8"
+                  r="1.3"
+                />
+              </svg>
+            </button>
           </div>
-        {/if}
-      </li>
+          {#if s.status?.error}
+            <span class="meta error">{s.status.error}</span>
+          {/if}
+          {#if isAppleCalendar(s) && calendarAccessNote(calendarStatus)}
+            <div class="access" role="status">
+              <span class="meta">{calendarAccessNote(calendarStatus)}</span>
+              {#if calendarStatus === "not-determined"}
+                <button
+                  type="button"
+                  class="primary"
+                  disabled={busy !== null}
+                  onclick={() => void askForCalendar()}>Allow calendar access</button
+                >
+              {:else}
+                <button
+                  type="button"
+                  class="link"
+                  onclick={() => void openCalendarPrivacySettings()}>Open Privacy settings ↗</button
+                >
+              {/if}
+            </div>
+          {/if}
+          {#if expanded === s.id}
+            <div class="details">
+              <span class="meta"
+                >{s.url ?? [s.command, ...s.args].join(" ")}{#if s.envNames.length > 0}
+                  · env: {s.envNames.join(", ")}{/if}{#if (s.headerNames ?? []).length > 0}
+                  · headers: {s.headerNames!.join(", ")}{/if}</span
+              >
+              {#if s.status?.state === "connected" && s.status.tools.length > 0}
+                <ul class="tools" aria-label="Tools">
+                  {#each s.status.tools as t (t.name)}
+                    <li>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={t.enabled}
+                          disabled={busy !== null}
+                          aria-label={`${t.tool} on`}
+                          onchange={(e) =>
+                            run("Updating…", () =>
+                              setMcpTool(s.id, t.tool, { enabled: e.currentTarget.checked }),
+                            )}
+                        />
+                        <code>{t.tool}</code>
+                      </label>
+                      {#if t.description}<span class="tool-desc">{t.description}</span>{/if}
+                      {#if t.trusted}
+                        <span class="trusted"
+                          >Always allowed in Accept edits
+                          <button
+                            type="button"
+                            class="link"
+                            onclick={() =>
+                              run("Updating…", () => setMcpTool(s.id, t.tool, { trusted: false }))}
+                            >Ask again</button
+                          ></span
+                        >
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+          {/if}
+        </li>
+      {/each}
     {/each}
   </ul>
 {/if}
@@ -456,7 +721,7 @@
   <form
     class="server-form"
     onsubmit={save}
-    aria-label={editing === "new" ? "New MCP server" : "Edit MCP server"}
+    aria-label={editing === "new" ? "New connector" : "Edit connector"}
   >
     {#if formNote}<p class="hint">{formNote}</p>{/if}
     <label>
@@ -590,13 +855,48 @@
   }
   .row .name {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    gap: var(--space-3);
     flex: 1;
     padding: var(--space-0);
     color: var(--color-text);
     text-align: left;
     background: transparent;
+  }
+  .identity,
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .access {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-md);
+  }
+  .identity-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  /* Several connections to one service: a heading, then the connections a step in. */
+  .servers > li.group-head {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding-block: var(--space-2);
+    background: var(--color-bg-subtle);
+  }
+  .servers > li.member {
+    margin-left: var(--space-5);
+  }
+  button.attention[aria-pressed="true"] {
+    color: var(--color-danger);
+    background: var(--color-danger-subtle);
+    border-color: var(--color-danger);
   }
   .details {
     display: flex;
@@ -673,6 +973,10 @@
     margin: var(--space-1) var(--space-0);
     padding-left: var(--space-5);
     font-size: var(--font-size-xs);
+  }
+  .address {
+    width: var(--size-address-input);
+    max-width: 100%;
   }
   .actions {
     display: flex;

@@ -1,0 +1,63 @@
+:root {
+  /* The app tells the widget which; this is for before it does, and for opening the page alone. */
+  color-scheme: light dark;
+  /* The app sends its colors; these only show before they arrive. */
+  --color-text: #1b1b22;
+  --color-text-muted: #5b5b6b;
+  --color-border: #dcdce2;
+}
+body {
+  margin: 0;
+  padding: 0.75rem;
+  color: var(--color-text);
+  font:
+    0.9375rem/1.4 system-ui,
+    sans-serif;
+}
+section + section {
+  margin-top: 1.25rem;
+}
+h2 {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.note {
+  margin: 0 0 0.5rem;
+  color: var(--color-text-muted);
+}
+.note:empty {
+  display: none;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+small {
+  color: var(--color-text-muted);
+}
+
+/* WebKit draws its own light scrollbar in a dark widget, so these take the app's colors. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}

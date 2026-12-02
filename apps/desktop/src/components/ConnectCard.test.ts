@@ -13,6 +13,8 @@ describe("Connect card", () => {
   let calls: { cmd: string; args: Record<string, unknown> }[];
   let finishSignIn: (() => void) | null;
   let picked: string | null;
+  /** What macOS says when asked to let Local Chat read the calendars. */
+  let calendarAnswer: string;
 
   const linear = (status: McpServer["status"]): McpServer => ({
     id: "s1",
@@ -44,6 +46,7 @@ describe("Connect card", () => {
     calls = [];
     finishSignIn = null;
     picked = null;
+    calendarAnswer = "full-access";
     mockIPC(async (cmd, raw) => {
       const a = (raw ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args: a });
@@ -73,12 +76,19 @@ describe("Connect card", () => {
         }
         case "sign_in_mcp_server":
           await new Promise<void>((done) => (finishSignIn = done));
-          servers = [linear(connected)];
+          // Whichever server was added is the one that signed in.
+          servers = servers.map((s) => ({ ...s, status: { ...connected, name: s.name } }));
           return structuredClone(servers);
         case "stop_connection_suggestion":
           return null;
+        case "cancel_mcp_sign_in":
+          return null;
         case "pick_connection_folder":
           return picked;
+        case "request_calendar_access":
+          return calendarAnswer;
+        case "open_calendar_privacy_settings":
+          return null;
         case "open_link":
           return null;
         case "device_sign_in_start":
@@ -131,6 +141,144 @@ describe("Connect card", () => {
     expect(onConnected).toHaveBeenCalledWith("Linear");
   });
 
+  it("asks for your own Task App's address before connecting", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null }, onConnected });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Your Task App's address"), "tasks");
+    expect(connect.disabled).toBe(true);
+    await userEvent.clear(screen.getByLabelText("Your Task App's address"));
+    await userEvent.type(
+      screen.getByLabelText("Your Task App's address"),
+      "https://tasks.example.com/mcp",
+    );
+    expect(connect.disabled).toBe(false);
+    await userEvent.click(connect);
+    expect(await screen.findByText(/Finish signing in to Task App in your browser/)).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Task App",
+      url: "https://tasks.example.com/mcp",
+    });
+    finishSignIn!();
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Task App"));
+  });
+
+  it("asks for the Google credentials file, links to how to make one, and keeps it as an environment value", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("google-calendar-local")!, reason: null },
+      onConnected,
+    });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: /How to create the credentials file/ }),
+    );
+    expect(calls.find((c) => c.cmd === "open_link")?.args.url).toMatch(/google-calendar-mcp/);
+    await userEvent.type(
+      screen.getByLabelText("Your Google credentials file"),
+      "/Users/me/gcp-oauth.keys.json",
+    );
+    expect(connect.disabled).toBe(false);
+    await userEvent.click(connect);
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar (local server)"));
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Google Calendar (local server)",
+      command: "npx",
+      args: ["-y", "@cocal/google-calendar-mcp"],
+      env: { GOOGLE_OAUTH_CREDENTIALS: "/Users/me/gcp-oauth.keys.json" },
+    });
+  });
+
+  it("signs in to Google with the client you made, kept for next time, and shows the address to register", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("google-calendar")!, reason: null },
+      onConnected,
+    });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    // The redirect address to add in Google Cloud is on the card.
+    expect(screen.getByText("http://127.0.0.1:53681/callback")).toBeTruthy();
+    expect(connect.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Client ID"), "abc.apps.googleusercontent.com");
+    // Not enough with only the ID.
+    expect(connect.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Client secret"), "GOCSPX-secret");
+    expect(connect.disabled).toBe(false);
+    await userEvent.click(connect);
+    expect(await screen.findByText(/Finish signing in to Google Calendar/)).toBeTruthy();
+    // The server is Google's own, with nothing secret in its settings...
+    expect(calls.find((c) => c.cmd === "add_mcp_server")?.args.input).toEqual({
+      name: "Google Calendar",
+      url: "https://calendarmcp.googleapis.com/mcp/v1",
+    });
+    // ...and the client goes to the sign-in, which keeps it.
+    expect(calls.find((c) => c.cmd === "sign_in_mcp_server")?.args).toMatchObject({
+      id: "s1",
+      client: {
+        clientId: "abc.apps.googleusercontent.com",
+        clientSecret: "GOCSPX-secret",
+        port: 53681,
+      },
+    });
+    finishSignIn!();
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Google Calendar"));
+  });
+
+  it("tells the app to stop listening for the browser when you cancel a sign-in", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await screen.findByText(/Finish signing in to Linear/);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "cancel_mcp_sign_in")).toBe(true));
+    expect(calls.find((c) => c.cmd === "cancel_mcp_sign_in")?.args).toEqual({ id: "s1" });
+    finishSignIn!();
+  });
+
+  it("asks macOS for calendar access first, then connects Apple Calendar", async () => {
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("apple-calendar")!, reason: null },
+      onConnected,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Apple Calendar"));
+    const order = calls.map((c) => c.cmd);
+    expect(order.indexOf("request_calendar_access")).toBeLessThan(order.indexOf("add_mcp_server"));
+  });
+
+  it("stops at an error with a way to Privacy settings when calendar access is denied", async () => {
+    calendarAnswer = "denied";
+    const onConnected = vi.fn();
+    render(ConnectCard, {
+      offer: { entry: catalogEntry("apple-calendar")!, reason: null },
+      onConnected,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Privacy & Security › Calendars/,
+    );
+    expect(calls.some((c) => c.cmd === "add_mcp_server")).toBe(false);
+    expect(onConnected).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Open Privacy settings/ }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === "open_calendar_privacy_settings")).toBe(true),
+    );
+    // Trying again after allowing it works, and the Privacy link is gone.
+    calendarAnswer = "full-access";
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Apple Calendar"));
+  });
+
+  it("doesn't ask about calendars for other services", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null } });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await screen.findByText(/Finish signing in to Linear/);
+    expect(calls.some((c) => c.cmd === "request_calendar_access")).toBe(false);
+    finishSignIn!();
+  });
+
   it("cancelling the wait goes back to Connect, and a late sign-in doesn't carry on", async () => {
     const onConnected = vi.fn();
     render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null }, onConnected });
@@ -142,9 +290,18 @@ describe("Connect card", () => {
     expect(onConnected).not.toHaveBeenCalled();
   });
 
-  it("asks for the Task App folder before connecting", async () => {
+  it("asks for a folder before connecting a local program", async () => {
     const onConnected = vi.fn();
-    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null }, onConnected });
+    const entry: CatalogEntry = {
+      id: "local-task-app",
+      name: "Task App",
+      description: "A local Task app.",
+      kind: "command",
+      command: "pnpm",
+      args: ["--silent", "--dir", "/Users/you/Task-App-1.0", "mcp"],
+      needs: { type: "folder", arg: 2, label: "Your Task-App-1.0 folder" },
+    };
+    render(ConnectCard, { offer: { entry, reason: null }, onConnected });
     const connect = await screen.findByRole("button", { name: "Connect" });
     expect((connect as HTMLButtonElement).disabled).toBe(true);
     picked = "/Users/me/Task-App-1.0";

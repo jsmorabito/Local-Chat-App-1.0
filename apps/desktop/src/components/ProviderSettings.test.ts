@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings › Providers (task 3.6b) against a fake Rust side.
+// Settings › Models (task 3.6b) against a fake Rust side.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";

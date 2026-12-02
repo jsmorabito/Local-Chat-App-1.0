@@ -6,6 +6,7 @@
   import { watchHeldChats } from "../lib/heldResults";
   import { recentChats, shortAge } from "../lib/recentChats";
   import { href } from "../lib/router";
+  import { createScope } from "../lib/scope";
 
   let items = $state<SidebarItem[]>([]);
   let approvals = $state(new Set<string>());
@@ -30,21 +31,21 @@
     window.addEventListener(LIBRARIES_CHANGED, refresh);
     window.addEventListener("focus", refresh);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopWatching: (() => void) | undefined;
-    let gone = false;
-    void onChatFileChanged(() => {
-      clearTimeout(timer);
-      timer = setTimeout(refresh, 200);
-    }).then((stop) => (gone ? stop() : (stopWatching = stop)));
+    const scope = createScope();
+    scope.keep(
+      onChatFileChanged(() => {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 200);
+      }),
+    );
     // The ages ("5m") move on while the screen is open.
     const ticker = setInterval(() => (now = Date.now()), 60_000);
     const stopApprovals = watchApprovalChats((keys) => (approvals = keys));
     const stopHeld = watchHeldChats((keys) => (held = keys));
     return () => {
-      gone = true;
       clearTimeout(timer);
       clearInterval(ticker);
-      stopWatching?.();
+      scope.dispose();
       window.removeEventListener(CHATS_CHANGED, refresh);
       window.removeEventListener(LIBRARIES_CHANGED, refresh);
       window.removeEventListener("focus", refresh);

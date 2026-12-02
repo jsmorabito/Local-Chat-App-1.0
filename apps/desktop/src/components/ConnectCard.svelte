@@ -6,7 +6,9 @@
   // added until the user clicks Connect; a token goes to the keychain, never into the chat.
   import {
     addMcpServer,
+    cancelMcpSignIn,
     deviceSignInCancel,
+    openCalendarPrivacySettings,
     deviceSignInFinish,
     deviceSignInStart,
     listMcpServers,
@@ -19,7 +21,18 @@
     type DeviceCode,
     type McpServer,
   } from "../lib/backend";
-  import { cardState, ready, serverFor, serverInput, usesDevice, type Offer } from "../lib/connect";
+  import {
+    CALENDAR_DENIED,
+    calendarAccessGranted,
+    cardState,
+    oauthClient,
+    ready,
+    serverFor,
+    serverInput,
+    usesCalendar,
+    usesDevice,
+    type Offer,
+  } from "../lib/connect";
   import TypingDots from "./TypingDots.svelte";
 
   interface Props {
@@ -28,8 +41,24 @@
     quick?: boolean;
     /** The user connected it from this card (not one that was connected already). */
     onConnected?: (name: string) => void;
+    /** Offer "Don't suggest this" (an assistant's offer in a chat; not where you asked to connect). */
+    dismissible?: boolean;
+    /** Say what the service is under the title (off where the page around it already says). */
+    about?: boolean;
+    /** Shows a close button in the corner that calls this (the widget it was shown for hides it). */
+    onHide?: () => void;
+    /** What the close button says it does, as a tooltip. */
+    hideHint?: string;
   }
-  let { offer, quick = false, onConnected }: Props = $props();
+  let {
+    offer,
+    quick = false,
+    onConnected,
+    dismissible = true,
+    about = true,
+    onHide,
+    hideHint = "",
+  }: Props = $props();
 
   type Phase =
     | "loading"
@@ -44,8 +73,16 @@
     | "error";
 
   const entry = $derived(offer.entry);
+  /** What to call it: a named instance ("Linear (Fielder)") or the service's own name. */
+  const name = $derived(entry.instance ?? entry.name);
   let phase = $state<Phase>("loading");
+  /** The server being signed in to in the browser, so Cancel can stop that. */
+  let signingIn: string | null = null;
+  /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
+  let calendarDenied = $state(false);
   let value = $state("");
+  /** The client secret, for a service whose sign-in client you made yourself. */
+  let secret = $state("");
   let error = $state<string | null>(null);
   let tools = $state<string[]>([]);
   /** A code sign-in is available, but the user chose to paste a token instead. */
@@ -90,8 +127,17 @@
     if (device) return signInWithCode();
     const mine = ++attempt;
     error = null;
+    calendarDenied = false;
     phase = "working";
     try {
+      // macOS lists Local Chat under Privacy & Security › Calendars only after it has asked.
+      if (usesCalendar(entry) && !(await calendarAccessGranted())) {
+        if (mine !== attempt) return;
+        error = CALENDAR_DENIED;
+        calendarDenied = true;
+        phase = "error";
+        return;
+      }
       let servers = await listMcpServers();
       let server = serverFor(entry, servers);
       if (!server) {
@@ -105,20 +151,31 @@
       }
       if (mine !== attempt) return;
       server = serverFor(entry, servers);
-      if (server && cardState(server) === "needs-sign-in") {
+      // A client you made is given to the sign-in (and kept for next time), also when the server
+      // is just not connected yet.
+      const client = oauthClient(entry, value, secret);
+      if (
+        server &&
+        (cardState(server) === "needs-sign-in" || (client && cardState(server) === "failed"))
+      ) {
         phase = "signing-in";
-        servers = await signInMcpServer(server.id);
+        signingIn = server.id;
+        try {
+          servers = await signInMcpServer(server.id, client);
+        } finally {
+          signingIn = null;
+        }
         if (mine !== attempt) return;
         server = serverFor(entry, servers);
       }
       if (server && cardState(server) === "connected") {
         tools = toolNames(server);
         phase = "connected";
-        onConnected?.(entry.name);
+        onConnected?.(name);
       } else {
         error =
           server?.status?.error ??
-          `${entry.name} didn't connect. Check it in Settings › MCP servers, or try again.`;
+          `${name} didn't connect. Check it in Settings › Connectors, or try again.`;
         phase = "error";
       }
     } catch (e) {
@@ -146,11 +203,11 @@
       if (server && cardState(server) === "connected") {
         tools = toolNames(server);
         phase = "connected";
-        onConnected?.(entry.name);
+        onConnected?.(name);
       } else {
         error =
           server?.status?.error ??
-          `Signed in, but ${entry.name} didn't connect. Check it in Settings › MCP servers.`;
+          `Signed in, but ${name} didn't connect. Check it in Settings › Connectors.`;
         phase = "error";
       }
     } catch (e) {
@@ -173,6 +230,8 @@
   function cancel() {
     attempt++;
     if (phase === "code") void deviceSignInCancel(entry.id);
+    // The browser sign-in is still listening for its return: stop it, so a retry can use the port.
+    if (signingIn) void cancelMcpSignIn(signingIn).catch(() => {});
     code = null;
     phase = "ready";
   }
@@ -193,23 +252,32 @@
   }
 </script>
 
-<section class="connect" class:quick aria-label={`Connect ${entry.name}`}>
+<section class="connect" class:quick aria-label={`Connect ${name}`}>
   <header>
-    <span class="badge" aria-hidden="true">{entry.name.slice(0, 1)}</span>
+    <span class="badge" aria-hidden="true">{name.slice(0, 1)}</span>
     <div>
-      <p class="title">Connect {entry.name}</p>
-      <p class="muted">{offer.reason ?? entry.description}</p>
+      <p class="title">Connect {name}</p>
+      {#if about}<p class="muted">{offer.reason ?? entry.description}</p>{/if}
     </div>
+    {#if onHide}
+      <button
+        type="button"
+        class="close"
+        aria-label="Hide this prompt"
+        title={hideHint}
+        onclick={onHide}>×</button
+      >
+    {/if}
   </header>
 
   {#if phase === "loading"}
     <p class="muted">Checking…</p>
   {:else if phase === "already"}
-    <p class="status ok">{entry.name} is connected.</p>
+    <p class="status ok">{name} is connected.</p>
   {:else if phase === "off"}
-    <p class="muted">{entry.name} is turned off. Turn it on in Settings › MCP servers.</p>
+    <p class="muted">{name} is turned off. Turn it on in Settings › Connectors.</p>
   {:else if phase === "dismissed"}
-    <p class="muted">Okay. The assistant won't suggest {entry.name} again unless you ask.</p>
+    <p class="muted">Okay. The assistant won't suggest {name} again unless you ask.</p>
   {:else if phase === "connected"}
     <p class="status ok" role="status">
       Connected{tools.length ? ` · ${tools.length} tool${tools.length === 1 ? "" : "s"}` : ""}.
@@ -219,14 +287,14 @@
     <div class="waiting" role="status">
       <TypingDots label="Waiting for sign-in" />
       <p>
-        Finish signing in to {entry.name} in your browser. This window will carry on once you're done.
+        Finish signing in to {name} in your browser. This window will carry on once you're done.
       </p>
     </div>
     <div class="actions">
       <button type="button" onclick={cancel}>Cancel</button>
     </div>
   {:else if phase === "code" && code}
-    <p class="muted">Enter this code on {entry.name}'s page in your browser, then approve:</p>
+    <p class="muted">Enter this code on {name}'s page in your browser, then approve:</p>
     <div class="code-row">
       <code class="code" aria-label="Sign-in code">{code.userCode}</code>
       <button type="button" onclick={() => void copyCode()}>{copied ? "Copied" : "Copy"}</button>
@@ -239,15 +307,14 @@
       <button
         type="button"
         class="link create"
-        onclick={() => code && void openLink(code.verificationUri)}
-        >Open {entry.name} again ↗</button
+        onclick={() => code && void openLink(code.verificationUri)}>Open {name} again ↗</button
       >
       <button type="button" onclick={cancel}>Cancel</button>
     </div>
   {:else if phase === "working"}
     <div class="waiting" role="status">
       <TypingDots label="Connecting" />
-      <p>Connecting {entry.name}…</p>
+      <p>Connecting {name}…</p>
     </div>
   {:else}
     {#if entry.needs?.type === "folder"}
@@ -258,9 +325,66 @@
           <button type="button" onclick={chooseFolder}>Choose…</button>
         </div>
       </div>
+    {:else if entry.needs?.type === "oauth-client"}
+      <p class="muted">
+        In Google Cloud, make a <strong>Web application</strong> sign-in client, tick "Use this client
+        for an AI-powered agent", and add this redirect address:
+      </p>
+      <code class="path">{`http://127.0.0.1:${entry.needs.port}/callback`}</code>
+      {#if entry.needs.helpUrl}
+        <button
+          type="button"
+          class="link create"
+          onclick={() =>
+            entry.needs?.type === "oauth-client" &&
+            entry.needs.helpUrl &&
+            void openLink(entry.needs.helpUrl)}
+          >{entry.needs.helpLabel ?? "How to set it up"} ↗</button
+        >
+      {/if}
+      <label class="field">
+        <span class="label">Client ID</span>
+        <input type="text" autocomplete="off" spellcheck="false" bind:value />
+      </label>
+      <label class="field">
+        <span class="label">Client secret</span>
+        <input type="password" autocomplete="off" spellcheck="false" bind:value={secret} />
+      </label>
+    {:else if entry.needs?.type === "env"}
+      <label class="field">
+        <span class="label">{entry.needs.label}</span>
+        <input
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          bind:value
+          placeholder={entry.needs.placeholder ?? ""}
+        />
+      </label>
+      {#if entry.needs.helpUrl}
+        <button
+          type="button"
+          class="link create"
+          onclick={() =>
+            entry.needs?.type === "env" &&
+            entry.needs.helpUrl &&
+            void openLink(entry.needs.helpUrl)}>{entry.needs.helpLabel ?? "How to get it"} ↗</button
+        >
+      {/if}
+    {:else if entry.needs?.type === "url"}
+      <label class="field">
+        <span class="label">{entry.needs.label}</span>
+        <input
+          type="url"
+          autocomplete="off"
+          spellcheck="false"
+          bind:value
+          placeholder={entry.needs.placeholder ?? "https://"}
+        />
+      </label>
     {:else if device}
       <p class="muted">
-        You'll get a short code to enter on {entry.name}'s page in your browser. No token needed.
+        You'll get a short code to enter on {name}'s page in your browser. No token needed.
       </p>
     {:else if entry.needs?.type === "token"}
       <label class="field">
@@ -285,15 +409,20 @@
         >
       {/if}
     {:else if entry.kind === "url"}
-      <p class="muted">You'll sign in to {entry.name} in your browser.</p>
+      <p class="muted">You'll sign in to {name} in your browser.</p>
     {/if}
     {#if entry.hint && !device}<p class="muted">{entry.hint}</p>{/if}
     {#if phase === "error" && error}<p class="error" role="alert">{error}</p>{/if}
+    {#if phase === "error" && calendarDenied}
+      <button type="button" class="link create" onclick={() => void openCalendarPrivacySettings()}
+        >Open Privacy settings ↗</button
+      >
+    {/if}
     <div class="actions">
       <button
         type="button"
         class="primary"
-        disabled={!ready(entry, value, pasting)}
+        disabled={!ready(entry, value, pasting, secret)}
         onclick={() => void connect()}>{phase === "error" ? "Try again" : "Connect"}</button
       >
       {#if usesDevice(entry)}
@@ -301,9 +430,11 @@
           >{pasting ? "Sign in with a code instead" : "Use a token instead"}</button
         >
       {/if}
-      <button type="button" class="link" onclick={() => void dontSuggest()}
-        >Don't suggest this</button
-      >
+      {#if dismissible}
+        <button type="button" class="link" onclick={() => void dontSuggest()}
+          >Don't suggest this</button
+        >
+      {/if}
     </div>
   {/if}
 </section>
@@ -324,6 +455,21 @@
   .connect.quick {
     padding: var(--space-2) var(--space-3);
     max-width: none;
+  }
+  .close {
+    align-self: flex-start;
+    margin-left: auto;
+    padding: var(--space-0) var(--space-2);
+    font-size: var(--font-size-lg);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .close:hover {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
   }
   header {
     display: flex;

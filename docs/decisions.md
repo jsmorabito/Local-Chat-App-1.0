@@ -337,3 +337,118 @@ user approves each change themselves, and in Bypass they chose not to be asked.
 assistant is most dangerous there. Doubt flags (an unreadable check, an error, a timeout), because a
 missed injection costs more than one extra question. Going Manual after a flag means one bad
 result can't quietly drive the rest of the reply, even if the user lets it through.
+
+## D18 — Widgets: sandboxed pages that read data through the gate (widgets, 2026-12-01)
+
+**Decision:** extensions are **widgets**: a folder with a `widget.json` manifest and a web page
+(HTML, JS, CSS) that the app shows in a panel. A widget can show things and ask the host for
+data. It can't do anything else.
+
+- **Where it runs.** In an `<iframe sandbox="allow-scripts">` with no `allow-same-origin`, so it
+  has an opaque origin: no access to the app's DOM, storage, IPC or cookies. Its files are served
+  by a Rust custom protocol (`widget://<id>/…`) with its own CSP (`default-src 'none'`, scripts and
+  styles from itself only, no `connect-src`), so it has no network of its own. The app's CSP
+  (`default-src 'self'`) blocks inline scripts, so a `srcdoc` iframe wouldn't work; the first
+  prototype checks that the protocol and `frame-src` setup does.
+- **What it can ask for.** One message API over `postMessage`, handled in a host component:
+  `callTool(connection, tool, args)`, `theme` (the design tokens as CSS variables, so a widget
+  matches light and dark), and `storage` (small per-widget JSON kept by the app).
+- **How data is granted.** The manifest lists the MCP tools the widget uses
+  (`"tools": [{"connection": "Task App", "tool": "list_projects"}]`, where `connection` is the
+  connector's name in Settings › Connectors, or its id, in any case). Installing or enabling the
+  widget shows that list, and the user approves it once. The grant is stored by the app per
+  (widget, connection, tool), outside the widget's folder.
+- **Where it's enforced.** In Rust, like every other permission (D12, `docs/permissions.md`): a new
+  `widget_tool_call` command accepts only a (widget, tool) pair that is in the widget's manifest
+  and was granted, and runs the tool through the gate (`Gate::call_granted`): MCP tools only,
+  with the hard limits checked as for any call. Tokens stay in Rust. A widget never sees them.
+  The page host learns which widget a message came from by checking that it was sent by that
+  widget's own iframe window (`event.source`), never from the message's contents. The host page
+  is trusted, as it already is for answering approval prompts.
+- **A grant means "runs without asking".** The app can't tell a read tool from a write tool
+  (what a server says about its own tools isn't trusted, `docs/permissions.md`), and a widget
+  chooses the arguments it sends. So the approval card says exactly that, lists each tool, and
+  nothing else about a widget is trusted. Granting is per tool and can be taken back. Letting
+  changing tools still ask, with a prompt that names the widget, is not built yet.
+- **Lifecycle.** A widget's listeners and iframe are tracked in a `createScope()` (`lib/scope.ts`),
+  so disabling or removing it undoes everything it registered.
+
+**Options considered:**
+
+1. _Run plugin JavaScript in the app's own webview, as Obsidian does._ It's the simplest API, but
+   the same page holds chats, approvals and the gate's front end. A shared widget could read all of
+   it. Obsidian accepts that because notes are low stakes; keys and a shell tool aren't.
+2. _MCP servers only, no UI._ Already works for tools, but you can't show a runway or a project
+   list in the app. Widgets use MCP for data, so this isn't a replacement.
+3. _A Cordis-style kernel where the model adapter, storage and tools are all plugins._ It fits a
+   TypeScript-only runtime where nearly everything is swappable. Here the core is Rust behind a
+   fixed trust boundary, and nobody has asked to replace it.
+4. _Sandboxed widgets with declared, granted tools_ (chosen).
+
+**Prototype status:** the gate path, grants, manifest and file-serving checks are covered by
+Rust tests, and the host component by front-end tests. It also ran in the real app (macOS,
+2026-12-01): the page, script and stylesheet loaded over `widget://`, the sandboxed page's call
+reached `widget_tool_call` and the gate, and the theme message arrived. The CSP first named
+`'self'`, which WebKit didn't match for the custom scheme, so the page loaded but not its
+script or styles; it now names the request's own origin (`widgets::origin_of`). Not yet tried:
+a real MCP tool's result, Windows and Linux (`http://widget.localhost`), and a widget that tries
+to reach the network or the parent page.
+
+**Dashboard (added after the prototype):** the widgets sit on a twelve-column grid on the
+Dashboard page, which replaced the sidebar's Widgets page. A widget is a number of columns wide and
+rows tall, in the order they flow, so rearranging and resizing never need collision handling. The
+layout is kept in `dashboard.json` in the config folder (`dashboard.rs` keeps it within bounds), and
+a widget can ask for its starting size with `"size": { "cols", "rows" }` in `widget.json`. Tiles stay
+where they are in the page and are placed with CSS `order`, because moving an element drops focus and
+ends a pointer drag. A widget can also ask which connectors it declared (`host.tools()`), which is
+how the calendar widget shows one section's state per source without reading its own manifest.
+
+**Not decided yet:**
+
+- Where widgets are placed (sidebar panel, a pane beside the chat, inline in a chat). The first
+  prototype uses one panel.
+- Whether a widget may call tools the user hasn't granted, by asking. For now it can't: no
+  granted tool, no call.
+- Local data that isn't behind an MCP server (a runway spreadsheet on disk). It would need a scoped
+  file grant that `pathguard.rs` enforces.
+- Sharing: a folder or a git URL is enough to start. A store isn't planned.
+
+**Limits (added after review):** a widget may have 4 calls running and start 20 a second, then
+gets "asking for data too fast". Files are served after one round of percent-decoding, so names
+with spaces or accents work, and `%2e%2e` is still `..`. If the config folder can't be found the
+`widget://` handler answers 500 and serves nothing.
+
+**Cost:** a widget can only do what the message API offers, so a use case that needs more means a
+new API method, each one reviewed as a permission change. That is the point of the sandbox, but it
+makes the first versions feel narrow.
+
+## D19 — Sign-in for services that won't register apps: a client the user makes (2026-12-01)
+
+**Decision:** Local Chat's browser sign-in for connectors (D15, `mcp_oauth.rs`) registers itself with
+the server. Google's authorization server has no registration endpoint, so for Google Calendar's own
+connector (`https://calendarmcp.googleapis.com/mcp/v1`) the user makes a sign-in client in Google
+Cloud once and gives Local Chat its ID and secret, and the sign-in uses that: rmcp's
+`with_preregistered_client`. It is kept in the secret store beside the server's other secrets
+(`mcp.<id>.oauthclient`), so a later Sign in or Reconnect needs nothing typed.
+
+- **Fixed port.** A Web-application client's redirect address is matched exactly, so for a client
+  like this the sign-in listens on a fixed port (53681) and the card shows `http://127.0.0.1:53681/callback`
+  to add. Desktop-app clients allow any local port, but Google's guide asks for a Web client here.
+- **Renewing.** Google only hands out a renewable token when asked (`access_type=offline`), so the
+  sign-in adds that and `prompt=consent` for Google's own address, and the client secret is given to
+  the token renewal again, since rmcp's store keeps only the client's id.
+- **Read-only scopes** (`calendar.events.readonly`, `calendar.calendarlist.readonly`).
+
+- **One sign-in at a time per server.** A new sign-in for a server stops the one still waiting for the
+  browser (and the card's Cancel does too), and the fixed port is retried for a second while the old
+  one lets go, so retrying right after giving up on an attempt works. The client you typed is kept
+  only once the sign-in has worked.
+
+**Why not ship one client:** Google treats calendar scopes as sensitive; a client for everyone needs
+app verification, and until then tokens made in testing mode expire after 7 days. A client the user
+makes for themselves has neither limit.
+
+**Not verified:** Google's guide says the Calendar server is in developer preview and names only
+Claude's and Antigravity's redirect addresses. That `http://127.0.0.1:53681/callback` is accepted for
+a Web client, or that a Desktop client works here, has not been tried. If it isn't, the local-server
+entry in Discover is the fallback, and on a Mac, Apple Calendar shows Google events with no setup.

@@ -362,7 +362,7 @@
           <code>ANTHROPIC_API_KEY</code> in your environment is ignored so the plan is used.
         </p>
         <p class="hint">
-          It can use your tools (notes and your MCP servers, like the Task App). Each call goes
+          It can use your tools (notes and your connectors, like the Task App). Each call goes
           through your permission gate and shows in the chat like any other, so you still approve
           changes. Claude Code's own file and shell tools stay off. Auto mode runs as Manual with
           it.

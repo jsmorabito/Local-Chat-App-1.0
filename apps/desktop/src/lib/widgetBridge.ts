@@ -1,0 +1,169 @@
+// The messages between the Widgets page and a widget's sandboxed iframe (docs/decisions.md D18).
+// A widget can ask for data and nothing else; Rust checks every request against what you
+// allowed, so this file only keeps the messages well formed.
+import type { GateOutcome } from "./backend";
+
+/** What a widget sends. */
+export interface WidgetRequest {
+  source: "local-chat-widget";
+  type: "call";
+  id: string;
+  connection: string;
+  tool: string;
+  args?: unknown;
+}
+
+/** A widget asking which connectors and tools its manifest declares (it can't read the file). */
+export interface ToolsRequest {
+  source: "local-chat-widget";
+  type: "tools";
+  id: string;
+}
+
+/** What the page sends back (a result, or the theme's colors). */
+export type HostMessage =
+  | { source: "local-chat-host"; type: "result"; id: string; ok: true; result: string }
+  | { source: "local-chat-host"; type: "result"; id: string; ok: false; error: string }
+  | {
+      source: "local-chat-host";
+      type: "theme";
+      vars: Record<string, string>;
+      /** Whether the app is light or dark now, so the widget's page can say it supports it. */
+      scheme: "light" | "dark";
+    };
+
+/** The request in a message from a widget, or null if it isn't a well-formed one. */
+export function parseRequest(data: unknown): WidgetRequest | null {
+  if (typeof data !== "object" || data === null) return null;
+  const d = data as Record<string, unknown>;
+  if (d.source !== "local-chat-widget" || d.type !== "call") return null;
+  const short = (v: unknown): v is string =>
+    typeof v === "string" && v.length > 0 && v.length <= 200;
+  if (!short(d.id) || !short(d.connection) || !short(d.tool)) return null;
+  return {
+    source: "local-chat-widget",
+    type: "call",
+    id: d.id,
+    connection: d.connection,
+    tool: d.tool,
+    args: d.args,
+  };
+}
+
+/** The "which tools do I have" request in a message from a widget, or null. */
+export function parseToolsRequest(data: unknown): ToolsRequest | null {
+  if (typeof data !== "object" || data === null) return null;
+  const d = data as Record<string, unknown>;
+  if (d.source !== "local-chat-widget" || d.type !== "tools") return null;
+  if (typeof d.id !== "string" || d.id.length === 0 || d.id.length > 200) return null;
+  return { source: "local-chat-widget", type: "tools", id: d.id };
+}
+
+/**
+ * The answer to a tools request: what the manifest declares and whether each connector is there
+ * right now, so a widget can show what it has and say what is missing. Nothing it didn't declare.
+ */
+export function toolsReply(
+  request: ToolsRequest,
+  tools: { connection: string; tool: string; available: boolean }[],
+): HostMessage {
+  return {
+    source: "local-chat-host",
+    type: "result",
+    id: request.id,
+    ok: true,
+    result: JSON.stringify(
+      tools.map(({ connection, tool, available }) => ({ connection, tool, available })),
+    ),
+  };
+}
+
+function failure(outcome: GateOutcome): string {
+  const text = outcome.reason ?? outcome.result;
+  if (text) return text;
+  return outcome.status === "cancelled"
+    ? "The call was cancelled"
+    : `The call ended: ${outcome.status}`;
+}
+
+/** The answer to send back for one request. Never throws: a failed call becomes an error reply. */
+export async function answer(
+  request: WidgetRequest,
+  call: (connection: string, tool: string, args: unknown) => Promise<GateOutcome>,
+): Promise<HostMessage> {
+  try {
+    const outcome = await call(request.connection, request.tool, request.args ?? {});
+    if (outcome.status === "ok") {
+      return {
+        source: "local-chat-host",
+        type: "result",
+        id: request.id,
+        ok: true,
+        result: outcome.result ?? "",
+      };
+    }
+    return {
+      source: "local-chat-host",
+      type: "result",
+      id: request.id,
+      ok: false,
+      error: failure(outcome),
+    };
+  } catch (e) {
+    return {
+      source: "local-chat-host",
+      type: "result",
+      id: request.id,
+      ok: false,
+      error: String(e),
+    };
+  }
+}
+
+/** Where a widget's page is served (Rust's `widget://` scheme; Windows uses an http form). */
+export function widgetUrl(
+  id: string,
+  entry: string,
+  windows = /Windows/.test(navigator.userAgent),
+) {
+  const path = [id, ...entry.split("/")].map(encodeURIComponent).join("/");
+  return windows ? `http://widget.localhost/${path}` : `widget://localhost/${path}`;
+}
+
+/** The app's color tokens as they are now, so a widget can match light and dark. */
+export function themeVars(doc: Document = document): Record<string, string> {
+  const names = new Set<string>();
+  for (const sheet of Array.from(doc.styleSheets)) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (const rule of Array.from(rules)) {
+      if (!(rule instanceof CSSStyleRule)) continue;
+      for (const name of Array.from(rule.style)) if (name.startsWith("--color-")) names.add(name);
+    }
+  }
+  const computed = getComputedStyle(doc.documentElement);
+  const vars: Record<string, string> = {};
+  for (const name of names) {
+    const value = computed.getPropertyValue(name).trim();
+    if (value) vars[name] = value;
+  }
+  return vars;
+}
+
+/**
+ * Whether the app is showing its light or dark theme: the one you chose, or the system's. A
+ * widget's page must declare the same scheme, or the browser paints an opaque white behind it.
+ */
+export function themeScheme(
+  root: HTMLElement = document.documentElement,
+  prefersDark: boolean = typeof matchMedia === "function" &&
+    matchMedia("(prefers-color-scheme: dark)").matches,
+): "light" | "dark" {
+  if (root.dataset.theme === "dark") return "dark";
+  if (root.dataset.theme === "light") return "light";
+  return prefersDark ? "dark" : "light";
+}

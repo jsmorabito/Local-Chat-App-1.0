@@ -63,7 +63,7 @@
       {#if request.canAlways}
         <button
           type="button"
-          title="This tool won't ask again in Accept edits. Take it back in Settings › MCP servers."
+          title="This tool won't ask again in Accept edits. Take it back in Settings › Connectors."
           onclick={() => onAnswer(true, undefined, true)}
           >Always allow this tool in Accept edits</button
         >

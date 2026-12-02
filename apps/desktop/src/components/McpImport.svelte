@@ -62,7 +62,7 @@
       <p class="notice warning" role="status">{p.app} ({p.file}): {p.problem}</p>
     {/each}
     {#if scan.candidates.length === 0}
-      <p class="hint">No MCP servers found in other apps.</p>
+      <p class="hint">No connectors found in other apps.</p>
     {:else}
       <ul class="candidates" aria-label="Servers found">
         {#each scan.candidates as c (c.id)}

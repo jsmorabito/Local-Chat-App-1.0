@@ -2,7 +2,13 @@
 // card adds, and how the chat continues once it's connected. The card itself is
 // ConnectCard.svelte; Rust decides whether an offer may be shown at all (connections.rs).
 import type { Message, ToolPart } from "@local-chat/chat-format";
-import type { McpServer, McpServerInput } from "./backend";
+import {
+  requestCalendarAccess,
+  type CalendarAccess,
+  type McpServer,
+  type McpServerInput,
+  type OAuthClient,
+} from "./backend";
 import { catalogEntry, matchesEntry, type CatalogEntry } from "./connectorCatalog";
 
 export const OFFER_TOOL = "offer_connection";
@@ -35,8 +41,8 @@ export function serverInput(entry: CatalogEntry, value: string): McpServerInput 
   if (entry.kind === "url") {
     const needs = entry.needs;
     return {
-      name: entry.name,
-      url: entry.url ?? null,
+      name: entry.instance ?? entry.name,
+      url: needs?.type === "url" ? filled : (entry.url ?? null),
       ...(needs?.type === "token" && filled
         ? { headers: { [needs.header]: `${needs.prefix}${filled}` } }
         : {}),
@@ -44,7 +50,12 @@ export function serverInput(entry: CatalogEntry, value: string): McpServerInput 
   }
   const args = [...(entry.args ?? [])];
   if (entry.needs?.type === "folder" && filled) args[entry.needs.arg] = filled;
-  return { name: entry.name, command: entry.command ?? "", args };
+  return {
+    name: entry.instance ?? entry.name,
+    command: entry.command ?? "",
+    args,
+    ...(entry.needs?.type === "env" && filled ? { env: { [entry.needs.env]: filled } } : {}),
+  };
 }
 
 /**
@@ -56,9 +67,29 @@ export function usesDevice(entry: CatalogEntry): boolean {
 }
 
 /** The card can't connect until its field is filled in (none for a code sign-in). */
-export function ready(entry: CatalogEntry, value: string, pasting = false): boolean {
+export function ready(entry: CatalogEntry, value: string, pasting = false, secret = ""): boolean {
   if (usesDevice(entry) && !pasting) return true;
+  // A client you made needs both its ID and its secret.
+  if (entry.needs?.type === "oauth-client") return value.trim() !== "" && secret.trim() !== "";
+  // An address has to look like one, so a stray word isn't saved as a server.
+  if (entry.needs?.type === "url") return /^https?:\/\/\S+$/i.test(value.trim());
   return !entry.needs || value.trim().length > 0;
+}
+
+/** The sign-in client to use for an entry that asks for one, from what the user filled in. */
+export function oauthClient(
+  entry: CatalogEntry,
+  clientId: string,
+  clientSecret: string,
+): OAuthClient | undefined {
+  const needs = entry.needs;
+  if (needs?.type !== "oauth-client") return undefined;
+  return {
+    clientId: clientId.trim(),
+    ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+    scopes: needs.scopes,
+    port: needs.port,
+  };
 }
 
 /** Where a server stands, as the card shows it. */
@@ -90,4 +121,45 @@ export function mayContinue(messages: Pick<Message, "role">[], index: number): b
     index < messages.length &&
     !messages.slice(index + 1).some((m) => m.role === "user")
   );
+}
+
+/** What to say when macOS won't let Local Chat read the calendars. */
+export const CALENDAR_DENIED =
+  "Local Chat isn't allowed to read your calendars. Turn it on in System Settings › Privacy & Security › Calendars, then try again.";
+
+/** Apple Calendar reads the Mac's calendars, which macOS only allows once Local Chat has asked. */
+export const usesCalendar = (entry: { id: string }) => entry.id === "apple-calendar";
+
+/** Whether a saved connector is Apple Calendar (started from the catalog entry, or by hand). */
+export function isAppleCalendar(server: Pick<McpServer, "name" | "args">): boolean {
+  return (
+    server.name.trim().toLowerCase() === "apple calendar" ||
+    (server.args ?? []).some((a) => a.includes("mcp-server-apple-events"))
+  );
+}
+
+/**
+ * Asks macOS for access to the calendars (it shows its dialog the first time) and says whether
+ * Local Chat has it. Where there is nothing to ask (not a Mac), carries on and lets the connector
+ * say what is wrong.
+ */
+export async function calendarAccessGranted(): Promise<boolean> {
+  const answer = await requestCalendarAccess();
+  return answer === "full-access" || answer === "unsupported";
+}
+
+/** What to tell the user about where calendar access stands, or null when nothing is wrong. */
+export function calendarAccessNote(status: CalendarAccess | null): string | null {
+  switch (status) {
+    case "not-determined":
+      return "Local Chat hasn't asked macOS to read your calendars yet, so Apple Calendar can't show any events.";
+    case "denied":
+      return "macOS isn't letting Local Chat read your calendars. Turn it on in Privacy & Security › Calendars.";
+    case "restricted":
+      return "Calendar access is restricted on this Mac, so Local Chat can't read your calendars.";
+    case "write-only":
+      return "Local Chat can add calendar events but not read them. Turn on full access in Privacy & Security › Calendars.";
+    default:
+      return null;
+  }
 }

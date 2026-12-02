@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
   <dict>
+    <key>NSCalendarsUsageDescription</key>
+    <string>When you connect Apple Calendar, Local Chat reads your calendar so a widget or the assistant can show your events. Your events stay on this Mac.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>When you connect Apple Calendar, Local Chat reads your calendar so a widget or the assistant can show your events. Your events stay on this Mac.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Local Chat listens while you hold the talk key, and turns your speech into text on this Mac. Audio is never saved or sent anywhere.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

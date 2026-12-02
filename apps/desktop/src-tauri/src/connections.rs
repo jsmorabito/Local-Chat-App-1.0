@@ -84,6 +84,9 @@ impl Entry {
         match self.needs.as_ref().map(|n| n.kind.as_str()) {
             Some("token") => format!("they create a {name} access token (the card links to the page for it) and paste it into the card; there's no browser sign-in"),
             Some("folder") => format!("they pick the {name} folder on their computer in the card"),
+            Some("oauth-client") => format!("they make a sign-in client for {name} in its console once (the card shows the redirect address to add and links to how), paste its client ID and secret into the card, and sign in in their browser"),
+            Some("env") => format!("they paste the path to their {name} credentials file into the card (the card links to how to make one), then sign in to Google in their browser the first time"),
+            Some("url") => format!("they paste the address of their own {name} (it ends in /mcp) into the card, then sign in to {name} in their browser"),
             _ if self.kind == "url" => format!("they click Connect and sign in to {name} in their browser"),
             _ => "they click Connect".into(),
         }
@@ -116,7 +119,9 @@ pub fn saved_id(entry: &Entry, servers: &[McpServerConfig]) -> Option<String> {
 /// The saved server that is this entry, if any (same rule as `matchesEntry` in the webview).
 fn saved<'a>(entry: &Entry, servers: &'a [McpServerConfig]) -> Option<&'a McpServerConfig> {
     servers.iter().find(|s| match entry.kind.as_str() {
-        "url" => s.url.is_some() && s.url == entry.url,
+        // One with a single address is found by it; one the user types the address of is found by
+        // its name, like a local program.
+        "url" if entry.url.is_some() => s.url.is_some() && s.url == entry.url,
         _ => s.name.eq_ignore_ascii_case(&entry.name),
     })
 }
@@ -355,7 +360,7 @@ mod tests {
 
         let servers = [
             server("a", "Linear", Some("https://mcp.linear.app/mcp"), true),
-            server("b", "task app", None, true),
+            server("b", "Task App", Some("https://tasks.example.com/mcp"), true),
         ];
         assert_eq!(standing(&linear, &servers, &[]), Standing::Connecting);
         assert_eq!(
@@ -387,7 +392,12 @@ mod tests {
 
     #[test]
     fn list_says_where_each_service_stands() {
-        let servers = [server("b", "Task App", None, true)];
+        let servers = [server(
+            "b",
+            "Task App",
+            Some("https://tasks.example.com/mcp"),
+            true,
+        )];
         let statuses = [status("b", ServerState::Connected, false)];
         let off = ["notion".to_string()];
         let view = View {
@@ -473,7 +483,25 @@ mod tests {
         let github = o("github");
         assert!(github.contains("enter the short code") && !github.contains("paste"));
         assert!(o("linear").contains("sign in to Linear in their browser"));
-        assert!(o("task-app").contains("pick the Task App folder"));
+        let google = o("google-calendar");
+        assert!(google.contains("client ID and secret") && google.contains("redirect address"));
+        let local = o("google-calendar-local");
+        assert!(local.contains("credentials file") && local.contains("sign in to Google"));
+        assert!(o("apple-calendar").contains("click Connect"));
+        let task = o("task-app");
+        assert!(task.contains("paste the address of their own Task App"));
+        assert!(task.contains("sign in to Task App in their browser"));
+    }
+
+    #[test]
+    fn a_service_that_needs_a_folder_says_so() {
+        // No catalog entry asks for a folder now, but the card still can.
+        let e: Entry = serde_json::from_value(json!({
+            "id": "local-tool", "name": "Local Tool", "description": "x", "kind": "command",
+            "needs": { "type": "folder", "arg": 0, "label": "Its folder" }
+        }))
+        .unwrap();
+        assert!(e.how().contains("pick the Local Tool folder"));
     }
 
     #[test]

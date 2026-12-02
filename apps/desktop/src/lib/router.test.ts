@@ -13,6 +13,9 @@ describe("router", () => {
     ],
     ["#/settings", { name: "settings" }],
     ["#/settings/providers/", { name: "settings", section: "providers" }],
+    ["#/dashboard", { name: "dashboard" }],
+    // The old name for the page.
+    ["#/widgets", { name: "dashboard" }],
     ["#/styleguide", { name: "styleguide" }],
     ["#/quick", { name: "quick" }],
     ["#/action", { name: "action" }],
@@ -26,6 +29,7 @@ describe("router", () => {
       { name: "chat" },
       { name: "chat", chatId: "a b/c" },
       { name: "settings", section: "libraries" },
+      { name: "dashboard" },
       { name: "styleguide" },
       { name: "quick" },
       { name: "action" },

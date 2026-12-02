@@ -1,0 +1,14 @@
+{
+  "id": "calendar",
+  "name": "Calendar",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "size": { "cols": 12, "rows": 8 },
+  "tools": [
+    { "connection": "Google Calendar", "tool": "list_events" },
+    { "connection": "Apple Calendar", "tool": "calendar_events" },
+    { "connection": "Task App", "tool": "list_issues" },
+    { "connection": "Linear (Fielder)", "tool": "list_issues" },
+    { "connection": "Linear (Discourse Graphs)", "tool": "list_issues" }
+  ]
+}

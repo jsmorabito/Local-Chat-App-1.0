@@ -1,0 +1,7 @@
+{
+  "id": "active-projects",
+  "name": "Active projects",
+  "version": "0.1.0",
+  "entry": "index.html",
+  "tools": [{ "connection": "Task App", "tool": "list_projects" }]
+}

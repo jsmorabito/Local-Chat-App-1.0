@@ -133,13 +133,21 @@
     transparent var(--space-6),
     rgb(0 0 0) calc(var(--space-6) * 2)
   );
+  /* How tall a widget's frame is on the Widgets page. */
+  --size-widget-height: 24rem;
   --size-icon: 16px;
   /* The Latest button's pulsing dots while a reply is being written. */
   --size-latest-dot: 4px;
   /* Scroll bars: a thin rounded thumb on a clear track, like Linear's. */
   --size-scrollbar: 10px;
   --size-control: 32px;
+  /* The box for the address of your own server, in Settings › Connectors › Discover. */
+  --size-address-input: 18rem;
+  /* One row of the Dashboard's grid; a widget's height is a number of these. */
+  --size-dashboard-row: 5rem;
   --size-composer-max: 240px;
+  /* The small windows' message box stops growing at about six lines, then scrolls. */
+  --size-composer-max-quick: 9.5rem;
   /* The empty message box shows about two lines, so it reads as a place to write. */
   --size-composer-min: 3.25rem;
   --radius-composer: 18px;
@@ -177,7 +185,10 @@
     rgb(0 0 0) calc(100% - var(--size-quick-composer) - var(--space-4)),
     transparent calc(100% - var(--space-4))
   );
-  --size-orb-icon: 1.75rem;
+  /* The pixel-art horse is 30 art pixels wide, so 30px is one CSS pixel each: two device pixels
+     on a 2x screen. Any other width puts the art's edges between device pixels, and the renderer
+     rounds them unevenly, which thickens the horse and fuses its legs. Keep it a multiple of 30. */
+  --size-orb-icon: 30px;
   --size-listen-stage: 72px;
   --size-icon-md: 1.25rem;
   --size-horse-width: 45px;

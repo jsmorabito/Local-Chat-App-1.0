@@ -3,6 +3,7 @@
     chatLibraries,
     chooseLibraryFolder,
     getSettings,
+    listMcpServers,
     relabelLibrary,
     removeLibrary,
     setLibraryRole,
@@ -13,7 +14,8 @@
     type Settings,
     type StorageStatus,
   } from "../lib/backend";
-  import McpSettings from "../components/McpSettings.svelte";
+  import ConnectorsSettings from "../components/ConnectorsSettings.svelte";
+  import { attentionCount } from "../lib/connectorGroups";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
@@ -23,16 +25,27 @@
   interface Props {
     section?: string;
   }
-  let { section = "general" }: Props = $props();
+  let { section: requested = "general" }: Props = $props();
+  // The section was called "mcp" before the page became Connectors; old links still work.
+  const section = $derived(requested === "mcp" ? "connectors" : requested);
 
   const sections = [
     { id: "general", label: "General" },
     { id: "libraries", label: "Libraries" },
-    { id: "providers", label: "Providers" },
-    { id: "mcp", label: "MCP servers" },
+    { id: "providers", label: "Models" },
+    { id: "connectors", label: "Connectors" },
     { id: "voice", label: "Voice" },
     { id: "permissions", label: "Permissions" },
   ];
+
+  /** Connectors that need you (to sign in, or that stopped working), shown beside Connectors. */
+  let attention = $state(0);
+  // Known from the start, so the mark is there before you open Connectors.
+  $effect(() => {
+    listMcpServers()
+      .then((servers) => (attention = attentionCount(servers)))
+      .catch(() => {});
+  });
 
   let theme = $state<Theme>(loadTheme());
   let settings = $state<Settings | null>(null);
@@ -251,6 +264,11 @@
             aria-current={section === s.id ? "page" : undefined}
           >
             {s.label}
+            {#if s.id === "connectors" && attention > 0}
+              <span class="count" role="img" aria-label={`${attention} need attention`}
+                >{attention}</span
+              >
+            {/if}
           </a>
         </li>
       {/each}
@@ -372,7 +390,7 @@
       <button type="button" onclick={() => addLibrary("vault")} disabled={adding}>Add vault…</button
       >
     {:else if section === "providers"}
-      <h1>Providers</h1>
+      <h1>Models</h1>
       {#if storage}
         <p class="hint">
           API keys are stored in {storageLabel[storage.backend]}. They never leave the app's Rust
@@ -385,9 +403,9 @@
       {#if settings}
         <ProviderSettings {settings} onChange={(next) => (settings = next)} />
       {/if}
-    {:else if section === "mcp"}
-      <h1>MCP servers</h1>
-      <McpSettings />
+    {:else if section === "connectors"}
+      <h1>Connectors</h1>
+      <ConnectorsSettings onAttention={(n) => (attention = n)} />
     {:else if section === "voice"}
       <VoiceSettings />
     {:else if section === "permissions"}
@@ -525,6 +543,17 @@
   }
   li a[aria-current="page"] {
     background: var(--color-accent-subtle);
+  }
+  /* How many connectors need you: a small red count beside the name. */
+  .count {
+    float: right;
+    min-width: var(--space-4);
+    padding: var(--space-0) var(--space-1);
+    color: var(--color-on-accent);
+    background: var(--color-danger);
+    border-radius: var(--radius-full);
+    font-size: var(--font-size-xs);
+    text-align: center;
   }
   main {
     padding: var(--space-8);

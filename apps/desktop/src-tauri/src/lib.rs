@@ -2,10 +2,12 @@
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 pub mod attachments;
+pub mod calendar_access;
 pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
 pub mod connections;
+pub mod dashboard;
 pub mod device_auth;
 mod fsutil;
 pub mod gate;
@@ -30,6 +32,7 @@ pub mod shell_tool;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
+pub mod widgets;
 
 use libraries::{ChatList, LibraryProblem};
 use pathguard::PathGuard;
@@ -626,7 +629,7 @@ async fn claude_code_request(
             .any(|p| p.preset == providers::CLAUDE_CODE)
     };
     if !configured {
-        return Err("Add a Claude Code provider in Settings › Providers first.".into());
+        return Err("Add a Claude Code provider in Settings › Models first.".into());
     }
     let claude = tauri::async_runtime::spawn_blocking(claude_code::find_claude)
         .await
@@ -679,7 +682,7 @@ fn claude_code_redacted(
     Ok(())
 }
 
-/// Whether Claude Code is installed, and where, for Settings › Providers.
+/// Whether Claude Code is installed, and where, for Settings › Models.
 #[tauri::command]
 async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
     claude_code::status().await
@@ -1158,6 +1161,7 @@ fn remove_mcp_server(
     }
     state.mcp.forget(&id);
     state.secrets.delete(&mcp_oauth::oauth_key(&id))?;
+    state.secrets.delete(&mcp_oauth::client_key(&id))?;
     state.secrets.delete(&mcp::env_key(&id))?;
     mcp_view(&state)
 }
@@ -1187,6 +1191,7 @@ async fn sign_in_mcp_server(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
+    client: Option<mcp_oauth::PresetClient>,
 ) -> Result<Vec<McpServerView>, String> {
     let config = lock(&state.settings)?
         .load()
@@ -1204,7 +1209,7 @@ async fn sign_in_mcp_server(
         .mcp
         .secret_access()
         .ok_or("The secret store isn't ready yet")?;
-    mcp_oauth::sign_in(access, &id, &url, |page| {
+    mcp_oauth::sign_in(access, &id, &url, client, |page| {
         let page = links::checked_link(page)?;
         app.opener()
             .open_url(page, None::<&str>)
@@ -1214,6 +1219,33 @@ async fn sign_in_mcp_server(
     let values = mcp_secrets(&state.secrets, &id);
     state.mcp.connect(&config, &values).await;
     mcp_view(&state)
+}
+
+/// Whether Local Chat may read your calendars (macOS): "full-access", "denied", "not-determined"...
+#[tauri::command]
+fn calendar_access_status() -> &'static str {
+    calendar_access::status()
+}
+
+/// Asks macOS to let Local Chat read your calendars (it shows its dialog the first time) and says
+/// where that stands. Runs off the main thread, because it waits for you to answer.
+#[tauri::command]
+async fn request_calendar_access() -> Result<&'static str, String> {
+    tauri::async_runtime::spawn_blocking(calendar_access::request)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Opens System Settings at Privacy & Security › Calendars.
+#[tauri::command]
+fn open_calendar_privacy_settings() -> Result<(), String> {
+    calendar_access::open_privacy_settings()
+}
+
+/// Stops a sign-in that is waiting for the browser (the Connect card's Cancel).
+#[tauri::command]
+fn cancel_mcp_sign_in(id: String) {
+    mcp_oauth::cancel(&id);
 }
 
 /// A catalog service that signs in with a device code, and its registered app.
@@ -1464,12 +1496,216 @@ fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open the link: {e}"))
 }
 
+/// A widget as the Widgets page shows it: what it declares and what you've allowed.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetView {
+    id: String,
+    name: String,
+    version: String,
+    entry: String,
+    tools: Vec<WidgetToolView>,
+    /// The size it would like on the Dashboard, if it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<widgets::Size>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetToolView {
+    connection: String,
+    tool: String,
+    /// You've allowed this widget to run it without asking.
+    granted: bool,
+    /// The connection is set up and offers the tool right now.
+    available: bool,
+    /// The user hid this connector's Connect card on the widget.
+    prompt_hidden: bool,
+}
+
+#[derive(serde::Serialize)]
+struct WidgetList {
+    widgets: Vec<WidgetView>,
+    /// One line for each folder that isn't a usable widget.
+    problems: Vec<String>,
+}
+
+fn widgets_dir_of(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(widgets::widgets_dir(&config))
+}
+
+/// The widgets installed in the app's config folder, with their tool grants.
+#[tauri::command]
+fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
+    let dir = widgets_dir_of(&app)?;
+    let (manifests, problems) = widgets::load_all(&dir);
+    let grants = widgets::Grants::load(&dir);
+    let hidden = widgets::HiddenPrompts::load(&dir);
+    let state = app.state::<AppState>();
+    let offered: std::collections::HashSet<String> =
+        state.gate.list().into_iter().map(|t| t.name).collect();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let widgets = manifests
+        .into_iter()
+        .map(|m| WidgetView {
+            tools: m
+                .tools
+                .iter()
+                .map(|t| WidgetToolView {
+                    granted: grants.of(&m.id).contains(t),
+                    available: widgets::qualified_for(&servers, t)
+                        .is_some_and(|name| offered.contains(&name)),
+                    prompt_hidden: hidden.is_hidden(&m.id, &t.connection),
+                    connection: t.connection.clone(),
+                    tool: t.tool.clone(),
+                })
+                .collect(),
+            id: m.id,
+            name: m.name,
+            version: m.version,
+            entry: m.entry,
+            size: m.size,
+        })
+        .collect();
+    Ok(WidgetList { widgets, problems })
+}
+
+/// Sets which of a widget's declared tools it may run without asking. Anything the widget
+/// doesn't declare is dropped.
+#[tauri::command]
+fn set_widget_grants(
+    app: tauri::AppHandle,
+    widget_id: String,
+    tools: Vec<widgets::ToolRef>,
+) -> Result<(), String> {
+    let dir = widgets_dir_of(&app)?;
+    let manifest = widgets::load_one(&dir, &widget_id)?;
+    // Read, change and write as one step, so two changes at once can't lose one.
+    let _one_at_a_time = widgets::GRANTS_LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    let mut grants = widgets::Grants::load(&dir);
+    grants.set(&manifest, tools);
+    grants.save(&dir)
+}
+
+/// The Dashboard's saved layout (which widgets, in what order and size).
+#[tauri::command]
+fn get_dashboard_layout(app: tauri::AppHandle) -> Result<Vec<dashboard::Tile>, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let _one_at_a_time = dashboard::LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    Ok(dashboard::load(&config))
+}
+
+/// Saves the Dashboard's layout; what comes back is what was kept, with sizes in range.
+#[tauri::command]
+fn set_dashboard_layout(
+    app: tauri::AppHandle,
+    tiles: Vec<dashboard::Tile>,
+) -> Result<Vec<dashboard::Tile>, String> {
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let _one_at_a_time = dashboard::LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    dashboard::save(&config, tiles)
+}
+
+/// Hides or shows a widget's Connect card for one connector. Only the card: nothing else about the
+/// widget or the connector changes.
+#[tauri::command]
+fn set_widget_prompt_hidden(
+    app: tauri::AppHandle,
+    widget_id: String,
+    connection: String,
+    hidden: bool,
+) -> Result<(), String> {
+    let dir = widgets_dir_of(&app)?;
+    let manifest = widgets::load_one(&dir, &widget_id)?;
+    let _one_at_a_time = widgets::HIDDEN_LOCK
+        .lock()
+        .map_err(|_| "internal lock poisoned".to_string())?;
+    let mut prompts = widgets::HiddenPrompts::load(&dir);
+    prompts.set(&manifest, &connection, hidden);
+    prompts.save(&dir)
+}
+
+static WIDGET_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A widget's request for data: one MCP tool it declared and you allowed. The grant is checked
+/// here against the widget's own manifest, and the gate still applies the hard limits.
+#[tauri::command]
+async fn widget_tool_call(
+    app: tauri::AppHandle,
+    widget_id: String,
+    connection: String,
+    tool: String,
+    input: serde_json::Value,
+) -> Result<gate::Outcome, String> {
+    let dir = widgets_dir_of(&app)?;
+    let manifest = widgets::load_one(&dir, &widget_id)?;
+    let grants = widgets::Grants::load(&dir);
+    let call = widgets::ToolRef { connection, tool };
+    widgets::may_call(&manifest, &grants, &call)?;
+    let state = app.state::<AppState>();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let name = widgets::qualified_for(&servers, &call).ok_or_else(|| {
+        format!(
+            "There is no connector named \"{}\". Add it in Settings › Connectors.",
+            call.connection
+        )
+    })?;
+    // Held until the call is over.
+    let _slot = widgets::LIMITER.start(&widget_id, std::time::Instant::now())?;
+    let id = format!(
+        "widget-{}",
+        WIDGET_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    Ok(state
+        .gate
+        .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
+        .await)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_uri_scheme_protocol(widgets::SCHEME, |ctx, request| {
+            // Without the config folder there is nothing to serve; never fall back to some other
+            // folder.
+            let Ok(dir) = widgets_dir_of(ctx.app_handle()) else {
+                return tauri::http::Response::builder()
+                    .status(500)
+                    .body(Vec::new())
+                    .unwrap_or_default();
+            };
+            let served = widgets::serve(&dir, request.uri().path());
+            let origin = widgets::origin_of(
+                request.uri().scheme_str(),
+                request.uri().authority().map(|a| a.as_str()),
+            )
+            .unwrap_or_else(|| format!("{}://localhost", widgets::SCHEME));
+            let mut response = tauri::http::Response::builder()
+                .status(served.status)
+                .header("Content-Type", served.content_type);
+            for (name, value) in widgets::headers(&origin) {
+                response = response.header(name, value);
+            }
+            response.body(served.body).unwrap_or_default()
+        })
         .on_window_event(|window, event| {
             // The quick-chat panel goes away when you click elsewhere, like Raycast's window.
             // Coming back to the app (say, after allowing it in System Settings) is the moment to
@@ -1560,6 +1796,16 @@ pub fn run() {
                     return;
                 };
                 let settings = settings.settings;
+                // macOS lists an app under Privacy & Security › Calendars only once it has asked.
+                // With Apple Calendar set up and the question never asked, ask now (in the
+                // background: the dialog waits for you, and the other connectors needn't).
+                let wants_calendar = settings
+                    .mcp_servers
+                    .iter()
+                    .any(|s| s.enabled && calendar_access::is_apple_calendar(&s.name, &s.args));
+                if wants_calendar && calendar_access::status() == "not-determined" {
+                    tauri::async_runtime::spawn_blocking(calendar_access::request);
+                }
                 state
                     .mcp
                     .connect_all(&settings, |id| mcp_secrets(&state.secrets, id))
@@ -1598,6 +1844,12 @@ pub fn run() {
             update_provider,
             remove_provider,
             open_link,
+            list_widgets,
+            get_dashboard_layout,
+            set_dashboard_layout,
+            set_widget_grants,
+            set_widget_prompt_hidden,
+            widget_tool_call,
             choose_attachments,
             add_pasted_attachment,
             read_attachment,
@@ -1623,6 +1875,10 @@ pub fn run() {
             remove_mcp_server,
             reconnect_mcp_server,
             sign_in_mcp_server,
+            cancel_mcp_sign_in,
+            calendar_access_status,
+            request_calendar_access,
+            open_calendar_privacy_settings,
             stop_connection_suggestion,
             device_sign_in_start,
             device_sign_in_finish,

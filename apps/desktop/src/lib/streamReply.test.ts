@@ -212,6 +212,65 @@ describe("tools a provider ran itself", () => {
   beforeEach(() => (fs = fakeFs()));
   afterEach(() => clearMocks());
 
+  describe("a tool call the model wrote out as text", () => {
+    const fake =
+      'I\'ll add that now.\n\n<tool_call>{"name": "create_task", "parameters": {"title": "Follow up"}}</tool_call>\n\nI\'ve added the task.';
+    const host = (offered: boolean) => ({
+      definitions: async () =>
+        offered ? [{ name: "create_task", description: "", inputSchema: { type: "object" } }] : [],
+      execute: async () => ({ status: "ok" as const }),
+    });
+
+    it("is marked failed when tools were on offer and none ran, and keeps its text", async () => {
+      const open = await createChatFile("lib-1", { firstMessage: "Add a task" });
+      const provider = new MockProvider({ scripts: [textReply(fake)] });
+      const final = await streamReply(
+        open,
+        { provider, providerId: "p1", model: "sonnet" },
+        { saveEveryMs: 0, tools: host(true) },
+      );
+      const reply = lastMessage(fs, final);
+      expect(reply.meta).toMatchObject({ status: "error" });
+      expect(reply.meta?.error).toMatch(/nothing ran/);
+      expect(reply.text).toContain("I've added the task.");
+      // The failed reply isn't sent back to the model on the next turn.
+      expect(toProviderMessages(onDisk(fs, final)).map((m) => m.role)).toEqual(["user"]);
+    });
+
+    it("is left alone when a tool really ran in the same reply", async () => {
+      const open = await createChatFile("lib-1", { firstMessage: "Add a task" });
+      const provider = new MockProvider({
+        scripts: [
+          [
+            { type: "tool_started", id: "t1", name: "create_task", input: {} },
+            { type: "tool_finished", id: "t1", status: "ok", result: "Created" },
+            { type: "text", text: "Done. (The format is <tool_call>…</tool_call>.)" },
+            { type: "done", stopReason: "end" },
+          ],
+        ],
+      });
+      const final = await streamReply(
+        open,
+        { provider, providerId: "p1", model: "sonnet" },
+        { saveEveryMs: 0, tools: host(true) },
+      );
+      expect(lastMessage(fs, final).meta).toMatchObject({ status: "complete" });
+    });
+
+    it("is left alone in a chat with no tools, where it may just be talk about the format", async () => {
+      const open = await createChatFile("lib-1", {
+        firstMessage: "What does a tool call look like?",
+      });
+      const provider = new MockProvider({ scripts: [textReply(fake)] });
+      const final = await streamReply(
+        open,
+        { provider, providerId: "p1", model: "sonnet" },
+        { saveEveryMs: 0, tools: host(false) },
+      );
+      expect(lastMessage(fs, final).meta).toMatchObject({ status: "complete" });
+    });
+  });
+
   it("records tools the provider ran itself as tool parts, without running them", async () => {
     const open = await createChatFile("lib-1", { firstMessage: "Make a task" });
     const provider = new MockProvider({

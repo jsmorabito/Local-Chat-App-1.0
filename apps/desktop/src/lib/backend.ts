@@ -638,7 +638,7 @@ export async function setMcpTool(
   tool: string,
   change: { enabled?: boolean; trusted?: boolean },
 ): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("set_mcp_tool", {
     serverId,
     tool,
@@ -750,24 +750,40 @@ export async function listMcpServers(): Promise<McpServer[]> {
 }
 
 export async function addMcpServer(input: McpServerInput): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be added in the desktop app");
   return invoke("add_mcp_server", { input });
 }
 
 export async function updateMcpServer(id: string, input: McpServerInput): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("update_mcp_server", { id, input });
 }
 
 export async function removeMcpServer(id: string): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("remove_mcp_server", { id });
 }
 
 /** Opens the server's sign-in page in the browser and resolves once the sign-in is done. */
-export async function signInMcpServer(id: string): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
-  return invoke("sign_in_mcp_server", { id });
+/** A sign-in client the user made in a service's console (Google), saved for later sign-ins. */
+export interface OAuthClient {
+  clientId: string;
+  clientSecret?: string;
+  scopes?: string[];
+  /** The fixed port its redirect address was registered with. */
+  port?: number;
+}
+
+/** Sign in to a connector in the browser. `client` is one the user made; it is kept for next time. */
+export async function signInMcpServer(id: string, client?: OAuthClient): Promise<McpServer[]> {
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
+  return invoke("sign_in_mcp_server", { id, client: client ?? null });
+}
+
+/** Stops a sign-in that is waiting for the browser, so its port is free for the next try. */
+export async function cancelMcpSignIn(id: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("cancel_mcp_sign_in", { id });
 }
 
 /** "Don't suggest this" on a Connect card: the assistant stops offering this catalog service. */
@@ -807,7 +823,7 @@ export async function pickConnectionFolder(title: string): Promise<string | null
 }
 
 export async function reconnectMcpServer(id: string): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be changed in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be changed in the desktop app");
   return invoke("reconnect_mcp_server", { id });
 }
 
@@ -839,7 +855,7 @@ export async function scanMcpImports(): Promise<McpImportScan> {
 
 /** Add the picked servers from the last scan (their secret values never leave Rust). */
 export async function importMcpServers(ids: string[]): Promise<McpServer[]> {
-  if (!inTauri()) throw new Error("MCP servers can only be added in the desktop app");
+  if (!inTauri()) throw new Error("Connectors can only be added in the desktop app");
   return invoke("import_mcp_servers", { ids });
 }
 
@@ -1134,4 +1150,105 @@ export async function openRouteInMainWindow(route: string): Promise<void> {
 export async function onOpenRoute(handler: (route: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<string>("open-route", (e) => handler(e.payload));
+}
+
+/** An MCP tool a widget declares, and whether you've let it run the tool without asking. */
+export interface WidgetTool {
+  connection: string;
+  tool: string;
+  granted: boolean;
+  /** The connection is set up and offers the tool right now. */
+  available: boolean;
+  /** You hid this connector's Connect card on the widget (Settings › Connectors › Widgets shows it again). */
+  promptHidden?: boolean;
+}
+
+export interface WidgetInfo {
+  id: string;
+  name: string;
+  version: string;
+  entry: string;
+  tools: WidgetTool[];
+  /** The size it asks for on the Dashboard, in grid columns and rows. */
+  size?: { cols: number; rows: number };
+}
+
+/** The widgets installed in the app's config folder (`widgets/<id>/widget.json`). */
+export async function listWidgets(): Promise<{ widgets: WidgetInfo[]; problems: string[] }> {
+  if (!inTauri()) return { widgets: [], problems: [] };
+  return invoke("list_widgets");
+}
+
+/** Sets which of a widget's declared tools it may run without asking (Rust drops the rest). */
+export async function setWidgetGrants(
+  widgetId: string,
+  tools: { connection: string; tool: string }[],
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("set_widget_grants", { widgetId, tools });
+}
+
+/** A widget's request for data. Rust checks it against the widget's own grants. */
+export async function widgetToolCall(
+  widgetId: string,
+  connection: string,
+  tool: string,
+  input: unknown,
+): Promise<GateOutcome> {
+  if (!inTauri()) return { status: "error", result: "Widgets only run in the desktop app" };
+  return invoke("widget_tool_call", { widgetId, connection, tool, input });
+}
+
+/** One widget's place on the Dashboard: how many columns wide and rows tall (lib/dashboardLayout.ts). */
+export interface DashboardTile {
+  id: string;
+  cols: number;
+  rows: number;
+}
+
+/** The Dashboard's saved layout, in order. Empty until the user has changed it. */
+export async function getDashboardLayout(): Promise<DashboardTile[]> {
+  if (!inTauri()) return [];
+  return invoke("get_dashboard_layout");
+}
+
+/** Saves the layout; what comes back is what was kept, with sizes in range. */
+export async function setDashboardLayout(tiles: DashboardTile[]): Promise<DashboardTile[]> {
+  if (!inTauri()) return tiles;
+  return invoke("set_dashboard_layout", { tiles });
+}
+
+/** Hides or shows a widget's Connect card for one connector. Only the card is affected. */
+export async function setWidgetPromptHidden(
+  widgetId: string,
+  connection: string,
+  hidden: boolean,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("set_widget_prompt_hidden", { widgetId, connection, hidden });
+}
+
+/** Where Local Chat's access to your calendars stands (macOS). */
+export type CalendarAccess =
+  "full-access" | "write-only" | "denied" | "restricted" | "not-determined" | "unsupported";
+
+/** Whether Local Chat may read your calendars, without asking. */
+export async function calendarAccessStatus(): Promise<CalendarAccess> {
+  if (!inTauri()) return "unsupported";
+  return invoke("calendar_access_status");
+}
+
+/**
+ * Asks macOS to let Local Chat read your calendars. macOS shows its dialog the first time, and
+ * lists Local Chat under Privacy & Security › Calendars from then on. Waits for the answer.
+ */
+export async function requestCalendarAccess(): Promise<CalendarAccess> {
+  if (!inTauri()) return "unsupported";
+  return invoke("request_calendar_access");
+}
+
+/** Opens System Settings at Privacy & Security › Calendars. */
+export async function openCalendarPrivacySettings(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("open_calendar_privacy_settings");
 }

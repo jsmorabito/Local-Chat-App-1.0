@@ -9,13 +9,15 @@
 use async_trait::async_trait;
 use rmcp::transport::auth::{
     AuthError, AuthorizationCallback, AuthorizationManager, AuthorizationRequest,
-    AuthorizationSession, CredentialStore, StoredCredentials,
+    AuthorizationSession, CredentialStore, OAuthClientConfig, StoredCredentials,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 
 /// How long the browser has to finish the sign-in.
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -32,6 +34,40 @@ pub trait SecretAccess: Send + Sync {
 
 pub fn oauth_key(server_id: &str) -> String {
     format!("mcp.{server_id}.oauth")
+}
+
+/// Where a server's pre-registered OAuth client is kept (see [`PresetClient`]).
+pub fn client_key(server_id: &str) -> String {
+    format!("mcp.{server_id}.oauthclient")
+}
+
+/// An OAuth client made by the user in the service's own console, for a service that won't
+/// register apps by itself (Google). Kept in the secret store with the server's other secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetClient {
+    pub client_id: String,
+    /// Needed to sign in and to renew a token, for a client that has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// What to ask to read; empty lets the server say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scopes: Vec<String>,
+    /// A fixed port for the sign-in's return address, for a client whose redirect address was
+    /// registered exactly (`http://127.0.0.1:<port>/callback`). Otherwise any free port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+}
+
+impl PresetClient {
+    pub fn load(access: &Arc<dyn SecretAccess>, server_id: &str) -> Option<PresetClient> {
+        serde_json::from_str(&access.get(&client_key(server_id))?).ok()
+    }
+
+    pub fn save(&self, access: &Arc<dyn SecretAccess>, server_id: &str) -> Result<(), String> {
+        let json = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        access.set(&client_key(server_id), &json)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -99,42 +135,162 @@ pub async fn saved_manager(
     let mut manager = AuthorizationManager::new(url).await.ok()?;
     manager.set_credential_store(store);
     manager.initialize_from_store().await.ok()?;
+    // Renewing a token needs the client's secret again, and the store only keeps the client's id.
+    if let Some(client) = PresetClient::load(access, server_id) {
+        if let Some(secret) = client.client_secret {
+            let config = OAuthClientConfig::new(client.client_id, "http://127.0.0.1/callback")
+                .with_client_secret(secret);
+            manager.configure_client(config).ok()?;
+        }
+    }
     Some(manager)
+}
+
+/// The address to listen on for the sign-in's return: a fixed port if the client needs one,
+/// otherwise any free one.
+async fn bind(port: Option<u16>) -> Result<(TcpListener, u16), String> {
+    bind_with(port, 10).await
+}
+
+/// `bind`, trying a fixed port up to `attempts` times a tenth of a second apart: an earlier
+/// sign-in that was just cancelled needs a moment to let go of it.
+async fn bind_with(port: Option<u16>, attempts: u32) -> Result<(TcpListener, u16), String> {
+    let mut last = None;
+    for i in 0..attempts.max(1) {
+        match TcpListener::bind(("127.0.0.1", port.unwrap_or(0))).await {
+            Ok(listener) => {
+                let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+                return Ok((listener, port));
+            }
+            Err(e) => {
+                last = Some(e);
+                if port.is_none() {
+                    break;
+                }
+                if i + 1 < attempts {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    }
+    let e = last.map(|e| e.to_string()).unwrap_or_default();
+    Err(match port {
+        Some(p) => {
+            format!("Couldn't listen on port {p} for the sign-in (is another sign-in open?): {e}")
+        }
+        None => format!("Couldn't listen for the sign-in: {e}"),
+    })
+}
+
+/// The sign-ins waiting for a browser, by server. A new one for the same server stops the old, so
+/// a retry never finds the sign-in's port still taken by an attempt that was given up on.
+static WAITING: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Default::default);
+
+struct Registration {
+    id: String,
+    cancel: Arc<Notify>,
+}
+
+impl Registration {
+    fn new(id: &str) -> Self {
+        let cancel = Arc::new(Notify::new());
+        if let Ok(mut waiting) = WAITING.lock() {
+            if let Some(old) = waiting.insert(id.to_string(), cancel.clone()) {
+                // A permit, so it works even if the old one isn't waiting at this instant.
+                old.notify_one();
+            }
+        }
+        Self {
+            id: id.to_string(),
+            cancel,
+        }
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        if let Ok(mut waiting) = WAITING.lock() {
+            // Only our own entry: a newer sign-in may have taken the place.
+            if waiting
+                .get(&self.id)
+                .is_some_and(|c| Arc::ptr_eq(c, &self.cancel))
+            {
+                waiting.remove(&self.id);
+            }
+        }
+    }
+}
+
+/// Stops the sign-in waiting for this server's browser, if any (the card's Cancel).
+pub fn cancel(server_id: &str) {
+    if let Ok(waiting) = WAITING.lock() {
+        if let Some(n) = waiting.get(server_id) {
+            n.notify_one();
+        }
+    }
+}
+
+/// Google only hands out a token that can be renewed when asked, and otherwise the sign-in
+/// would expire after an hour.
+fn for_renewable_tokens(auth_url: &str) -> String {
+    if auth_url.starts_with("https://accounts.google.com/") && !auth_url.contains("access_type=") {
+        format!("{auth_url}&access_type=offline&prompt=consent")
+    } else {
+        auth_url.to_string()
+    }
 }
 
 /// Sign in to the server at `url`: `open` shows the sign-in page in the browser, and the
 /// returned future finishes when the browser has been redirected back and the tokens are saved.
+///
+/// `client` is an OAuth client the user made, which is saved for later sign-ins; without one, the
+/// one saved before is used, and without that the app registers itself with the server.
 pub async fn sign_in(
     access: Arc<dyn SecretAccess>,
     server_id: &str,
     url: &str,
+    client: Option<PresetClient>,
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .map_err(|e| format!("Couldn't listen for the sign-in: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    // A client typed in now is kept only once the sign-in has worked, so a mistyped one doesn't
+    // stay saved; without one, the one kept before is used.
+    let given = client.clone();
+    let client = client.or_else(|| PresetClient::load(&access, server_id));
+    let registration = Registration::new(server_id);
+    let (listener, port) = bind(client.as_ref().and_then(|c| c.port)).await?;
     let redirect = format!("http://127.0.0.1:{port}/callback");
 
     let mut manager = AuthorizationManager::new(url)
         .await
         .map_err(|e| format!("Couldn't reach {url}: {e}"))?;
-    manager.set_credential_store(KeychainStore::new(access, server_id, url));
+    manager.set_credential_store(KeychainStore::new(access.clone(), server_id, url));
     let found = manager
         .resolve_metadata()
         .await
         .map_err(|e| format!("This server doesn't offer sign-in: {e}"))?;
     manager.set_metadata(found.metadata);
 
-    let request = AuthorizationRequest::new(redirect).with_client_name("Local Chat");
+    let mut request = AuthorizationRequest::new(redirect).with_client_name("Local Chat");
+    if let Some(c) = &client {
+        request = request.with_preregistered_client(c.client_id.clone());
+        if let Some(secret) = &c.client_secret {
+            request = request.with_client_secret(secret.clone());
+        }
+        if !c.scopes.is_empty() {
+            request = request.with_scopes(c.scopes.clone());
+        }
+    }
     let session = AuthorizationSession::new(manager, request)
         .await
         .map_err(|(_, e)| format!("Couldn't start the sign-in: {e}"))?;
-    open(&session.auth_url)?;
+    open(&for_renewable_tokens(&session.auth_url))?;
 
-    let callback = tokio::time::timeout(SIGN_IN_TIMEOUT, wait_for_callback(&listener))
-        .await
-        .map_err(|_| "The sign-in wasn't finished in 5 minutes".to_string())??;
+    let callback = tokio::select! {
+        waited = tokio::time::timeout(SIGN_IN_TIMEOUT, wait_for_callback(&listener)) => {
+            waited.map_err(|_| "The sign-in wasn't finished in 5 minutes".to_string())??
+        }
+        _ = registration.cancel.notified() => return Err("The sign-in was cancelled".to_string()),
+    };
     session
         .auth_manager
         .exchange_code_for_token_with_issuer(
@@ -144,6 +300,9 @@ pub async fn sign_in(
         )
         .await
         .map_err(|e| format!("The server refused the sign-in: {e}"))?;
+    if let Some(c) = given {
+        c.save(&access, server_id)?;
+    }
     Ok(())
 }
 
@@ -193,9 +352,6 @@ async fn wait_for_callback(listener: &TcpListener) -> Result<AuthorizationCallba
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-
     #[derive(Default)]
     struct Memory(Mutex<HashMap<String, String>>);
 
@@ -231,6 +387,107 @@ mod tests {
 
         a.clear().await.unwrap();
         assert!(a.load().await.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_client_you_made_is_kept_per_server_and_read_back() {
+        let access: Arc<dyn SecretAccess> = Arc::new(Memory::default());
+        assert!(PresetClient::load(&access, "m-1").is_none());
+        let client = PresetClient {
+            client_id: "id.apps.googleusercontent.com".into(),
+            client_secret: Some("s3cret".into()),
+            scopes: vec!["https://www.googleapis.com/auth/calendar.events.readonly".into()],
+            port: Some(53681),
+        };
+        client.save(&access, "m-1").unwrap();
+        assert_eq!(PresetClient::load(&access, "m-1"), Some(client));
+        // Another server doesn't see it, and it lives apart from the tokens.
+        assert!(PresetClient::load(&access, "m-2").is_none());
+        assert_ne!(client_key("m-1"), oauth_key("m-1"));
+        // Nothing but what's needed is written, so no empty fields linger.
+        let bare = PresetClient {
+            client_id: "x".into(),
+            client_secret: None,
+            scopes: vec![],
+            port: None,
+        };
+        bare.save(&access, "m-3").unwrap();
+        assert_eq!(
+            access.get(&client_key("m-3")).unwrap(),
+            r#"{"clientId":"x"}"#
+        );
+    }
+
+    #[test]
+    fn google_is_asked_for_a_token_that_can_be_renewed_and_others_are_left_alone() {
+        let google = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=y";
+        assert_eq!(
+            for_renewable_tokens(google),
+            format!("{google}&access_type=offline&prompt=consent")
+        );
+        // Already says what it wants.
+        let own = "https://accounts.google.com/o/oauth2/v2/auth?access_type=online";
+        assert_eq!(for_renewable_tokens(own), own);
+        let linear = "https://linear.app/oauth/authorize?client_id=x";
+        assert_eq!(for_renewable_tokens(linear), linear);
+        // Only Google's own address, not one that merely contains it.
+        let fake = "https://evil.example/?u=https://accounts.google.com/";
+        assert_eq!(for_renewable_tokens(fake), fake);
+    }
+
+    #[tokio::test]
+    async fn a_fixed_port_is_used_and_a_busy_one_is_explained() {
+        let (first, port) = bind(None).await.unwrap();
+        assert_ne!(port, 0);
+        // The same port again is busy while the first holds it.
+        let err = bind_with(Some(port), 1).await.unwrap_err();
+        assert!(err.contains(&format!("port {port}")), "{err}");
+        drop(first);
+        let (_again, same) = bind_with(Some(port), 1).await.unwrap();
+        assert_eq!(same, port);
+    }
+
+    #[tokio::test]
+    async fn a_port_that_is_just_being_let_go_of_is_waited_for() {
+        let (held, port) = bind(None).await.unwrap();
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            drop(held);
+        });
+        // A few tries a tenth of a second apart get it once the old holder lets go.
+        let (_got, same) = bind_with(Some(port), 10).await.unwrap();
+        assert_eq!(same, port);
+        release.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_for_a_server_stops_the_old_one_and_cancel_stops_the_current() {
+        let first = Registration::new("reg-test-server");
+        let second = Registration::new("reg-test-server");
+        // The first was stopped by the second.
+        tokio::time::timeout(Duration::from_millis(500), first.cancel.notified())
+            .await
+            .expect("the first sign-in is told to stop");
+        // The first finishing must not remove the second's place.
+        drop(first);
+        cancel("reg-test-server");
+        tokio::time::timeout(Duration::from_millis(500), second.cancel.notified())
+            .await
+            .expect("cancel stops the one that is waiting");
+        drop(second);
+        // Nothing left to cancel; it must not panic.
+        cancel("reg-test-server");
+    }
+
+    #[tokio::test]
+    async fn another_server_is_not_stopped() {
+        let a = Registration::new("reg-test-a");
+        let _b = Registration::new("reg-test-b");
+        let stopped = tokio::time::timeout(Duration::from_millis(100), a.cancel.notified()).await;
+        assert!(
+            stopped.is_err(),
+            "a sign-in for another server leaves this one alone"
+        );
     }
 
     #[tokio::test]

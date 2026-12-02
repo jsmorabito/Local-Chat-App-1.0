@@ -77,6 +77,7 @@
   import Thinking from "./Thinking.svelte";
   import TypingDots from "./TypingDots.svelte";
   import { followBottom } from "../lib/followBottom";
+  import { createScope } from "../lib/scope";
   import {
     channelMemory,
     foldersBlock,
@@ -183,12 +184,12 @@
   function replyReady(): boolean {
     const config = providers.find((p) => p.id === pick?.providerId);
     if (!config) {
-      setNotice("Add a provider in Settings › Providers to get replies.", "providers");
+      setNotice("Add a provider in Settings › Models to get replies.", "providers");
       return false;
     }
     if (!pick?.model.trim()) {
       setNotice(
-        `Choose a model for ${config.label} below, or set a default in Settings › Providers.`,
+        `Choose a model for ${config.label} below, or set a default in Settings › Models.`,
         "providers",
       );
       return false;
@@ -299,16 +300,13 @@
         if (mic) composer?.draftText(text);
       }),
     ];
-    // Stop each listener as soon as it's registered if the view has gone by then, and the
-    // ones already registered right away when it goes.
-    const stops: (() => void)[] = [];
-    let gone = false;
-    for (const p of pending) void p.then((stop) => (gone ? stop() : stops.push(stop)));
+    // A listener that registers after the view has gone is stopped as it arrives.
+    const scope = createScope();
+    for (const p of pending) scope.keep(p);
     return () => {
-      gone = true;
       // Leaving the chat while listening throws the recording away.
       if (untrack(() => mic)) void voiceCancel();
-      for (const stop of stops) stop();
+      scope.dispose();
     };
   });
   // Chats are saved in, and moved between, chat folders only; vaults are for the assistant.
@@ -587,13 +585,13 @@
   function reply(o: OpenChat) {
     const config = providers.find((p) => p.id === pick?.providerId);
     if (!config) {
-      setNotice("Add a provider in Settings › Providers to get replies.", "providers");
+      setNotice("Add a provider in Settings › Models to get replies.", "providers");
       return;
     }
     const model = pick?.model.trim() ?? "";
     if (!model) {
       setNotice(
-        `Choose a model for ${config.label} below, or set a default in Settings › Providers.`,
+        `Choose a model for ${config.label} below, or set a default in Settings › Models.`,
         "providers",
       );
       return;
@@ -1884,6 +1882,12 @@
     margin: var(--space-0) auto var(--space-2) var(--space-0);
     border-radius: var(--radius-card);
   }
+  /* The reply card is tinted, so the page's neutral line colour fades into it. Inside the card, the
+     rules, boxes and tables (tool lists, code, Markdown) use the next step up, which keeps the
+     look the main window has. */
+  .chat.quick .message.assistant {
+    --color-border: var(--color-border-strong);
+  }
   /* Like a phone chat: yours on the right, hugging its text; the assistant's on the left. */
   .chat.quick .message.user {
     margin-left: auto;
@@ -2125,9 +2129,32 @@
     font-size: var(--font-size-display);
     font-weight: var(--font-weight-regular);
   }
-  /* As wide as the message box, so your bubble lines up with it. */
   .turn {
     margin-bottom: var(--space-4);
+  }
+  /* Your message hugs its text and sits at the right edge of the column, in line with the message
+     box, like Claude and Linear. A long one wraps at most of the column's width, so the line
+     length stays readable and it never looks like a banner. Editing takes the whole width. */
+  .chat:not(.quick) .turn.user {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: var(--size-message-max);
+    margin-inline: auto;
+  }
+  .chat:not(.quick) .turn.user .message {
+    width: fit-content;
+    max-width: var(--size-bubble-max);
+    margin: var(--space-0);
+    overflow-wrap: anywhere;
+  }
+  .chat:not(.quick) .turn.user .message:has(.edit) {
+    width: 100%;
+    max-width: 100%;
+  }
+  /* Auto margins would centre the tools now that the turn is a column. */
+  .chat:not(.quick) .turn.user .actions {
+    margin-inline: var(--space-0);
   }
   .message {
     max-width: var(--size-message-max);

@@ -3,6 +3,78 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+## 0.2.0 — 2026-12-01
+
+- **Widgets follow the app's dark theme.** The app now also tells a widget whether it is in light
+  or dark mode, so the browser no longer paints a white page behind a widget in dark mode. The
+  example widgets use it.
+- **Widgets (early preview).** A new Widgets page shows small web pages that live in a folder in
+  the app's config folder (`widgets/<id>/`, with a `widget.json`). A widget runs in a sandbox with
+  no network and no access to your chats or keys. It can only read data by running MCP tools you
+  allow for it, and you see the list before you allow anything. `examples/widgets/` has an active
+  projects widget to copy. If a widget needs a connector you haven't connected, its card has a Connect button
+  instead of an empty frame, and the widget loads once you're connected. A widget's files are never cached, so editing one shows up on the
+  next load. A widget can list the connectors it declares, so one widget can show several —
+  the example shows each connector's active projects in its own section, and a second Linear for
+  another workspace connects as "Linear (Fielder)" from the widget's card.
+- **A Dashboard for your widgets.** The Widgets page in the sidebar is now the Dashboard, a hub
+  where widgets sit on a grid. Press Edit layout, then drag a widget by its grip to move it and
+  drag its corner to resize it (or use the arrow keys on the grip or corner). The layout is kept
+  between launches, and a widget can ask for the size it starts at in its `widget.json`.
+- **Google Calendar and Apple Calendar connectors.** Settings › Connectors › Discover lists both.
+  Apple Calendar connects with one click (macOS asks to let Local Chat read your calendars the first
+  time), and it also shows Google events if your Google account is in System Settings › Internet
+  Accounts. Google Calendar uses Google's own connector: you make a Google sign-in client once (the
+  card shows the redirect address to add and links to how), paste its ID and secret, and Connect
+  opens your browser to sign in. The sign-in is kept and renewed, and only reads your calendar. A
+  local-server alternative needs Node.js and a credentials file.
+  Local Chat now asks macOS for calendar access itself before it connects Apple Calendar, so it
+  shows up under System Settings › Privacy & Security › Calendars to switch on, and an Apple Calendar
+  that isn't working has an Allow calendar access button. If access was denied, the error opens
+  Privacy settings for you.
+  With Apple Calendar set up, Local Chat also asks once when it starts, an Apple Calendar row says
+  right on it when calendar access hasn't been given, and the calendar widget shows a failing
+  source's error as text under its legend.
+- **Hide a widget's Connect card.** The Connect card a widget shows for a connector you haven't set
+  up now has a × to hide it, and the widget keeps working with the connectors it has. The widget's
+  header then offers "Show hidden prompts", and Settings › Connectors › Widgets has Show the Connect
+  prompt for each, plus Connect…, which takes you to that connector in Discover.
+- **A calendar widget.** `examples/widgets/calendar/` is a month calendar for the Dashboard. It
+  shows events from Google Calendar and Apple Calendar, and due dates from your Task App and Linear
+  (one connector per workspace), each in its own colour, with an agenda for the day you pick and a
+  chip per source to switch it off. List the connectors you use in its `widget.json`.
+- **MCP servers are now Connectors.** Settings › MCP servers is Settings › Connectors, and
+  Providers is Models. Each connector has a badge and says how it signs in. One that needs you
+  shows its Sign in or Reconnect button in the row, with a count beside Connectors in the menu and a
+  "Needs attention" filter. Several connections to one service, like two Linear workspaces, sit
+  together, and Discover has Add another for services with accounts or workspaces (Linear, Notion).
+  A Widgets tab next to Connectors lists your widgets and lets you allow or take back each tool.
+- **Connect your Task App without setup files.** In Settings › Connectors › Discover, Task App
+  asks for the address of your own Task App (it ends in /mcp) and has a Connect button. It adds
+  the server and opens your browser to sign in, so there is no folder to pick and no database to
+  start. The assistant's Connect card in a chat asks the same way. Services with one address, like
+  Linear and Notion, connect with one click; ones that need a token, like GitHub, still use Add.
+- **Claude Code can use your connectors again.** Chats on "Claude Code (your Claude plan)" were
+  told they had no tools, so asking about your Task App, Linear or your notes got "I don't have
+  access". The tools are now offered to it directly. Each call still asks you first, as before.
+- **Your messages fit their text.** In the main window, your message is now as wide as its text,
+  on the right in line with the message box, instead of stretching across the whole column. A long
+  message wraps before the edge, and editing a message still uses the full width.
+- **The small windows' message box grows evenly.** It keeps one corner size as you type instead of
+  turning into an oval, the buttons stay level with the last line, and it stops growing at about six
+  lines and scrolls.
+- **Tool lists read the same in the small windows.** The line beside a reply's tools, and the
+  boxes and tables inside a reply, were nearly invisible on the small windows' tinted cards. They
+  now use the same stronger line colour the main window shows.
+- **The horse is drawn at an exact size.** It is 30 pixels wide, one screen pixel per pixel of the
+  art, so it no longer looks thick with its legs run together.
+- **A tool call written as text now counts as a failed reply.** When a model has tools but writes
+  a call out as text (`<tool_call>…`) instead of using one, nothing runs, yet it used to go on to say
+  the task was done. The reply is now marked failed, says that nothing ran, and isn't sent back to
+  the model on the next turn.
+
 ## 0.1.4 — 2026-11-30
 
 - **Auto is remembered.** A chat you put in Auto stays in Auto after you quit and reopen the app.

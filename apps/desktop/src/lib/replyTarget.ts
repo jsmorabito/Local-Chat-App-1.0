@@ -17,13 +17,13 @@ export function quickActionBlocker(
   chosen?: { providerId: string | null; model: string },
 ): string | null {
   if (providers.length === 0) {
-    return "Add a provider in Settings › Providers so there is a model to answer.";
+    return "Add a provider in Settings › Models so there is a model to answer.";
   }
   const picked = chosen?.providerId ? providers.find((p) => p.id === chosen.providerId) : undefined;
   const provider = picked ?? providers[0]!;
   if (chosen?.model.trim() && picked) return null;
   if (provider.defaultModel?.trim() || LOCAL_PRESETS.includes(provider.preset)) return null;
-  return `Set a model for ${provider.label} (here, or its default in Settings › Providers), or quick actions won't know which model to use.`;
+  return `Set a model for ${provider.label} (here, or its default in Settings › Models), or quick actions won't know which model to use.`;
 }
 
 export interface Pick {
