@@ -5,6 +5,12 @@ Changelog.
 
 ## Unreleased
 
+- **Tasks in a reply look like Linear's.** A link to an issue in your task app (an address ending in
+  `/issue/TAS-4`) shows as a chip with the issue's status icon, identifier and title, and opens it
+  in your browser. An issue a reply just made also gets a card with its status and priority. The
+  title and status come from the task tool's own results in the chat. Replies that use a task tool
+  are asked to link each issue they mention.
+
 ## 0.2.0 — 2026-12-01
 
 - **Widgets follow the app's dark theme.** The app now also tells a widget whether it is in light

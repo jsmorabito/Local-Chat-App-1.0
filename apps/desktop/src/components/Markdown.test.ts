@@ -82,4 +82,50 @@ describe("markdown component", () => {
     expect(calls).toEqual([{ cmd: "open_link", args: { url: "https://example.com/docs" } }]);
     expect(location.href).toBe(before);
   });
+
+  it("shows a link to an issue as a chip that opens it in the browser", async () => {
+    const calls: { cmd: string; args: unknown }[] = [];
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args });
+      return null;
+    });
+    const url = "https://tasks.example.com/issue/TAS-4";
+    render(Markdown, { text: `Made [TAS-4](${url}) and https://example.com/docs.` });
+    const chip = screen.getByRole("link", { name: "Open task: TAS-4" });
+    expect(chip.classList.contains("task-chip")).toBe(true);
+    expect(chip.textContent).toBe("TAS-4");
+    expect(screen.getByRole("link", { name: "https://example.com/docs" })).toBeTruthy();
+    await userEvent.click(chip);
+    expect(calls).toEqual([{ cmd: "open_link", args: { url } }]);
+  });
+
+  it("gives an issue chip its status icon and title from the chat's tool results", () => {
+    const issues = new Map([
+      [
+        "TAS-4",
+        {
+          identifier: "TAS-4",
+          title: "In-app plugins",
+          state: { name: "Backlog", type: "backlog", color: "#8a919e" },
+        },
+      ],
+    ]);
+    render(Markdown, { text: "[TAS-4](https://tasks.example.com/issue/TAS-4)", issues });
+    const chip = screen.getByRole("link", { name: "Open task: TAS-4 In-app plugins" });
+    expect(chip.textContent).toBe("TAS-4 In-app plugins");
+    expect(chip.querySelector("svg.issue-icon")).toBeTruthy();
+  });
+
+  it("draws an issue chip again once the issue is known", async () => {
+    const text = "[TAS-4](https://tasks.example.com/issue/TAS-4)";
+    const { rerender } = render(Markdown, { text, issues: new Map() });
+    expect(screen.getByRole("link", { name: "Open task: TAS-4" }).textContent).toBe("TAS-4");
+    await rerender({
+      text,
+      issues: new Map([["TAS-4", { identifier: "TAS-4", title: "In-app plugins" }]]),
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Open task: TAS-4 In-app plugins" })).toBeTruthy(),
+    );
+  });
 });

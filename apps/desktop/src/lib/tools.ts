@@ -53,7 +53,7 @@ export type ResultScreen = (
  * listed them above" after a search has shown them nothing.
  */
 export const TOOL_RESULTS_NOTE =
-  'The user doesn\'t see tool results, only your replies. When you use a tool to get something for the user (a list, a search, a file\'s contents), put what they asked for in your reply itself, summarized or in full; never refer to it as "above" or "in the results".';
+  'The user doesn\'t see tool results, only your replies. When you use a tool to get something for the user (a list, a search, a file\'s contents), put what they asked for in your reply itself, summarized or in full; never refer to it as "above" or "in the results". When a result gives an issue or task a url, write its identifier as a link, like [TAS-4](url).';
 
 /** The system prompt with `TOOL_RESULTS_NOTE` added at the end. */
 export function withToolNote(system: string | undefined): string {
