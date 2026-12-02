@@ -8,6 +8,7 @@
     freshChats,
     resolveChat,
   } from "../lib/chatLinks";
+  import { stateIcon, type Issue } from "../lib/issues";
   import { renderMarkdown } from "../lib/markdown";
   import { href } from "../lib/router";
   import { renderDiagrams, renderMath } from "../lib/richRender";
@@ -18,8 +19,10 @@
     rendering?: { math: boolean; diagrams: boolean };
     /** The text is still arriving: diagrams wait until it is complete. */
     streaming?: boolean;
+    /** Issues the chat's tool results mention, so an issue link can show its status and title. */
+    issues?: Map<string, Issue>;
   }
-  let { text, rendering, streaming = false }: Props = $props();
+  let { text, rendering, streaming = false, issues }: Props = $props();
 
   const math = $derived(rendering?.math ?? false);
   const diagrams = $derived(rendering?.diagrams ?? false);
@@ -35,7 +38,49 @@
     // left; the card would stay up.
     card = null;
     void chipChats(root);
+    chipTasks(root, issues);
   });
+
+  const TASK_ICON =
+    '<svg class="chip-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M5.5 8.2l1.8 1.8 3.2-3.5"/></svg>';
+  /** An issue in a task app: `…/issue/TAS-4`. */
+  const TASK_HREF = /\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)\/?(?:[?#].*)?$/;
+
+  /**
+   * Links to an issue become chips like Linear's: its status icon, identifier and title when the
+   * chat's tool results have them, else the link's own words. Clicking opens it in the browser.
+   * A chip drawn before the issue was known is drawn again once it is.
+   */
+  function chipTasks(el: HTMLElement, known: Map<string, Issue> | undefined) {
+    for (const link of el.querySelectorAll<HTMLAnchorElement>("a[data-external]")) {
+      const href = link.getAttribute("href") ?? "";
+      const id = TASK_HREF.exec(href)?.[1]?.toUpperCase();
+      if (!id) continue;
+      const issue = known?.get(id);
+      const stamp = issue ? `${issue.title}|${issue.state?.type}|${issue.state?.color}` : "";
+      if (link.dataset.taskStamp === stamp && link.classList.contains("task-chip")) continue;
+      // The link's own words, kept from the first time so a redraw still has them.
+      link.dataset.words ??= link.textContent?.trim() ?? "";
+      const words = link.dataset.words;
+      link.dataset.taskStamp = stamp;
+      link.classList.add("task-chip");
+      link.innerHTML = issue ? stateIcon(issue.state?.type, issue.state?.color) : TASK_ICON;
+      const ident = document.createElement("span");
+      ident.className = "chip-id";
+      ident.textContent = id;
+      link.append(ident);
+      // The title from the task app; without it the link's words, unless they're just the id or
+      // the address.
+      const title = issue?.title ?? (words === href || words.toUpperCase() === id ? "" : words);
+      if (title) {
+        const t = document.createElement("span");
+        t.className = "chip-title";
+        t.textContent = ` ${title}`;
+        link.append(t);
+      }
+      link.setAttribute("aria-label", `Open task: ${title ? `${id} ${title}` : id}`);
+    }
+  }
 
   /** Chats by key, for the hover card. */
   let chats = new Map<string, SidebarItem>();
@@ -213,7 +258,8 @@
 
 <style>
   /* A chat the reply links to: a soft chip, like Linear's issue references. */
-  .markdown :global(.chat-chip) {
+  .markdown :global(.chat-chip),
+  .markdown :global(.task-chip) {
     display: inline;
     padding: var(--size-chip-pad);
     color: var(--color-text);
@@ -226,7 +272,9 @@
     -webkit-box-decoration-break: clone;
   }
   .markdown :global(.chat-chip:hover),
-  .markdown :global(.chat-chip:focus-visible) {
+  .markdown :global(.chat-chip:focus-visible),
+  .markdown :global(.task-chip:hover),
+  .markdown :global(.task-chip:focus-visible) {
     border-color: var(--color-border-strong);
     outline: none;
   }
@@ -240,6 +288,9 @@
     stroke: var(--color-text-muted);
     stroke-width: 1.4;
     stroke-linejoin: round;
+  }
+  .markdown :global(.chip-id) {
+    color: var(--color-text-muted);
   }
   /* A wikilink to anything but a chat reads as its words. */
   .markdown :global(a.wikilink:not(.chat-chip)) {

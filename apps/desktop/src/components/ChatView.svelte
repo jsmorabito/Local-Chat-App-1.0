@@ -87,6 +87,8 @@
   } from "../lib/quickThread";
   import ToolGroup from "./ToolGroup.svelte";
   import ConnectCard from "./ConnectCard.svelte";
+  import IssueCard from "./IssueCard.svelte";
+  import { collectIssues, createdIssue, issuesKey } from "../lib/issues";
   import { continueMessage, mayContinue, offerOf } from "../lib/connect";
   import { suggestedReplies } from "../lib/replies";
   import { groupReply, thinkingAfterTools } from "../lib/toolSummary";
@@ -400,6 +402,15 @@
   let streamStarts = $state(0);
 
   const messages = $derived(open?.chat.body.messages ?? []);
+  /**
+   * Issues the chat's tool results mention, for issue chips. Rebuilt only when a result changes
+   * (`issuesKey`), so the chips don't redraw on every token of a reply being written.
+   */
+  const issuesVersion = $derived(issuesKey(messages));
+  const issues = $derived.by(() => {
+    void issuesVersion;
+    return untrack(() => collectIssues(messages));
+  });
   const title = $derived(open?.chat.frontmatter.fields.title ?? "New chat");
   const readOnly = $derived(open?.chat.readOnly ?? false);
 
@@ -1521,6 +1532,7 @@
                     text={item.text}
                     rendering={settings?.rendering}
                     streaming={streaming && i === messages.length - 1}
+                    {issues}
                   />
                 {:else}
                   <ToolGroup calls={item.calls} />
@@ -1529,6 +1541,8 @@
                     {#if offer}
                       <ConnectCard {offer} {quick} onConnected={(name) => connectedFrom(i, name)} />
                     {/if}
+                    {@const made = createdIssue(call)}
+                    {#if made}<IssueCard issue={made} />{/if}
                   {/each}
                 {/if}
               {/each}
@@ -1552,6 +1566,7 @@
                 text={messageText(message)}
                 rendering={settings?.rendering}
                 streaming={streaming && i === messages.length - 1}
+                {issues}
               />
             {:else if editingIndex === i}
               <form
