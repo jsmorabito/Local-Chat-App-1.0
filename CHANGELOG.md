@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.2.1 — 2026-12-02
+
 - **Tasks in a reply look like Linear's.** A link to an issue in your task app (an address ending in
   `/issue/TAS-4`) shows as a chip with the issue's status icon, identifier and title, and opens it
   in your browser. An issue a reply just made also gets a card with its status and priority. The
