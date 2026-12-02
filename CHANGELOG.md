@@ -6,12 +6,13 @@ Changelog.
 ## Unreleased
 
 - **Tasks and Calendar in the floating window.** Two more buttons in the mode switch (⌘3 and ⌘4).
-  Tasks lists your open issues under Overdue, Today, Upcoming and No date, has a field to add one
-  (assigned to you, due today if "Today" is ticked), and a circle to mark one done. Calendar
-  shows today and the next six days: events from Google Calendar or Apple Calendar, and task due
-  dates, with a "Next" line for the event coming up. Both read through your connectors, using the
-  `calendar` and `tasks` widgets' tool lists (`examples/widgets/tasks/` is new) and what you allowed
-  in Settings › Connectors › Widgets, so nothing new is granted. Calendar is read-only.
+  Tasks lists your open issues from a connected Task App or Linear under Overdue, Today, Upcoming
+  and No date, has a field to add one (assigned to you, due today if "Today" is ticked), and a
+  circle to mark one done. With no task app connected it is a plain checklist, kept as `- [ ]`
+  lines in `Notes/Checklist.md` in your first chat folder. Calendar shows today and the next six
+  days: events from Google Calendar or Apple Calendar, and task due dates, with a "Next" line for the
+  event coming up. It asks you to connect a calendar if there is none, and is read-only. Nothing
+  needs setting up: connect the connector in Settings › Connectors and the view uses it.
 - **The floating note is styled as you write.** Headings are larger, `- ` shows as a bullet,
   addresses and links are underlined, and bold, italic and code are drawn (the Markdown marks fade
   except on the line you're on). Tab indents a list item and Enter continues the list. The file is

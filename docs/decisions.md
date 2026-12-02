@@ -452,3 +452,20 @@ makes for themselves has neither limit.
 Claude's and Antigravity's redirect addresses. That `http://127.0.0.1:53681/callback` is accepted for
 a Web client, or that a Desktop client works here, has not been tried. If it isn't, the local-server
 entry in Discover is the fallback, and on a Mac, Apple Calendar shows Google events with no setup.
+
+## D20 — The floating window's Tasks and Calendar use connectors without a widget (2026-12-03)
+
+**Decision:** the floating window's Tasks and Calendar views call a fixed list of connector tools
+directly (`floating_sources`, `floating_tool_call`; the list is in `floating.rs`), so nothing has to
+be installed or approved first, unlike a widget (D18).
+
+- **Which connectors.** Calendar tools (`list_events`, `list-events`, `calendar_events`) are specific
+  enough to take from any connector. The issue tools (`list_issues`, `create_issue`, `update_issue`,
+  `save_issue`, `list_teams`) share names with other servers (GitHub has `update_issue`), so they
+  run only on a connector named like a task app: Task App or Linear. The same check is applied to
+  the list shown to the view and to every call.
+- **No prompt, on purpose.** The writes run without asking, but only from a button or Enter in the
+  view, never from the model. A page in a webview can call the command, so the fixed list and the
+  name check are the limit. The gate's hard limits still apply, and four calls at a time are allowed,
+  so the views run at most three together.
+- **Without a task app,** Tasks is a checklist in `Notes/Checklist.md` in the first chat folder.

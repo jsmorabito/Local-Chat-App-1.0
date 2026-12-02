@@ -66,3 +66,14 @@ describe("asking a calendar", () => {
     expect(dayLabel(new Date(2026, 11, 4), now)).toBe("Tomorrow");
   });
 });
+
+describe("target periods", () => {
+  it("are not shown as due dates", () => {
+    const items = collect(
+      [{ title: "Ship it", identifier: "T-2", targetDate: "2026-12" }],
+      "Task App",
+      { tasks: true },
+    );
+    expect(items).toEqual([]);
+  });
+});

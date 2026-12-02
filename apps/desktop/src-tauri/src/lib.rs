@@ -9,6 +9,7 @@ pub mod claude_tools;
 pub mod connections;
 pub mod dashboard;
 pub mod device_auth;
+pub mod floating;
 mod fsutil;
 pub mod gate;
 pub mod libraries;
@@ -1677,6 +1678,67 @@ async fn widget_tool_call(
         .await)
 }
 
+/// A connector tool the floating window's views can use, and that is connected right now.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FloatingTool {
+    connection: String,
+    tool: String,
+    granted: bool,
+    available: bool,
+}
+
+/// Which of the floating window's tools your connectors offer, so the Tasks and Calendar views
+/// know what they can read and where a task can be added.
+#[tauri::command]
+fn floating_sources(app: tauri::AppHandle) -> Result<Vec<FloatingTool>, String> {
+    let state = app.state::<AppState>();
+    let offered: std::collections::HashSet<String> =
+        state.gate.list().into_iter().map(|t| t.name).collect();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    Ok(floating::sources(&servers, &offered)
+        .into_iter()
+        .map(|(connection, tool)| FloatingTool {
+            connection,
+            tool,
+            granted: true,
+            available: true,
+        })
+        .collect())
+}
+
+/// One call from the floating window's Tasks or Calendar view. Only the tools in `floating.rs`
+/// run, and the gate still applies its hard limits.
+#[tauri::command]
+async fn floating_tool_call(
+    app: tauri::AppHandle,
+    connection: String,
+    tool: String,
+    input: serde_json::Value,
+) -> Result<gate::Outcome, String> {
+    let state = app.state::<AppState>();
+    let servers = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers;
+    let name = floating::resolve(&servers, &connection, &tool)?;
+    // Held until the call is over.
+    let _slot = widgets::LIMITER.start(floating::LIMIT_ID, std::time::Instant::now())?;
+    let id = format!(
+        "floating-{}",
+        WIDGET_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    Ok(state
+        .gate
+        .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
+        .await)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1850,6 +1912,8 @@ pub fn run() {
             set_widget_grants,
             set_widget_prompt_hidden,
             widget_tool_call,
+            floating_sources,
+            floating_tool_call,
             choose_attachments,
             add_pasted_attachment,
             read_attachment,

@@ -1,12 +1,10 @@
 // Your open issues for the floating window's Tasks view: reading them from the task connectors,
-// grouping them by day, and making or finishing one. It goes through the `tasks` widget's
-// connectors (lib/connectorData.ts). The Task App's tools follow its own tool descriptions;
+// grouping them by day, and making or finishing one, through whichever task connectors you have
+// connected (lib/connectorData.ts). The Task App's tools follow its own tool descriptions;
 // Linear's follow its documentation. Neither has been run against a real account.
 import type { WidgetTool } from "./backend";
 import { DUE, firstOf, isDone, parseDate, startOfDay, ymd } from "./agenda";
-import { callTool } from "./connectorData";
-
-export const TASKS_WIDGET = "tasks";
+import { MAX_AT_ONCE, callTool, mapLimit } from "./connectorData";
 
 export interface Task {
   /** Unique across connectors. */
@@ -116,24 +114,60 @@ export interface Loaded {
   errors: string[];
 }
 
+/** The states a Task App issue is open in (triage waits for its owner to accept it). */
+const OPEN_STATES = ["unstarted", "started", "backlog"];
+/** How many pages of Linear's answer are read: 5 pages of 100. */
+const MAX_PAGES = 5;
+
+/** The cursor for the next page of an answer, if it says there is one. */
+function nextCursor(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const o = result as Record<string, unknown>;
+  return o.hasNextPage === true && typeof o.cursor === "string" ? o.cursor : undefined;
+}
+
+/** The open issues assigned to you in one connector. */
+async function readOne(t: WidgetTool): Promise<Task[]> {
+  const out: Task[] = [];
+  if (isLinear(t.connection)) {
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const result = await callTool(t.connection, "list_issues", {
+        assignee: "me",
+        limit: 100,
+        ...(cursor ? { cursor } : {}),
+      });
+      out.push(...tasksIn(result, t.connection));
+      cursor = nextCursor(result);
+      if (!cursor) break;
+    }
+  } else {
+    // One state at a time, so finished issues can't use up the list's limit.
+    for (const stateType of OPEN_STATES) {
+      const result = await callTool(t.connection, "list_issues", {
+        assignee: "me",
+        stateType,
+        limit: 200,
+      });
+      out.push(...tasksIn(result, t.connection));
+    }
+  }
+  return out;
+}
+
 export async function loadTasks(tools: WidgetTool[]): Promise<Loaded> {
-  const tasks: Task[] = [];
   const errors: string[] = [];
-  await Promise.all(
-    readers(tools).map(async (t) => {
-      try {
-        const args = isLinear(t.connection)
-          ? { assignee: "me", limit: 100 }
-          : { assignee: "me", limit: 200 };
-        tasks.push(
-          ...tasksIn(await callTool(TASKS_WIDGET, t.connection, "list_issues", args), t.connection),
-        );
-      } catch (e) {
-        errors.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }),
-  );
-  return { tasks, errors };
+  const found = await mapLimit(readers(tools), MAX_AT_ONCE, async (t) => {
+    try {
+      return await readOne(t);
+    } catch (e) {
+      errors.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+  });
+  const byKey = new Map<string, Task>();
+  for (const t of found.flat()) byKey.set(t.key, t);
+  return { tasks: [...byKey.values()], errors };
 }
 
 /** Makes an issue assigned to you, due today if `dueToday`. */
@@ -141,17 +175,17 @@ export async function addTask(connection: string, title: string, dueToday: boole
   const dueDate = ymd(startOfDay(new Date()));
   if (isLinear(connection)) {
     // Linear makes an issue in a team; use your first one.
-    const teams = await callTool(TASKS_WIDGET, connection, "list_teams", {});
+    const teams = await callTool(connection, "list_teams", {});
     const first = findTeam(teams);
     if (!first) throw new Error("Couldn't find a Linear team to add this to.");
-    await callTool(TASKS_WIDGET, connection, "save_issue", {
+    await callTool(connection, "save_issue", {
       title,
       team: first,
       assignee: "me",
       ...(dueToday ? { dueDate } : {}),
     });
   } else {
-    await callTool(TASKS_WIDGET, connection, "create_issue", {
+    await callTool(connection, "create_issue", {
       title,
       assignee: "me",
       ...(dueToday ? { dueDate } : {}),
@@ -178,12 +212,12 @@ function findTeam(result: unknown): string | null {
 /** Marks an issue done. */
 export async function completeTask(task: Task): Promise<void> {
   if (isLinear(task.connection)) {
-    await callTool(TASKS_WIDGET, task.connection, "save_issue", {
+    await callTool(task.connection, "save_issue", {
       id: task.identifier,
       state: "Done",
     });
   } else {
-    await callTool(TASKS_WIDGET, task.connection, "update_issue", {
+    await callTool(task.connection, "update_issue", {
       ref: task.identifier,
       state: "Done",
     });

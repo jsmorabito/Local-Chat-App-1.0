@@ -46,7 +46,9 @@ export function parseDate(value: unknown, dateOnly = false): Parsed | null {
 
 const START = ["start", "startDateISO", "startDate", "startTime", "start_time", "begin"];
 const END = ["end", "endDateISO", "endDate", "endTime", "end_time"];
-export const DUE = ["dueDate", "due", "due_date", "dueAt", "targetDate", "deadline"];
+// Not `targetDate`: the Task App uses it for a month, quarter or year ("2026-12", "2026-Q1"),
+// which is not a day.
+export const DUE = ["dueDate", "due", "due_date", "dueAt", "deadline"];
 const DONE_WORDS = /^(done|completed?|canceled|cancelled|closed|resolved|duplicate)$/i;
 
 export function firstOf(obj: Record<string, unknown>, keys: string[]): unknown {

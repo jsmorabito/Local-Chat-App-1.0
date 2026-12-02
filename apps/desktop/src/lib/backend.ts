@@ -1204,6 +1204,22 @@ export async function widgetToolCall(
   return invoke("widget_tool_call", { widgetId, connection, tool, input });
 }
 
+/** A connector tool the floating window's Tasks and Calendar views can use right now. */
+export async function floatingSources(): Promise<WidgetTool[]> {
+  if (!inTauri()) return [];
+  return invoke("floating_sources");
+}
+
+/** One call from the floating window's Tasks or Calendar view; Rust allows only their tools. */
+export async function floatingToolCall(
+  connection: string,
+  tool: string,
+  input: unknown,
+): Promise<GateOutcome> {
+  if (!inTauri()) return { status: "error", result: "Connectors only work in the desktop app" };
+  return invoke("floating_tool_call", { connection, tool, input });
+}
+
 /** One widget's place on the Dashboard: how many columns wide and rows tall (lib/dashboardLayout.ts). */
 export interface DashboardTile {
   id: string;

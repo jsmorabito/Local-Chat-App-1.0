@@ -14,22 +14,32 @@
     type AgendaItem,
   } from "../lib/agenda";
   import { openLink } from "../lib/backend";
-  import { callTool, missingSources, sourcesOf, type Sources } from "../lib/connectorData";
+  import { MAX_AT_ONCE, callTool, mapLimit, sourcesOf } from "../lib/connectorData";
+  import { openRouteInMainWindow, type WidgetTool } from "../lib/backend";
 
-  const WIDGET = "calendar";
   /** Days in the strip, starting with today. */
   const DAYS = 7;
 
-  let sources = $state<Sources | undefined>(undefined);
+  let sources = $state<WidgetTool[] | undefined>(undefined);
   let items = $state<AgendaItem[]>([]);
   let errors = $state<string[]>([]);
   let loading = $state(true);
-  let offset = $state(0);
+  /** The day you picked, as its start; today until you pick another. */
+  let picked = $state<number | undefined>(undefined);
+  /** The day the events were loaded for, to load again when midnight passes. */
+  let loadedFor = startOfDay(new Date()).getTime();
   let now = $state(new Date());
 
-  const missing = $derived(sources ? missingSources(WIDGET, sources) : null);
+  /** Calendars connected right now; due dates alone don't make a calendar. */
+  const calendars = $derived((sources ?? []).filter((t) => CALENDAR_TOOLS.includes(t.tool)));
   const today = $derived(startOfDay(now));
   const days = $derived(Array.from({ length: DAYS }, (_, i) => addDays(today, i)));
+  const offset = $derived(
+    Math.max(
+      0,
+      days.findIndex((d) => d.getTime() === picked),
+    ),
+  );
   const day = $derived(days[offset] ?? today);
   const shown = $derived(sortItems(items.filter((i) => onDay(i, day))));
   /** The next event that hasn't ended, for the line at the top of today. */
@@ -55,42 +65,33 @@
 
   async function load() {
     now = new Date();
+    loadedFor = startOfDay(now).getTime();
     loading = true;
     try {
-      sources = await sourcesOf(WIDGET);
-      if (missingSources(WIDGET, sources)) {
-        items = [];
-        return;
-      }
+      sources = await sourcesOf();
       const from = startOfDay(now);
       const to = addDays(from, DAYS);
       const found: AgendaItem[] = [];
       const failed: string[] = [];
-      await Promise.all(
-        sources.tools
-          .filter((t) => t.granted && t.available)
-          .map(async (t) => {
-            try {
-              if (CALENDAR_TOOLS.includes(t.tool)) {
-                const result = await callTool(
-                  WIDGET,
-                  t.connection,
-                  t.tool,
-                  eventArgs(t.tool, from, to),
-                );
-                found.push(...eventsFrom(result, t.connection, t.tool));
-              } else {
-                const result = await callTool(WIDGET, t.connection, t.tool, {
-                  assignee: "me",
-                  limit: 250,
-                });
-                found.push(...collect(result, t.connection, { tasks: true }));
-              }
-            } catch (e) {
-              failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
-            }
-          }),
+      const wanted = sources.filter(
+        (t) =>
+          // Task due dates join the events, but only when there is a calendar to show them on.
+          sources!.some((c) => CALENDAR_TOOLS.includes(c.tool)) &&
+          (CALENDAR_TOOLS.includes(t.tool) || t.tool === "list_issues"),
       );
+      await mapLimit(wanted, MAX_AT_ONCE, async (t) => {
+        try {
+          if (CALENDAR_TOOLS.includes(t.tool)) {
+            const result = await callTool(t.connection, t.tool, eventArgs(t.tool, from, to));
+            found.push(...eventsFrom(result, t.connection, t.tool));
+          } else {
+            const result = await callTool(t.connection, t.tool, { assignee: "me", limit: 250 });
+            found.push(...collect(result, t.connection, { tasks: true }));
+          }
+        } catch (e) {
+          failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      });
       items = found;
       errors = failed;
     } catch (e) {
@@ -105,7 +106,11 @@
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     // Keeps "now" and the next event current while the window stays open.
-    const tick = setInterval(() => (now = new Date()), 60_000);
+    const tick = setInterval(() => {
+      now = new Date();
+      // The week has moved on: look again.
+      if (startOfDay(now).getTime() !== loadedFor) void load();
+    }, 60_000);
     return () => {
       window.removeEventListener("focus", onFocus);
       clearInterval(tick);
@@ -122,7 +127,7 @@
         class:on={i === offset}
         aria-pressed={i === offset}
         aria-label={dayLabel(d, now)}
-        onclick={() => (offset = i)}
+        onclick={() => (picked = d.getTime())}
       >
         <span class="dow">{d.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
         <span class="num">{d.getDate()}</span>
@@ -139,11 +144,18 @@
         })}
       </p>
     {/if}
-    {#if missing}
-      <p class="empty">{missing}</p>
+    {#if sources && calendars.length === 0}
+      <p class="empty">Connect Google Calendar or Apple Calendar to see your events here.</p>
+      <button
+        type="button"
+        class="connect"
+        onclick={() => openRouteInMainWindow("#/settings/connectors")}
+      >
+        Open Connectors
+      </button>
     {:else if loading && items.length === 0}
       <p class="empty">Loading…</p>
-    {:else if !hasEvents}
+    {:else if !hasEvents && !(errors.length > 0 && items.length === 0)}
       <p class="empty">Nothing on this day.</p>
     {/if}
     <ul>
@@ -282,6 +294,18 @@
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
     text-align: center;
+  }
+  .connect {
+    display: block;
+    margin: var(--space-0) auto;
+    padding: var(--space-2) var(--space-4);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
   }
   .error {
     margin: var(--space-2) var(--space-0);

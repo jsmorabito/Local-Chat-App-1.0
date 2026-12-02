@@ -115,6 +115,7 @@ describe("floating chat", () => {
         if (cmd === "quick_hide") hidden++;
         else if (cmd === "quick_set_pinned") pins.push(args.pinned as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
+        else if (cmd === "floating_sources") return [];
         else if (cmd === "open_in_main_window") {
           opened.push(args.chatKey);
           if (failOpen) throw "The main window isn't set up.";
