@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-01
+
 - **Widgets follow the app's dark theme.** The app now also tells a widget whether it is in light
   or dark mode, so the browser no longer paints a white page behind a widget in dark mode. The
   example widgets use it.
