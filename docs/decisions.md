@@ -453,7 +453,7 @@ Claude's and Antigravity's redirect addresses. That `http://127.0.0.1:53681/call
 a Web client, or that a Desktop client works here, has not been tried. If it isn't, the local-server
 entry in Discover is the fallback, and on a Mac, Apple Calendar shows Google events with no setup.
 
-## D20 — The floating window's Tasks and Calendar use connectors without a widget (2026-12-03)
+## D20 — The floating window's Tasks and Calendar use connectors without a widget (2026-12-02)
 
 **Decision:** the floating window's Tasks and Calendar views call a fixed list of connector tools
 directly (`floating_sources`, `floating_tool_call`; the list is in `floating.rs`), so nothing has to

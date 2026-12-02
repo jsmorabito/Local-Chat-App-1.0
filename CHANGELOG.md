@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-02
+
 - **Tasks and Calendar in the floating window.** Two more buttons in the mode switch (⌘3 and ⌘4).
   Tasks lists your open issues from a connected Task App or Linear under Overdue, Today, Upcoming
   and No date, has a field to add one (assigned to you, due today if "Today" is ticked), and a
