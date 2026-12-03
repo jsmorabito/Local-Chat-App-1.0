@@ -5,6 +5,14 @@ Changelog.
 
 ## Unreleased
 
+## 0.3.1 — 2026-12-03
+
+- **Dictation works in Claude, Slack, VS Code and browsers.** In these apps the text is pasted
+  into the field you're in (your clipboard is put back once the text has appeared), since they
+  don't report their text fields reliably. A second dictation continues after a space. If the field
+  doesn't take the paste, the text opens in the quick chat instead. With no field focused, the
+  talk key still opens the quick chat.
+
 ## 0.3.0 — 2026-12-02
 
 - **Tasks and Calendar in the floating window.** Two more buttons in the mode switch (⌘3 and ⌘4).

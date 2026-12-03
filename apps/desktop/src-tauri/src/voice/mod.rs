@@ -18,7 +18,7 @@ use crate::settings::{SpeechEngine, VoiceSettings};
 use crate::{lock, AppState};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -127,6 +127,9 @@ pub struct VoiceState {
     /// The text field in another app that had the keyboard when this recording started, if any:
     /// where the words are typed instead of going to the quick action chat.
     target: Mutex<Option<typing::Target>>,
+    /// How many captures of the focused field are still running (the talk key can be released
+    /// before one finishes).
+    capturing: AtomicUsize,
     /// The panel stays open when it loses focus (on until the user unpins it; the floating chat
     /// sends its remembered choice when it loads).
     pinned: AtomicBool,
@@ -155,6 +158,7 @@ impl Default for VoiceState {
             action_expanded: AtomicBool::new(false),
             action_was_visible: AtomicBool::new(false),
             target: Mutex::new(None),
+            capturing: AtomicUsize::new(0),
             pinned: AtomicBool::new(true),
             showing: Mutex::new(HashMap::new()),
         }
@@ -703,16 +707,19 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
 /// Notes which text field in another app has the keyboard as the talk key goes down (off the
 /// key listener's thread, since asking another app can take a moment).
 fn spawn_capture_target(app: &AppHandle, level: audio::Level) {
+    if let Some(state) = voice_state(app) {
+        state.voice.capturing.fetch_add(1, Ordering::SeqCst);
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let target = typing::Target::capture();
-        if !is_current(&app, &level) {
-            return;
-        }
         if let Some(state) = voice_state(&app) {
-            if let Ok(mut slot) = state.voice.target.lock() {
-                *slot = target;
+            if is_current(&app, &level) {
+                if let Ok(mut slot) = state.voice.target.lock() {
+                    *slot = target;
+                }
             }
+            state.voice.capturing.fetch_sub(1, Ordering::SeqCst);
         }
     });
 }
@@ -721,8 +728,27 @@ fn spawn_capture_target(app: &AppHandle, level: audio::Level) {
 /// has it. False when there's no such field or typing failed, so the text goes to the quick
 /// action chat instead and nothing is lost.
 fn type_into_target(app: &AppHandle, voice: &VoiceSettings, text: &str) -> bool {
-    let Some(target) = voice_state(app).and_then(|s| s.voice.target.lock().ok()?.take()) else {
-        return false;
+    let take = || voice_state(app).and_then(|s| s.voice.target.lock().ok()?.take());
+    let target = match take() {
+        Some(target) => target,
+        None => {
+            // A short press can end before the field has been found; give the search a moment.
+            let waiting =
+                voice_state(app).is_some_and(|s| s.voice.capturing.load(Ordering::SeqCst) > 0);
+            if !waiting {
+                return false;
+            }
+            for _ in 0..60 {
+                std::thread::sleep(Duration::from_millis(25));
+                if voice_state(app).is_none_or(|s| s.voice.capturing.load(Ordering::SeqCst) == 0) {
+                    break;
+                }
+            }
+            let Some(target) = take() else {
+                return false;
+            };
+            target
+        }
     };
     let Some(before) = target.still_focused() else {
         return false;
@@ -731,7 +757,8 @@ fn type_into_target(app: &AppHandle, voice: &VoiceSettings, text: &str) -> bool 
     // can't be read as a shortcut with that modifier.
     let (_, mask) = keys::key_spec(voice.trigger_key);
     typing::wait_for_release(mask, Duration::from_secs(2));
-    typing::type_text(&typing::with_spacing(text, before)).is_ok()
+    let text = typing::with_spacing(text, before);
+    target.insert(&text).is_ok()
 }
 
 /// Loads the configured engine into `slot` unless it is already there.

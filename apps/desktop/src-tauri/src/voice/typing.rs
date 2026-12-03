@@ -57,6 +57,7 @@ mod mac {
         fn AXIsProcessTrusted() -> bool;
         fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
         fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+        fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
         fn AXUIElementCopyAttributeValue(
             element: AXUIElementRef,
             attribute: CFStringRef,
@@ -68,6 +69,11 @@ mod mac {
             settable: *mut u8,
         ) -> AXError;
         fn AXUIElementGetPid(element: AXUIElementRef, pid: *mut i32) -> AXError;
+        fn AXUIElementSetAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: CFTypeRef,
+        ) -> AXError;
         fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> AXError;
         fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
         static kAXTrustedCheckOptionPrompt: CFStringRef;
@@ -170,51 +176,221 @@ mod mac {
         // A hung app must not hold up the talk key.
         // SAFETY: a live element.
         unsafe { AXUIElementSetMessagingTimeout(system.0, 0.25) };
-        system.attribute("AXFocusedUIElement")
+        if let Some(found) = system.attribute("AXFocusedUIElement") {
+            return Some(found);
+        }
+        // Chromium and Electron apps often don't answer the system-wide question, but they do
+        // answer when asked directly.
+        frontmost_app()?.attribute("AXFocusedUIElement")
+    }
+
+    /// The app in front, as an accessibility element.
+    fn frontmost_app() -> Option<Owned> {
+        let pid = objc2_app_kit::NSWorkspace::sharedWorkspace()
+            .frontmostApplication()?
+            .processIdentifier();
+        // SAFETY: returns an owned reference (or null).
+        let app = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
+        // SAFETY: a live element.
+        unsafe { AXUIElementSetMessagingTimeout(app.0, 0.25) };
+        Some(app)
+    }
+
+    enum Found {
+        Field(Target),
+        /// Focus is somewhere that never takes typing (our own window, a password, read-only text).
+        No,
+        /// Nothing usable is reported yet; a web app may still be building its tree.
+        NotYet,
+    }
+
+    fn find_field() -> Found {
+        let Some(focused) = focused_element() else {
+            return Found::NotYet;
+        };
+        let mut pid = 0;
+        // SAFETY: a live element and a valid out pointer.
+        if unsafe { AXUIElementGetPid(focused.0, &mut pid) } != AX_SUCCESS {
+            return Found::NotYet;
+        }
+        // This app's own windows have their own message boxes and keep the quick chat.
+        if u32::try_from(pid).ok() == Some(std::process::id()) {
+            return Found::No;
+        }
+        let Some(role) = focused.attribute("AXRole").and_then(|r| r.string()) else {
+            return Found::NotYet;
+        };
+        if !TEXT_ROLES.contains(&role.as_str()) {
+            return Found::NotYet;
+        }
+        // Never type speech into a password field.
+        let subrole = focused.attribute("AXSubrole").and_then(|s| s.string());
+        if subrole.as_deref() == Some("AXSecureTextField") {
+            return Found::No;
+        }
+        // Chromium and Electron apps (Claude, Slack, VS Code, browsers) get the text pasted, as
+        // dictation apps do: their editors take a paste reliably, and what they report about
+        // the field (settable or not, same element each time) is not dependable.
+        if is_web_app(pid) {
+            return Found::Field(Target {
+                element: focused,
+                pid,
+                paste: true,
+            });
+        }
+        // Read-only text (a message being read, a selectable label) reports the same roles
+        // but can't take typing; leave those to the quick chat.
+        if !(focused.settable("AXValue")
+            || focused.settable("AXSelectedText")
+            || focused.settable("AXSelectedTextRange"))
+        {
+            return Found::No;
+        }
+        Found::Field(Target {
+            element: focused,
+            pid,
+            paste: false,
+        })
+    }
+
+    /// Whether the app is built on Chromium (they answer to `AXManualAccessibility`).
+    fn is_web_app(pid: i32) -> bool {
+        // SAFETY: returns an owned reference (or null).
+        let Some(app) = Owned::new(unsafe { AXUIElementCreateApplication(pid) }) else {
+            return false;
+        };
+        // SAFETY: a live element.
+        unsafe { AXUIElementSetMessagingTimeout(app.0, 0.25) };
+        app.attribute("AXManualAccessibility").is_some()
+    }
+
+    /// Asks the app that has the keyboard to expose its interface to accessibility. Chromium
+    /// and Electron apps do nothing for it until told. True when this just switched it on, so
+    /// the caller should give the app a moment.
+    fn wake_web_app() -> bool {
+        // SAFETY: returns an owned reference (or null).
+        let Some(system) = Owned::new(unsafe { AXUIElementCreateSystemWide() }) else {
+            return false;
+        };
+        // SAFETY: a live element.
+        unsafe { AXUIElementSetMessagingTimeout(system.0, 0.25) };
+        let Some(app) = system
+            .attribute("AXFocusedApplication")
+            .or_else(frontmost_app)
+        else {
+            return false;
+        };
+        let mut pid = 0;
+        // SAFETY: a live element and a valid out pointer.
+        if unsafe { AXUIElementGetPid(app.0, &mut pid) } != AX_SUCCESS
+            || u32::try_from(pid).ok() == Some(std::process::id())
+        {
+            return false;
+        }
+        // Only Chromium and Electron apps have this attribute; leave every other app alone (the
+        // second switch below changes how native apps animate and how window managers move them).
+        let Some(current) = app.attribute("AXManualAccessibility") else {
+            return false;
+        };
+        // SAFETY: two live CF objects.
+        if unsafe { CFEqual(current.0, CFBoolean::true_value().as_CFTypeRef()) } {
+            return false;
+        }
+        let name = CFString::new("AXManualAccessibility");
+        // SAFETY: a live element, a string key and a boolean; apps that don't know the
+        // attribute return an error, which is fine.
+        let err = unsafe {
+            AXUIElementSetAttributeValue(
+                app.0,
+                name.as_concrete_TypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            )
+        };
+        // Electron apps look for this older switch too; Claude needs it.
+        let name2 = CFString::new("AXEnhancedUserInterface");
+        // SAFETY: as above.
+        unsafe {
+            AXUIElementSetAttributeValue(
+                app.0,
+                name2.as_concrete_TypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            )
+        };
+        err == AX_SUCCESS
     }
 
     /// The text field in another app that had the keyboard when the talk key went down.
-    pub struct Target(Owned);
+    pub struct Target {
+        element: Owned,
+        pid: i32,
+        /// Insert by pasting rather than typing.
+        paste: bool,
+    }
 
     impl Target {
         /// The focused element, if it is an editable text field in another app.
+        ///
+        /// Chromium and Electron apps (Claude, Slack, VS Code, browsers) only build the tree this
+        /// reads once something asks for accessibility, which takes a moment, so the first try in
+        /// such an app is repeated briefly.
         pub fn capture() -> Option<Target> {
             if !trusted() {
                 return None;
             }
-            let focused = focused_element()?;
-            let mut pid = 0;
-            // SAFETY: a live element and a valid out pointer.
-            if unsafe { AXUIElementGetPid(focused.0, &mut pid) } != AX_SUCCESS {
-                return None;
+            let woke = wake_web_app();
+            let mut retries = if woke { 6 } else { 0 };
+            loop {
+                match find_field() {
+                    Found::Field(target) => return Some(target),
+                    Found::No => return None,
+                    Found::NotYet if retries == 0 => return None,
+                    Found::NotYet => {
+                        retries -= 1;
+                        std::thread::sleep(Duration::from_millis(150));
+                    }
+                }
             }
-            // This app's own windows have their own message boxes and keep the quick chat.
-            if u32::try_from(pid).ok() == Some(std::process::id()) {
-                return None;
+        }
+
+        /// Puts the text into the field: pasted in web apps, typed elsewhere. Typing is also the
+        /// fallback when the clipboard can't be restored after a paste.
+        pub fn insert(&self, text: &str) -> Result<(), String> {
+            if self.paste {
+                match paste_text(text) {
+                    Ok(()) => {
+                        if let Ok(mut last) = LAST_PASTE.lock() {
+                            *last = Some((self.pid, Instant::now()));
+                        }
+                        return Ok(());
+                    }
+                    Err(PasteError::Unrestorable) => {}
+                    Err(PasteError::Failed(message)) => return Err(message),
+                }
             }
-            let role = focused.attribute("AXRole")?.string()?;
-            if !TEXT_ROLES.contains(&role.as_str()) {
-                return None;
-            }
-            // Never type speech into a password field.
-            let subrole = focused.attribute("AXSubrole").and_then(|s| s.string());
-            if subrole.as_deref() == Some("AXSecureTextField") {
-                return None;
-            }
-            // Read-only text (a message being read, a selectable label) reports the same roles
-            // but can't take typing; leave those to the quick chat.
-            if !(focused.settable("AXValue") || focused.settable("AXSelectedText")) {
-                return None;
-            }
-            Some(Target(focused))
+            type_text(text)
         }
 
         /// Whether this field still has the keyboard; if so, the character just before its
         /// cursor (when the app says).
         pub fn still_focused(&self) -> Option<Option<char>> {
             let now = focused_element()?;
+            if self.paste {
+                // Web apps may hand out a new element each time; the same app will do.
+                let mut pid = 0;
+                // SAFETY: a live element and a valid out pointer.
+                let err = unsafe { AXUIElementGetPid(now.0, &mut pid) };
+                if err != AX_SUCCESS || pid != self.pid {
+                    return None;
+                }
+                return Some(match cursor_context(&now) {
+                    Some(before) => before,
+                    // The app doesn't say what is before the cursor: if the last dictation went
+                    // in here a moment ago, this one continues it.
+                    None => recently_pasted(self.pid).then_some('x'),
+                });
+            }
             // SAFETY: two live CF objects.
-            if !unsafe { CFEqual(now.0, self.0 .0) } {
+            if !unsafe { CFEqual(now.0, self.element.0) } {
                 return None;
             }
             Some(char_before_cursor(&now))
@@ -222,6 +398,12 @@ mod mac {
     }
 
     fn char_before_cursor(element: &Owned) -> Option<char> {
+        cursor_context(element).flatten()
+    }
+
+    /// What is before the cursor: `None` when the app doesn't say, `Some(None)` at the start of
+    /// the field, otherwise the character.
+    fn cursor_context(element: &Owned) -> Option<Option<char>> {
         let range = element.attribute("AXSelectedTextRange")?;
         let mut r = CFRange {
             location: 0,
@@ -235,8 +417,11 @@ mod mac {
                 (&mut r as *mut CFRange).cast::<c_void>(),
             )
         };
-        if !ok || r.location <= 0 {
+        if !ok {
             return None;
+        }
+        if r.location <= 0 {
+            return Some(None);
         }
         let value = element.attribute("AXValue")?;
         if !value.is_string() {
@@ -251,7 +436,29 @@ mod mac {
             CFStringGetCharacterAtIndex(s, r.location - 1)
         };
         // Half of a surrogate pair (an emoji, say) isn't whitespace either.
-        Some(char::from_u32(u32::from(unit)).unwrap_or('x'))
+        Some(Some(char::from_u32(u32::from(unit)).unwrap_or('x')))
+    }
+
+    /// How long the focused field's text is, when the app says (used to see a paste land).
+    fn focused_value_len() -> Option<isize> {
+        let value = focused_element()?.attribute("AXValue")?;
+        if !value.is_string() {
+            return None;
+        }
+        // SAFETY: checked to be a live CFString.
+        Some(unsafe { CFStringGetLength(value.0 as CFStringRef) })
+    }
+
+    /// The app and time of the last paste, so a second dictation in an app that doesn't report
+    /// its cursor still gets a space in front.
+    static LAST_PASTE: std::sync::Mutex<Option<(i32, Instant)>> = std::sync::Mutex::new(None);
+
+    fn recently_pasted(pid: i32) -> bool {
+        LAST_PASTE
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .is_some_and(|(p, at)| p == pid && at.elapsed() < Duration::from_secs(120))
     }
 
     /// Waits (up to `limit`) until none of the modifier bits in `mask` are physically down, so
@@ -296,6 +503,118 @@ mod mac {
         }
         Ok(())
     }
+
+    enum PasteError {
+        /// The clipboard holds something that can't be put back (files, lazily made data).
+        Unrestorable,
+        Failed(String),
+    }
+
+    /// Pastes the text into whatever has the keyboard: it goes on the clipboard, ⌘V is pressed,
+    /// and the clipboard is put back as it was (unless you copied something meanwhile). When the
+    /// app reports its text, the clipboard is only put back once the text has shown up, and a
+    /// paste that never lands is an error.
+    fn paste_text(text: &str) -> Result<(), PasteError> {
+        use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
+        use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+        use objc2::rc::Retained;
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::{
+            NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting,
+        };
+        use objc2_foundation::{NSArray, NSString};
+        let failed = || PasteError::Failed("Couldn't paste into the other app.".to_string());
+        const V_KEY: u16 = 9;
+
+        let source = CGEventSource::new(CGEventSourceStateID::Private).map_err(|()| failed())?;
+        let mut keys = Vec::new();
+        for down in [true, false] {
+            let event =
+                CGEvent::new_keyboard_event(source.clone(), V_KEY, down).map_err(|()| failed())?;
+            event.set_flags(CGEventFlags::CGEventFlagCommand);
+            keys.push(event);
+        }
+
+        // SAFETY: plain AppKit pasteboard calls, made with objc2's typed wrappers.
+        unsafe {
+            let board = NSPasteboard::generalPasteboard();
+            // Everything on the clipboard now, to put back afterwards.
+            let mut saved = Vec::new();
+            if let Some(items) = board.pasteboardItems() {
+                for item in items.iter() {
+                    let copy = NSPasteboardItem::new();
+                    for kind in item.types().iter() {
+                        // Data that isn't there yet (copied files, promised images) can't be
+                        // kept, so don't touch the clipboard: type the text instead.
+                        let Some(data) = item.dataForType(&kind) else {
+                            return Err(PasteError::Unrestorable);
+                        };
+                        copy.setData_forType(&data, &kind);
+                    }
+                    saved.push(copy);
+                }
+            }
+            board.clearContents();
+            let item = NSPasteboardItem::new();
+            item.setString_forType(&NSString::from_str(text), NSPasteboardTypeString);
+            // Clipboard managers skip what is marked transient.
+            item.setString_forType(
+                &NSString::new(),
+                &NSString::from_str("org.nspasteboard.TransientType"),
+            );
+            let ours: Retained<NSArray<ProtocolObject<dyn NSPasteboardWriting>>> =
+                NSArray::from_retained_slice(&[ProtocolObject::from_retained(item)]);
+            if !board.writeObjects(&ours) {
+                return Err(failed());
+            }
+            let count = board.changeCount();
+
+            let before = focused_value_len();
+            for event in keys {
+                event.post(CGEventTapLocation::HID);
+            }
+            let landed = match before {
+                // The app doesn't report its text, so there is nothing to watch: give it time.
+                None => {
+                    std::thread::sleep(Duration::from_millis(1000));
+                    true
+                }
+                Some(len) => {
+                    let deadline = Instant::now() + Duration::from_millis(2000);
+                    let mut seen = false;
+                    while Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(50));
+                        if focused_value_len().is_some_and(|now| now != len) {
+                            seen = true;
+                            break;
+                        }
+                    }
+                    if seen {
+                        // A moment for the app to finish reading the clipboard.
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    seen
+                }
+            };
+
+            if board.changeCount() == count {
+                board.clearContents();
+                if !saved.is_empty() {
+                    let back: Vec<_> = saved
+                        .into_iter()
+                        .map(ProtocolObject::<dyn NSPasteboardWriting>::from_retained)
+                        .collect();
+                    board.writeObjects(&NSArray::from_retained_slice(&back));
+                }
+            }
+            if !landed {
+                return Err(PasteError::Failed(
+                    "The other app didn't take the paste.".to_string(),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -305,6 +624,9 @@ pub use mac::{request, trusted, type_text, wait_for_release, Target};
 pub struct Target;
 #[cfg(not(target_os = "macos"))]
 impl Target {
+    pub fn insert(&self, _text: &str) -> Result<(), String> {
+        Err("Typing into other apps is only on macOS.".into())
+    }
     pub fn capture() -> Option<Target> {
         None
     }
