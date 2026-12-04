@@ -2035,7 +2035,14 @@ pub fn run() {
             // If the port can't be bound, the tools say the built-in browser isn't ready.
             if let Ok(bound) = webkit_browser::bind() {
                 browser_host.set_builtin(bound.base.clone());
-                let pane = webkit_browser::WindowPane::new(app.handle().clone());
+                let settings_handle = app.handle().clone();
+                let pane = webkit_browser::WindowPane::new(app.handle().clone(), move || {
+                    let state = settings_handle.state::<AppState>();
+                    lock(&state.settings)
+                        .ok()
+                        .and_then(|s| s.load().ok())
+                        .is_some_and(|l| l.settings.tools.browser_mobile)
+                });
                 app.manage(pane.clone());
                 bound.serve(pane);
             }

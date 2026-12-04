@@ -327,7 +327,14 @@ pub struct WindowPane<R: tauri::Runtime> {
     loads: tokio::sync::watch::Sender<u64>,
     /// Where the app's pane space was last reported, in the window's logical pixels.
     bounds: Mutex<Option<(f64, f64, f64, f64)>>,
+    /// Whether to ask sites for their phone layouts (a setting, read each time a page opens).
+    mobile: Box<dyn Fn() -> bool + Send + Sync>,
+    /// Whether the web view that exists was made asking for phone layouts.
+    made_mobile: Mutex<bool>,
 }
+
+/// What the web view calls itself when phone layouts are wanted.
+const MOBILE_AGENT: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 const LABEL: &str = "browser";
 const MAIN: &str = "main";
@@ -335,18 +342,31 @@ const MAIN: &str = "main";
 const EVENT: &str = "browser-pane";
 
 impl<R: tauri::Runtime> WindowPane<R> {
-    pub fn new(app: tauri::AppHandle<R>) -> Arc<Self> {
+    pub fn new(
+        app: tauri::AppHandle<R>,
+        mobile: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Arc<Self> {
         Arc::new(Self {
             app,
             loads: tokio::sync::watch::channel(0).0,
             bounds: Mutex::new(None),
+            mobile: Box::new(mobile),
+            made_mobile: Mutex::new(false),
         })
     }
 
     fn webview(&self) -> Result<tauri::Webview<R>, String> {
         use tauri::Manager;
+        let mobile = (self.mobile)();
         if let Some(w) = self.app.get_webview(LABEL) {
-            return Ok(w);
+            // The setting was changed since this web view was made: make a new one.
+            if self.made_mobile.lock().is_ok_and(|m| *m == mobile) {
+                return Ok(w);
+            }
+            let _ = w.close();
+        }
+        if let Ok(mut m) = self.made_mobile.lock() {
+            *m = mobile;
         }
         let window = self
             .app
@@ -360,15 +380,19 @@ impl<R: tauri::Runtime> WindowPane<R> {
             .ok()
             .and_then(|b| *b)
             .unwrap_or((0.0, 0.0, 1.0, 1.0));
-        let builder =
+        let mut builder =
             tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(blank))
-                .incognito(true)
-                .on_navigation(|url| allowed(url.as_str()))
-                .on_page_load(move |_, payload| {
-                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                        loads.send_modify(|n| *n += 1);
-                    }
-                });
+                .incognito(true);
+        if mobile {
+            builder = builder.user_agent(MOBILE_AGENT);
+        }
+        let builder = builder
+            .on_navigation(|url| allowed(url.as_str()))
+            .on_page_load(move |_, payload| {
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                    loads.send_modify(|n| *n += 1);
+                }
+            });
         let webview = window
             .add_child(
                 builder,

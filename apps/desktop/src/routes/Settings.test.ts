@@ -183,6 +183,8 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await user.click(screen.getByRole("radio", { name: /Built-in browser/ }));
     await waitFor(() => expect(saved.at(-1)?.tools.browserEngine).toBe("builtin"));
     expect(await screen.findByText(/web view \(WebKit on a Mac\)/)).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: "Ask sites for their phone layouts" }));
+    await waitFor(() => expect(saved.at(-1)?.tools.browserMobile).toBe(true));
     expect(screen.queryByRole("button", { name: /Choose WebDriver program/ })).toBeNull();
   });
 

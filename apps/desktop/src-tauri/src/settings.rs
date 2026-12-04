@@ -227,6 +227,8 @@ pub struct ToolSettings {
     pub browser_path: Option<String>,
     /// Which browser the tools drive (D26).
     pub browser_engine: BrowserEngine,
+    /// The built-in browser asks for phone layouts, which suit its narrow pane.
+    pub browser_mobile: bool,
 }
 
 /// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
@@ -248,6 +250,7 @@ impl Default for ToolSettings {
             browser: false,
             browser_path: None,
             browser_engine: BrowserEngine::default(),
+            browser_mobile: false,
         }
     }
 }

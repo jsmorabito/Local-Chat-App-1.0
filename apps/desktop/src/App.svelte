@@ -172,6 +172,20 @@
         <path d="M9 4v16" />
       </svg>
     </button>
+    {#if !browserOpen}
+      <button
+        type="button"
+        class="sidebar-toggle browser-toggle"
+        aria-label="Open the browser"
+        title="Open the browser"
+        onclick={() => (browserOpen = true)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="M15 4v16" />
+        </svg>
+      </button>
+    {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="sidebar-slot"
@@ -196,7 +210,7 @@
         <p><a href={href({ name: "chat" })}>Go to chat</a></p>
       </main>
     {/if}
-    <BrowserPane onopen={(open) => (browserOpen = open)} onresize={resizeBrowser} />
+    <BrowserPane bind:open={browserOpen} onresize={resizeBrowser} />
   </div>
 {/if}
 
@@ -268,6 +282,11 @@
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
+  }
+  /* The same button on the right: it opens the browser pane. */
+  .browser-toggle {
+    left: auto;
+    right: var(--space-4);
   }
   .sidebar-toggle:hover {
     color: var(--color-text);

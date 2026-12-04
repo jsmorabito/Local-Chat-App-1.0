@@ -86,6 +86,8 @@ export interface Settings {
     browserPath: string | null;
     /** Which browser the tools drive: Ladybird (hidden) or the app's own window. */
     browserEngine: "ladybird" | "builtin";
+    /** The built-in browser asks sites for their phone layouts, which suit its narrow pane. */
+    browserMobile: boolean;
   };
   /** Obsidian vaults in the floating note; off until turned on. */
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
@@ -118,6 +120,7 @@ export const DEFAULT_SETTINGS: Settings = {
     browser: false,
     browserPath: null,
     browserEngine: "ladybird",
+    browserMobile: false,
   },
   voice: {
     enabled: false,

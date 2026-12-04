@@ -34,23 +34,20 @@ describe("BrowserPane", () => {
   });
 
   it("is not on screen until the assistant opens a page, then reports where its box is", async () => {
-    const onopen = vi.fn();
-    render(BrowserPane, { onopen });
+    render(BrowserPane);
     expect(screen.queryByLabelText("Browser")).toBeNull();
     await waitFor(() => expect(true).toBe(true));
     await emit("browser-pane", { open: true });
     expect(await screen.findByLabelText("Browser")).toBeTruthy();
-    expect(onopen).toHaveBeenLastCalledWith(true);
     await waitFor(() => expect(calls).toContain("browser_pane_bounds"));
   });
 
   it("hides the browser when you close the pane", async () => {
-    const onopen = vi.fn();
-    render(BrowserPane, { onopen });
+    render(BrowserPane);
     await emit("browser-pane", { open: true });
     await userEvent.click(await screen.findByRole("button", { name: "Close the browser" }));
     expect(screen.queryByLabelText("Browser")).toBeNull();
-    expect(onopen).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByLabelText("Browser")).toBeNull();
     expect(calls).toContain("browser_pane_hide");
   });
 

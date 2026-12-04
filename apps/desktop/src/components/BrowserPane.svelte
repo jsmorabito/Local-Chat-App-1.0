@@ -5,12 +5,12 @@
   import { createScope } from "../lib/scope";
 
   interface Props {
-    /** Told when the pane opens or closes, so the page can make room for it. */
-    onopen?: (open: boolean) => void;
+    /** Whether the pane is open. The page opens it from a button; the assistant opening a page does too. */
+    open?: boolean;
     /** Told the width you dragged the pane's edge to, in pixels. */
     onresize?: (width: number) => void;
   }
-  let { onopen, onresize }: Props = $props();
+  let { open = $bindable(false), onresize }: Props = $props();
 
   /** The chat keeps at least this much, and the pane at least this much of the window. */
   const MIN_CHAT = 360;
@@ -23,20 +23,21 @@
     onresize?.(Math.max(MIN_PANE, Math.min(width, window.innerWidth - MIN_CHAT)));
   }
 
-  let open = $state(false);
   let view = $state<HTMLDivElement | null>(null);
-
-  function show(next: boolean) {
-    open = next;
-    onopen?.(next);
-  }
+  /** Bumped each time the assistant opens a page, so the browser is put in its place again. */
+  let opened = $state(0);
 
   $effect(() => {
     const scope = createScope();
-    scope.keep(onBrowserPane((now) => show(now)));
+    scope.keep(
+      onBrowserPane((now) => {
+        open = now;
+        if (now) opened += 1;
+      }),
+    );
     // Leaving the screen this pane lives on (Settings, say): the web view must not stay on top.
     scope.add(() => {
-      onopen?.(false);
+      open = false;
       void browserPaneHide().catch(() => {});
     });
     return () => scope.dispose();
@@ -45,6 +46,7 @@
   // Report the box's place whenever it appears or changes size.
   $effect(() => {
     const box = view;
+    void opened;
     if (!box) return;
     const report = () => {
       const r = box.getBoundingClientRect();
@@ -61,7 +63,7 @@
   });
 
   function close() {
-    show(false);
+    open = false;
     void browserPaneHide().catch(() => {});
   }
 </script>
@@ -86,7 +88,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </header>
-    <div class="view" bind:this={view}></div>
+    <div class="view" bind:this={view}>
+      <p class="empty">Nothing is open yet. Ask the assistant to open a page.</p>
+    </div>
   </aside>
 {/if}
 
@@ -148,5 +152,11 @@
   .view {
     flex: 1;
     min-height: 0;
+  }
+  .empty {
+    margin: var(--space-8) var(--space-4);
+    text-align: center;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
   }
 </style>

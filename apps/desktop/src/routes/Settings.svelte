@@ -560,10 +560,19 @@
               </label>
             </fieldset>
             {#if settings?.tools?.browserEngine === "builtin"}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings?.tools?.browserMobile ?? false}
+                  onchange={(e) => setTools({ browserMobile: e.currentTarget.checked })}
+                />
+                Ask sites for their phone layouts
+              </label>
               <p class="hint">
                 Shows a pane of this computer's web view (WebKit on a Mac) beside the chat. It has
                 no sign-ins, cookies or storage of yours and is cleared when you quit. You can see
-                what the assistant opens, and close the pane whenever you like.
+                what the assistant opens, and close the pane whenever you like. Phone layouts fit
+                the narrow pane, but sites may show less on them.
               </p>
             {:else}
               <p class="hint">

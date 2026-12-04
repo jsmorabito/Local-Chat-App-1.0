@@ -647,6 +647,8 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 
 **The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`). The app reports the box's place (`browser_pane_bounds`) and that shows the webview; leaving the screen or closing the pane hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the pane. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
 
+**Phone layouts:** an option (`tools.browserMobile`) gives the webview an iPhone user agent, so sites serve their narrow layouts. Changing it makes a new webview the next time a page opens.
+
 **Safety:** the webview is incognito and has no Tauri permissions, so a page can't call the app. It refuses navigation to loopback, private and link-local addresses, including redirects (`on_navigation`). The shim's address starts with a random token and listens on 127.0.0.1 only.
 
 **Not done:** it only follows the main window (the floating window can drive it but not show it); Linux and Windows were not tried (WebKitGTK and WebView2 should work through the same calls); the engine isn't changed mid-run for a page already open beyond restarting the browser.
