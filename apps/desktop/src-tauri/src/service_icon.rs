@@ -32,34 +32,56 @@ fn parent(url: &reqwest::Url) -> Option<reqwest::Url> {
     if labels.len() < 3 {
         return None;
     }
+    // `example.co.uk` stops at itself: `co.uk` is a public suffix, not a site.
+    if labels.len() == 3 && labels[1].len() <= 3 && labels[2].len() == 2 {
+        return None;
+    }
     let mut up = url.clone();
     up.set_host(Some(&labels[1..].join("."))).ok()?;
     Some(up)
 }
 
-/// The value of an attribute in a tag's text (`href="/a.png"`), quoted either way or bare.
+/// The value of an attribute in a tag's text (`href="/a.png"`), quoted either way or bare. The
+/// tag is read attribute by attribute, so a name inside another attribute's value isn't taken.
 fn attribute(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find(name) {
-        let start = from + at;
-        let before = lower[..start].chars().last();
-        let rest = tag[start + name.len()..].trim_start();
-        from = start + name.len();
-        if !before.is_some_and(|c| c.is_whitespace() || c == '"' || c == '\'') {
-            continue;
+    // Past the tag's own name (`<link`).
+    let mut rest = tag.trim_start_matches('<');
+    rest = rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        if rest.is_empty() {
+            return None;
         }
-        let Some(rest) = rest.strip_prefix('=') else {
+        let end = rest
+            .find(|c: char| c == '=' || c.is_whitespace() || c == '/')
+            .unwrap_or(rest.len());
+        let key = rest[..end].to_ascii_lowercase();
+        rest = rest[end..].trim_start();
+        let Some(after) = rest.strip_prefix('=') else {
+            // An attribute with no value.
             continue;
         };
-        let rest = rest.trim_start();
-        let value = match rest.chars().next()? {
-            q @ ('"' | '\'') => rest[1..].split(q).next()?,
-            _ => rest.split(|c: char| c.is_whitespace() || c == '>').next()?,
+        let after = after.trim_start();
+        let (value, tail) = match after.chars().next() {
+            Some(q @ ('"' | '\'')) => {
+                let inner = &after[1..];
+                match inner.find(q) {
+                    Some(i) => (&inner[..i], &inner[i + 1..]),
+                    None => (inner, ""),
+                }
+            }
+            _ => {
+                let i = after
+                    .find(|c: char| c.is_whitespace() || c == '>')
+                    .unwrap_or(after.len());
+                (&after[..i], &after[i..])
+            }
         };
-        return Some(value.trim().to_string());
+        if key == name {
+            return Some(value.trim().to_string());
+        }
+        rest = tail;
     }
-    None
 }
 
 /// The icon a page names in its `<link>` tags: a touch icon (larger) first, then a plain one.
@@ -165,12 +187,30 @@ async fn icon_of(client: &reqwest::Client, site: &reqwest::Url) -> Option<String
     None
 }
 
+/// Whether a redirect may be followed: not onto the user's own machine or network, unless the
+/// request began there (a server they run themselves).
+fn may_follow(from_private: bool, target: &str) -> bool {
+    from_private || crate::browser::check_page_url(target).is_ok()
+}
+
 /// The favicon of the site behind `url`, as a data URL; `None` if it has none or can't be reached.
 pub async fn service_icon(url: &str) -> Option<String> {
     let site = origin(url)?;
+    // A public site can't send us to the user's own machine or network. A server the user runs
+    // there can still be asked for its icon.
+    let from_private = crate::browser::check_page_url(url).is_err();
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 3 {
+            attempt.error("too many redirects")
+        } else if may_follow(from_private, attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
     let client = reqwest::Client::builder()
         .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::limited(3))
+        .redirect(policy)
         .build()
         .ok()?;
     if let Some(icon) = icon_of(&client, &site).await {
@@ -227,6 +267,36 @@ mod tests {
         );
         assert!(pick_icon("<link rel=\"stylesheet\" href=\"/a.css\">", &base()).is_none());
         assert!(pick_icon(r#"<link rel="icon" href="javascript:alert(1)">"#, &base()).is_none());
+    }
+
+    #[test]
+    fn a_public_suffix_is_not_a_parent_site() {
+        let u = |h: &str| reqwest::Url::parse(&format!("https://{h}/")).unwrap();
+        assert!(parent(&u("example.co.uk")).is_none());
+        assert_eq!(
+            parent(&u("app.example.co.uk")).unwrap().as_str(),
+            "https://example.co.uk/"
+        );
+    }
+
+    #[test]
+    fn a_name_inside_another_attribute_is_not_an_attribute() {
+        let html = r#"<link title="x rel=icon" rel="stylesheet" href="/a.css">"#;
+        assert!(pick_icon(html, &base()).is_none());
+        assert_eq!(
+            attribute(r#"<link REL=icon HREF='/i.png' sizes>"#, "href").unwrap(),
+            "/i.png"
+        );
+    }
+
+    #[test]
+    fn a_public_site_cant_redirect_to_the_users_network() {
+        assert!(!may_follow(false, "http://127.0.0.1:9/x.png"));
+        assert!(!may_follow(false, "http://192.168.1.5/x.png"));
+        assert!(!may_follow(false, "http://nas.local/x.png"));
+        assert!(may_follow(false, "https://cdn.linear.app/x.png"));
+        // A server on the user's own network may send them elsewhere on it.
+        assert!(may_follow(true, "http://127.0.0.1:9/x.png"));
     }
 
     #[test]

@@ -100,9 +100,9 @@
   // The icon is the favicon of the service's own site (fetched from it, nowhere else).
   $effect(() => {
     const site = entry.site ?? savedUrl ?? entry.url;
-    icon = null;
     if (!site) return;
     let current = true;
+    // The old icon stays until the new answer arrives, so it doesn't blink.
     void serviceIcon(site).then((found) => {
       if (current) icon = found;
     });
@@ -128,6 +128,7 @@
     try {
       const server = serverFor(entry, await listMcpServers());
       savedUrl = server?.url ?? null;
+      savedAddress = false;
       if (!server) phase = "ready";
       else if (cardState(server) === "connected") {
         tools = toolNames(server);
@@ -403,7 +404,7 @@
             void openLink(entry.needs.helpUrl)}>{entry.needs.helpLabel ?? "How to get it"} ↗</button
         >
       {/if}
-    {:else if entry.needs?.type === "url" && !savedAddress}
+    {:else if entry.needs?.type === "url" && (!savedAddress || phase === "error")}
       <label class="field">
         <span class="label">{entry.needs.label}</span>
         <input

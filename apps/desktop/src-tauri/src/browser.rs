@@ -1355,7 +1355,8 @@ mod tests {
             let pid = child.id().unwrap() as i32;
             *host.pid.lock().unwrap() = Some(pid);
             for _ in 0..250 {
-                if args.exists() {
+                // The file is created before the shell writes into it, so wait for its content.
+                if std::fs::read_to_string(&args).is_ok_and(|t| !t.trim().is_empty()) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1373,8 +1374,17 @@ mod tests {
             let mut child = child;
             let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
             // The whole group is gone, including the background sleep.
-            // SAFETY: signal 0 only checks that the group exists.
-            let alive = unsafe { libc::kill(-pid, 0) } == 0;
+            // The group's other members (the background sleep) are reaped a moment later, so wait
+            // for the group to be gone rather than checking once.
+            let mut alive = true;
+            for _ in 0..250 {
+                // SAFETY: signal 0 only checks that the group exists.
+                alive = unsafe { libc::kill(-pid, 0) } == 0;
+                if !alive {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
             assert!(!alive, "the process group was killed");
         });
     }

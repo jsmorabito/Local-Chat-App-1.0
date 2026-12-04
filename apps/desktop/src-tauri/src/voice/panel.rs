@@ -145,26 +145,38 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .map_err(|e| format!("Couldn't create the {} window: {e}", kind.title()))?;
     raise_above_everything(&window);
     show_lights(app, kind.label(), false);
+    // Only macOS stops sending hover to an inactive window.
+    #[cfg(target_os = "macos")]
     if kind == Kind::Chat {
         watch_pointer(app.clone(), kind.label());
     }
     Ok(window)
 }
 
+/// Set while a pointer watcher runs, so recreating the window doesn't start a second one.
+#[cfg(target_os = "macos")]
+static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Tells the page whether the pointer is over its window while the window isn't the active one.
 /// A web page gets no hover from the system then, yet the floating window should still show its
-/// buttons under the pointer. While the window is active the page's own `:hover` does it.
+/// buttons under the pointer. While the window is active the page's own `:hover` does it. It
+/// checks often while the window is showing and rarely while it is hidden.
+#[cfg(target_os = "macos")]
 fn watch_pointer(app: AppHandle, label: &'static str) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let mut over = false;
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             let Some(window) = app.get_webview_window(label) else {
+                WATCHING.store(false, Ordering::SeqCst);
                 return;
             };
-            let now = window.is_visible().unwrap_or(false)
-                && !window.is_focused().unwrap_or(false)
-                && pointer_over(&window);
+            let visible = window.is_visible().unwrap_or(false);
+            let wait = if visible { 100 } else { 500 };
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            let now = visible && !window.is_focused().unwrap_or(false) && pointer_over(&window);
             if now != over {
                 over = now;
                 let _ = window.emit("quick-pointer", over);
@@ -173,6 +185,15 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
     });
 }
 
+/// Whether a point is inside a window's rectangle (all in physical pixels).
+fn inside(point: (f64, f64), origin: (f64, f64), size: (f64, f64)) -> bool {
+    point.0 >= origin.0
+        && point.1 >= origin.1
+        && point.0 < origin.0 + size.0
+        && point.1 < origin.1 + size.1
+}
+
+#[cfg(target_os = "macos")]
 fn pointer_over(window: &WebviewWindow) -> bool {
     let (Ok(cursor), Ok(at), Ok(size)) = (
         window.cursor_position(),
@@ -181,10 +202,11 @@ fn pointer_over(window: &WebviewWindow) -> bool {
     ) else {
         return false;
     };
-    cursor.x >= f64::from(at.x)
-        && cursor.y >= f64::from(at.y)
-        && cursor.x < f64::from(at.x) + f64::from(size.width)
-        && cursor.y < f64::from(at.y) + f64::from(size.height)
+    inside(
+        (cursor.x, cursor.y),
+        (f64::from(at.x), f64::from(at.y)),
+        (f64::from(size.width), f64::from(size.height)),
+    )
 }
 
 /// Shows the window's traffic lights only while it has focus, as Raycast's notes window does
@@ -807,6 +829,16 @@ pub fn show_inactive(app: &AppHandle, kind: Kind) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_point_is_inside_a_window_only_within_its_rectangle() {
+        let (o, z) = ((100.0, 200.0), (300.0, 400.0));
+        assert!(inside((100.0, 200.0), o, z));
+        assert!(inside((399.0, 599.0), o, z));
+        assert!(!inside((400.0, 300.0), o, z));
+        assert!(!inside((200.0, 600.0), o, z));
+        assert!(!inside((99.0, 300.0), o, z));
+    }
+
     use super::*;
 
     #[test]

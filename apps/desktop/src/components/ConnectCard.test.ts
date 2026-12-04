@@ -189,6 +189,9 @@ describe("Connect card", () => {
     await waitFor(() => expect(connect.disabled).toBe(false));
     expect(screen.queryByLabelText("Your Task App's address")).toBeNull();
     expect(screen.queryByText(/MCP|\/mcp/)).toBeNull();
+    // If connecting fails (a wrong saved address, say), the address can be edited.
+    await userEvent.click(connect);
+    expect(await screen.findByLabelText("Your Task App's address")).toBeTruthy();
   });
 
   it("shows the favicon of the service's site, or a letter when there is none", async () => {
