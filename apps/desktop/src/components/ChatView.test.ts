@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { parseChat } from "@local-chat/chat-format";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../lib/backend";
@@ -160,8 +160,15 @@ describe("chat view", () => {
   it("moves to another library", async () => {
     const user = userEvent.setup();
     render(ChatView, { chatId: "lib-1/saturn.md" });
-    const select = await screen.findByRole("combobox", { name: "Move to library" });
-    await user.selectOptions(select, "lib-2");
+    // Move to is a submenu of the chat's "⋯" menu.
+    expect(screen.queryByRole("combobox", { name: "Move to library" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Chat actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Move to" }));
+    await user.click(
+      within(screen.getByRole("menu", { name: "Move to library" })).getByRole("menuitem", {
+        name: "Dev Vault",
+      }),
+    );
     await waitFor(() =>
       expect(window.location.hash).toBe("#/chat/" + encodeURIComponent("lib-2/saturn.md")),
     );

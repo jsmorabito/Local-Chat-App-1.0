@@ -1289,6 +1289,11 @@
   }
 
   let menuOpen = $state(false);
+  /** The menu's "Move to" submenu is open. */
+  let moveOpen = $state(false);
+  $effect(() => {
+    if (!menuOpen) moveOpen = false;
+  });
 
   async function remove() {
     if (!open) return;
@@ -1354,14 +1359,6 @@
           onchange={(e) => rename(e.currentTarget.value)}
           onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
-        {#if otherLibraries.length > 0 && !readOnly && !streaming}
-          <select aria-label="Move to library" onchange={(e) => moveTo(e.currentTarget.value)}>
-            <option value="">Move to…</option>
-            {#each otherLibraries as lib (lib.id)}
-              <option value={lib.id}>{lib.label}</option>
-            {/each}
-          </select>
-        {/if}
         {#if !readOnly && !streaming}
           <div class="menu-wrap">
             <button
@@ -1397,6 +1394,31 @@
                   }}
                   >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
                 >
+                {#if otherLibraries.length > 0}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={moveOpen}
+                    onclick={() => (moveOpen = !moveOpen)}
+                    >Move to<span class="chevron" class:open={moveOpen} aria-hidden="true">›</span
+                    ></button
+                  >
+                  {#if moveOpen}
+                    <div class="submenu" role="menu" aria-label="Move to library">
+                      {#each otherLibraries as lib (lib.id)}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onclick={() => {
+                            menuOpen = false;
+                            moveTo(lib.id);
+                          }}>{lib.label}</button
+                        >
+                      {/each}
+                    </div>
+                  {/if}
+                {/if}
                 {#if channel}
                   <button
                     type="button"
@@ -2073,6 +2095,19 @@
     text-align: left;
     white-space: nowrap;
     border: none;
+  }
+  /* The libraries under "Move to", indented below it. */
+  .submenu {
+    margin-left: var(--space-3);
+    padding-left: var(--space-1);
+    border-left: var(--border-width) solid var(--color-border);
+  }
+  .chevron {
+    margin-left: var(--space-3);
+    color: var(--color-text-muted);
+  }
+  .chevron.open {
+    transform: rotate(90deg);
   }
   .notice {
     margin: var(--space-2) var(--space-4) var(--space-0);

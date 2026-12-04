@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- **"Move to" is in the chat's ⋯ menu.** It was a separate dropdown in the chat's header; it's now a
+  submenu of the ⋯ menu.
+
 - **The assistant can search the web.** Turn on Settings › Permissions › "Let the assistant search
   the web" and point it at a SearXNG instance you run (`http://127.0.0.1:8080` by default; its
   `settings.yml` must list `json` under `search.formats`). It's off until you turn it on, asks
