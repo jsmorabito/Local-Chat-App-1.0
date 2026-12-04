@@ -1164,6 +1164,13 @@ export async function voiceMainInputFocus(focused: boolean): Promise<void> {
   if (inTauri()) await invoke("voice_main_input_focus", { focused }).catch(() => {});
 }
 
+/** Whether the pointer is over the floating window while it isn't the active one (the page gets
+ *  no hover from the system then). */
+export async function onQuickPointer(handler: (over: boolean) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<boolean>("quick-pointer", (e) => handler(e.payload));
+}
+
 /** The talk key started dictation for the main window (its message box had the keyboard), as
  *  its mic button does. */
 export async function onVoiceMainKey(handler: () => void): Promise<() => void> {

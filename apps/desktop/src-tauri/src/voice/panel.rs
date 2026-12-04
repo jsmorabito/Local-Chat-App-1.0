@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 /// The floating chat window's label.
@@ -145,7 +145,46 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .map_err(|e| format!("Couldn't create the {} window: {e}", kind.title()))?;
     raise_above_everything(&window);
     show_lights(app, kind.label(), false);
+    if kind == Kind::Chat {
+        watch_pointer(app.clone(), kind.label());
+    }
     Ok(window)
+}
+
+/// Tells the page whether the pointer is over its window while the window isn't the active one.
+/// A web page gets no hover from the system then, yet the floating window should still show its
+/// buttons under the pointer. While the window is active the page's own `:hover` does it.
+fn watch_pointer(app: AppHandle, label: &'static str) {
+    tauri::async_runtime::spawn(async move {
+        let mut over = false;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let Some(window) = app.get_webview_window(label) else {
+                return;
+            };
+            let now = window.is_visible().unwrap_or(false)
+                && !window.is_focused().unwrap_or(false)
+                && pointer_over(&window);
+            if now != over {
+                over = now;
+                let _ = window.emit("quick-pointer", over);
+            }
+        }
+    });
+}
+
+fn pointer_over(window: &WebviewWindow) -> bool {
+    let (Ok(cursor), Ok(at), Ok(size)) = (
+        window.cursor_position(),
+        window.outer_position(),
+        window.outer_size(),
+    ) else {
+        return false;
+    };
+    cursor.x >= f64::from(at.x)
+        && cursor.y >= f64::from(at.y)
+        && cursor.x < f64::from(at.x) + f64::from(size.width)
+        && cursor.y < f64::from(at.y) + f64::from(size.height)
 }
 
 /// Shows the window's traffic lights only while it has focus, as Raycast's notes window does

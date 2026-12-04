@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **The floating window follows its height again.** Dragging it shorter used to push the message
+  box off the bottom; now the messages shrink and the box stays in view.
+- **The floating window shows its buttons on hover even when it isn't the active window.**
+
 - **Connect cards show the service's icon.** The icon is the favicon of the service's own website,
   fetched from that site only (no icon service is asked), with the first letter as a fallback.
 

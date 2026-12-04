@@ -10,6 +10,7 @@
     onChatFileChanged,
     onFloatingOpenChat,
     onQuickClose,
+    onQuickPointer,
     openInMainWindow,
     quickHide,
     quickSetPinned,
@@ -124,6 +125,9 @@
     void quickSetPinned(pinned);
   }
 
+  /** The pointer is over the window while it isn't the active one (see `onQuickPointer`). */
+  let pointerOver = $state(false);
+
   onMount(() => {
     // The app starts pinned; tell it if you'd unpinned it last time.
     void quickSetPinned(pinned).catch(() => {});
@@ -137,6 +141,8 @@
         void refresh();
       }),
     );
+    // An inactive window gets no hover from the system; the app says when the pointer is over it.
+    keep(onQuickPointer((over) => (pointerOver = over)));
     // The model in this chat closed the window (its close_window tool).
     keep(
       onQuickClose((label) => {
@@ -179,7 +185,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="panel">
+<div class="panel" class:over={pointerOver}>
   <div class="bar" data-tauri-drag-region="deep">
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
@@ -451,6 +457,9 @@
   .panel:hover .modes,
   .panel:hover .pill,
   .panel:hover .chooser svg,
+  .panel.over .modes,
+  .panel.over .pill,
+  .panel.over .chooser svg,
   .bar:has(:focus-visible) .modes,
   .bar:has(:focus-visible) .pill,
   .bar:has(:focus-visible) .chooser svg {
@@ -494,9 +503,14 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* A column, so the chat's message list takes whatever height the window has (the chat sizes
+     itself with flex, not a fixed height) and the message box stays at the bottom when you drag
+     the window shorter. */
   .body {
     position: absolute;
     inset: 0;
+    display: flex;
+    flex-direction: column;
   }
   .body[hidden] {
     display: none;

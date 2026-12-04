@@ -183,6 +183,17 @@ describe("floating chat", () => {
     expect(screen.queryByRole("button", { name: "Reset position" })).toBeNull();
   });
 
+  it("shows its buttons when the app says the pointer is over an inactive window", async () => {
+    render(FloatingChat);
+    const panel = document.querySelector(".panel")!;
+    await screen.findByRole("button", { name: "New chat" });
+    expect(panel.classList.contains("over")).toBe(false);
+    await emit("quick-pointer", true);
+    await waitFor(() => expect(panel.classList.contains("over")).toBe(true));
+    await emit("quick-pointer", false);
+    await waitFor(() => expect(panel.classList.contains("over")).toBe(false));
+  });
+
   it("closes when the model in it asks to, and not for the other window", async () => {
     render(FloatingChat);
     await fs.listening("quick-close-requested");
