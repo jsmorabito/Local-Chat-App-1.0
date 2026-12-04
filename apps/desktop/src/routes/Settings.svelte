@@ -457,7 +457,7 @@
         <a class="back" href={href({ name: "settings", section: "integrations" })}>‹ Integrations</a
         >
         <header class="integration">
-          <IntegrationIcon icon={current.icon} large />
+          <IntegrationIcon icon={current.icon} site={current.site} large />
           <div>
             <h1>{current.name}</h1>
             <p class="hint">{current.about}</p>

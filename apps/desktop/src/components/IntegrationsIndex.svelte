@@ -29,7 +29,7 @@
 {#snippet tile(i: (typeof INTEGRATIONS)[number])}
   <a class="card" href={href({ name: "settings", section: "integrations", item: i.id })}>
     <span class="top">
-      <IntegrationIcon icon={i.icon} />
+      <IntegrationIcon icon={i.icon} site={i.site} />
       <span class="name">
         <span class="title">{i.name}</span>
         {#if settings && i.enabled(settings)}<span class="state">Enabled</span>{/if}
