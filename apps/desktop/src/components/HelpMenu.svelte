@@ -114,9 +114,6 @@
       >
         <span>Changelog</span>
       </button>
-      <a role="menuitem" href={href({ name: "styleguide" })} onclick={() => (open = false)}>
-        <span>Style guide</span>
-      </a>
       <p class="version">Local Chat {pkg.version}</p>
     </div>
   {/if}

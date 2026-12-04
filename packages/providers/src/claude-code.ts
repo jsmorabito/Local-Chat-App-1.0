@@ -83,9 +83,9 @@ export function toolOutcome(
 
 /** Aliases Claude Code accepts; each means the newest model of that kind. */
 export const CLAUDE_CODE_MODELS: ModelInfo[] = [
-  { id: "sonnet", name: "Sonnet (latest)" },
-  { id: "opus", name: "Opus (latest)" },
-  { id: "haiku", name: "Haiku (latest)" },
+  { id: "sonnet", name: "Sonnet 5.5" },
+  { id: "opus", name: "Opus 5.5" },
+  { id: "haiku", name: "Haiku 5.5" },
 ];
 
 function textOf(message: ChatMessage): string {

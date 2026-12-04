@@ -116,8 +116,11 @@
   /* Sizes */
   --size-sidebar: 280px;
   --size-content-max: 760px;
-  /* The message box's width inside that column (it has side padding), which the messages match. */
-  --size-message-max: calc(var(--size-content-max) - 2 * var(--space-4));
+  /* The message box's width inside that column (it has side padding). */
+  --size-input-max: calc(var(--size-content-max) - 2 * var(--space-4));
+  /* The messages are a little narrower than the box, so it reads as the widest thing in the
+     column, as in Claude and Linear. */
+  --size-message-max: calc(var(--size-input-max) - 2 * var(--space-2));
   /* How far the main chat's messages fade out above the message box, and the mask that does it. */
   --size-fade-bottom: 3rem;
   --size-fade-bottom-mask: linear-gradient(

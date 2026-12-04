@@ -16,7 +16,7 @@ export const PRESETS: PresetInfo[] = [
   { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com", local: false },
   {
     id: "claude-code",
-    label: "Claude Code (your Claude plan)",
+    label: "Claude Code",
     baseUrl: "",
     local: true,
   },
