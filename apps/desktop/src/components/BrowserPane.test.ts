@@ -59,4 +59,21 @@ describe("BrowserPane", () => {
     unmount();
     expect(calls).toContain("browser_pane_hide");
   });
+
+  it("reports the width you drag the edge to, keeping room for the chat", async () => {
+    const onresize = vi.fn();
+    Object.defineProperty(window, "innerWidth", { value: 1000, configurable: true });
+    const { container } = render(BrowserPane, { onresize });
+    await emit("browser-pane", { open: true });
+    await screen.findByLabelText("Browser");
+    const grip = container.querySelector(".grip") as HTMLElement;
+    grip.setPointerCapture = () => {};
+    grip.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    grip.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 500 }));
+    expect(onresize).toHaveBeenLastCalledWith(500);
+    grip.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100 }));
+    expect(onresize).toHaveBeenLastCalledWith(640);
+    grip.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 900 }));
+    expect(onresize).toHaveBeenLastCalledWith(320);
+  });
 });

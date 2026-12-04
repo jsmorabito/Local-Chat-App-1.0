@@ -5,7 +5,7 @@ Changelog.
 
 ## Unreleased
 
-- **A built-in browser you can watch.** In Settings › Integrations › Browser, choose "Built-in browser" and the assistant's browser opens in a pane beside the chat (this computer's web view, WebKit on a Mac) instead of hidden Ladybird. It has none of your sign-ins or cookies, refuses addresses on your own network, and asks the same questions before it opens, clicks or types. Ladybird stays the default.
+- **A built-in browser you can watch.** Drag its left edge to make it wider or narrower. In Settings › Integrations › Browser, choose "Built-in browser" and the assistant's browser opens in a pane beside the chat (this computer's web view, WebKit on a Mac) instead of hidden Ladybird. It has none of your sign-ins or cookies, refuses addresses on your own network, and asks the same questions before it opens, clicks or types. Ladybird stays the default.
 
 - **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Nor do the message box, buttons or links; only the empty background of the chat pane does.
 

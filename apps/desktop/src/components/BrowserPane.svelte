@@ -7,8 +7,21 @@
   interface Props {
     /** Told when the pane opens or closes, so the page can make room for it. */
     onopen?: (open: boolean) => void;
+    /** Told the width you dragged the pane's edge to, in pixels. */
+    onresize?: (width: number) => void;
   }
-  let { onopen }: Props = $props();
+  let { onopen, onresize }: Props = $props();
+
+  /** The chat keeps at least this much, and the pane at least this much of the window. */
+  const MIN_CHAT = 360;
+  const MIN_PANE = 320;
+  let dragging = false;
+
+  function drag(e: PointerEvent) {
+    if (!dragging) return;
+    const width = window.innerWidth - e.clientX;
+    onresize?.(Math.max(MIN_PANE, Math.min(width, window.innerWidth - MIN_CHAT)));
+  }
 
   let open = $state(false);
   let view = $state<HTMLDivElement | null>(null);
@@ -55,6 +68,18 @@
 
 {#if open}
   <aside class="pane" aria-label="Browser">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="grip"
+      title="Drag to resize"
+      onpointerdown={(e) => {
+        dragging = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onpointermove={drag}
+      onpointerup={() => (dragging = false)}
+      onpointercancel={() => (dragging = false)}
+    ></div>
     <header>
       <span class="title">Browser</span>
       <button type="button" class="close" aria-label="Close the browser" onclick={close}>
@@ -67,14 +92,22 @@
 
 <style>
   .pane {
+    position: relative;
     display: flex;
     flex-direction: column;
-    width: var(--size-browser-pane);
     min-width: 0;
     min-height: 0;
     height: 100%;
     background: var(--color-surface);
     border-left: var(--border-width) solid var(--color-border);
+  }
+  /* A strip on the pane's left edge to drag. */
+  .grip {
+    position: absolute;
+    inset: var(--space-0) auto var(--space-0) calc(var(--space-1) * -1);
+    z-index: var(--z-raised);
+    width: calc(var(--space-1) * 2);
+    cursor: col-resize;
   }
   header {
     display: flex;
