@@ -631,6 +631,8 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 
 **Why:** people think of them as services to add, not as "MCP servers". The tile shows Enabled once the connector is connected.
 
-**Penpot:** its official server is `https://design.penpot.app/mcp/stream` over streamable HTTP, with a browser sign-in (OAuth). Connecting only signs in. The assistant can use it once you open a design file in Penpot and choose MCP › Connect in its toolbar, and the tab has to stay awake. A self-hosted Penpot has its own domain and isn't covered; the local `npx @penpot/mcp` server (port 4401, a plugin in the design tab) isn't either. I didn't test the sign-in against Penpot.
+**Penpot:** its official server is `https://design.penpot.app/mcp/stream` over streamable HTTP, with a browser sign-in (OAuth). Connecting only signs in. The assistant can use it once you open a design file in Penpot and choose MCP › Connect in its toolbar, and the tab has to stay awake. A self-hosted Penpot has its own domain and isn't covered; the local `npx @penpot/mcp` server (port 4401, a plugin in the design tab) isn't either.
 
-**Not moved:** the Connectors tab stays for the other services, custom connectors and widgets.
+**Later (same day):** every catalog service except the local Google Calendar alternative has a tile too. Connectors stays for tool toggles, custom connectors and widgets until their parts move over.
+
+**Sign-in:** Penpot's server refuses a registration that asks for refresh tokens (`invalid_client_metadata`), which rmcp always sends. `mcp_oauth.rs` registers again with only a name and a redirect address when that happens. Penpot then issues access tokens only, so you may have to sign in again when one expires.

@@ -95,6 +95,50 @@ export const INTEGRATIONS: Integration[] = [
     enabled: connected("github"),
   },
   {
+    id: "linear",
+    name: "Linear",
+    summary: "Issues, projects and cycles in Linear",
+    about:
+      "The assistant can find and update issues, projects and cycles in Linear. You sign in to Linear in your browser, and it asks before it changes anything.",
+    icon: "plug",
+    site: "https://linear.app",
+    connector: "linear",
+    enabled: connected("linear"),
+  },
+  {
+    id: "notion",
+    name: "Notion",
+    summary: "Search and edit pages and databases in Notion",
+    about:
+      "The assistant can search and edit your Notion pages and databases. You sign in to Notion in your browser, and it asks before it changes anything.",
+    icon: "plug",
+    site: "https://www.notion.so",
+    connector: "notion",
+    enabled: connected("notion"),
+  },
+  {
+    id: "google-calendar",
+    name: "Google Calendar",
+    summary: "Events from your Google calendars",
+    about:
+      "The assistant can read events from your Google calendars. On a Mac with your Google account in System Settings › Internet Accounts, Apple Calendar already shows these events with no setup.",
+    icon: "plug",
+    site: "https://calendar.google.com",
+    connector: "google-calendar",
+    enabled: connected("google-calendar"),
+  },
+  {
+    id: "apple-calendar",
+    name: "Apple Calendar",
+    summary: "Events from the Calendar app on this Mac",
+    about:
+      "The assistant can read events from the Calendar app on this Mac. macOS asks you once to let Local Chat read your calendars.",
+    icon: "plug",
+    site: "https://www.apple.com",
+    connector: "apple-calendar",
+    enabled: connected("apple-calendar"),
+  },
+  {
     id: "penpot",
     name: "Penpot",
     summary: "Read and edit the Penpot design file you have open",

@@ -5,7 +5,9 @@ Changelog.
 
 ## Unreleased
 
-- **Task App, GitHub and Penpot are on the Integrations page.** Click a tile, then Connect. Penpot also needs a design file open in your browser with MCP › Connect chosen in its toolbar.
+- **Connecting Penpot works.** Its server refused the sign-in request the app sent; the app now asks for less when that happens.
+
+- **Task App, GitHub, Penpot, Linear, Notion and the calendars are on the Integrations page.** Click a tile, then Connect. Penpot also needs a design file open in your browser with MCP › Connect chosen in its toolbar.
 
 - **An Integrations page in Settings.** Obsidian, web search, the browser and shell commands, the optional
   features that are off until you turn them on, are tiles on one page. Click a tile to see what it does

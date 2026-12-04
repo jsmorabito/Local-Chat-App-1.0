@@ -268,9 +268,10 @@ pub async fn sign_in(
         .resolve_metadata()
         .await
         .map_err(|e| format!("This server doesn't offer sign-in: {e}"))?;
+    let registration_endpoint = found.metadata.registration_endpoint.clone();
     manager.set_metadata(found.metadata);
 
-    let mut request = AuthorizationRequest::new(redirect).with_client_name("Local Chat");
+    let mut request = AuthorizationRequest::new(redirect.clone()).with_client_name("Local Chat");
     if let Some(c) = &client {
         request = request.with_preregistered_client(c.client_id.clone());
         if let Some(secret) = &c.client_secret {
@@ -280,9 +281,23 @@ pub async fn sign_in(
             request = request.with_scopes(c.scopes.clone());
         }
     }
-    let session = AuthorizationSession::new(manager, request)
-        .await
-        .map_err(|(_, e)| format!("Couldn't start the sign-in: {e}"))?;
+    let session = match AuthorizationSession::new(manager, request.clone()).await {
+        Ok(session) => session,
+        // rmcp asks to register for refresh tokens too, and a server that only issues access
+        // tokens (Penpot) refuses that. Register again asking for no more than a code sign-in.
+        Err((manager, e))
+            if client.is_none()
+                && e.to_string().contains("invalid_client_metadata")
+                && registration_endpoint.is_some() =>
+        {
+            let endpoint = registration_endpoint.unwrap_or_default();
+            let id = register_minimal(&endpoint, &redirect).await?;
+            AuthorizationSession::new(manager, request.with_preregistered_client(id))
+                .await
+                .map_err(|(_, e)| format!("Couldn't start the sign-in: {e}"))?
+        }
+        Err((_, e)) => return Err(format!("Couldn't start the sign-in: {e}")),
+    };
     open(&for_renewable_tokens(&session.auth_url))?;
 
     let callback = tokio::select! {
@@ -304,6 +319,38 @@ pub async fn sign_in(
         c.save(&access, server_id)?;
     }
     Ok(())
+}
+
+/// Register as a public client with only a name and a redirect address, which is all a server
+/// that refuses rmcp's richer request needs. Returns the client ID it issues.
+async fn register_minimal(endpoint: &str, redirect: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "client_name": "Local Chat",
+        "redirect_uris": [redirect],
+        "token_endpoint_auth_method": "none",
+    });
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client
+        .post(endpoint)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|e| format!("Couldn't register with the server: {e}"))?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!(
+            "Couldn't register with the server: HTTP {status}: {text}"
+        ));
+    }
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("client_id")?.as_str().map(str::to_string))
+        .ok_or_else(|| "The server's registration had no client ID".to_string())
 }
 
 const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Local Chat</title>\
@@ -352,6 +399,46 @@ async fn wait_for_callback(listener: &TcpListener) -> Result<AuthorizationCallba
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that answers one request with `status` and `body`, and hands back what it was sent.
+    async fn one_answer(status: &str, body: &str) -> (String, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/register", listener.local_addr().unwrap());
+        let reply = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let n = stream.read(&mut buf).await.unwrap();
+            stream.write_all(reply.as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_string()
+        });
+        (url, task)
+    }
+
+    #[tokio::test]
+    async fn the_minimal_registration_asks_for_a_name_and_a_redirect_only() {
+        let (url, sent) = one_answer("201 Created", r#"{"client_id":"abc"}"#).await;
+        let id = register_minimal(&url, "http://127.0.0.1:5000/callback")
+            .await
+            .unwrap();
+        assert_eq!(id, "abc");
+        let request = sent.await.unwrap();
+        assert!(request.contains("http://127.0.0.1:5000/callback"));
+        assert!(!request.contains("grant_types"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_registration_says_why() {
+        let (url, _) = one_answer("400 Bad Request", r#"{"error":"nope"}"#).await;
+        let err = register_minimal(&url, "http://127.0.0.1:5000/callback")
+            .await
+            .unwrap_err();
+        assert!(err.contains("400") && err.contains("nope"), "{err}");
+    }
+
     #[derive(Default)]
     struct Memory(Mutex<HashMap<String, String>>);
 
