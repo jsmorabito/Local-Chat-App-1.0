@@ -113,11 +113,14 @@
     width: calc(var(--space-1) * 2);
     cursor: col-resize;
   }
+  /* The same height as the chat's header, so the line under them is one line. */
   header {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-2) var(--space-3);
+    min-height: max(var(--size-titlebar), 2.5rem);
+    padding: var(--space-0) var(--space-3);
     border-bottom: var(--border-width) solid var(--color-border);
   }
   .title {
