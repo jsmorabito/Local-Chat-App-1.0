@@ -1178,10 +1178,6 @@ export async function voiceCancel(): Promise<void> {
 }
 
 /** Put the panel back at the top centre of the screen. */
-export async function quickResetPosition(): Promise<void> {
-  if (inTauri()) await invoke("quick_reset_position");
-}
-
 export async function quickHide(): Promise<void> {
   if (inTauri()) await invoke("quick_hide");
 }

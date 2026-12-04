@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **The floating window is quieter.** Its buttons (mode switch, new chat, pin) show only while the
+  pointer is over the window, the note's text fades out at the bottom edge, and the button that moved
+  the window back to the lower right is gone.
+
 - **"Move to" is in the chat's ⋯ menu.** It was a separate dropdown in the chat's header; it's now a
   submenu of the ⋯ menu.
 

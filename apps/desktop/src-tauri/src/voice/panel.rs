@@ -209,7 +209,7 @@ fn position_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// The sizes the user last gave the two windows, kept across launches (apart from the floating
-/// chat's position, so "Reset position" keeps its size).
+/// chat's position, which has its own file).
 fn size_file(app: &AppHandle) -> Option<PathBuf> {
     app.path()
         .app_config_dir()
@@ -526,22 +526,6 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
     let guard = state.voice.moved.lock();
     if let Ok(mut moved) = guard {
         *moved = Some((x, y));
-    }
-}
-
-/// Forgets where the user put the floating chat, so it goes back to the lower right. (The quick
-/// action window always opens in the lower right.)
-pub fn reset_position(app: &AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut moved) = state.voice.moved.lock() {
-            *moved = None;
-        }
-    }
-    if let Some(file) = position_file(app) {
-        let _ = std::fs::remove_file(file);
-    }
-    if let Some(window) = app.get_webview_window(LABEL) {
-        place(&window, app, Kind::Chat);
     }
 }
 

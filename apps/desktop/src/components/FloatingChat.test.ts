@@ -177,6 +177,12 @@ describe("floating chat", () => {
     await waitFor(() => expect(pins).toEqual([true, false, false]));
   });
 
+  it("has no button that moves the window back to the corner", async () => {
+    render(FloatingChat);
+    await screen.findByRole("button", { name: "Pin" });
+    expect(screen.queryByRole("button", { name: "Reset position" })).toBeNull();
+  });
+
   it("closes when the model in it asks to, and not for the other window", async () => {
     render(FloatingChat);
     await fs.listening("quick-close-requested");

@@ -2102,7 +2102,6 @@ pub fn run() {
             voice::voice_cancel,
             voice::quick_show,
             voice::quick_hide,
-            voice::quick_reset_position,
             voice::continue_in_floating,
             voice::open_in_floating,
             voice::quick_set_height,

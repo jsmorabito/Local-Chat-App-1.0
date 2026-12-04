@@ -12,7 +12,6 @@
     onQuickClose,
     openInMainWindow,
     quickHide,
-    quickResetPosition,
     quickSetPinned,
   } from "../lib/backend";
   import { isArchived } from "../lib/chatActions";
@@ -271,17 +270,6 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
       {/if}
-      <button
-        type="button"
-        class="icon"
-        aria-label="Reset position"
-        title="Move the window back to the lower right"
-        onclick={() => quickResetPosition()}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="8" r="3.5" /><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5" />
-        </svg>
-      </button>
       {#if mode === "chat"}
         <button
           type="button"
@@ -451,6 +439,24 @@
     color: var(--color-text);
   }
   /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
+  /* The buttons are there only while the pointer is over the window (or a key put focus on
+     one), so an idle window is just its text. The title stays. */
+  .modes,
+  .pill,
+  .chooser svg {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-normal);
+  }
+  .panel:hover .modes,
+  .panel:hover .pill,
+  .panel:hover .chooser svg,
+  .bar:has(:focus-visible) .modes,
+  .bar:has(:focus-visible) .pill,
+  .bar:has(:focus-visible) .chooser svg {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .modes {
     flex: none;
     display: flex;

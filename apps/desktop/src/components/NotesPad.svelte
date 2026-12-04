@@ -193,9 +193,11 @@
     height: 100%;
     min-height: var(--space-0);
   }
+  /* The text fades out at the bottom edge instead of being cut off; the count stays clear. */
   .editor {
     flex: 1;
     min-height: var(--space-0);
+    mask-image: var(--size-fade-bottom-mask);
   }
   /* The floating header sits over the top of the page, so the text starts below it. */
   .editor :global(.cm-editor) {
