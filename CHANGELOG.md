@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Only clicks and the pointer over the chat pane do.
+
 - **Connecting Penpot works.** Its server refused the sign-in request the app sent; the app now asks for less when that happens.
 
 - **Task App, GitHub, Penpot, Linear, Notion and the calendars are on the Integrations page.** Click a tile, then Connect. Penpot also needs a design file open in your browser with MCP › Connect chosen in its toolbar.
