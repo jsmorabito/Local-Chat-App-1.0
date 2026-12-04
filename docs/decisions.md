@@ -566,8 +566,10 @@ the chat. Three things now help, all driven by the user:
   `searxng/searxng` image as the container `local-chat-searxng`, restarted
   with Docker and published on `127.0.0.1` only, on port 8080 or another free port. It then turns web
   search on and saves the address. A container the app made before is started again, not duplicated.
-  Docker not installed, or installed but not running, gets a plain message, and "Run it yourself" shows the
-  one-line command.
+  If Docker Desktop is installed but off, the same button starts it (`open -a`) and waits up to two
+  minutes for it. If Docker isn't installed, the button opens Docker's download page. Settings also shows
+  "Run it yourself" with the one-line command; the chat card doesn't, and keeps the raw error under
+  "Details".
 
 **Why Docker, and why this is acceptable:** the earlier answer was not to bundle SearXNG (a Python
 server with its own updates). Using the user's own Docker keeps that: the app ships nothing and installs
@@ -576,4 +578,4 @@ cleaned environment (only what it needs to find its daemon), a time limit (10 mi
 downloads the image), and the model can't call it. The first run downloads the image (about 100 MB).
 
 **Not verified:** the Docker path was tested against a stand-in `docker` program in unit tests, not a real
-Docker daemon.
+Docker daemon, and starting Docker Desktop is not covered by a test.

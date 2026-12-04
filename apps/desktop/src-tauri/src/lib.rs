@@ -873,7 +873,13 @@ async fn set_up_searxng_docker(
         "Docker isn't installed. Install Docker Desktop, or run SearXNG yourself and enter its address.",
     )?;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    let url = searxng_docker::set_up(&docker, &config, true).await?;
+    let url = searxng_docker::set_up(
+        &docker,
+        &config,
+        true,
+        searxng_docker::docker_app().as_deref(),
+    )
+    .await?;
     let store = lock(&state.settings)?;
     let mut settings = store.load().map_err(|e| e.to_string())?.settings;
     settings.tools.searxng_url = url;

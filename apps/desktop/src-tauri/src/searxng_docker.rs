@@ -16,6 +16,7 @@ const PREFERRED_PORT: u16 = 8080;
 const RUN_TIMEOUT: Duration = Duration::from_secs(600);
 const QUICK_TIMEOUT: Duration = Duration::from_secs(10);
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
+const DOCKER_START_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,17 @@ pub struct Status {
     pub docker: &'static str,
     /// "none", "stopped" or "running": the container this app made.
     pub container: &'static str,
+    /// Docker Desktop is installed, so setting up can start it.
+    pub can_launch: bool,
+}
+
+/// Docker Desktop's app, where it is usually installed.
+pub fn docker_app() -> Option<PathBuf> {
+    let mut places = vec![PathBuf::from("/Applications/Docker.app")];
+    if let Some(home) = std::env::var_os("HOME") {
+        places.push(Path::new(&home).join("Applications/Docker.app"));
+    }
+    places.into_iter().find(|p| p.is_dir())
 }
 
 /// The `docker` program. A Mac app doesn't get the shell's PATH, so the usual places are tried.
@@ -115,10 +127,12 @@ async fn container_status(program: &Path) -> &'static str {
 }
 
 pub async fn status(program: Option<&Path>) -> Status {
+    let can_launch = docker_app().is_some();
     let Some(program) = program else {
         return Status {
             docker: "missing",
             container: "none",
+            can_launch,
         };
     };
     match docker(
@@ -131,10 +145,12 @@ pub async fn status(program: Option<&Path>) -> Status {
         Ok(o) if o.ok => Status {
             docker: "ready",
             container: container_status(program).await,
+            can_launch,
         },
         _ => Status {
             docker: "not-running",
             container: "none",
+            can_launch,
         },
     }
 }
@@ -233,10 +249,41 @@ fn docker_problem(out: &str) -> String {
 
 /// Make SearXNG run in Docker and return its address. Starts the container the app made before
 /// if there is one, else makes it (the first time this downloads the image).
-pub async fn set_up(program: &Path, config_dir: &Path, wait: bool) -> Result<String, String> {
-    let st = status(Some(program)).await;
+///
+/// If Docker isn't running and `app` is Docker Desktop, it is started and waited for.
+pub async fn set_up(
+    program: &Path,
+    config_dir: &Path,
+    wait: bool,
+    app: Option<&Path>,
+) -> Result<String, String> {
+    let mut st = status(Some(program)).await;
     if st.docker != "ready" {
-        return Err("Docker is installed but isn't running. Open Docker Desktop, wait until it says it is running, then try again.".into());
+        let Some(app) = app else {
+            return Err("Docker is installed but isn't running. Open Docker Desktop, wait until it says it is running, then try again.".into());
+        };
+        let _ = tokio::process::Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(app)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .await;
+        let deadline = tokio::time::Instant::now() + DOCKER_START_TIMEOUT;
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            st = status(Some(program)).await;
+            if st.docker == "ready" {
+                break;
+            }
+            if tokio::time::Instant::now() > deadline {
+                return Err(
+                    "Docker is starting but isn't ready yet. Give it a minute, then try again."
+                        .into(),
+                );
+            }
+        }
     }
     let dir = config_dir.join("searxng");
     write_settings(&dir)?;
@@ -355,7 +402,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let bin = tempfile::tempdir().unwrap();
         let docker = fake_docker(bin.path(), true, "");
-        let url = set_up(&docker, tmp.path(), false).await.unwrap();
+        let url = set_up(&docker, tmp.path(), false, None).await.unwrap();
         assert!(url.starts_with("http://127.0.0.1:"), "{url}");
         assert!(tmp.path().join("searxng/settings.yml").exists());
         let run: Vec<_> = calls(bin.path())
@@ -371,7 +418,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let bin = tempfile::tempdir().unwrap();
         let docker = fake_docker(bin.path(), true, "exited");
-        let url = set_up(&docker, tmp.path(), false).await.unwrap();
+        let url = set_up(&docker, tmp.path(), false, None).await.unwrap();
         assert_eq!(url, "http://127.0.0.1:49153");
         let log = calls(bin.path());
         assert!(log.iter().any(|c| c == "start local-chat-searxng"));
@@ -383,7 +430,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let bin = tempfile::tempdir().unwrap();
         let docker = fake_docker(bin.path(), false, "");
-        let err = set_up(&docker, tmp.path(), false).await.unwrap_err();
+        let err = set_up(&docker, tmp.path(), false, None).await.unwrap_err();
         assert!(err.contains("Open Docker Desktop"), "{err}");
         assert!(!tmp.path().join("searxng").exists(), "nothing was written");
     }

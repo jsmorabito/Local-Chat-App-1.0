@@ -15,7 +15,7 @@ type Probe = { state: string; message: string };
 
 function backend(opts: {
   probes: Probe[];
-  docker: { docker: string; container: string };
+  docker: { docker: string; container: string; canLaunch?: boolean };
   setUp?: () => unknown;
 }) {
   const calls: string[] = [];
@@ -60,7 +60,7 @@ describe("SearxngSetup", () => {
     expect(await screen.findByText(down.message)).toBeTruthy();
     // Nothing runs until the button is pressed.
     expect(calls).not.toContain("set_up_searxng_docker");
-    await user.click(await screen.findByRole("button", { name: "Set up SearXNG with Docker" }));
+    await user.click(await screen.findByRole("button", { name: "Set up search" }));
     expect(await screen.findByText(up.message)).toBeTruthy();
     expect(calls).toContain("set_up_searxng_docker");
     expect(got).toEqual(saved);
@@ -69,18 +69,35 @@ describe("SearxngSetup", () => {
   it("offers to start the container the app made before", async () => {
     backend({ probes: [down], docker: { docker: "ready", container: "stopped" } });
     render(SearxngSetup, { url: "x" });
-    expect(await screen.findByRole("button", { name: "Start SearXNG" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Start search" })).toBeTruthy();
   });
 
-  it("says what to do when Docker isn't running or isn't installed", async () => {
+  it("starts Docker itself when it is installed but off", async () => {
+    backend({
+      probes: [down],
+      docker: { docker: "not-running", container: "none", canLaunch: true },
+    });
+    render(SearxngSetup, { url: "x" });
+    expect(await screen.findByRole("button", { name: "Set up search" })).toBeTruthy();
+  });
+
+  it("asks you to open Docker when it can't start it, and to get it when it's missing", async () => {
     backend({ probes: [down], docker: { docker: "not-running", container: "none" } });
     render(SearxngSetup, { url: "x" });
-    expect(await screen.findByText(/Docker is installed but isn't running/)).toBeTruthy();
+    expect(await screen.findByText(/Open Docker Desktop/)).toBeTruthy();
     expect(screen.getByText("Run it yourself")).toBeTruthy();
     cleanup();
     backend({ probes: [down], docker: { docker: "missing", container: "none" } });
     render(SearxngSetup, { url: "x" });
-    expect(await screen.findByText(/Docker isn't installed/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Get Docker Desktop" })).toBeTruthy();
+  });
+
+  it("keeps the chat card plain: no raw error up front, no command to copy", async () => {
+    backend({ probes: [down], docker: { docker: "missing", container: "none" } });
+    render(SearxngSetup, { url: "x", card: true });
+    expect(await screen.findByText(/I couldn't search the web/)).toBeTruthy();
+    expect(screen.queryByText("Run it yourself")).toBeNull();
+    expect(screen.getByText("Details")).toBeTruthy();
   });
 
   it("shows what went wrong when the setup fails", async () => {
@@ -93,7 +110,7 @@ describe("SearxngSetup", () => {
     });
     const user = userEvent.setup();
     render(SearxngSetup, { url: "x" });
-    await user.click(await screen.findByRole("button", { name: "Set up SearXNG with Docker" }));
+    await user.click(await screen.findByRole("button", { name: "Set up search" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("port in use"));
   });
 

@@ -3,6 +3,7 @@
   // SearXNG in Docker for the user (D22). Used in Settings and, as a card, in a chat whose
   // search failed. Nothing runs until the user presses the button.
   import {
+    openLink,
     searxngDockerStatus,
     setUpSearxngDocker,
     testSearxng,
@@ -61,8 +62,14 @@
   }
 
   const failed = $derived(probe !== null && probe.state !== "ok");
+  // Docker is there, and either running or something Local Chat can start.
+  const canGo = $derived(
+    docker?.docker === "ready" || (docker?.docker === "not-running" && docker.canLaunch),
+  );
   const startLabel = $derived(
-    docker?.container === "none" ? "Set up SearXNG with Docker" : "Start SearXNG",
+    docker?.container === "none" || docker?.container === undefined
+      ? "Set up search"
+      : "Start search",
   );
 </script>
 
@@ -79,7 +86,7 @@
     {:else if probe?.state === "ok"}
       <span class="dot ok" aria-hidden="true"></span>
       <span>{card ? "Search works now. Ask again." : probe.message}</span>
-    {:else if probe}
+    {:else if probe && !card}
       <span class="dot bad" aria-hidden="true"></span>
       <span>{probe.message}</span>
     {/if}
@@ -90,25 +97,35 @@
     {/if}
   </div>
   {#if failed && !testing && !settingUp}
-    {#if docker?.docker === "ready"}
+    {#if card}
+      <p class="plain">
+        I couldn't search the web because the search helper isn't running on this computer.
+      </p>
+    {/if}
+    {#if canGo}
       <div class="action">
         <button type="button" onclick={setUp}>{startLabel}</button>
         <span class="hint"
-          >Runs SearXNG in Docker on this computer only, and points web search at it.</span
+          >Local Chat starts Docker if needed and runs a private search engine on this computer. The
+          first time takes a minute or two.</span
         >
       </div>
     {:else if docker?.docker === "not-running"}
       <p class="hint">
-        Docker is installed but isn't running. Open Docker Desktop, then
-        <button type="button" class="link" onclick={test}>test again</button>.
+        Open Docker Desktop, then
+        <button type="button" class="link" onclick={test}>try again</button>.
       </p>
     {:else if docker}
-      <p class="hint">
-        Docker isn't installed. Install Docker Desktop and Local Chat can run SearXNG for you, or
-        run SearXNG yourself and enter its address in Settings › Permissions.
-      </p>
+      <div class="action">
+        <button
+          type="button"
+          onclick={() => openLink("https://www.docker.com/products/docker-desktop/")}
+          >Get Docker Desktop</button
+        >
+        <span class="hint">Search needs Docker, a free app. Local Chat sets up the rest.</span>
+      </div>
     {/if}
-    {#if docker && docker.docker !== "ready"}
+    {#if !card && docker && !canGo}
       <details class="manual">
         <summary>Run it yourself</summary>
         <p class="hint">
@@ -118,6 +135,12 @@
         <pre><code>docker run -d --name searxng -p 127.0.0.1:8080:8080 searxng/searxng</code></pre>
       </details>
     {/if}
+  {/if}
+  {#if card && probe && probe.state !== "ok" && !testing && !settingUp}
+    <details class="manual">
+      <summary>Details</summary>
+      <p class="hint">{probe.message}</p>
+    </details>
   {/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </div>
@@ -167,6 +190,9 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+  }
+  .plain {
+    margin: var(--space-0);
   }
   .hint {
     margin: var(--space-0);

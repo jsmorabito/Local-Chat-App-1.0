@@ -169,6 +169,8 @@ export interface SearxngProbe {
 export interface DockerStatus {
   docker: "missing" | "not-running" | "ready";
   container: "none" | "stopped" | "running";
+  /** Docker Desktop is installed, so setting up can start it. */
+  canLaunch: boolean;
 }
 
 /** Tries the saved SearXNG address with one search. */
@@ -180,7 +182,7 @@ export async function testSearxng(): Promise<SearxngProbe> {
 }
 
 export async function searxngDockerStatus(): Promise<DockerStatus> {
-  if (!inTauri()) return { docker: "missing", container: "none" };
+  if (!inTauri()) return { docker: "missing", container: "none", canLaunch: false };
   return invoke("searxng_docker_status");
 }
 

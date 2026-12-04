@@ -12,7 +12,8 @@ Changelog.
 - **Getting web search working is easier.** Settings › Permissions has a **Test** button that says
   whether SearXNG answers and whether its JSON output is on, and in a chat, a search that fails
   because SearXNG isn't there now shows a setup card instead of a quiet "1 failed". If Docker is
-  installed, one button runs SearXNG for you (on this computer only) and points web search at it.
+  installed, one button starts Docker if needed, runs SearXNG for you (on this computer only) and
+  points web search at it.
   Nothing runs until you press it.
 - **The assistant can open and read web pages.** Turn on Settings › Permissions › "Let the assistant
   browse the web" (it needs Ladybird; the app finds `Ladybird.app` in Applications, or you choose its

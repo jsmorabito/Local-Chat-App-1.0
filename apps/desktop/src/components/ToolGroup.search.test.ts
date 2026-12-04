@@ -26,7 +26,8 @@ function backend() {
     (cmd) => {
       if (cmd === "get_settings") return { settings: DEFAULT_SETTINGS, warnings: [] };
       if (cmd === "test_searxng") return { state: "setup", message: "couldn't reach SearXNG." };
-      if (cmd === "searxng_docker_status") return { docker: "ready", container: "none" };
+      if (cmd === "searxng_docker_status")
+        return { docker: "ready", container: "none", canLaunch: true };
       throw new Error(`unexpected command ${cmd}`);
     },
     { shouldMockEvents: true },
@@ -38,7 +39,7 @@ describe("a failed web search", () => {
     backend();
     render(ToolGroup, { calls: [search("error", `${SETUP_PREFIX}couldn't reach SearXNG.`)] });
     expect(await screen.findByText("Web search isn't set up yet")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Set up SearXNG with Docker" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Set up search" })).toBeTruthy();
   });
 
   it("shows no card for a search that worked or failed some other way", () => {
