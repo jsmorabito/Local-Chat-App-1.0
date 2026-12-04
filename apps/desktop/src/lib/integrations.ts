@@ -1,8 +1,10 @@
 // The optional features on Settings › Integrations: each is off until the user turns it on, and
 // has a tile on the page and a page of its own. They are built in; this is a list, not an API.
-import type { Settings } from "./backend";
+import type { McpServer, Settings } from "./backend";
+import { cardState, serverFor } from "./connect";
+import { catalogEntry } from "./connectorCatalog";
 
-export type IntegrationIcon = "vault" | "search" | "globe" | "terminal";
+export type IntegrationIcon = "vault" | "search" | "globe" | "terminal" | "plug";
 
 export interface Integration {
   id: string;
@@ -14,7 +16,21 @@ export interface Integration {
   icon: IntegrationIcon;
   /** Its own website, where the app looks for a favicon. The drawn icon shows until one is found. */
   site?: string;
-  enabled: (settings: Settings) => boolean;
+  /** Steps to follow once it's connected or turned on, shown on its page. */
+  steps?: string[];
+  /** A service the assistant talks to: the id of its entry in the connector catalog. Its page holds the Connect card. */
+  connector?: string;
+  /** On: a switch is set, or the service is connected. */
+  enabled: (settings: Settings, servers: McpServer[]) => boolean;
+}
+
+/** Whether the catalog service is saved and connected. */
+function connected(id: string) {
+  return (_settings: Settings, servers: McpServer[]): boolean => {
+    const entry = catalogEntry(id);
+    const server = entry && serverFor(entry, servers);
+    return !!server && cardState(server) === "connected";
+  };
 }
 
 export const INTEGRATIONS: Integration[] = [
@@ -56,6 +72,33 @@ export const INTEGRATIONS: Integration[] = [
       "The assistant can run shell commands in one of your library folders. Each command is shown to you and runs only after you allow it.",
     icon: "terminal",
     enabled: (s) => s.tools?.shell ?? false,
+  },
+  {
+    id: "task-app",
+    name: "Task App",
+    summary: "Create, find and update issues in your own Task app",
+    about:
+      "The assistant can create, find and update issues in your Task app. You give its address once, and it asks before it changes anything.",
+    icon: "plug",
+    connector: "task-app",
+    enabled: connected("task-app"),
+  },
+  {
+    id: "penpot",
+    name: "Penpot",
+    summary: "Read and edit the Penpot design file you have open",
+    about:
+      "The assistant can look at and edit a design in Penpot: read its boards and shapes, then create, rename, move or restyle them. It works on the file you have open in your browser, and it asks before it changes anything.",
+    icon: "plug",
+    site: "https://penpot.app",
+    connector: "penpot",
+    steps: [
+      "Click Connect and sign in to Penpot in your browser.",
+      "Open a design file in Penpot, then choose MCP › Connect in its toolbar. Connecting here doesn't pick a file.",
+      "Keep that Penpot tab open. If the browser puts it to sleep, the assistant loses the file until you reconnect.",
+      "With more than one file connected, tell the assistant which session to use (MCP › Copy session ID in Penpot).",
+    ],
+    enabled: connected("penpot"),
   },
 ];
 

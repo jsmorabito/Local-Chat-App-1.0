@@ -1,19 +1,30 @@
 <script lang="ts">
   // The Integrations page: a search box, the ones that are on, then every one as a tile.
-  import type { Settings } from "../lib/backend";
+  import { listMcpServers, type McpServer, type Settings } from "../lib/backend";
   import { INTEGRATIONS } from "../lib/integrations";
   import { href } from "../lib/router";
   import IntegrationIcon from "./IntegrationIcon.svelte";
 
   let { settings }: { settings: Settings | null } = $props();
   let query = $state("");
+  // Connected services are known from the saved connectors, not from settings.
+  let servers = $state<McpServer[]>([]);
+  $effect(() => {
+    let live = true;
+    void listMcpServers().then((found) => {
+      if (live) servers = found;
+    });
+    return () => {
+      live = false;
+    };
+  });
 
   const matching = $derived(
     INTEGRATIONS.filter((i) =>
       `${i.name} ${i.summary}`.toLowerCase().includes(query.trim().toLowerCase()),
     ),
   );
-  const on = $derived(matching.filter((i) => settings && i.enabled(settings)));
+  const on = $derived(matching.filter((i) => settings && i.enabled(settings, servers)));
 </script>
 
 <input
@@ -32,7 +43,7 @@
       <IntegrationIcon icon={i.icon} site={i.site} />
       <span class="name">
         <span class="title">{i.name}</span>
-        {#if settings && i.enabled(settings)}<span class="state">Enabled</span>{/if}
+        {#if settings && i.enabled(settings, servers)}<span class="state">Enabled</span>{/if}
       </span>
     </span>
     <span class="summary">{i.summary}</span>

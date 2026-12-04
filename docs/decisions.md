@@ -624,3 +624,13 @@ belong beside services the assistant talks to (Connectors). One page also shows 
 **What it is not:** a plugin system. There is no API for third-party code; each is a built-in feature with a
 switch. Nothing about how they work changed: the same switches, the same permission rules. The old link
 `#/settings/permissions` still opens Permissions, which links to Integrations. `#/settings/plugins` (its first name) opens it too.
+
+## D25 — Task App and Penpot are integrations (2026-12-04)
+
+**Decision:** Task App and Penpot have tiles on Settings › Integrations. Their page holds the same Connect card the assistant offers in a chat, so connecting is one button. Penpot is a new catalog entry (`connectorCatalog.json`).
+
+**Why:** people think of them as services to add, not as "MCP servers". The tile shows Enabled once the connector is connected.
+
+**Penpot:** its official server is `https://design.penpot.app/mcp/stream` over streamable HTTP, with a browser sign-in (OAuth). Connecting only signs in. The assistant can use it once you open a design file in Penpot and choose MCP › Connect in its toolbar, and the tab has to stay awake. A self-hosted Penpot has its own domain and isn't covered; the local `npx @penpot/mcp` server (port 4401, a plugin in the design tab) isn't either. I didn't test the sign-in against Penpot.
+
+**Not moved:** the Connectors tab stays for the other services, custom connectors and widgets.

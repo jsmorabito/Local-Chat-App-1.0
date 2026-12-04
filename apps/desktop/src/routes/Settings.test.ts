@@ -154,6 +154,19 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(await screen.findByText("Enabled", { selector: "h2" })).toBeTruthy();
   });
 
+  it("lists Task App and Penpot as integrations, and Penpot's page has the Connect card and its steps", async () => {
+    render(SettingsPage, { section: "integrations" });
+    expect(await screen.findByRole("link", { name: /Task App/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Penpot/ }).getAttribute("href")).toBe(
+      "#/settings/integrations/penpot",
+    );
+    cleanup();
+    render(SettingsPage, { section: "integrations", item: "penpot" });
+    expect(await screen.findByRole("heading", { name: "Penpot" })).toBeTruthy();
+    expect(screen.getByText(/choose MCP › Connect in its toolbar/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+  });
+
   it("keeps shell commands off until turned on", async () => {
     const user = userEvent.setup();
     render(SettingsPage, { section: "integrations", item: "shell" });

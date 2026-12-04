@@ -21,7 +21,9 @@
   import IntegrationIcon from "../components/IntegrationIcon.svelte";
   import IntegrationsIndex from "../components/IntegrationsIndex.svelte";
   import ObsidianSettings from "../components/ObsidianSettings.svelte";
+  import { catalogEntry } from "../lib/connectorCatalog";
   import { integration } from "../lib/integrations";
+  import ConnectCard from "../components/ConnectCard.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -463,7 +465,17 @@
             <p class="hint">{current.about}</p>
           </div>
         </header>
-        {#if current.id === "obsidian"}
+        {#if current.steps}
+          <ol class="steps">
+            {#each current.steps as step (step)}<li>{step}</li>{/each}
+          </ol>
+        {/if}
+        {#if current.connector}
+          {@const entry = catalogEntry(current.connector)}
+          {#if entry}
+            <ConnectCard offer={{ entry, reason: null }} dismissible={false} />
+          {/if}
+        {:else if current.id === "obsidian"}
           {#if settings}
             <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
           {/if}
@@ -659,6 +671,15 @@
     padding-top: calc(var(--size-titlebar) + var(--space-4));
     background: var(--color-bg-subtle);
     border-right: var(--border-width) solid var(--color-border);
+  }
+  .steps {
+    margin: var(--space-0) var(--space-0) var(--space-4);
+    padding-left: var(--space-5);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .steps li + li {
+    margin-top: var(--space-1);
   }
   .back {
     display: block;

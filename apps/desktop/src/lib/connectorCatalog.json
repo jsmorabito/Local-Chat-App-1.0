@@ -11,9 +11,17 @@
     }
   },
   {
+    "id": "penpot",
+    "name": "Penpot",
+    "description": "Read and edit the Penpot design file you have open.",
+    "kind": "url",
+    "url": "https://design.penpot.app/mcp/stream",
+    "site": "https://penpot.app"
+  },
+  {
     "id": "google-calendar",
     "name": "Google Calendar",
-    "description": "Events from your Google calendars, through Google's own connector. On a Mac with your Google account in System Settings › Internet Accounts, Apple Calendar already shows these events with no setup.",
+    "description": "Events from your Google calendars, through Google's own connector. On a Mac with your Google account in System Settings \u203a Internet Accounts, Apple Calendar already shows these events with no setup.",
     "kind": "url",
     "url": "https://calendarmcp.googleapis.com/mcp/v1",
     "needs": {
@@ -54,7 +62,7 @@
     "kind": "command",
     "command": "npx",
     "args": ["-y", "mcp-server-apple-events"],
-    "hint": "Needs Node.js 20 or later. macOS asks to let Local Chat read your calendars; allow it in System Settings › Privacy & Security › Calendars.",
+    "hint": "Needs Node.js 20 or later. macOS asks to let Local Chat read your calendars; allow it in System Settings \u203a Privacy & Security \u203a Calendars.",
     "site": "https://www.apple.com"
   },
   {
