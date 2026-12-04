@@ -84,6 +84,17 @@ export const INTEGRATIONS: Integration[] = [
     enabled: connected("task-app"),
   },
   {
+    id: "github",
+    name: "GitHub",
+    summary: "Read and update repositories, issues and pull requests",
+    about:
+      "The assistant can search your repositories and read and update issues and pull requests on GitHub. You sign in with a code or a token, and it asks before it changes anything.",
+    icon: "plug",
+    site: "https://github.com",
+    connector: "github",
+    enabled: connected("github"),
+  },
+  {
     id: "penpot",
     name: "Penpot",
     summary: "Read and edit the Penpot design file you have open",
