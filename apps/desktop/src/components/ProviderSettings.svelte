@@ -401,7 +401,7 @@
         <p class="hint">
           Get a key at console.anthropic.com. Claude Max, Ultra and Team plans include monthly API
           credits for a linked Console organization. To use your plan's own limits instead, add
-          "Claude Code (your Claude plan)".
+          "Claude Code".
         </p>
       {/if}
     {/if}

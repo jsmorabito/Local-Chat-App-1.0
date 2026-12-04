@@ -105,7 +105,7 @@
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen } from "../lib/tools";
-  import type { Provider } from "@local-chat/providers";
+  import { CLAUDE_CODE_MODELS, type Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
     APPROVE_PLAN_MESSAGE,
@@ -355,6 +355,13 @@
   const pickedProvider = $derived(providers.find((p) => p.id === pick?.providerId));
   /** Models a local server (Ollama etc.) reports, by provider id. */
   let fetchedModels = $state<Record<string, string[]>>({});
+  /** Claude Code's models for the picker; one set in settings or used before stays choosable. */
+  const claudeCodeChoices = $derived.by(() => {
+    const known = CLAUDE_CODE_MODELS.map((m) => ({ id: m.id, name: m.name ?? m.id }));
+    const ids = new Set(known.map((m) => m.id));
+    const extra = (pick?.model ? [pick.model] : []).filter((id) => !ids.has(id));
+    return [...known, ...extra.map((id) => ({ id, name: id }))];
+  });
   const modelOptions = $derived.by(() => {
     const base = suggestedModels(pickedProvider, open?.chat ?? null);
     const extra = (pickedProvider && fetchedModels[pickedProvider.id]) || [];
@@ -1792,22 +1799,38 @@
             {/each}
           </select>
         </span>
-        <input
-          aria-label="Model"
-          class="model"
-          list="chat-models"
-          value={pick.model}
-          disabled={streaming}
-          placeholder="Model id"
-          autocomplete="off"
-          spellcheck="false"
-          oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
-        />
-        <datalist id="chat-models">
-          {#each modelOptions as m (m)}
-            <option value={m}></option>
-          {/each}
-        </datalist>
+        {#if pickedProvider?.preset === "claude-code"}
+          <span class="pick">
+            <select
+              aria-label="Model"
+              class="model"
+              value={pick.model}
+              disabled={streaming}
+              onchange={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+            >
+              {#each claudeCodeChoices as m (m.id)}
+                <option value={m.id}>{m.name}</option>
+              {/each}
+            </select>
+          </span>
+        {:else}
+          <input
+            aria-label="Model"
+            class="model"
+            list="chat-models"
+            value={pick.model}
+            disabled={streaming}
+            placeholder="Model id"
+            autocomplete="off"
+            spellcheck="false"
+            oninput={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+          />
+          <datalist id="chat-models">
+            {#each modelOptions as m (m)}
+              <option value={m}></option>
+            {/each}
+          </datalist>
+        {/if}
         <span class="pick">
           <select
             aria-label="Permission mode"
@@ -2468,7 +2491,8 @@
     padding-right: calc(var(--space-2) + var(--size-chevron) + var(--space-1));
     cursor: pointer;
   }
-  .model-bar select.provider {
+  .model-bar select.provider,
+  .model-bar select.model {
     color: var(--color-text-muted);
   }
   .model-bar input {

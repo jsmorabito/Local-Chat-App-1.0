@@ -15,8 +15,9 @@ each component's `<style>` block, without touching any logic.
   `<html data-theme="light|dark">` overrides it. Every colour and shadow token has a dark value.
 - **`apps/desktop/src/styles/base.css`**: page-level defaults (body font and colour), also from
   tokens.
-- **The style guide page** (`#/styleguide`, linked from Settings › General) shows every token
-  with a sample.
+- **The style guide page** (`#/styleguide`) shows every token with a sample. It isn't in the Help
+  menu: open it from Settings › General › "View design tokens", or go to `#/styleguide` in the
+  address bar of the browser preview.
 - **Third-party styles:** KaTeX ships its own stylesheet for math layout and math fonts (loaded
   only when math is on). Mermaid diagrams and code highlighting take their colours from tokens.
 

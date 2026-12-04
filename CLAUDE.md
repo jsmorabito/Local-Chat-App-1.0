@@ -28,6 +28,7 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
   fails on anything else. Every `--color-` and `--shadow-` token needs light and both dark
   definitions.
 - Check light and dark themes for any visual change.
+- The style guide (every token with a sample) is `#/styleguide`, linked from Settings › General.
 - Layers: `--z-raised` 10 < `--z-popover` 20 < `--z-chrome` 30 (title bar, sidebar toggle) <
   `--z-menu` 50 < `--z-modal` 60. The chat pane isolates its layers (for the glyph background),
   so anything that must cover the window has to live outside it: use `Modal.svelte`, which moves

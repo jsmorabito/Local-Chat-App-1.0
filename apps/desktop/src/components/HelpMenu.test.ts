@@ -25,12 +25,7 @@ describe("help menu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((m) => m.textContent?.trim()),
-    ).toEqual([
-      `Settings${modKey()} ,`,
-      `Keyboard shortcuts${modKey()} /`,
-      "Changelog",
-      "Style guide",
-    ]);
+    ).toEqual([`Settings${modKey()} ,`, `Keyboard shortcuts${modKey()} /`, "Changelog"]);
     expect(within(menu).getByText(`Local Chat ${pkg.version}`)).toBeTruthy();
 
     await user.click(within(menu).getByRole("menuitem", { name: /Settings/ }));

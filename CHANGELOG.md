@@ -5,6 +5,16 @@ Changelog.
 
 ## Unreleased
 
+## 0.3.2 — 2026-12-03
+
+- **The message box is wider than the chat.** Messages now sit slightly inside the box's edges.
+- **Pick a Claude Code model from a list.** The model box under a Claude Code chat is now a menu
+  of Sonnet, Opus and Haiku instead of a text field, and the models show their version (5.5)
+  instead of "latest".
+- **The Claude Code option is just called "Claude Code".** Providers you already added keep the
+  name they were saved with; rename them in Settings › Providers.
+- **The Help menu no longer lists the style guide.** It's still under Settings › General.
+
 ## 0.3.1 — 2026-12-03
 
 - **Dictation works in Claude, Slack, VS Code and browsers.** In these apps the text is pasted
