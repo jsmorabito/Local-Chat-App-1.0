@@ -97,6 +97,10 @@ export function describeCall(call: ToolPart, underWay = false): string {
     }
     case "browser_read":
       return say("Reading the page", "Read the page");
+    case "browser_click":
+      return say("Clicking", "Clicked", "on the page");
+    case "browser_type":
+      return say("Typing", "Typed", "on the page");
     case "close_window":
       return say("Closing the window", "Closed the window");
     case "suggest_replies":

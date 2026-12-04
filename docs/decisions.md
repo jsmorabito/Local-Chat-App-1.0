@@ -506,15 +506,16 @@ WebDriver coverage is incomplete (LadybirdBrowser/ladybird issue 1040), so befor
 program was run by hand with curl and the app's own client was run against it
 (`cargo test -- --ignored real_ladybird`). The tools use only what worked:
 
-| Call                                                   | Result                                                                                                                               |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /status`, `POST /session`, `DELETE /session/{id}` | Work. **Only one session at a time**: a second `POST /session` fails until the first is deleted.                                     |
-| `POST /timeouts` (`pageLoad`)                          | Works.                                                                                                                               |
-| `POST /url`, `GET /url`, `GET /title`                  | Work, including `about:blank`. Navigating to an unreachable site **succeeds** and shows Ladybird's own error page ("Can't reach …"). |
-| `POST /execute/sync` with a fixed script               | Works and returns objects, so one script reads address, title, text and links in one call.                                           |
-| `POST /element` (css selector)                         | Works. A missing element or bad selector comes back as `{"value":{"error":…}}`, sometimes **with a success status**.                 |
-| `GET /source`, `GET /screenshot`                       | Work, but not used: `browser_read` returns text, and a screenshot tool was left out for now (below).                                 |
-| `\ue007` (Enter) inside typed text                     | **Not sent as a key**: the text arrived without it. So a "type and press Enter" can't be built on it.                                |
+| Call                                                                   | Result                                                                                                                                    |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /status`, `POST /session`, `DELETE /session/{id}`                 | Work. **Only one session at a time**: a second `POST /session` fails until the first is deleted.                                          |
+| `POST /timeouts` (`pageLoad`)                                          | Works.                                                                                                                                    |
+| `POST /url`, `GET /url`, `GET /title`                                  | Work, including `about:blank`. Navigating to an unreachable site **succeeds** and shows Ladybird's own error page ("Can't reach …").      |
+| `POST /execute/sync` with a fixed script                               | Works and returns objects, so one script reads address, title, text and links in one call.                                                |
+| `POST /element` (css selector)                                         | Works. A missing element or bad selector comes back as `{"value":{"error":…}}`, sometimes **with a success status**.                      |
+| `POST /element/{id}/click`, `/clear`, `/value`, `GET …/property/value` | Work (clicking ran the page's `onclick`; typed text was read back).                                                                       |
+| `GET /source`, `GET /screenshot`                                       | Work, but not used: `browser_read` returns text, and a screenshot tool was left out for now (below).                                      |
+| `\ue007` (Enter) inside typed text                                     | **Not sent as a key**: the text arrived without it. So there is no "type and press Enter"; submitting is a `browser_click` on the button. |
 
 Two things the real program taught the client: it serves **one connection at a time**, so every call
 opens and closes its own connection (a kept-open one froze the next call), and errors are read from the
@@ -535,7 +536,8 @@ key", file upload, script or cookie calls, and no screenshot.
   resolved by the app); the after-load check covers the page it lands on, not the requests the page makes.
 - **Nothing of the user's is in the browser.** The profile folder is emptied on every start, the program
   runs with a cleaned environment and no proxy, and the model can't give the browser a script. No tool
-  sends anything to a page: there is no click or type yet.
+  sends the model's other knowledge about the user anywhere except what `browser_type` types, which the
+  user sees in full (below).
 - **Page text is untrusted.** Address, title, text and links are all inside `<untrusted-web-content>`,
   as for search results.
 - **One browser, stopped when idle or on quit.** The whole process group is killed after five idle

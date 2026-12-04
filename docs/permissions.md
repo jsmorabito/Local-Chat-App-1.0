@@ -101,14 +101,17 @@ A command can still reach anything your user account can, so read each one befor
 
 ## Web search and the browser
 
-`web_search` (your own SearXNG instance) and the browser tools (`browser_open` and `browser_read`,
-through Ladybird) are off until you turn them on in Settings ›
+`web_search` (your own SearXNG instance) and the browser tools (`browser_open`, `browser_read`,
+`browser_click`, `browser_type`, through Ladybird) are off until you turn them on in Settings ›
 Permissions. They reach the internet, so they have a rule of their own, on top of the modes:
 
 - **Searching and reading ask the first time.** The first time a chat searches or opens a page, in
   any mode except Bypass, you're asked (Plan and Auto too). After you allow it, that chat's later
   searches and page reads run as the mode says, until you quit the app. Searching and opening a
   page count as reads, so Plan allows them after that first question.
+- **Clicking and typing are commands.** They ask every time in Manual and Accept edits, Plan refuses
+  them, Auto's reviewer decides, and only Bypass runs them unasked. The prompt shows the exact text
+  that would be typed and the page it goes to.
 - **What they can reach.** Search goes only to the address you set. The browser can open any public
   http or https page, but not pages on your own computer or network, and it holds none of your
   sign-ins, cookies or files.

@@ -1926,7 +1926,9 @@ pub fn run() {
                         attach: None,
                     };
                     gate.register(Box::new(browser::BrowserOpen(handle.clone())));
-                    gate.register(Box::new(browser::BrowserRead(handle)));
+                    gate.register(Box::new(browser::BrowserRead(handle.clone())));
+                    gate.register(Box::new(browser::BrowserClick(handle.clone())));
+                    gate.register(Box::new(browser::BrowserType(handle)));
                     gate
                 },
             });

@@ -2,13 +2,16 @@
 //!
 //! The app starts Ladybird's `WebDriver` program on a loopback port with its own profile folder
 //! and talks to it over HTTP. Only the calls tested by hand against Ladybird (docs/decisions.md D21)
-//! are used: new session, timeouts, navigate, current URL, title and one fixed script that reads
-//! the page. The model never supplies a script.
+//! are used: new session, timeouts, navigate, current URL, title, one fixed script that reads the
+//! page, find element, click, clear and send keys. The model never supplies a script.
 //!
 //! - `browser_open` and `browser_read` only read. The gate asks the first time a chat uses them.
+//! - `browser_click` and `browser_type` change a page, so they are Execute tools: Manual and Accept
+//!   edits ask every time, Plan refuses, Auto's reviewer decides.
 //! - Pages are text from the internet: every result is wrapped as data (`web_search::untrusted`).
 //!   The browser has no cookies, files or settings of the user's: the profile folder is emptied each
-//!   time the browser starts, and the model can't send anything to a page.
+//!   time the browser starts, and the model can't send anything to a page except the text the user
+//!   approves in `browser_type`.
 //! - One browser at a time. It stops after five idle minutes and when the app quits, and its whole
 //!   process group is killed, like the shell tool's.
 
@@ -27,6 +30,8 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(30);
 const PAGE_LOAD_MS: u64 = 20_000;
 const IDLE_STOP: Duration = Duration::from_secs(300);
 const MAX_URL_CHARS: usize = 2_000;
+const MAX_SELECTOR_CHARS: usize = 300;
+const MAX_TYPED_CHARS: usize = 2_000;
 const MAX_TEXT_CHARS: usize = 20_000;
 const MAX_LINKS: usize = 40;
 const MAX_LINK_TEXT_CHARS: usize = 80;
@@ -485,6 +490,31 @@ impl Session {
             title.as_str().unwrap_or("").to_string(),
         ))
     }
+
+    async fn element(&self, selector: &str) -> Result<String, String> {
+        let found = self
+            .call(
+                "POST",
+                "/element",
+                Some(json!({"using": "css selector", "value": selector})),
+            )
+            .await
+            .map_err(|e| {
+                if e.starts_with("no such element") {
+                    format!("Nothing on the page matches \"{selector}\"")
+                } else if e.starts_with("invalid selector") {
+                    format!("\"{selector}\" isn't a valid CSS selector")
+                } else {
+                    e
+                }
+            })?;
+        found
+            .as_object()
+            .and_then(|o| o.values().next())
+            .and_then(Value::as_str)
+            .map(String::from)
+            .ok_or_else(|| "The browser didn't return the element".to_string())
+    }
 }
 
 /// Read by the one script the browser runs for `browser_read`. Fixed here, never from the model.
@@ -571,6 +601,19 @@ fn str_input<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
     input.get(key).and_then(Value::as_str)
 }
 
+fn selector(input: &Value) -> Result<String, String> {
+    let s = str_input(input, "selector")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("A CSS selector is required")?;
+    if s.chars().count() > MAX_SELECTOR_CHARS {
+        return Err(format!(
+            "The selector is too long ({MAX_SELECTOR_CHARS} characters at most)"
+        ));
+    }
+    Ok(s.to_string())
+}
+
 fn on_page(h: &Handle) -> String {
     match h.host.current_page() {
         Some(p) => format!("On the page: {p}"),
@@ -588,6 +631,8 @@ macro_rules! no_sync_run {
 
 pub struct BrowserOpen(pub Handle);
 pub struct BrowserRead(pub Handle);
+pub struct BrowserClick(pub Handle);
+pub struct BrowserType(pub Handle);
 
 impl Tool for BrowserOpen {
     fn name(&self) -> &str {
@@ -714,6 +759,146 @@ impl Tool for BrowserRead {
     no_sync_run!();
 }
 
+impl Tool for BrowserClick {
+    fn name(&self) -> &str {
+        "browser_click"
+    }
+    fn description(&self) -> &str {
+        "Click the first element on the open page that matches a CSS selector. The user approves each click. Only click what the user asked for."
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type": "object", "properties": {"selector": {"type": "string", "description": "CSS selector"}}, "required": ["selector"]})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Execute
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        program(env)?;
+        let sel = selector(input)?;
+        Ok(Action {
+            kind: ToolKind::Execute,
+            summary: format!("Click {}", one_line(&sel, 60)),
+            details: format!("Clicks the element matching: {sel}\n{}", on_page(&self.0)),
+            targets: vec![],
+        })
+    }
+    fn prepare_async(&self, input: &Value, ctx: &ToolContext) -> Option<Result<AsyncJob, String>> {
+        let prepared = (|| Ok::<_, String>((program(ctx.env)?, selector(input)?)))();
+        let h = self.0.clone();
+        Some(prepared.map(|(program, sel)| {
+            Box::pin(async move {
+                need_page(&h)?;
+                let (now, title) = h
+                    .host
+                    .with_session_at(&program, h.attach.as_deref(), |s| async move {
+                        let el = s.element(&sel).await?;
+                        s.call("POST", &format!("/element/{el}/click"), Some(json!({})))
+                            .await?;
+                        s.url_and_title().await
+                    })
+                    .await?;
+                check_after(&h, &now).await?;
+                h.host.set_page(Some(now.clone()));
+                Ok(untrusted(
+                    "browser",
+                    &format!("Clicked. Now on {now}\nTitle: {}", one_line(&title, 200)),
+                ))
+            }) as AsyncJob
+        }))
+    }
+    no_sync_run!();
+}
+
+fn need_page(h: &Handle) -> Result<(), String> {
+    if h.host.current_page().is_none() {
+        return Err("No page is open. Use browser_open first.".into());
+    }
+    Ok(())
+}
+
+/// After a click moved the browser: a page on the user's own network ends the visit.
+async fn check_after(h: &Handle, now: &str) -> Result<(), String> {
+    if now != "about:blank" && check_page_url(now).is_err() {
+        h.host.shutdown().await;
+        return Err(format!(
+            "That led to an address on this computer or your own network ({now}), which isn't allowed. The browser was closed."
+        ));
+    }
+    Ok(())
+}
+
+impl Tool for BrowserType {
+    fn name(&self) -> &str {
+        "browser_type"
+    }
+    fn description(&self) -> &str {
+        "Type text into the first element on the open page that matches a CSS selector (a text box), replacing what is there. The user approves each use and sees the exact text. Type only what the user asked you to enter, never other information about them. Press a button with browser_click to submit."
+    }
+    fn input_schema(&self) -> Value {
+        json!({"type": "object", "properties": {
+            "selector": {"type": "string", "description": "CSS selector"},
+            "text": {"type": "string"}
+        }, "required": ["selector", "text"]})
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Execute
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        program(env)?;
+        let sel = selector(input)?;
+        let text = typed(input)?;
+        Ok(Action {
+            kind: ToolKind::Execute,
+            summary: format!("Type into {}", one_line(&sel, 60)),
+            details: format!(
+                "Types this text into {sel}:\n\n{text}\n\n{}",
+                on_page(&self.0)
+            ),
+            targets: vec![],
+        })
+    }
+    fn prepare_async(&self, input: &Value, ctx: &ToolContext) -> Option<Result<AsyncJob, String>> {
+        let prepared = (|| Ok::<_, String>((program(ctx.env)?, selector(input)?, typed(input)?)))();
+        let h = self.0.clone();
+        Some(prepared.map(|(program, sel, text)| {
+            Box::pin(async move {
+                need_page(&h)?;
+                h.host
+                    .with_session_at(&program, h.attach.as_deref(), |s| async move {
+                        let el = s.element(&sel).await?;
+                        s.call("POST", &format!("/element/{el}/clear"), Some(json!({})))
+                            .await?;
+                        s.call(
+                            "POST",
+                            &format!("/element/{el}/value"),
+                            Some(json!({"text": text})),
+                        )
+                        .await?;
+                        Ok(())
+                    })
+                    .await?;
+                Ok("Typed the text.".to_string())
+            }) as AsyncJob
+        }))
+    }
+    no_sync_run!();
+}
+
+fn typed(input: &Value) -> Result<String, String> {
+    let text = str_input(input, "text").ok_or("The text to type is required")?;
+    if text.chars().count() > MAX_TYPED_CHARS {
+        return Err(format!(
+            "That text is too long ({MAX_TYPED_CHARS} characters at most)"
+        ));
+    }
+    // Control characters would be sent as key presses (Enter, Escape, ...), which aren't what
+    // the user is shown in the approval.
+    if text.chars().any(|c| c.is_control() && c != '\n') {
+        return Err("The text can't contain control characters".into());
+    }
+    Ok(text.to_string())
+}
+
 // ---- tests ------------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -815,6 +1000,8 @@ mod tests {
         let mut gate = Gate::default();
         gate.register(Box::new(BrowserOpen(h.clone())));
         gate.register(Box::new(BrowserRead(h.clone())));
+        gate.register(Box::new(BrowserClick(h.clone())));
+        gate.register(Box::new(BrowserType(h)));
         Fx {
             gate: Arc::new(gate),
             guard: StdMutex::new(PathGuard::new(vec![])),
@@ -1009,6 +1196,135 @@ mod tests {
         assert!(!asked && out.result.unwrap().contains("turned off"));
     }
 
+    /// Click and type are Execute tools: they ask every time, and Plan refuses them.
+    #[tokio::test]
+    async fn click_and_type_ask_every_time_and_plan_refuses() {
+        let f = fx().await;
+        call(
+            &f,
+            "manual",
+            "browser_open",
+            json!({"url": "https://example.com/"}),
+        )
+        .await;
+        for _ in 0..2 {
+            let (out, asked) =
+                call(&f, "manual", "browser_click", json!({"selector": "#go"})).await;
+            assert!(asked && out.status == OutcomeStatus::Ok, "{out:?}");
+        }
+        let (out, asked) = call(
+            &f,
+            "manual",
+            "browser_type",
+            json!({"selector": "#q", "text": "hello"}),
+        )
+        .await;
+        assert!(asked && out.status == OutcomeStatus::Ok, "{out:?}");
+        let (out, asked) = call(
+            &f,
+            "accept-edits",
+            "browser_click",
+            json!({"selector": "#go"}),
+        )
+        .await;
+        assert!(asked && out.status == OutcomeStatus::Ok);
+        for (name, input) in [
+            ("browser_click", json!({"selector": "#go"})),
+            ("browser_type", json!({"selector": "#q", "text": "x"})),
+        ] {
+            let (out, asked) = call(&f, "plan", name, input).await;
+            assert_eq!(out.status, OutcomeStatus::Denied, "{name}");
+            assert!(!asked);
+        }
+        let calls = log(&f);
+        assert!(calls
+            .iter()
+            .any(|c| c.starts_with("POST /session/S1/element/E1/click")));
+        assert!(calls
+            .iter()
+            .any(|c| c.starts_with("POST /session/S1/element/E1/clear")));
+        assert!(calls
+            .iter()
+            .any(|c| c.starts_with("POST /session/S1/element/E1/value {\"text\":\"hello\"}")));
+    }
+
+    #[tokio::test]
+    async fn the_approval_shows_the_exact_text_and_page() {
+        let f = fx().await;
+        call(
+            &f,
+            "manual",
+            "browser_open",
+            json!({"url": "https://example.com/form"}),
+        )
+        .await;
+        let action = BrowserType(Handle {
+            host: f.host.clone(),
+            attach: None,
+        })
+        .plan(&json!({"selector": "#q", "text": "my text"}), &f.env)
+        .unwrap();
+        assert!(
+            action.details.contains("my text")
+                && action.details.contains("https://example.com/form")
+        );
+        assert_eq!(action.kind, ToolKind::Execute);
+    }
+
+    #[tokio::test]
+    async fn click_and_type_need_an_open_page_and_a_good_selector() {
+        let f = fx().await;
+        let (out, _) = call(&f, "bypass", "browser_click", json!({"selector": "#go"})).await;
+        assert!(out.result.unwrap().contains("browser_open"));
+        call(
+            &f,
+            "bypass",
+            "browser_open",
+            json!({"url": "https://example.com/"}),
+        )
+        .await;
+        let (out, _) = call(
+            &f,
+            "bypass",
+            "browser_click",
+            json!({"selector": "#missing"}),
+        )
+        .await;
+        assert!(out.result.unwrap().contains("Nothing on the page matches"));
+        let (out, _) = call(
+            &f,
+            "bypass",
+            "browser_type",
+            json!({"selector": "#q", "text": "a\u{7}b"}),
+        )
+        .await;
+        assert!(out.result.unwrap().contains("control characters"));
+        let (out, _) = call(
+            &f,
+            "bypass",
+            "browser_type",
+            json!({"selector": "", "text": "a"}),
+        )
+        .await;
+        assert_eq!(out.status, OutcomeStatus::Error);
+    }
+
+    #[tokio::test]
+    async fn a_click_that_lands_on_the_users_network_closes_the_browser() {
+        let f = fx().await;
+        call(
+            &f,
+            "bypass",
+            "browser_open",
+            json!({"url": "https://example.com/"}),
+        )
+        .await;
+        f.page.lock().unwrap().0 = "http://10.0.0.1/".into();
+        let (out, _) = call(&f, "bypass", "browser_click", json!({"selector": "#go"})).await;
+        assert!(out.result.unwrap().contains("The browser was closed"));
+        assert!(f.host.current_page().is_none());
+    }
+
     #[test]
     fn the_program_is_started_on_loopback_and_its_group_is_killed() {
         use std::os::unix::fs::PermissionsExt;
@@ -1068,5 +1384,72 @@ mod tests {
         assert!(!is_program(Path::new("/bin/sh")));
         assert!(!is_program(Path::new("relative/WebDriver")));
         assert!(!is_program(Path::new("/nonexistent/WebDriver")));
+    }
+
+    /// Needs Ladybird installed: `cargo test -- --ignored real_ladybird`. Starts the real
+    /// WebDriver, reads a page served on loopback (the tools refuse such pages, so this goes
+    /// around them), clicks and types, then checks the program is gone after `shutdown`.
+    #[tokio::test]
+    #[ignore]
+    async fn real_ladybird_reads_clicks_types_and_stops() {
+        let program = detect_binary().expect("Ladybird isn't installed");
+        let page = "<title>Smoke</title><h1>Hello</h1><input id=i><button id=b onclick=\"document.title='clicked'\">Go</button><a href=\"/two\">two</a>";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        let tmp = tempfile::tempdir().unwrap();
+        let host = BrowserHost::new(tmp.path());
+        let url = format!("http://{addr}/");
+        let text = host
+            .with_session_at(&program, None, |s| async move {
+                s.call("POST", "/url", Some(json!({"url": url}))).await?;
+                let v = s
+                    .call(
+                        "POST",
+                        "/execute/sync",
+                        Some(json!({"script": READ_SCRIPT, "args": []})),
+                    )
+                    .await?;
+                let i = s.element("#i").await?;
+                s.call("POST", &format!("/element/{i}/clear"), Some(json!({})))
+                    .await?;
+                s.call(
+                    "POST",
+                    &format!("/element/{i}/value"),
+                    Some(json!({"text": "abc"})),
+                )
+                .await?;
+                let typed = s
+                    .call("GET", &format!("/element/{i}/property/value"), None)
+                    .await?;
+                assert_eq!(typed, json!("abc"));
+                let b = s.element("#b").await?;
+                s.call("POST", &format!("/element/{b}/click"), Some(json!({})))
+                    .await?;
+                let (_, title) = s.url_and_title().await?;
+                assert_eq!(title, "clicked");
+                Ok(format_page(&v))
+            })
+            .await
+            .unwrap();
+        assert!(
+            text.contains("Hello") && text.contains("Title: Smoke") && text.contains("two →"),
+            "{text}"
+        );
+        let pid = host.pid.lock().unwrap().unwrap();
+        host.shutdown().await;
+        // SAFETY: signal 0 only checks that the group exists.
+        assert!(
+            unsafe { libc::kill(-pid, 0) } != 0,
+            "the browser's process group is gone"
+        );
     }
 }

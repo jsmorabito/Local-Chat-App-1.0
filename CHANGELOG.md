@@ -14,6 +14,10 @@ Changelog.
   WebDriver program). The assistant opens pages in a private browser with nothing of yours in it,
   and reads their text and links. It asks the first time a chat opens a page, and refuses pages on
   your own computer or network. The browser stops after five idle minutes and when you quit.
+- **The assistant can click and type on a page.** Clicking a button or link and typing into a text
+  box ask every time (Manual and Accept edits), are refused in Plan, and show you the exact text
+  before anything is typed. There is no "press Enter": Ladybird doesn't send it, so the assistant
+  clicks the button instead.
 
 ## 0.3.2 — 2026-12-03
 
