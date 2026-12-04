@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **The Connect card remembers the address.** If you added a service by its address (Task App, for
+  example) and it later needs you to sign in again, the card now fills in the saved address, so
+  you only click Connect. Before, it asked for the address again.
+
 - **Sign in to Claude Code from the chat.** When Claude Code's sign-in has been revoked or has
   expired, the reply now says so once, in plain words, with a "Sign in and try again" button. It
   opens your browser to sign in, then sends your last message again. Before, the raw "401 OAuth

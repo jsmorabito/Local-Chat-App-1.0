@@ -164,6 +164,27 @@ describe("Connect card", () => {
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Task App"));
   });
 
+  it("fills in the address of a server added before that needs signing in again", async () => {
+    servers = [
+      {
+        id: "s1",
+        name: "Task App",
+        command: "",
+        args: [],
+        envNames: [],
+        url: "https://tasks.example.com/mcp",
+        enabled: true,
+        status: { id: "s1", name: "Task App", state: "failed", needsAuth: true, tools: [] },
+      },
+    ];
+    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null } });
+    const field = (await screen.findByLabelText("Your Task App's address")) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe("https://tasks.example.com/mcp"));
+    expect(
+      ((await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
   it("asks for the Google credentials file, links to how to make one, and keeps it as an environment value", async () => {
     const onConnected = vi.fn();
     render(ConnectCard, {

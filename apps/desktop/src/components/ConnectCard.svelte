@@ -113,7 +113,11 @@
         tools = toolNames(server);
         phase = "already";
       } else if (cardState(server) === "off") phase = "off";
-      else phase = "ready";
+      else {
+        // Added before but signed out: its saved address is filled in, so only signing in is left.
+        if (entry.needs?.type === "url" && server.url && !value.trim()) value = server.url;
+        phase = "ready";
+      }
     } catch {
       phase = "ready";
     }
