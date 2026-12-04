@@ -122,6 +122,16 @@ describe("claude code provider", () => {
     expect(seen).toEqual([]);
   });
 
+  it("keeps a normal reply that only mentions an auth error", async () => {
+    const text =
+      "A 401 Unauthorized means the token is bad; authentication failed errors are the same.";
+    const p = provider([
+      j({ type: "assistant", message: { content: [{ type: "text", text }] } }),
+      j({ type: "result", is_error: false, result: text }),
+    ]);
+    expect((await collect(p.stream({ model: "", messages: [user("x")] }))).text).toBe(text);
+  });
+
   it("is an error if the program ends without a result", async () => {
     const p = provider([delta("partial")]);
     await expect(collect(p.stream({ model: "", messages: [user("x")] }))).rejects.toMatchObject({

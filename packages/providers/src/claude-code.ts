@@ -277,6 +277,7 @@ export class ClaudeCodeProvider implements Provider {
     });
     let sawDelta = false;
     let sawModel = false;
+    let held = "";
     for await (const raw of lines) {
       const text = raw.trim();
       if (!text.startsWith("{")) continue;
@@ -302,9 +303,11 @@ export class ClaudeCodeProvider implements Provider {
         if (!sawDelta) {
           // Partial messages weren't sent: take the whole message.
           const whole = blocks.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-          // A signed-out reply is shown once, as the error, not also as the message text.
-          if (whole && !line.isApiErrorMessage && !isSignInProblem(whole))
-            yield { type: "text", text: whole };
+          // Claude Code makes up a reply that repeats an API error the result then reports. That
+          // text is held back: shown once, as the error, and only if no error follows.
+          if (whole && line.isApiErrorMessage) held = whole;
+          else if (whole && isSignInProblem(whole)) held += whole;
+          else if (whole) yield { type: "text", text: whole };
         }
         for (const b of blocks) {
           if (b.type === "tool_use" && b.id && b.name) {
@@ -334,6 +337,7 @@ export class ClaudeCodeProvider implements Provider {
         }
       } else if (line.type === "result") {
         if (line.is_error) throw claudeCodeError(line.result ?? line.error ?? "");
+        if (held) yield { type: "text", text: held };
         if (line.usage) yield { type: "usage", usage: usageOf(line.usage) };
         yield { type: "done", stopReason: "end" };
         return;

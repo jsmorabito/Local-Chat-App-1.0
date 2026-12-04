@@ -179,14 +179,18 @@ pub async fn sign_in() -> Result<bool, String> {
         .await
         .map_err(|e| e.to_string())?
         .ok_or("Claude Code isn't installed or couldn't be found.")?;
-    let mut child = command(&claude)
+    sign_in_with(&claude, SIGN_IN_TIMEOUT).await
+}
+
+async fn sign_in_with(claude: &Path, wait: Duration) -> Result<bool, String> {
+    let mut child = command(claude)
         .args(["auth", "login", "--claudeai"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("Couldn't start Claude Code: {e}"))?;
-    match tokio::time::timeout(SIGN_IN_TIMEOUT, child.wait()).await {
+    match tokio::time::timeout(wait, child.wait()).await {
         Ok(Ok(_)) => {}
         Ok(Err(e)) => return Err(format!("Sign in stopped: {e}")),
         Err(_) => {
@@ -194,7 +198,7 @@ pub async fn sign_in() -> Result<bool, String> {
             return Err("Sign in took too long. Try again.".into());
         }
     }
-    Ok(signed_in(&claude).await.unwrap_or(false))
+    Ok(signed_in(claude).await.unwrap_or(false))
 }
 
 /// A command for the program with the environment it needs: its own folder first on PATH (it is
@@ -475,6 +479,38 @@ async fn run_program(
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in `claude`: `auth login` runs `login`, `auth status` prints `status`.
+    fn fake_claude(dir: &Path, login: &str, status: &str) -> PathBuf {
+        let path = dir.join("claude");
+        let script = format!(
+            "#!/bin/sh\ncase \"$2\" in\n login) {login} ;;\n status) echo '{status}' ;;\nesac\n"
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn sign_in_reports_whether_the_program_is_signed_in_afterwards() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = fake_claude(dir.path(), "exit 0", r#"{"loggedIn":true}"#);
+        assert_eq!(sign_in_with(&ok, Duration::from_secs(5)).await, Ok(true));
+        let out = fake_claude(dir.path(), "exit 0", r#"{"loggedIn":false}"#);
+        assert_eq!(sign_in_with(&out, Duration::from_secs(5)).await, Ok(false));
+        let junk = fake_claude(dir.path(), "exit 1", "not json");
+        assert_eq!(sign_in_with(&junk, Duration::from_secs(5)).await, Ok(false));
+    }
+
+    #[tokio::test]
+    async fn sign_in_stops_waiting_after_the_time_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let slow = fake_claude(dir.path(), "sleep 30", r#"{"loggedIn":true}"#);
+        let err = sign_in_with(&slow, Duration::from_millis(200))
+            .await
+            .unwrap_err();
+        assert!(err.contains("too long"), "{err}");
+    }
 
     #[test]
     fn model_names_are_checked() {

@@ -547,6 +547,7 @@
   /** Sign in to Claude Code in the browser, then send the last message again. */
   async function signInAndRetry() {
     if (signingIn || !open) return;
+    const chatKey = keyOf(open.ref);
     signingIn = true;
     signInNote = "Finish signing in in your browser…";
     try {
@@ -555,19 +556,26 @@
         return;
       }
       signInNote = null;
+      // Signing in can take minutes: only retry if the same chat is still open.
+      if (!open || keyOf(open.ref) !== chatKey) return;
       const next = $state.snapshot(open) as OpenChat;
       const failed = next.chat.body.messages.at(-1);
       if (failed?.role !== "assistant" || failed.meta?.status !== "error") return;
-      // The failed reply goes, so the retry answers the same message.
+      // The failed reply goes, so the retry answers the same message. It is only dropped from
+      // this copy: if the reply can't start, the chat file is untouched and the button stays.
       next.chat.body.messages.pop();
-      open = await saveChatFile(next);
-      reply($state.snapshot(open) as OpenChat);
+      reply(next);
     } catch (e) {
       signInNote = e instanceof Error ? e.message : String(e);
     } finally {
       signingIn = false;
     }
   }
+
+  // A new reply starts afresh: an old sign-in note doesn't belong to it.
+  $effect(() => {
+    if (streaming) signInNote = null;
+  });
 
   // Tell the quick windows when the chat is working or waiting for an answer.
   $effect(() => {
