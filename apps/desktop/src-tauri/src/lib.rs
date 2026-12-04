@@ -1977,10 +1977,6 @@ pub fn run() {
             let Some(kind) = voice::panel::Kind::from_label(window.label()) else {
                 return;
             };
-            // The traffic lights show only while the window has focus.
-            if let tauri::WindowEvent::Focused(focused) = event {
-                voice::panel::show_lights(window.app_handle(), window.label(), *focused);
-            }
             match event {
                 // The close button hides the window; it comes back with its shortcut or key.
                 tauri::WindowEvent::CloseRequested { api, .. } => {

@@ -157,10 +157,10 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
 #[cfg(target_os = "macos")]
 static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Tells the page whether the pointer is over its window while the window isn't the active one.
-/// A web page gets no hover from the system then, yet the floating window should still show its
-/// buttons under the pointer. While the window is active the page's own `:hover` does it. It
-/// checks often while the window is showing and rarely while it is hidden.
+/// Tells the page whether the pointer is over its window, and shows the window's traffic lights
+/// only then, active or not (like Raycast's note). An inactive window gets no hover from the
+/// system, so the page can't tell on its own. It checks often while the window is showing and
+/// rarely while it is hidden.
 #[cfg(target_os = "macos")]
 fn watch_pointer(app: AppHandle, label: &'static str) {
     if WATCHING.swap(true, Ordering::SeqCst) {
@@ -176,12 +176,11 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
             let visible = window.is_visible().unwrap_or(false);
             let wait = if visible { 100 } else { 500 };
             tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-            let now = visible && !window.is_focused().unwrap_or(false) && pointer_over(&window);
+            let now = visible && pointer_over(&window);
             if now != over {
                 over = now;
                 let _ = window.emit("quick-pointer", over);
-                // Under the pointer an inactive window shows its (grey) traffic lights too.
-                show_lights(&app, label, over || window.is_focused().unwrap_or(false));
+                show_lights(&app, label, over);
             }
         }
     });

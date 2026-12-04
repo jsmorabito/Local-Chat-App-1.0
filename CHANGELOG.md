@@ -16,9 +16,9 @@ Changelog.
   save to the note's file as you type. Off by default, and the assistant can't read these vaults.
 
 - **The floating window looks like Raycast's note in each state.** Inactive with the pointer away,
-  it is just its text with a faint title and no traffic lights. Inactive with the pointer over it,
-  it shows its buttons in an outline and the window's grey traffic lights. Active, the buttons and
-  lights are in full color.
+  it is just its text with a faint title and no traffic lights. With the pointer over it, it shows
+  its buttons and the window's traffic lights, grey when the window is inactive and in full color
+  when it is active. The traffic lights are hidden whenever the pointer is away.
 
 - **The floating window follows its height again.** Dragging it shorter used to push the message
   box off the bottom; now the messages shrink and the box stays in view.
