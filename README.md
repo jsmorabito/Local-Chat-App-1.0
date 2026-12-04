@@ -18,7 +18,8 @@ the Obsidian LLM plugin, so a chat folder can live inside an Obsidian vault.
   `PROJECT.md`, the same projects the Obsidian plugin uses.
 - Tools the assistant can use, with your permission: your notes (list, read, search, create,
   edit, move, delete), shell commands (off by default), web search through your own SearXNG
-  instance (off by default) and connectors (MCP servers).
+  instance and a Ladybird browser that opens and reads pages (both off by default) and connectors
+  (MCP servers).
 - Permission modes, from asking before every change to an AI reviewer. See
   [How permissions work](docs/permissions.md).
 - API keys stay in the macOS Keychain or the Linux Secret Service, never in the chat files or the

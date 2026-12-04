@@ -77,7 +77,14 @@ export interface Settings {
   /** Math (KaTeX) and diagrams (Mermaid) in messages; off by default. */
   rendering: { math: boolean; diagrams: boolean };
   /** Optional tools; each is off until the user turns it on. */
-  tools: { shell: boolean; webSearch: boolean; searxngUrl: string };
+  tools: {
+    shell: boolean;
+    webSearch: boolean;
+    searxngUrl: string;
+    browser: boolean;
+    /** Ladybird's WebDriver program, when chosen; set only by `chooseBrowserProgram`. */
+    browserPath: string | null;
+  };
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
@@ -99,7 +106,13 @@ export const DEFAULT_SETTINGS: Settings = {
   providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
-  tools: { shell: false, webSearch: false, searxngUrl: "http://127.0.0.1:8080" },
+  tools: {
+    shell: false,
+    webSearch: false,
+    searxngUrl: "http://127.0.0.1:8080",
+    browser: false,
+    browserPath: null,
+  },
   voice: {
     enabled: false,
     triggerKey: "right-option",
@@ -133,6 +146,18 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
     return settings;
   }
   return invoke("save_settings", { settings });
+}
+
+/** The Ladybird program the browser tools would start, or null when none was found. */
+export async function browserProgramPath(): Promise<string | null> {
+  if (!inTauri()) return null;
+  return invoke("browser_program_path");
+}
+
+/** Opens the native file picker for Ladybird's WebDriver program; null if cancelled. */
+export async function chooseBrowserProgram(): Promise<Settings | null> {
+  if (!inTauri()) return null;
+  return invoke("choose_browser_program");
 }
 
 export async function secretStorageStatus(): Promise<StorageStatus> {

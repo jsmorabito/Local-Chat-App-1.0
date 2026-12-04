@@ -91,6 +91,12 @@ export function describeCall(call: ToolPart, underWay = false): string {
         typeof query === "string" ? `“${short(query)}”` : "",
       );
     }
+    case "browser_open": {
+      const url = field(input, "url");
+      return say("Opening", "Opened", typeof url === "string" ? short(url) : "a page");
+    }
+    case "browser_read":
+      return say("Reading the page", "Read the page");
     case "close_window":
       return say("Closing the window", "Closed the window");
     case "suggest_replies":

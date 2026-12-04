@@ -11,11 +11,13 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let more: Partial<Settings> = {};
   let status: { backend: string; warning: string | null } = { backend: "keychain", warning: null };
   let connectors: unknown[] = [];
+  let program: string | null = null;
 
   beforeEach(() => {
     saved = [];
     more = {};
     connectors = [];
+    program = null;
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     mockIPC(
@@ -31,6 +33,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
           return s;
         }
         if (cmd === "secret_storage_status") return status;
+        if (cmd === "browser_program_path") return program;
         if (cmd === "list_mcp_servers") return connectors;
         if (cmd === "list_widgets") return { widgets: [], problems: [] };
         throw new Error(`unexpected command ${cmd}`);
@@ -139,6 +142,26 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await user.type(url, " http://127.0.0.1:9090 ");
     url.blur();
     await waitFor(() => expect(saved.at(-1)?.tools.searxngUrl).toBe("http://127.0.0.1:9090"));
+  });
+
+  it("keeps the browser off until turned on and says which program it would use", async () => {
+    program = "/Applications/Ladybird.app/Contents/MacOS/WebDriver";
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "permissions" });
+    const box = (await screen.findByRole("checkbox", {
+      name: "Let the assistant browse the web",
+    })) as HTMLInputElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(false);
+    expect(await screen.findByText(program)).toBeTruthy();
+    await user.click(box);
+    expect(saved.at(-1)?.tools).toMatchObject({ browser: true, webSearch: false });
+  });
+
+  it("says when Ladybird's WebDriver program wasn't found", async () => {
+    render(SettingsPage, { section: "permissions" });
+    expect(await screen.findByText(/WebDriver program wasn't found/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose WebDriver program…" })).toBeTruthy();
   });
 
   it("picks Auto's reviewer model, or none", async () => {

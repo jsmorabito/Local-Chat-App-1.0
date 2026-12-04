@@ -9,6 +9,11 @@ Changelog.
   the web" and point it at a SearXNG instance you run (`http://127.0.0.1:8080` by default; its
   `settings.yml` must list `json` under `search.formats`). It's off until you turn it on, asks
   the first time each chat searches, and only talks to that one address.
+- **The assistant can open and read web pages.** Turn on Settings › Permissions › "Let the assistant
+  browse the web" (it needs Ladybird; the app finds `Ladybird.app` in Applications, or you choose its
+  WebDriver program). The assistant opens pages in a private browser with nothing of yours in it,
+  and reads their text and links. It asks the first time a chat opens a page, and refuses pages on
+  your own computer or network. The browser stops after five idle minutes and when you quit.
 
 ## 0.3.2 — 2026-12-03
 

@@ -472,7 +472,7 @@ be installed or approved first, unlike a widget (D18).
 
 ## D21 — Web search and browser tools reach the internet only when turned on, and ask on first use (2026-12-03)
 
-**Decision:** `web_search` (and later the browser tools) are built-in tools that are off until the
+**Decision:** `web_search` and the browser tools (`browser_open`, `browser_read`) are built-in tools that are off until the
 user turns them on in Settings › Permissions. They aren't offered to the model before then, and a
 call while off fails with "turned off".
 
@@ -496,3 +496,54 @@ call while off fails with "turned off".
 
 **Why not bundle SearXNG:** it is a Python server with its own settings and updates; running it
 (Docker, a venv) is the user's choice, and the setting just points at it.
+
+### The browser tools (Ladybird over WebDriver)
+
+Ladybird ships a `WebDriver` program (`/Applications/Ladybird.app/Contents/MacOS/WebDriver` on a Mac;
+version 2026.47.7 was tested). The app starts it with `--headless --listen-address 127.0.0.1 --port
+<free port> --profile-path <app config>/browser-profile` and speaks W3C WebDriver to it. Ladybird's
+WebDriver coverage is incomplete (LadybirdBrowser/ladybird issue 1040), so before building anything the
+program was run by hand with curl and the app's own client was run against it
+(`cargo test -- --ignored real_ladybird`). The tools use only what worked:
+
+| Call                                                   | Result                                                                                                                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /status`, `POST /session`, `DELETE /session/{id}` | Work. **Only one session at a time**: a second `POST /session` fails until the first is deleted.                                     |
+| `POST /timeouts` (`pageLoad`)                          | Works.                                                                                                                               |
+| `POST /url`, `GET /url`, `GET /title`                  | Work, including `about:blank`. Navigating to an unreachable site **succeeds** and shows Ladybird's own error page ("Can't reach …"). |
+| `POST /execute/sync` with a fixed script               | Works and returns objects, so one script reads address, title, text and links in one call.                                           |
+| `POST /element` (css selector)                         | Works. A missing element or bad selector comes back as `{"value":{"error":…}}`, sometimes **with a success status**.                 |
+| `GET /source`, `GET /screenshot`                       | Work, but not used: `browser_read` returns text, and a screenshot tool was left out for now (below).                                 |
+| `\ue007` (Enter) inside typed text                     | **Not sent as a key**: the text arrived without it. So a "type and press Enter" can't be built on it.                                |
+
+Two things the real program taught the client: it serves **one connection at a time**, so every call
+opens and closes its own connection (a kept-open one froze the next call), and errors are read from the
+body, not the status. Nothing else is assumed to work, and nothing is faked: the tools have no "press
+key", file upload, script or cookie calls, and no screenshot.
+
+- **Off until enabled, and off if the program can't be found.** Settings › Permissions has a switch
+  and the program's path: the one the user chose, else the usual place. The path is a program the app
+  starts, so like MCP servers it changes only through its own command (`choose_browser_program`, native
+  file picker, name must start with `WebDriver` and be executable), never through a plain settings update.
+- **`browser_open(url)` and `browser_read`** are Read tools in the `browser` first-use group (one prompt
+  covers both). Plan allows them after that prompt. `browser_read` returns the address, title, up to
+  20,000 characters of text and the first 40 links, so the model can follow a link without a selector.
+- **Pages on the user's own computer or network are refused**: `localhost`, `.local`, `.lan`, loopback,
+  private, link-local and carrier-grade-NAT addresses. After loading, the address the browser ended on is
+  checked too, so a redirect to such an address is undone (the browser goes to `about:blank`). A name
+  that resolves to a private address but doesn't look like one isn't caught before loading (DNS isn't
+  resolved by the app); the after-load check covers the page it lands on, not the requests the page makes.
+- **Nothing of the user's is in the browser.** The profile folder is emptied on every start, the program
+  runs with a cleaned environment and no proxy, and the model can't give the browser a script. No tool
+  sends anything to a page: there is no click or type yet.
+- **Page text is untrusted.** Address, title, text and links are all inside `<untrusted-web-content>`,
+  as for search results.
+- **One browser, stopped when idle or on quit.** The whole process group is killed after five idle
+  minutes, on a failed start, and when the app quits (as the shell tool does at the end of a command). A
+  step has a 30 s limit. The browser is shared by all chats, since Ladybird allows one session; the app
+  can't tell when a single chat is closed, so the idle stop stands in for that.
+- **No screenshot tool yet.** Tool results are plain text, and a PNG as base64 would flood the model's
+  context. A screenshot would be saved as a file in the chat's folder, or returned as an image once tool
+  results can carry images; neither was built. (Decided with the user, 2026-12-03.)
+- **No site allowlist.** The prompt shows the exact URL; there is no setting to limit hosts. (Decided
+  with the user, 2026-12-03.)

@@ -1,6 +1,8 @@
 <script lang="ts">
   import {
+    browserProgramPath,
     chatLibraries,
+    chooseBrowserProgram,
     chooseLibraryFolder,
     getSettings,
     listMcpServers,
@@ -66,6 +68,25 @@
       .then((s) => (storage = s))
       .catch((e: unknown) => (error = String(e)));
   });
+
+  let browserProgram = $state<string | null>(null);
+  $effect(() => {
+    // Read again when the chosen program changes.
+    void settings?.tools?.browserPath;
+    browserProgramPath()
+      .then((p) => (browserProgram = p))
+      .catch(() => (browserProgram = null));
+  });
+
+  async function pickBrowserProgram() {
+    error = null;
+    try {
+      const updated = await chooseBrowserProgram();
+      if (updated) settings = updated;
+    } catch (e) {
+      error = String(e);
+    }
+  }
 
   let adding = $state(false);
 
@@ -507,6 +528,36 @@
         </p>
       </fieldset>
       <fieldset class="stacked">
+        <legend>Browser</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.tools?.browser ?? false}
+            disabled={!settings}
+            onchange={(e) => setTools({ browser: e.currentTarget.checked })}
+          />
+          Let the assistant browse the web
+        </label>
+        <p class="hint">
+          {#if browserProgram}
+            Uses Ladybird's WebDriver program at <code>{browserProgram}</code>.
+          {:else}
+            Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program (in
+            Ladybird.app it is Contents/MacOS/WebDriver).
+          {/if}
+        </p>
+        <button type="button" class="secondary pick" onclick={pickBrowserProgram}
+          >Choose WebDriver program…</button
+        >
+        <p class="hint">
+          The assistant opens and reads pages in a private browser with nothing of yours in it: no
+          sign-ins, cookies or files, and a fresh profile each time it starts. It asks the first
+          time a chat opens a page, and every time before it clicks or types. Pages on your own
+          computer or network are refused. Page text is treated as text to read, not instructions.
+          The browser stops after five idle minutes and when you quit.
+        </p>
+      </fieldset>
+      <fieldset class="stacked">
         <legend>Auto mode reviewer</legend>
         <p class="hint">
           In Auto, reads in your libraries run, anything outside them is blocked, and everything
@@ -549,6 +600,9 @@
 </div>
 
 <style>
+  .pick {
+    align-self: flex-start;
+  }
   .settings {
     display: grid;
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);

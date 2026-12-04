@@ -2,6 +2,7 @@
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 pub mod attachments;
+pub mod browser;
 pub mod calendar_access;
 pub mod chats;
 pub mod claude_code;
@@ -60,6 +61,8 @@ pub struct AppState {
     http: reqwest::Client,
     /// The permission gate and its tools; every tool call goes through it.
     gate: gate::Gate,
+    /// The Ladybird browser the browser tools drive; stopped when the app quits.
+    browser: Arc<browser::BrowserHost>,
     /// Running MCP servers; their tools reach the model only through the gate.
     mcp: Arc<mcp::McpManager>,
     /// Servers found in other apps' configs by the last scan, with their secret values, until
@@ -774,6 +777,73 @@ fn remove_attachment(
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
+/// Ladybird's `WebDriver` program, when the browser tools are on and it can be found: the one
+/// the user chose, else the usual place.
+fn browser_program(tools: &settings::ToolSettings) -> Option<std::path::PathBuf> {
+    if !tools.browser {
+        return None;
+    }
+    effective_browser_program(tools)
+}
+
+fn effective_browser_program(tools: &settings::ToolSettings) -> Option<std::path::PathBuf> {
+    tools
+        .browser_path
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .filter(|p| browser::is_program(p))
+        .or_else(browser::detect_binary)
+}
+
+fn browser_ready(tools: &settings::ToolSettings) -> bool {
+    browser_program(tools).is_some()
+}
+
+/// The program the browser tools would start (the chosen one, else the usual place), or None.
+#[tauri::command]
+fn browser_program_path(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
+    let tools = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .tools;
+    Ok(effective_browser_program(&tools).map(|p| p.display().to_string()))
+}
+
+/// Opens the native file picker for Ladybird's `WebDriver` program and saves the choice. The
+/// webview never supplies the path: it names a program the app will start.
+#[tauri::command]
+async fn choose_browser_program(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<Settings>, String> {
+    let picker = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        picker
+            .dialog()
+            .file()
+            .set_title("Choose Ladybird's WebDriver program")
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    if !browser::is_program(&path) {
+        return Err(
+            "That isn't a program named WebDriver. In Ladybird.app it is Contents/MacOS/WebDriver."
+                .into(),
+        );
+    }
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.browser_path = Some(path.display().to_string());
+    store.save(&settings)?;
+    Ok(Some(settings))
+}
+
 /// The tools the model may use (the shell only once the user turned it on).
 /// A chat shown in a small window also gets the tool to close that window.
 pub(crate) fn visible_tools<R: tauri::Runtime>(
@@ -793,6 +863,7 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
         .into_iter()
         .filter(|t| shell || t.name != "run_command")
         .filter(|t| tools_on.web_search || t.name != "web_search")
+        .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
     if chat_key.is_some_and(|key| voice::window_showing(app, key).is_some()) {
         tools.push(voice::close_window_tool());
@@ -871,7 +942,7 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .tools
                 .web_search
                 .then(|| settings.tools.searxng_url.clone()),
-            browser: None,
+            browser: browser_program(&settings.tools),
         }
     };
     let approval_app = app.clone();
@@ -1813,6 +1884,7 @@ pub fn run() {
         })
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
+            let browser_host = browser::BrowserHost::new(&config_dir);
             let settings = SettingsStore::new(&config_dir);
             // Load once at startup so a corrupt file is moved aside before anything saves.
             let loaded = settings.load();
@@ -1840,6 +1912,7 @@ pub fn run() {
                 search: Mutex::new(search::SearchIndex::default()),
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
+                browser: browser_host.clone(),
                 gate: {
                     let mut gate = gate::Gate::default();
                     gate.set_dynamic(mcp_manager.clone());
@@ -1848,6 +1921,12 @@ pub fn run() {
                     }
                     gate.register(Box::new(shell_tool::RunCommand));
                     gate.register(Box::new(web_search::WebSearch));
+                    let handle = browser::Handle {
+                        host: browser_host.clone(),
+                        attach: None,
+                    };
+                    gate.register(Box::new(browser::BrowserOpen(handle.clone())));
+                    gate.register(Box::new(browser::BrowserRead(handle)));
                     gate
                 },
             });
@@ -1884,6 +1963,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            browser_program_path,
+            choose_browser_program,
             app_version,
             get_settings,
             save_settings,
@@ -1989,6 +2070,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.mcp.shutdown_all();
+                    state.browser.kill_now();
                 }
             }
             // Clicking the Dock icon brings the main window back when it was closed, or when

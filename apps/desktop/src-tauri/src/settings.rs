@@ -219,6 +219,12 @@ pub struct ToolSettings {
     /// The `web_search` tool (D21): off until turned on, and it only talks to `searxng_url`.
     pub web_search: bool,
     pub searxng_url: String,
+    /// The browser tools (D21): off until turned on.
+    pub browser: bool,
+    /// Ladybird's `WebDriver` program, when the user chose one. It is a program the app
+    /// starts, so it changes only through `choose_browser_program` (native file picker), never
+    /// through a plain settings update. Unset means "look in the usual places".
+    pub browser_path: Option<String>,
 }
 
 impl Default for ToolSettings {
@@ -227,6 +233,8 @@ impl Default for ToolSettings {
             shell: false,
             web_search: false,
             searxng_url: crate::web_search::DEFAULT_URL.into(),
+            browser: false,
+            browser_path: None,
         }
     }
 }
@@ -399,6 +407,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     // MCP servers are programs the app starts: they change only through their own commands.
     incoming.mcp_servers = stored.mcp_servers.clone();
     incoming.connection_suggestions_off = stored.connection_suggestions_off.clone();
+    // The browser program is one the app starts: only its own command can change it.
+    incoming.tools.browser_path = stored.tools.browser_path.clone();
     incoming
 }
 
@@ -522,6 +532,24 @@ mod tests {
         let (s, w) = from_value_lenient(serde_json::json!({ "tools": { "webSearch": true } }));
         assert!(s.tools.web_search && s.tools.searxng_url == "http://127.0.0.1:8080");
         assert!(w.is_empty());
+    }
+
+    #[test]
+    fn the_browser_is_off_by_default_and_its_program_changes_only_by_command() {
+        let stored = Settings {
+            tools: ToolSettings {
+                browser_path: Some("/Applications/Ladybird.app/Contents/MacOS/WebDriver".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(!Settings::default().tools.browser);
+        let mut incoming = stored.clone();
+        incoming.tools.browser = true;
+        incoming.tools.browser_path = Some("/bin/sh".into());
+        let merged = merge_ui_update(&stored, incoming);
+        assert!(merged.tools.browser);
+        assert_eq!(merged.tools.browser_path, stored.tools.browser_path);
     }
 
     #[test]
