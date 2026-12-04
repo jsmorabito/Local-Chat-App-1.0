@@ -285,12 +285,17 @@ pub async fn sign_in(
         Ok(session) => session,
         // rmcp asks to register for refresh tokens too, and a server that only issues access
         // tokens (Penpot) refuses that. Register again asking for no more than a code sign-in.
-        Err((manager, e))
-            if client.is_none()
-                && e.to_string().contains("invalid_client_metadata")
-                && registration_endpoint.is_some() =>
+        // Any refused registration is retried once, since servers word that refusal differently.
+        Err((manager, e @ AuthError::RegistrationFailed(_)))
+            if client.is_none() && registration_endpoint.is_some() =>
         {
             let endpoint = registration_endpoint.unwrap_or_default();
+            // A public server can't send us to the user's own network; one they run there can.
+            if crate::browser::check_page_url(url).is_ok()
+                && crate::browser::check_page_url(&endpoint).is_err()
+            {
+                return Err(format!("Couldn't start the sign-in: {e}"));
+            }
             let id = register_minimal(&endpoint, &redirect).await?;
             AuthorizationSession::new(manager, request.with_preregistered_client(id))
                 .await

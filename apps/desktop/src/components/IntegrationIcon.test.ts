@@ -27,4 +27,27 @@ describe("IntegrationIcon", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("svg")).toBeTruthy();
   });
+
+  it("draws a plug, not the terminal, for a connected service without a favicon", () => {
+    mockIPC(() => null);
+    const { container } = render(IntegrationIcon, { icon: "plug" });
+    expect(container.querySelector("svg path")?.getAttribute("d")).toContain("M9 3");
+    expect(container.querySelector("svg rect")).toBeNull();
+  });
+
+  it("looks again after a lookup that found nothing", async () => {
+    let calls = 0;
+    mockIPC((cmd) => {
+      if (cmd !== "service_icon") return null;
+      calls += 1;
+      return calls === 1 ? null : "data:image/png;base64,BBBB";
+    });
+    const first = render(IntegrationIcon, { icon: "globe", site: "https://three.test" });
+    await waitFor(() => expect(calls).toBe(1));
+    first.unmount();
+    const { container } = render(IntegrationIcon, { icon: "globe", site: "https://three.test" });
+    await waitFor(() =>
+      expect(container.querySelector("img")?.getAttribute("src")).toContain("BBBB"),
+    );
+  });
 });

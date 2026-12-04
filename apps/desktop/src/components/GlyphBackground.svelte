@@ -100,7 +100,7 @@
       if (
         e.target instanceof Element &&
         e.target.closest(
-          "button, a, input, textarea, select, label, form, [contenteditable], [role='button'], [role='menu'], [role='dialog']",
+          "button, a, input, textarea, select, [contenteditable], [role='button'], [role='menu'], [role='dialog']",
         )
       )
         return false;

@@ -28,7 +28,8 @@
     }
     let live = true;
     void serviceIcon(url).then((data) => {
-      found.set(url, data);
+      // Only an icon that was found is kept, so a lookup that failed (offline) is tried again.
+      if (data) found.set(url, data);
       if (live) favicon = data;
     });
     return () => {
@@ -48,6 +49,8 @@
         <circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" />
       {:else if icon === "globe"}
         <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+      {:else if icon === "plug"}
+        <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
       {:else}
         <rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m7 10 3 2-3 2M12 15h5" />
       {/if}

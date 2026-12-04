@@ -167,6 +167,12 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
   });
 
+  it("says so when an integration's address is wrong", async () => {
+    render(SettingsPage, { section: "integrations", item: "nope" });
+    expect(await screen.findByText(/There is no integration called/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Integrations" })).toBeTruthy();
+  });
+
   it("keeps shell commands off until turned on", async () => {
     const user = userEvent.setup();
     render(SettingsPage, { section: "integrations", item: "shell" });

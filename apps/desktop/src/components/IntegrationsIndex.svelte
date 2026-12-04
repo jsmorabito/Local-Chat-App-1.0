@@ -11,9 +11,11 @@
   let servers = $state<McpServer[]>([]);
   $effect(() => {
     let live = true;
-    void listMcpServers().then((found) => {
-      if (live) servers = found;
-    });
+    void listMcpServers()
+      .then((found) => {
+        if (live) servers = found;
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };

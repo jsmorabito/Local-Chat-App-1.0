@@ -58,14 +58,15 @@
   let attention = $state(0);
   let mcpServers = $state<McpServer[]>([]);
   // Known from the start, so the mark is there before you open Connectors.
-  $effect(() => {
+  function loadServers() {
     listMcpServers()
       .then((servers) => {
         mcpServers = servers;
         attention = attentionCount(servers);
       })
       .catch(() => {});
-  });
+  }
+  $effect(loadServers);
 
   let theme = $state<Theme>(loadTheme());
   let settings = $state<Settings | null>(null);
@@ -482,7 +483,11 @@
         {#if current.connector}
           {@const entry = catalogEntry(current.connector)}
           {#if entry}
-            <ConnectCard offer={{ entry, reason: null }} dismissible={false} />
+            <ConnectCard
+              offer={{ entry, reason: null }}
+              dismissible={false}
+              onConnected={loadServers}
+            />
           {/if}
         {:else if current.id === "obsidian"}
           {#if settings}
@@ -574,6 +579,9 @@
         {/if}
       {:else}
         <h1>Integrations</h1>
+        {#if item}
+          <p class="notice warning" role="status">There is no integration called “{item}”.</p>
+        {/if}
         <p class="hint">
           Optional features. Each is off until you turn it on, and the assistant asks before using
           the ones it can reach (see Permissions).
