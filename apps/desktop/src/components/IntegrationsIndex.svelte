@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Integrations page: a search box, the ones that are on, then every one as a tile.
   import { listMcpServers, type McpServer, type Settings } from "../lib/backend";
-  import { INTEGRATIONS } from "../lib/integrations";
+  import { INTEGRATIONS, siteOf } from "../lib/integrations";
   import { href } from "../lib/router";
   import IntegrationIcon from "./IntegrationIcon.svelte";
 
@@ -40,7 +40,7 @@
 {#snippet tile(i: (typeof INTEGRATIONS)[number])}
   <a class="card" href={href({ name: "settings", section: "integrations", item: i.id })}>
     <span class="top">
-      <IntegrationIcon icon={i.icon} site={i.site} />
+      <IntegrationIcon icon={i.icon} site={siteOf(i, servers)} />
       <span class="name">
         <span class="title">{i.name}</span>
         {#if settings && i.enabled(settings, servers)}<span class="state">Enabled</span>{/if}

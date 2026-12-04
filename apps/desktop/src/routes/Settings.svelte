@@ -6,6 +6,7 @@
     chooseLibraryFolder,
     getSettings,
     listMcpServers,
+    type McpServer,
     relabelLibrary,
     removeLibrary,
     setLibraryRole,
@@ -22,7 +23,7 @@
   import IntegrationsIndex from "../components/IntegrationsIndex.svelte";
   import ObsidianSettings from "../components/ObsidianSettings.svelte";
   import { catalogEntry } from "../lib/connectorCatalog";
-  import { integration } from "../lib/integrations";
+  import { integration, siteOf } from "../lib/integrations";
   import ConnectCard from "../components/ConnectCard.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
@@ -55,10 +56,14 @@
 
   /** Connectors that need you (to sign in, or that stopped working), shown beside Connectors. */
   let attention = $state(0);
+  let mcpServers = $state<McpServer[]>([]);
   // Known from the start, so the mark is there before you open Connectors.
   $effect(() => {
     listMcpServers()
-      .then((servers) => (attention = attentionCount(servers)))
+      .then((servers) => {
+        mcpServers = servers;
+        attention = attentionCount(servers);
+      })
       .catch(() => {});
   });
 
@@ -459,7 +464,11 @@
         <a class="back" href={href({ name: "settings", section: "integrations" })}>‹ Integrations</a
         >
         <header class="integration">
-          <IntegrationIcon icon={current.icon} site={current.site} large />
+          <IntegrationIcon
+            icon={current.icon}
+            site={current ? siteOf(current, mcpServers) : undefined}
+            large
+          />
           <div>
             <h1>{current.name}</h1>
             <p class="hint">{current.about}</p>

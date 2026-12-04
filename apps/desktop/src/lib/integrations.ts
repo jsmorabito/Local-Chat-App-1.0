@@ -105,3 +105,13 @@ export const INTEGRATIONS: Integration[] = [
 export function integration(id: string | undefined): Integration | undefined {
   return INTEGRATIONS.find((i) => i.id === id);
 }
+
+/**
+ * Where to look for its favicon: its own site, or for a service at an address you gave (Task App),
+ * the address you saved.
+ */
+export function siteOf(i: Integration, servers: McpServer[]): string | undefined {
+  if (i.site) return i.site;
+  const entry = i.connector ? catalogEntry(i.connector) : undefined;
+  return (entry && serverFor(entry, servers)?.url) || undefined;
+}
