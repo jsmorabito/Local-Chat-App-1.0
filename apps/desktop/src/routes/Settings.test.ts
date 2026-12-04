@@ -114,25 +114,49 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     });
   });
 
-  it("keeps the optional features on a Plugins page, away from Permissions", async () => {
-    render(SettingsPage, { section: "plugins" });
-    for (const name of ["Obsidian", "Web search", "Browser", "Commands"]) {
-      expect(await screen.findByText(name, { selector: "legend" })).toBeTruthy();
+  it("shows the optional features as tiles that open a page each, away from Permissions", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "integrations" });
+    for (const name of ["Obsidian", "Web search", "Browser", "Shell commands"]) {
+      expect(await screen.findByRole("link", { name: new RegExp(name) })).toBeTruthy();
     }
+    // Nothing is on yet, so there is no Enabled row, and the search narrows the tiles.
+    expect(screen.queryByText("Enabled", { selector: "h2" })).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "Search integrations" }), "obs");
+    expect(screen.queryByRole("link", { name: /Web search/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Obsidian/ }).getAttribute("href")).toBe(
+      "#/settings/integrations/obsidian",
+    );
+    cleanup();
+    // The old "plugins" link opens the same page.
+    render(SettingsPage, { section: "plugins" });
+    expect(await screen.findByRole("heading", { name: "Integrations" })).toBeTruthy();
     cleanup();
     render(SettingsPage, { section: "permissions" });
     await screen.findByText("Starting mode", { selector: "legend" });
     expect(screen.queryByText("Web search", { selector: "legend" })).toBeNull();
-    expect(screen.queryByText("Obsidian", { selector: "legend" })).toBeNull();
     // One link in the page's text, besides the one in the navigation.
-    const links = screen.getAllByRole("link", { name: "Plugins" });
+    const links = screen.getAllByRole("link", { name: "Integrations" });
     expect(links).toHaveLength(2);
-    expect(links.every((l) => l.getAttribute("href") === "#/settings/plugins")).toBe(true);
+    expect(links.every((l) => l.getAttribute("href") === "#/settings/integrations")).toBe(true);
+  });
+
+  it("shows an integration's page with what it does, and lists it as enabled once it is on", async () => {
+    render(SettingsPage, { section: "integrations", item: "web-search" });
+    expect(await screen.findByRole("heading", { name: "Web search" })).toBeTruthy();
+    expect(screen.getByText(/search the web through a SearXNG/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /‹ Integrations/ }).getAttribute("href")).toBe(
+      "#/settings/integrations",
+    );
+    cleanup();
+    more = { tools: { ...DEFAULT_SETTINGS.tools, webSearch: true } };
+    render(SettingsPage, { section: "integrations" });
+    expect(await screen.findByText("Enabled", { selector: "h2" })).toBeTruthy();
   });
 
   it("keeps shell commands off until turned on", async () => {
     const user = userEvent.setup();
-    render(SettingsPage, { section: "plugins" });
+    render(SettingsPage, { section: "integrations", item: "shell" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant run shell commands",
     })) as HTMLInputElement;
@@ -144,7 +168,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
 
   it("keeps web search off until turned on, and saves the SearXNG address", async () => {
     const user = userEvent.setup();
-    render(SettingsPage, { section: "plugins" });
+    render(SettingsPage, { section: "integrations", item: "web-search" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant search the web",
     })) as HTMLInputElement;
@@ -163,7 +187,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   it("keeps the browser off until turned on and says which program it would use", async () => {
     program = "/Applications/Ladybird.app/Contents/MacOS/WebDriver";
     const user = userEvent.setup();
-    render(SettingsPage, { section: "plugins" });
+    render(SettingsPage, { section: "integrations", item: "browser" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant browse the web",
     })) as HTMLInputElement;
@@ -175,7 +199,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   });
 
   it("says when Ladybird's WebDriver program wasn't found", async () => {
-    render(SettingsPage, { section: "plugins" });
+    render(SettingsPage, { section: "integrations", item: "browser" });
     expect(await screen.findByText(/WebDriver program wasn't found/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Choose WebDriver program…" })).toBeTruthy();
   });

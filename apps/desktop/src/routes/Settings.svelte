@@ -18,7 +18,10 @@
   } from "../lib/backend";
   import ConnectorsSettings from "../components/ConnectorsSettings.svelte";
   import { attentionCount } from "../lib/connectorGroups";
+  import IntegrationIcon from "../components/IntegrationIcon.svelte";
+  import IntegrationsIndex from "../components/IntegrationsIndex.svelte";
   import ObsidianSettings from "../components/ObsidianSettings.svelte";
+  import { integration } from "../lib/integrations";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -28,10 +31,15 @@
 
   interface Props {
     section?: string;
+    /** One thing on the page: an integration, on Integrations. */
+    item?: string;
   }
-  let { section: requested = "general" }: Props = $props();
-  // The section was called "mcp" before the page became Connectors; old links still work.
-  const section = $derived(requested === "mcp" ? "connectors" : requested);
+  let { section: requested = "general", item }: Props = $props();
+  // Old names still work: "mcp" became Connectors, and "plugins" became Integrations.
+  const section = $derived(
+    requested === "mcp" ? "connectors" : requested === "plugins" ? "integrations" : requested,
+  );
+  const current = $derived(section === "integrations" ? integration(item) : undefined);
 
   const sections = [
     { id: "general", label: "General" },
@@ -39,7 +47,7 @@
     { id: "providers", label: "Models" },
     { id: "connectors", label: "Connectors" },
     { id: "voice", label: "Voice" },
-    { id: "plugins", label: "Plugins" },
+    { id: "integrations", label: "Integrations" },
     { id: "permissions", label: "Permissions" },
   ];
 
@@ -444,101 +452,121 @@
       <ConnectorsSettings onAttention={(n) => (attention = n)} />
     {:else if section === "voice"}
       <VoiceSettings />
-    {:else if section === "plugins"}
-      <h1>Plugins</h1>
-      <p class="hint">
-        Optional features. Each one is off until you turn it on here, and the assistant asks before
-        using the ones it can reach (see Permissions).
-      </p>
-      {#if settings}
-        <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
-      {/if}
-      <fieldset class="stacked">
-        <legend>Web search</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.tools?.webSearch ?? false}
-            disabled={!settings}
-            onchange={(e) => setTools({ webSearch: e.currentTarget.checked })}
-          />
-          Let the assistant search the web
-        </label>
-        <label>
-          <span>SearXNG URL</span>
-          <input
-            value={settings?.tools?.searxngUrl ?? ""}
-            disabled={!settings}
-            placeholder="http://127.0.0.1:8080"
-            onchange={(e) => setTools({ searxngUrl: e.currentTarget.value.trim() })}
-          />
-        </label>
-        {#if settings}
-          <SearxngSetup
-            url={settings.tools.searxngUrl}
-            onsettings={(updated) => (settings = updated)}
-          />
-        {/if}
-        <p class="hint">
-          Searches go only to this SearXNG instance, which you run. The assistant asks the first
-          time a chat searches, and what comes back is treated as text to read, not instructions.
-        </p>
-      </fieldset>
-      <fieldset class="stacked">
-        <legend>Browser</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.tools?.browser ?? false}
-            disabled={!settings}
-            onchange={(e) => setTools({ browser: e.currentTarget.checked })}
-          />
-          Let the assistant browse the web
-        </label>
-        <p class="hint">
-          {#if browserProgram}
-            Uses Ladybird's WebDriver program at <code>{browserProgram}</code>.
-          {:else}
-            Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program (in
-            Ladybird.app it is Contents/MacOS/WebDriver).
-          {/if}
-        </p>
-        <button type="button" class="secondary pick" onclick={pickBrowserProgram}
-          >Choose WebDriver program…</button
+    {:else if section === "integrations"}
+      {#if current}
+        <a class="back" href={href({ name: "settings", section: "integrations" })}>‹ Integrations</a
         >
+        <header class="integration">
+          <IntegrationIcon icon={current.icon} large />
+          <div>
+            <h1>{current.name}</h1>
+            <p class="hint">{current.about}</p>
+          </div>
+        </header>
+        {#if current.id === "obsidian"}
+          {#if settings}
+            <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
+          {/if}
+        {:else if current.id === "web-search"}
+          <fieldset class="stacked">
+            <legend>Web search</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={settings?.tools?.webSearch ?? false}
+                disabled={!settings}
+                onchange={(e) => setTools({ webSearch: e.currentTarget.checked })}
+              />
+              Let the assistant search the web
+            </label>
+            <label>
+              <span>SearXNG URL</span>
+              <input
+                value={settings?.tools?.searxngUrl ?? ""}
+                disabled={!settings}
+                placeholder="http://127.0.0.1:8080"
+                onchange={(e) => setTools({ searxngUrl: e.currentTarget.value.trim() })}
+              />
+            </label>
+            {#if settings}
+              <SearxngSetup
+                url={settings.tools.searxngUrl}
+                onsettings={(updated) => (settings = updated)}
+              />
+            {/if}
+            <p class="hint">
+              Searches go only to this SearXNG instance, which you run. The assistant asks the first
+              time a chat searches, and what comes back is treated as text to read, not
+              instructions.
+            </p>
+          </fieldset>
+        {:else if current.id === "browser"}
+          <fieldset class="stacked">
+            <legend>Browser</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={settings?.tools?.browser ?? false}
+                disabled={!settings}
+                onchange={(e) => setTools({ browser: e.currentTarget.checked })}
+              />
+              Let the assistant browse the web
+            </label>
+            <p class="hint">
+              {#if browserProgram}
+                Uses Ladybird's WebDriver program at <code>{browserProgram}</code>.
+              {:else}
+                Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program
+                (in Ladybird.app it is Contents/MacOS/WebDriver).
+              {/if}
+            </p>
+            <button type="button" class="secondary pick" onclick={pickBrowserProgram}
+              >Choose WebDriver program…</button
+            >
+            <p class="hint">
+              The assistant opens and reads pages in a private browser with nothing of yours in it:
+              no sign-ins, cookies or files, and a fresh profile each time it starts. It asks the
+              first time a chat opens a page, and every time before it clicks or types. Pages on
+              your own computer or network are refused. Page text is treated as text to read, not
+              instructions. The browser stops after five idle minutes and when you quit.
+            </p>
+          </fieldset>
+        {:else if current.id === "shell"}
+          <fieldset class="stacked">
+            <legend>Commands</legend>
+            <label>
+              <input
+                type="checkbox"
+                checked={settings?.tools?.shell ?? false}
+                disabled={!settings}
+                onchange={(e) => setShell(e.currentTarget.checked)}
+              />
+              Let the assistant run shell commands
+            </label>
+            <p class="hint">
+              Each command is shown to you and runs only after you allow it (except in Bypass). It
+              runs in a folder of one of your libraries, with a time limit and without your API
+              keys, but a shell command can reach anything your user account can, so read each one
+              before allowing it.
+            </p>
+          </fieldset>
+        {/if}
+      {:else}
+        <h1>Integrations</h1>
         <p class="hint">
-          The assistant opens and reads pages in a private browser with nothing of yours in it: no
-          sign-ins, cookies or files, and a fresh profile each time it starts. It asks the first
-          time a chat opens a page, and every time before it clicks or types. Pages on your own
-          computer or network are refused. Page text is treated as text to read, not instructions.
-          The browser stops after five idle minutes and when you quit.
+          Optional features. Each is off until you turn it on, and the assistant asks before using
+          the ones it can reach (see Permissions).
         </p>
-      </fieldset>
-      <fieldset class="stacked">
-        <legend>Commands</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.tools?.shell ?? false}
-            disabled={!settings}
-            onchange={(e) => setShell(e.currentTarget.checked)}
-          />
-          Let the assistant run shell commands
-        </label>
-        <p class="hint">
-          Each command is shown to you and runs only after you allow it (except in Bypass). It runs
-          in a folder of one of your libraries, with a time limit and without your API keys, but a
-          shell command can reach anything your user account can, so read each one before allowing
-          it.
-        </p>
-      </fieldset>
+        <IntegrationsIndex {settings} />
+      {/if}
     {:else if section === "permissions"}
       <h1>Permissions</h1>
       <p class="hint">
         New chats start in the mode below (<strong>Manual</strong> unless you change it): the app
         asks before every write, delete, shell command or MCP tool call. You can still switch any
         chat's mode from the menu above its message box. Shell commands, web search and the browser
-        are switched on in <a href={href({ name: "settings", section: "plugins" })}>Plugins</a>.
+        are switched on in
+        <a href={href({ name: "settings", section: "integrations" })}>Integrations</a>.
       </p>
       <fieldset class="stacked">
         <legend>Starting mode</legend>
@@ -670,6 +698,25 @@
     padding-top: calc(var(--size-titlebar) + var(--space-8));
     max-width: var(--size-content-max);
     overflow-y: auto;
+  }
+  .back {
+    display: inline-block;
+    margin-bottom: var(--space-4);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    text-decoration: none;
+  }
+  .integration {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-bottom: var(--space-4);
+  }
+  .integration h1 {
+    margin-bottom: var(--space-1);
+  }
+  .integration .hint {
+    margin: var(--space-0);
   }
   h1 {
     margin-top: var(--space-0);

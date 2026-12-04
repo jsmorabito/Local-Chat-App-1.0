@@ -279,7 +279,7 @@ every mode as Manual, so asking for a mode it doesn't support yet can only make 
 ## D14 — The shell tool is off by default and always asks outside Bypass (task 5.5, 2026-10-17)
 
 **Decision:** `run_command` is registered but not offered to the model until the user turns on
-Settings › Plugins › "Let the assistant run shell commands" (it was Permissions until D24). It is an execute tool: Manual
+Settings › Integrations › "Let the assistant run shell commands" (it was Permissions until D24). It is an execute tool: Manual
 and Accept edits ask every time, Plan refuses it, and only a Bypass the user confirmed this
 session runs it unasked. Its working directory must be inside an approved library (checked by
 the path guard, `.obsidian` and anything outside refused), it gets a clean environment (`PATH`,
@@ -473,7 +473,7 @@ be installed or approved first, unlike a widget (D18).
 ## D21 — Web search and browser tools reach the internet only when turned on, and ask on first use (2026-12-03)
 
 **Decision:** `web_search` and the browser tools (`browser_open`, `browser_read`) are built-in tools that are off until the
-user turns them on in Settings › Plugins (it was Permissions until D24). They aren't offered to the model before then, and a
+user turns them on in Settings › Integrations (it was Permissions until D24). They aren't offered to the model before then, and a
 call while off fails with "turned off".
 
 - **First use asks, in every mode but Bypass.** A tool names a `first_use_group`; the gate asks the
@@ -522,7 +522,7 @@ opens and closes its own connection (a kept-open one froze the next call), and e
 body, not the status. Nothing else is assumed to work, and nothing is faked: the tools have no "press
 key", file upload, script or cookie calls, and no screenshot.
 
-- **Off until enabled, and off if the program can't be found.** Settings › Plugins has a switch
+- **Off until enabled, and off if the program can't be found.** Settings › Integrations has a switch
   and the program's path: the one the user chose, else the usual place. The path is a program the app
   starts, so like MCP servers it changes only through its own command (`choose_browser_program`, native
   file picker, name must start with `WebDriver` and be executable), never through a plain settings update.
@@ -583,7 +583,7 @@ Docker daemon, and starting Docker Desktop is not covered by a test.
 ## D23 — Obsidian vaults in the floating note (2026-12-04)
 
 **Decision:** the floating note can open and edit notes from the user's Obsidian vaults. It is off until
-turned on in Settings › Plugins › Obsidian.
+turned on in Settings › Integrations › Obsidian.
 
 - **Finding vaults.** With the setting on, the app reads Obsidian's own list of vaults
   (`obsidian.json`, in Obsidian's config folder on macOS, Linux, Flatpak and Snap). Only vaults that
@@ -611,16 +611,16 @@ API; Obsidian is a Settings switch like the shell and the browser tools.
 is focused again (the file watcher covers chat folders only); a vault's notes are listed when the chooser
 opens, up to a cap of 20,000 files; Linux and Windows paths for Obsidian's config were not tried.
 
-## D24 — A Plugins page in Settings (2026-12-04)
+## D24 — An Integrations page in Settings (2026-12-04)
 
-**Decision:** Settings has a **Plugins** page for the optional features that are off until the user turns
+**Decision:** Settings has an **Integrations** page for the optional features that are off until the user turns
 them on: Obsidian vaults (D23), web search and the browser (D21), and shell commands. They used to sit on
 the Permissions page, which is now only the starting mode for chats and the Auto mode reviewer.
 
 **Why:** these are features you choose to add, not permission rules. Obsidian in particular isn't a
 connector: it opens local folders for the floating note and the assistant can't use it, so it doesn't
-belong beside services the assistant talks to (Connectors). One page also shows at a glance what is on.
+belong beside services the assistant talks to (Connectors). One page also shows at a glance what is on. It is a grid of tiles with a search box, as in Linear; a tile opens that integration's page (`#/settings/integrations/<id>`), which says what it does and holds its settings.
 
 **What it is not:** a plugin system. There is no API for third-party code; each is a built-in feature with a
 switch. Nothing about how they work changed: the same switches, the same permission rules. The old link
-`#/settings/permissions` still opens Permissions, which links to Plugins.
+`#/settings/permissions` still opens Permissions, which links to Integrations. `#/settings/plugins` (its first name) opens it too.

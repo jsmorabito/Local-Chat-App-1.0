@@ -128,7 +128,7 @@
 {#if route.name === "quick" || route.name === "action"}
   <!-- nothing else: the window above is everything -->
 {:else if route.name === "settings"}
-  <Settings section={route.section} />
+  <Settings section={route.section} item={route.item} />
 {:else if route.name === "styleguide"}
   <StyleGuide />
 {:else}
