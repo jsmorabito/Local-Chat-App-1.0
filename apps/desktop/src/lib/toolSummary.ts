@@ -83,6 +83,14 @@ export function describeCall(call: ToolPart, underWay = false): string {
       const command = field(input, "command");
       return say("Running", "Ran", typeof command === "string" ? `“${short(command)}”` : "");
     }
+    case "web_search": {
+      const query = field(input, "query");
+      return say(
+        "Searching the web for",
+        "Searched the web for",
+        typeof query === "string" ? `“${short(query)}”` : "",
+      );
+    }
     case "close_window":
       return say("Closing the window", "Closed the window");
     case "suggest_replies":

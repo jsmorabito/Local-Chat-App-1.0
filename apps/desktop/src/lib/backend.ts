@@ -76,8 +76,8 @@ export interface Settings {
   };
   /** Math (KaTeX) and diagrams (Mermaid) in messages; off by default. */
   rendering: { math: boolean; diagrams: boolean };
-  /** Optional tools; the shell is off until the user turns it on. */
-  tools: { shell: boolean };
+  /** Optional tools; each is off until the user turns it on. */
+  tools: { shell: boolean; webSearch: boolean; searxngUrl: string };
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
@@ -99,7 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
-  tools: { shell: false },
+  tools: { shell: false, webSearch: false, searxngUrl: "http://127.0.0.1:8080" },
   voice: {
     enabled: false,
     triggerKey: "right-option",

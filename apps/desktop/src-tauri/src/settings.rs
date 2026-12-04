@@ -212,10 +212,23 @@ fn enabled_by_default() -> bool {
 }
 
 /// Optional tools (task 5.5). The shell is off until the user turns it on, like the plugin's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ToolSettings {
     pub shell: bool,
+    /// The `web_search` tool (D21): off until turned on, and it only talks to `searxng_url`.
+    pub web_search: bool,
+    pub searxng_url: String,
+}
+
+impl Default for ToolSettings {
+    fn default() -> Self {
+        Self {
+            shell: false,
+            web_search: false,
+            searxng_url: crate::web_search::DEFAULT_URL.into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -500,6 +513,15 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(s.voice, VoiceSettings::default());
         assert!(!s.extra.contains_key("voice"));
+    }
+
+    #[test]
+    fn web_search_is_off_by_default_with_a_local_address() {
+        let t = Settings::default().tools;
+        assert!(!t.web_search && t.searxng_url == "http://127.0.0.1:8080");
+        let (s, w) = from_value_lenient(serde_json::json!({ "tools": { "webSearch": true } }));
+        assert!(s.tools.web_search && s.tools.searxng_url == "http://127.0.0.1:8080");
+        assert!(w.is_empty());
     }
 
     #[test]

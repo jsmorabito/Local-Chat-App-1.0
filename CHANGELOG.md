@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+- **The assistant can search the web.** Turn on Settings › Permissions › "Let the assistant search
+  the web" and point it at a SearXNG instance you run (`http://127.0.0.1:8080` by default; its
+  `settings.yml` must list `json` under `search.formats`). It's off until you turn it on, asks
+  the first time each chat searches, and only talks to that one address.
+
 ## 0.3.2 — 2026-12-03
 
 - **The message box is wider than the chat.** Messages now sit slightly inside the box's edges.

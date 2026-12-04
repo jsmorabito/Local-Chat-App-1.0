@@ -67,6 +67,10 @@ pub struct ToolEnv {
     /// The chat limits its tools to some folders (its `folders` list): `libraries` is already
     /// just those, and calls with targets anywhere else are blocked.
     pub limited: bool,
+    /// Settings › Permissions › Web search: the SearXNG address, when the tool is turned on.
+    pub web_search: Option<String>,
+    /// Settings › Permissions › Browser: the Ladybird WebDriver program, when the tool is on.
+    pub browser: Option<std::path::PathBuf>,
 }
 
 impl ToolEnv {
@@ -187,6 +191,12 @@ pub trait Tool: Send + Sync {
     /// The user chose "always allow this tool in Accept edits" (MCP tools only, task 6.3).
     fn trusted(&self) -> bool {
         false
+    }
+    /// A tool that reaches the internet names a group here, and the gate asks the first time a
+    /// chat uses any tool of that group, in every mode but Bypass (D21). Later calls in that chat
+    /// run as the mode says, until the app quits.
+    fn first_use_group(&self) -> Option<&'static str> {
+        None
     }
     /// Check the input and say what the call would do (`kind` is filled in from the tool).
     /// Must not touch anything.
@@ -518,6 +528,8 @@ pub struct Gate {
     /// Chats the user turned Bypass on for, in a native dialog, this session (D5). Not saved:
     /// a restart, a chat file or the webview can't turn Bypass on by themselves.
     bypass: Mutex<HashSet<String>>,
+    /// "<chat key>\0<group>" for each first-use approval the user gave this session (D21).
+    first_use: Mutex<HashSet<String>>,
     /// Programs running for a call, by invocation id, so cancel can stop them.
     running: Mutex<HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
 }
@@ -916,6 +928,20 @@ impl Gate {
             (Decision::Review(_), None) => Decision::Ask,
             (d, _) => d,
         };
+        // A tool that reaches the internet asks the first time in each chat, whatever the mode
+        // would do (Bypass is the user's own choice and skips it).
+        let first_use = tool
+            .first_use_group()
+            .map(|g| format!("{}\0{g}", req.chat_key));
+        let decision = match (&decision, &first_use) {
+            (Decision::Allow, Some(key))
+                if self.effective_mode(&req.chat_key, &req.mode) != Mode::Bypass
+                    && !self.first_use.lock().is_ok_and(|g| g.contains(key)) =>
+            {
+                Decision::Ask
+            }
+            _ => decision,
+        };
         match decision {
             Decision::Block(reason) => {
                 return Outcome::of(OutcomeStatus::Blocked, None, Some(reason))
@@ -958,7 +984,11 @@ impl Gate {
                     pending.remove(&req.invocation_id);
                 }
                 match answer {
-                    Ok(Answer::Allow) => {}
+                    Ok(Answer::Allow) => {
+                        if let (Some(key), Ok(mut granted)) = (first_use, self.first_use.lock()) {
+                            granted.insert(key);
+                        }
+                    }
                     Ok(Answer::Deny(reason)) => {
                         return Outcome::of(
                             OutcomeStatus::Denied,

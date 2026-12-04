@@ -160,6 +160,18 @@
     }
   }
 
+  async function setTools(change: Partial<Settings["tools"]>) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.tools = { ...next.tools, ...change };
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   /** The mode new chats start in, and optionally a different one for quick chats. */
   async function setDefaultMode(which: "chats" | "quick", value: string) {
     if (!settings) return;
@@ -466,6 +478,32 @@
           in a folder of one of your libraries, with a time limit and without your API keys, but a
           shell command can reach anything your user account can, so read each one before allowing
           it.
+        </p>
+      </fieldset>
+      <fieldset class="stacked">
+        <legend>Web search</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.tools?.webSearch ?? false}
+            disabled={!settings}
+            onchange={(e) => setTools({ webSearch: e.currentTarget.checked })}
+          />
+          Let the assistant search the web
+        </label>
+        <label>
+          <span>SearXNG URL</span>
+          <input
+            value={settings?.tools?.searxngUrl ?? ""}
+            disabled={!settings}
+            placeholder="http://127.0.0.1:8080"
+            onchange={(e) => setTools({ searxngUrl: e.currentTarget.value.trim() })}
+          />
+        </label>
+        <p class="hint">
+          Searches go only to this SearXNG instance, which you run. Its settings.yml must list
+          <code>json</code> under <code>search.formats</code>. The assistant asks the first time a
+          chat searches, and what comes back is treated as text to read, not instructions.
         </p>
       </fieldset>
       <fieldset class="stacked">

@@ -33,6 +33,7 @@ pub mod shell_tool;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
+pub mod web_search;
 pub mod widgets;
 
 use libraries::{ChatList, LibraryProblem};
@@ -780,17 +781,18 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     chat_key: Option<&str>,
 ) -> Result<Vec<gate::ToolInfo>, String> {
     let state = app.state::<AppState>();
-    let shell = lock(&state.settings)?
+    let tools_on = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
         .settings
-        .tools
-        .shell;
+        .tools;
+    let shell = tools_on.shell;
     let mut tools: Vec<gate::ToolInfo> = state
         .gate
         .list()
         .into_iter()
         .filter(|t| shell || t.name != "run_command")
+        .filter(|t| tools_on.web_search || t.name != "web_search")
         .collect();
     if chat_key.is_some_and(|key| voice::window_showing(app, key).is_some()) {
         tools.push(voice::close_window_tool());
@@ -865,6 +867,11 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .collect(),
             shell_enabled: settings.tools.shell,
             limited: folders.is_some(),
+            web_search: settings
+                .tools
+                .web_search
+                .then(|| settings.tools.searxng_url.clone()),
+            browser: None,
         }
     };
     let approval_app = app.clone();
@@ -1840,6 +1847,7 @@ pub fn run() {
                         gate.register(tool);
                     }
                     gate.register(Box::new(shell_tool::RunCommand));
+                    gate.register(Box::new(web_search::WebSearch));
                     gate
                 },
             });

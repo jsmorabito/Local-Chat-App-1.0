@@ -120,7 +120,25 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await waitFor(() => expect(box.disabled).toBe(false));
     expect(box.checked).toBe(false);
     await user.click(box);
-    expect(saved.at(-1)?.tools).toEqual({ shell: true });
+    expect(saved.at(-1)?.tools).toMatchObject({ shell: true });
+  });
+
+  it("keeps web search off until turned on, and saves the SearXNG address", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "permissions" });
+    const box = (await screen.findByRole("checkbox", {
+      name: "Let the assistant search the web",
+    })) as HTMLInputElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(false);
+    const url = screen.getByLabelText("SearXNG URL") as HTMLInputElement;
+    expect(url.value).toBe("http://127.0.0.1:8080");
+    await user.click(box);
+    expect(saved.at(-1)?.tools).toMatchObject({ webSearch: true, shell: false });
+    await user.clear(url);
+    await user.type(url, " http://127.0.0.1:9090 ");
+    url.blur();
+    await waitFor(() => expect(saved.at(-1)?.tools.searxngUrl).toBe("http://127.0.0.1:9090"));
   });
 
   it("picks Auto's reviewer model, or none", async () => {

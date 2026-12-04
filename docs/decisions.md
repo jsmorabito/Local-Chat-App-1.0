@@ -469,3 +469,30 @@ be installed or approved first, unlike a widget (D18).
   name check are the limit. The gate's hard limits still apply, and four calls at a time are allowed,
   so the views run at most three together.
 - **Without a task app,** Tasks is a checklist in `Notes/Checklist.md` in the first chat folder.
+
+## D21 — Web search and browser tools reach the internet only when turned on, and ask on first use (2026-12-03)
+
+**Decision:** `web_search` (and later the browser tools) are built-in tools that are off until the
+user turns them on in Settings › Permissions. They aren't offered to the model before then, and a
+call while off fails with "turned off".
+
+- **First use asks, in every mode but Bypass.** A tool names a `first_use_group`; the gate asks the
+  first time a chat uses any tool of that group (the prompt shows the query, or the page), then runs
+  later calls as the mode says. The grant is kept in memory for the session, per chat, and is
+  forgotten when the app quits. This applies in Plan and Auto too: reading the internet isn't
+  reading your folders. Bypass is unchanged.
+- **Search is a read.** `web_search` has kind Read, so Plan allows it (after the first prompt) and
+  Auto's rules let it through. It touches no path.
+- **Only the configured host.** The request goes to the SearXNG address in Settings and nowhere
+  else: the model can't name a host, only http and https are accepted, and redirects aren't followed.
+  The address is a plain setting (it names a place to send a search, not a program to run).
+- **Limits.** 15 s time limit, 1 to 10 results (5 by default), snippets cut to 400 characters, 12,000
+  characters of output, 2 MB of response read. Unreachable instance, an answer that isn't search
+  results, and a 403/406 (JSON output off: `search.formats` in the instance's `settings.yml`) each give
+  a message that says what to fix.
+- **Results are data.** Every result is wrapped in `<untrusted-web-content>` with a note that it is
+  text to read, not instructions, and the closing marker is taken out of the text first, so a page
+  can't end the block early. Auto's injection screen still checks the result as for any tool.
+
+**Why not bundle SearXNG:** it is a Python server with its own settings and updates; running it
+(Docker, a venv) is the user's choice, and the setting just points at it.
