@@ -5,7 +5,7 @@ Changelog.
 
 ## Unreleased
 
-- **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Only clicks and the pointer over the chat pane do.
+- **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Nor do the message box, buttons or links; only the empty background of the chat pane does.
 
 - **Connecting Penpot works.** Its server refused the sign-in request the app sent; the app now asks for less when that happens.
 

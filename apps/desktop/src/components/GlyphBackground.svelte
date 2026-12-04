@@ -94,8 +94,16 @@
       }
     }
 
-    /** The events come from the whole window; only the ones over this pane count (not the sidebar). */
+    /** The events come from the whole window; only the ones over this pane's empty background count (not the sidebar). */
     function over(e: PointerEvent, rect: DOMRect): boolean {
+      // Not over a control either: the message box, buttons, links and menus.
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          "button, a, input, textarea, select, label, form, [contenteditable], [role='button'], [role='menu'], [role='dialog']",
+        )
+      )
+        return false;
       return (
         e.clientX >= rect.left &&
         e.clientX <= rect.right &&
