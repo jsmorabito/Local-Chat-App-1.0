@@ -1,6 +1,6 @@
 <script lang="ts">
   import pkg from "../../package.json";
-  import { DEFAULT_SETTINGS, getSettings, type VoiceSettings } from "../lib/backend";
+  import { DEFAULT_SETTINGS, getSettings, quickShow, type VoiceSettings } from "../lib/backend";
   import { href } from "../lib/router";
   import { isShortcut, modKey, shortcutGroups } from "../lib/shortcuts";
   import ChangelogDialog from "./ChangelogDialog.svelte";
@@ -46,6 +46,12 @@
       // The list still shows everything that doesn't depend on them.
     }
     showShortcuts = true;
+  }
+
+  /** The floating window, on top of everything, as its shortcut does. */
+  function openFloating() {
+    open = false;
+    void quickShow().catch(() => {});
   }
 
   function openSettings() {
@@ -98,6 +104,9 @@
   </button>
   {#if open}
     <div class="menu" role="menu">
+      <button type="button" role="menuitem" onclick={openFloating}>
+        <span>Open floating window</span>
+      </button>
       <button type="button" role="menuitem" onclick={openSettings}>
         <span>Settings</span><kbd>{modKey()} ,</kbd>
       </button>

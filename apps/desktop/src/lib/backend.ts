@@ -1241,6 +1241,11 @@ export async function voiceCancel(): Promise<void> {
 }
 
 /** Put the panel back at the top centre of the screen. */
+/** Show the floating window (the same as its shortcut). */
+export async function quickShow(): Promise<void> {
+  if (inTauri()) await invoke("quick_show");
+}
+
 export async function quickHide(): Promise<void> {
   if (inTauri()) await invoke("quick_hide");
 }

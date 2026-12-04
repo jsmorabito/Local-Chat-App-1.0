@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **"Open floating window" is in the help menu** (the corner button in the sidebar).
+
 - **Open and edit your Obsidian notes in the floating note.** Turn on Settings › Obsidian, tick the
   vaults you want, and the Notes mode's title becomes a note chooser with a search box. Your edits
   save to the note's file as you type. Off by default, and the assistant can't read these vaults.
