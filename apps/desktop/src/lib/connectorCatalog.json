@@ -8,8 +8,7 @@
       "type": "url",
       "label": "Your Task App's address",
       "placeholder": "https://tasks.example.com/mcp"
-    },
-    "hint": "The address of your Task App's MCP endpoint, which ends in /mcp. You'll sign in in your browser."
+    }
   },
   {
     "id": "google-calendar",

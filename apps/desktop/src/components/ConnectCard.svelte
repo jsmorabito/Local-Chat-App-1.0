@@ -55,7 +55,7 @@
     quick = false,
     onConnected,
     dismissible = true,
-    about = true,
+    about = false,
     onHide,
     hideHint = "",
   }: Props = $props();
@@ -93,6 +93,8 @@
   const device = $derived(usesDevice(entry) && !pasting);
   /** Bumped by Cancel, so a sign-in finishing later doesn't move the card on. */
   let attempt = 0;
+  /** The address came from the saved server, so the card doesn't ask for it again. */
+  let savedAddress = $state(false);
 
   $effect(() => {
     void entry;
@@ -115,7 +117,10 @@
       } else if (cardState(server) === "off") phase = "off";
       else {
         // Added before but signed out: its saved address is filled in, so only signing in is left.
-        if (entry.needs?.type === "url" && server.url && !value.trim()) value = server.url;
+        if (entry.needs?.type === "url" && server.url && !value.trim()) {
+          value = server.url;
+          savedAddress = true;
+        }
         phase = "ready";
       }
     } catch {
@@ -375,7 +380,7 @@
             void openLink(entry.needs.helpUrl)}>{entry.needs.helpLabel ?? "How to get it"} ↗</button
         >
       {/if}
-    {:else if entry.needs?.type === "url"}
+    {:else if entry.needs?.type === "url" && !savedAddress}
       <label class="field">
         <span class="label">{entry.needs.label}</span>
         <input
@@ -412,8 +417,6 @@
           >{entry.needs.createLabel ?? "Create one"} ↗</button
         >
       {/if}
-    {:else if entry.kind === "url"}
-      <p class="muted">You'll sign in to {name} in your browser.</p>
     {/if}
     {#if entry.hint && !device}<p class="muted">{entry.hint}</p>{/if}
     {#if phase === "error" && error}<p class="error" role="alert">{error}</p>{/if}

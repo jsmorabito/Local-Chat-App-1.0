@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **The Connect card is shorter.** It shows the service's name and a Connect button, and asks for
+  an address only when none is saved. The "MCP endpoint" wording is gone from the card and from
+  what the assistant tells you.
+
 - **The Connect card remembers the address.** If you added a service by its address (Task App, for
   example) and it later needs you to sign in again, the card now fills in the saved address, so
   you only click Connect. Before, it asked for the address again.

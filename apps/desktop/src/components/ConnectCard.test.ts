@@ -126,7 +126,9 @@ describe("Connect card", () => {
       offer: { entry: catalogEntry("linear")!, reason: "to add the reminder" },
       onConnected,
     });
-    expect(await screen.findByText("to add the reminder")).toBeTruthy();
+    // The card stays short: no description or reason under the title.
+    expect(await screen.findByText("Connect Linear")).toBeTruthy();
+    expect(screen.queryByText("to add the reminder")).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
 
     expect(await screen.findByText(/Finish signing in to Linear in your browser/)).toBeTruthy();
@@ -178,11 +180,11 @@ describe("Connect card", () => {
       },
     ];
     render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null } });
-    const field = (await screen.findByLabelText("Your Task App's address")) as HTMLInputElement;
-    await waitFor(() => expect(field.value).toBe("https://tasks.example.com/mcp"));
-    expect(
-      ((await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement).disabled,
-    ).toBe(false);
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    // The saved address is used, so the card doesn't ask for it or mention it again.
+    await waitFor(() => expect(connect.disabled).toBe(false));
+    expect(screen.queryByLabelText("Your Task App's address")).toBeNull();
+    expect(screen.queryByText(/MCP|\/mcp/)).toBeNull();
   });
 
   it("asks for the Google credentials file, links to how to make one, and keeps it as an environment value", async () => {
