@@ -1,17 +1,17 @@
-//! The built-in browser: a window of the system webview (WebKit on macOS) that the user can watch.
+//! The built-in browser: a pane of the system webview (WebKit on macOS) inside the app window.
 //!
 //! The browser tools (`browser.rs`) talk W3C WebDriver to Ladybird. Rather than write them twice,
 //! this module answers the few WebDriver calls they use itself, on a loopback port, and carries
-//! them out in a Tauri webview window. The tools pick it when Settings › Integrations › Browser
+//! them out in a Tauri webview laid over the main window. The tools pick it when Settings › Integrations › Browser
 //! is set to the built-in browser.
 //!
 //! - Only the calls the tools make are answered: new session, timeouts, url, title, one script,
 //!   find element, click, clear and send keys. The model never supplies a script.
-//! - The window is incognito (no cookies or storage of the user's) and refuses to navigate to
+//! - The webview is incognito (no cookies or storage of the user's) and refuses to navigate to
 //!   an address on the user's own computer or network, in any redirect too.
 //! - The port is on 127.0.0.1 and every path starts with a random token, so a page loaded in the
 //!   window (or any other program) can't drive the browser by guessing.
-//! - Closing the window ends nothing: the next call opens a new one.
+//! - Closing the pane in the app only hides it: the page stays, and the next page the assistant opens shows it again.
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -317,48 +317,104 @@ impl Bound {
     }
 }
 
-// ---- the window ------------------------------------------------------------------------
+// ---- the pane --------------------------------------------------------------------------
 
-/// The real browser window.
+/// The browser pane: a webview inside the main window, laid over the empty space the app keeps
+/// for it (`BrowserPane.svelte` reports where that is).
 pub struct WindowPane<R: tauri::Runtime> {
     app: tauri::AppHandle<R>,
     /// Counts finished page loads, so a navigation can wait for the next one.
     loads: tokio::sync::watch::Sender<u64>,
+    /// Where the app's pane space was last reported, in the window's logical pixels.
+    bounds: Mutex<Option<(f64, f64, f64, f64)>>,
 }
 
 const LABEL: &str = "browser";
+const MAIN: &str = "main";
+/// Told to the main window when the assistant opens a page (or the browser is closed).
+const EVENT: &str = "browser-pane";
 
 impl<R: tauri::Runtime> WindowPane<R> {
     pub fn new(app: tauri::AppHandle<R>) -> Arc<Self> {
         Arc::new(Self {
             app,
             loads: tokio::sync::watch::channel(0).0,
+            bounds: Mutex::new(None),
         })
     }
 
-    fn window(&self) -> Result<tauri::WebviewWindow<R>, String> {
+    fn webview(&self) -> Result<tauri::Webview<R>, String> {
         use tauri::Manager;
-        if let Some(w) = self.app.get_webview_window(LABEL) {
+        if let Some(w) = self.app.get_webview(LABEL) {
             return Ok(w);
         }
+        let window = self
+            .app
+            .get_window(MAIN)
+            .ok_or("The main window isn't open, so the browser has nowhere to show")?;
         let loads = self.loads.clone();
         let blank = "about:blank".parse().map_err(|_| "internal: blank url")?;
-        tauri::WebviewWindowBuilder::new(&self.app, LABEL, tauri::WebviewUrl::External(blank))
-            .title("Browser")
-            .inner_size(1000.0, 760.0)
-            .incognito(true)
-            .on_navigation(|url| allowed(url.as_str()))
-            .on_page_load(move |_, payload| {
-                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                    loads.send_modify(|n| *n += 1);
-                }
-            })
-            .build()
-            .map_err(|e| format!("Couldn't open the browser window: {e}"))
+        let (x, y, w, h) = self
+            .bounds
+            .lock()
+            .ok()
+            .and_then(|b| *b)
+            .unwrap_or((0.0, 0.0, 1.0, 1.0));
+        let builder =
+            tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(blank))
+                .incognito(true)
+                .on_navigation(|url| allowed(url.as_str()))
+                .on_page_load(move |_, payload| {
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                        loads.send_modify(|n| *n += 1);
+                    }
+                });
+        let webview = window
+            .add_child(
+                builder,
+                tauri::LogicalPosition::new(x, y),
+                tauri::LogicalSize::new(w.max(1.0), h.max(1.0)),
+            )
+            .map_err(|e| format!("Couldn't open the browser: {e}"))?;
+        // Hidden until the app says where it goes, so it never covers something else.
+        let _ = webview.hide();
+        Ok(webview)
+    }
+
+    /// The app reports where the pane space is: put the browser there and show it.
+    pub fn set_bounds(&self, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
+        use tauri::Manager;
+        if let Ok(mut b) = self.bounds.lock() {
+            *b = Some((x, y, width, height));
+        }
+        let Some(webview) = self.app.get_webview(LABEL) else {
+            return Ok(());
+        };
+        webview
+            .set_position(tauri::LogicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+        webview
+            .set_size(tauri::LogicalSize::new(width.max(1.0), height.max(1.0)))
+            .map_err(|e| e.to_string())?;
+        webview.show().map_err(|e| e.to_string())
+    }
+
+    /// The pane was closed in the app (or the app left the screen it lives on): hide the browser.
+    /// It keeps its page, and shows again the next time the assistant opens one.
+    pub fn hide(&self) {
+        use tauri::Manager;
+        if let Some(w) = self.app.get_webview(LABEL) {
+            let _ = w.hide();
+        }
+    }
+
+    fn tell(&self, open: bool) {
+        use tauri::Emitter;
+        let _ = self.app.emit_to(MAIN, EVENT, json!({"open": open}));
     }
 }
 
-/// Whether the window may go to `url`: a blank page, or a public http(s) page.
+/// Whether the browser may go to `url`: a blank page, or a public http(s) page.
 fn allowed(url: &str) -> bool {
     url == "about:blank" || crate::browser::check_page_url(url).is_ok()
 }
@@ -372,24 +428,30 @@ impl<R: tauri::Runtime> Pane for WindowPane<R> {
         let parsed = url
             .parse()
             .map_err(|_| "That isn't a valid URL".to_string())?;
-        let window = self.window()?;
+        let webview = self.webview()?;
         let mut seen = self.loads.subscribe();
         seen.borrow_and_update();
-        window.navigate(parsed).map_err(|e| e.to_string())?;
+        webview.navigate(parsed).map_err(|e| e.to_string())?;
+        // Make room for it: the app shows the pane and reports where, and that shows the browser.
+        self.tell(true);
         // A page that never finishes loading still answers after a while; the tools read what is there.
         let _ = tokio::time::timeout(LOAD_TIMEOUT, seen.changed()).await;
         Ok(())
     }
 
     async fn url(&self) -> Result<String, String> {
-        Ok(self.window()?.url().map_err(|e| e.to_string())?.to_string())
+        Ok(self
+            .webview()?
+            .url()
+            .map_err(|e| e.to_string())?
+            .to_string())
     }
 
     async fn eval(&self, body: &str) -> Result<Value, String> {
-        let window = self.window()?;
+        let webview = self.webview()?;
         let (tx, rx) = tokio::sync::oneshot::channel::<String>();
         let tx = Mutex::new(Some(tx));
-        window
+        webview
             .eval_with_callback(wrap(body), move |answer| {
                 if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
                     let _ = tx.send(answer);
@@ -405,9 +467,10 @@ impl<R: tauri::Runtime> Pane for WindowPane<R> {
 
     async fn close(&self) {
         use tauri::Manager;
-        if let Some(w) = self.app.get_webview_window(LABEL) {
-            let _ = w.destroy();
+        if let Some(w) = self.app.get_webview(LABEL) {
+            let _ = w.close();
         }
+        self.tell(false);
     }
 }
 

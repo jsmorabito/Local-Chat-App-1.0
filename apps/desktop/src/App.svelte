@@ -6,6 +6,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
   import { createScope } from "./lib/scope";
+  import BrowserPane from "./components/BrowserPane.svelte";
   import {
     getSettings,
     onOpenChat,
@@ -85,6 +86,8 @@
     }
   }
   let collapsed = $state(loadCollapsed());
+  /** The browser pane is open beside the chat. */
+  let browserOpen = $state(false);
   // While collapsed, hovering the toggle (or the revealed sidebar) previews it as an overlay.
   let peek = $state(false);
   let peekTimer: ReturnType<typeof setTimeout> | undefined;
@@ -132,7 +135,7 @@
 {:else if route.name === "styleguide"}
   <StyleGuide />
 {:else}
-  <div class="shell" class:collapsed>
+  <div class="shell" class:collapsed class:browser={browserOpen}>
     <button
       type="button"
       class="sidebar-toggle"
@@ -171,6 +174,7 @@
         <p><a href={href({ name: "chat" })}>Go to chat</a></p>
       </main>
     {/if}
+    <BrowserPane onopen={(open) => (browserOpen = open)} />
   </div>
 {/if}
 
@@ -193,6 +197,13 @@
   }
   .shell.collapsed {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* The browser pane takes a column on the right while it is open. */
+  .shell.browser {
+    grid-template-columns: var(--size-sidebar) minmax(0, 1fr) var(--size-browser-pane);
+  }
+  .shell.browser.collapsed {
+    grid-template-columns: minmax(0, 1fr) var(--size-browser-pane);
   }
   .sidebar-slot {
     min-width: 0;

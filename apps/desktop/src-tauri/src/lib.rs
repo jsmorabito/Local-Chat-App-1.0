@@ -882,6 +882,31 @@ fn browser_ready(tools: &settings::ToolSettings) -> bool {
 }
 
 /// The program the browser tools would start (the chosen one, else the usual place), or None.
+type BuiltinPane = Arc<webkit_browser::WindowPane<tauri::Wry>>;
+
+/// The app says where the browser pane's space is (logical pixels in the window), which shows it.
+#[tauri::command]
+fn browser_pane_bounds(
+    app: tauri::AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    match app.try_state::<BuiltinPane>() {
+        Some(pane) => pane.set_bounds(x, y, width, height),
+        None => Ok(()),
+    }
+}
+
+/// The pane was closed, or the screen it was on went away: hide the browser.
+#[tauri::command]
+fn browser_pane_hide(app: tauri::AppHandle) {
+    if let Some(pane) = app.try_state::<BuiltinPane>() {
+        pane.hide();
+    }
+}
+
 #[tauri::command]
 fn browser_program_path(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
     let tools = lock(&state.settings)?
@@ -2010,7 +2035,9 @@ pub fn run() {
             // If the port can't be bound, the tools say the built-in browser isn't ready.
             if let Ok(bound) = webkit_browser::bind() {
                 browser_host.set_builtin(bound.base.clone());
-                bound.serve(webkit_browser::WindowPane::new(app.handle().clone()));
+                let pane = webkit_browser::WindowPane::new(app.handle().clone());
+                app.manage(pane.clone());
+                bound.serve(pane);
             }
             let settings = SettingsStore::new(&config_dir);
             // Load once at startup so a corrupt file is moved aside before anything saves.
@@ -2094,6 +2121,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             browser_program_path,
+            browser_pane_bounds,
+            browser_pane_hide,
             test_searxng,
             searxng_docker_status,
             set_up_searxng_docker,

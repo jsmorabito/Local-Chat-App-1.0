@@ -639,12 +639,14 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 
 ## D26 — A built-in browser beside Ladybird (2026-12-04)
 
-**Decision:** Settings › Integrations › Browser can drive a window of the system webview (WebKit on macOS) instead of Ladybird. Ladybird stays the default. The four tools (`browser_open`, `browser_read`, `browser_click`, `browser_type`), their approvals and the untrusted-text wrapping don't change.
+**Decision:** Settings › Integrations › Browser can drive a pane of the system webview (WebKit on macOS), inside the main window beside the chat, instead of Ladybird. Ladybird stays the default. The four tools (`browser_open`, `browser_read`, `browser_click`, `browser_type`), their approvals and the untrusted-text wrapping don't change.
 
-**How:** `webkit_browser.rs` answers the few W3C WebDriver calls the tools make (session, timeouts, url, title, one script, find element, click, clear, send keys) on a loopback port, and carries them out in a Tauri webview window (`eval_with_callback` brings answers back). The tools attach to it the way they attach to a fake WebDriver in tests, so `browser.rs` only learned to start it (`PROGRAM`, `Live.builtin`) and to restart when the engine setting changes.
+**How:** `webkit_browser.rs` answers the few W3C WebDriver calls the tools make (session, timeouts, url, title, one script, find element, click, clear, send keys) on a loopback port, and carries them out in a Tauri child webview laid over the main window (`eval_with_callback` brings answers back; this needs Tauri's `unstable` feature). The tools attach to it the way they attach to a fake WebDriver in tests, so `browser.rs` only learned to start it (`PROGRAM`, `Live.builtin`) and to restart when the engine setting changes.
 
 **Why:** you can watch what the assistant does, and nothing has to be installed. A webview has no WebDriver of its own, so a shim kept the tools unchanged and testable.
 
-**Safety:** the window is incognito and has no Tauri permissions, so a page can't call the app. It refuses navigation to loopback, private and link-local addresses, including redirects (`on_navigation`). The shim's address starts with a random token and listens on 127.0.0.1 only.
+**The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`). The app reports the box's place (`browser_pane_bounds`) and that shows the webview; leaving the screen or closing the pane hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the pane. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
 
-**Not done:** a pane inside the main window (this is a separate window); Linux and Windows were not tried (WebKitGTK and WebView2 should work through the same calls); the engine isn't changed mid-run for a page already open beyond restarting the browser.
+**Safety:** the webview is incognito and has no Tauri permissions, so a page can't call the app. It refuses navigation to loopback, private and link-local addresses, including redirects (`on_navigation`). The shim's address starts with a random token and listens on 127.0.0.1 only.
+
+**Not done:** it only follows the main window (the floating window can drive it but not show it); Linux and Windows were not tried (WebKitGTK and WebView2 should work through the same calls); the engine isn't changed mid-run for a page already open beyond restarting the browser.

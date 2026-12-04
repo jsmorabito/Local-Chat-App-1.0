@@ -154,6 +154,29 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
   return invoke("save_settings", { settings });
 }
 
+/** The assistant opened a page in the built-in browser (open), or it was closed (not open). */
+export async function onBrowserPane(handler: (open: boolean) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ open: boolean }>("browser-pane", (e) => handler(e.payload.open));
+}
+
+/** Where the browser pane's space is (logical pixels in the window). This shows the browser there. */
+export async function browserPaneBounds(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("browser_pane_bounds", { x, y, width, height });
+}
+
+/** Hides the built-in browser (its pane was closed). It keeps its page. */
+export async function browserPaneHide(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("browser_pane_hide");
+}
+
 /** The Ladybird program the browser tools would start, or null when none was found. */
 export async function browserProgramPath(): Promise<string | null> {
   if (!inTauri()) return null;

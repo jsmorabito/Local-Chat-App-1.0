@@ -556,14 +556,14 @@
                   checked={settings?.tools?.browserEngine === "builtin"}
                   onchange={() => setTools({ browserEngine: "builtin" })}
                 />
-                Built-in browser, in a window you can watch
+                Built-in browser, in a pane beside the chat
               </label>
             </fieldset>
             {#if settings?.tools?.browserEngine === "builtin"}
               <p class="hint">
-                Opens a window of this computer's web view (WebKit on a Mac). It has no sign-ins,
-                cookies or storage of yours and is cleared when you quit. You can see what the
-                assistant opens, and close the window whenever you like.
+                Shows a pane of this computer's web view (WebKit on a Mac) beside the chat. It has
+                no sign-ins, cookies or storage of yours and is cleared when you quit. You can see
+                what the assistant opens, and close the pane whenever you like.
               </p>
             {:else}
               <p class="hint">
