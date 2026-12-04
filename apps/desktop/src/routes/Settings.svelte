@@ -39,6 +39,7 @@
     { id: "providers", label: "Models" },
     { id: "connectors", label: "Connectors" },
     { id: "voice", label: "Voice" },
+    { id: "plugins", label: "Plugins" },
     { id: "permissions", label: "Permissions" },
   ];
 
@@ -443,66 +444,12 @@
       <ConnectorsSettings onAttention={(n) => (attention = n)} />
     {:else if section === "voice"}
       <VoiceSettings />
-    {:else if section === "permissions"}
-      <h1>Permissions</h1>
+    {:else if section === "plugins"}
+      <h1>Plugins</h1>
       <p class="hint">
-        New chats start in the mode below (<strong>Manual</strong> unless you change it): the app asks
-        before every write, delete, shell command or MCP tool call. You can still switch any chat's mode
-        from the menu above its message box.
+        Optional features. Each one is off until you turn it on here, and the assistant asks before
+        using the ones it can reach (see Permissions).
       </p>
-      <fieldset class="stacked">
-        <legend>Starting mode</legend>
-        <label>
-          <span>New chats</span>
-          <select
-            value={settings?.defaultPermissionMode ?? "manual"}
-            disabled={!settings}
-            onchange={(e) => setDefaultMode("chats", e.currentTarget.value)}
-          >
-            <option value="manual">Manual</option>
-            <option value="accept-edits">Accept edits</option>
-            <option value="plan">Plan</option>
-            <option value="auto">Auto</option>
-          </select>
-        </label>
-        <label>
-          <span>Quick chats</span>
-          <select
-            value={settings?.voice?.quickPermissionMode ?? ""}
-            disabled={!settings}
-            onchange={(e) => setDefaultMode("quick", e.currentTarget.value)}
-          >
-            <option value="">Same as new chats</option>
-            <option value="manual">Manual</option>
-            <option value="accept-edits">Accept edits</option>
-            <option value="plan">Plan</option>
-            <option value="auto">Auto</option>
-          </select>
-        </label>
-        <p class="hint">
-          Quick chats are the talk-key action window and the floating panel. Auto needs a reviewer
-          below; without one it asks you like Manual. Bypass can't be a starting mode: turn it on
-          per chat, behind its warning.
-        </p>
-      </fieldset>
-      <fieldset class="stacked">
-        <legend>Commands</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.tools?.shell ?? false}
-            disabled={!settings}
-            onchange={(e) => setShell(e.currentTarget.checked)}
-          />
-          Let the assistant run shell commands
-        </label>
-        <p class="hint">
-          Each command is shown to you and runs only after you allow it (except in Bypass). It runs
-          in a folder of one of your libraries, with a time limit and without your API keys, but a
-          shell command can reach anything your user account can, so read each one before allowing
-          it.
-        </p>
-      </fieldset>
       {#if settings}
         <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
       {/if}
@@ -565,6 +512,67 @@
           time a chat opens a page, and every time before it clicks or types. Pages on your own
           computer or network are refused. Page text is treated as text to read, not instructions.
           The browser stops after five idle minutes and when you quit.
+        </p>
+      </fieldset>
+      <fieldset class="stacked">
+        <legend>Commands</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.tools?.shell ?? false}
+            disabled={!settings}
+            onchange={(e) => setShell(e.currentTarget.checked)}
+          />
+          Let the assistant run shell commands
+        </label>
+        <p class="hint">
+          Each command is shown to you and runs only after you allow it (except in Bypass). It runs
+          in a folder of one of your libraries, with a time limit and without your API keys, but a
+          shell command can reach anything your user account can, so read each one before allowing
+          it.
+        </p>
+      </fieldset>
+    {:else if section === "permissions"}
+      <h1>Permissions</h1>
+      <p class="hint">
+        New chats start in the mode below (<strong>Manual</strong> unless you change it): the app
+        asks before every write, delete, shell command or MCP tool call. You can still switch any
+        chat's mode from the menu above its message box. Shell commands, web search and the browser
+        are switched on in <a href={href({ name: "settings", section: "plugins" })}>Plugins</a>.
+      </p>
+      <fieldset class="stacked">
+        <legend>Starting mode</legend>
+        <label>
+          <span>New chats</span>
+          <select
+            value={settings?.defaultPermissionMode ?? "manual"}
+            disabled={!settings}
+            onchange={(e) => setDefaultMode("chats", e.currentTarget.value)}
+          >
+            <option value="manual">Manual</option>
+            <option value="accept-edits">Accept edits</option>
+            <option value="plan">Plan</option>
+            <option value="auto">Auto</option>
+          </select>
+        </label>
+        <label>
+          <span>Quick chats</span>
+          <select
+            value={settings?.voice?.quickPermissionMode ?? ""}
+            disabled={!settings}
+            onchange={(e) => setDefaultMode("quick", e.currentTarget.value)}
+          >
+            <option value="">Same as new chats</option>
+            <option value="manual">Manual</option>
+            <option value="accept-edits">Accept edits</option>
+            <option value="plan">Plan</option>
+            <option value="auto">Auto</option>
+          </select>
+        </label>
+        <p class="hint">
+          Quick chats are the talk-key action window and the floating panel. Auto needs a reviewer
+          below; without one it asks you like Manual. Bypass can't be a starting mode: turn it on
+          per chat, behind its warning.
         </p>
       </fieldset>
       <fieldset class="stacked">

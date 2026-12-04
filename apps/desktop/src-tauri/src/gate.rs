@@ -62,14 +62,14 @@ pub struct LibraryRef {
 pub struct ToolEnv {
     /// The folders the call may use: every library, or only the chat's own (`folders`).
     pub libraries: Vec<LibraryRef>,
-    /// Settings › Permissions › "Let the assistant run commands" (off by default).
+    /// Settings › Plugins › "Let the assistant run commands" (off by default).
     pub shell_enabled: bool,
     /// The chat limits its tools to some folders (its `folders` list): `libraries` is already
     /// just those, and calls with targets anywhere else are blocked.
     pub limited: bool,
-    /// Settings › Permissions › Web search: the SearXNG address, when the tool is turned on.
+    /// Settings › Plugins › Web search: the SearXNG address, when the tool is turned on.
     pub web_search: Option<String>,
-    /// Settings › Permissions › Browser: the Ladybird WebDriver program, when the tool is on.
+    /// Settings › Plugins › Browser: the Ladybird WebDriver program, when the tool is on.
     pub browser: Option<std::path::PathBuf>,
 }
 

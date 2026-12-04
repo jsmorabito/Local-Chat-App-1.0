@@ -92,7 +92,7 @@ Auto is never saved as confirmed: a chat file set to Auto opens in Manual until 
 
 ## Shell commands
 
-The assistant can't run commands until you turn on Settings › Permissions › "Let the assistant
+The assistant can't run commands until you turn on Settings › Plugins › "Let the assistant
 run shell commands". Even then, every command asks first in every mode except Bypass, and Plan
 refuses them. A command runs in one of your library folders with a time limit, without your API
 keys in its environment, and stops when you press Stop.
@@ -127,7 +127,7 @@ See D21 and D22 in [decisions](decisions.md) for the details.
 
 ## Obsidian vaults
 
-Settings › Obsidian is off by default. With it on, the floating note can open and edit notes in the
+Settings › Plugins › Obsidian is off by default. With it on, the floating note can open and edit notes in the
 vaults you tick there, taken from Obsidian's own list; the page can't name a folder. Each approved vault
 is a guarded folder, so the hard limits above apply (never `.obsidian`, nothing outside the vault). It
 isn't a chat folder, so the assistant's tools don't reach it. Details in D23.

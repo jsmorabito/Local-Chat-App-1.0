@@ -114,9 +114,25 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     });
   });
 
+  it("keeps the optional features on a Plugins page, away from Permissions", async () => {
+    render(SettingsPage, { section: "plugins" });
+    for (const name of ["Obsidian", "Web search", "Browser", "Commands"]) {
+      expect(await screen.findByText(name, { selector: "legend" })).toBeTruthy();
+    }
+    cleanup();
+    render(SettingsPage, { section: "permissions" });
+    await screen.findByText("Starting mode", { selector: "legend" });
+    expect(screen.queryByText("Web search", { selector: "legend" })).toBeNull();
+    expect(screen.queryByText("Obsidian", { selector: "legend" })).toBeNull();
+    // One link in the page's text, besides the one in the navigation.
+    const links = screen.getAllByRole("link", { name: "Plugins" });
+    expect(links).toHaveLength(2);
+    expect(links.every((l) => l.getAttribute("href") === "#/settings/plugins")).toBe(true);
+  });
+
   it("keeps shell commands off until turned on", async () => {
     const user = userEvent.setup();
-    render(SettingsPage, { section: "permissions" });
+    render(SettingsPage, { section: "plugins" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant run shell commands",
     })) as HTMLInputElement;
@@ -128,7 +144,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
 
   it("keeps web search off until turned on, and saves the SearXNG address", async () => {
     const user = userEvent.setup();
-    render(SettingsPage, { section: "permissions" });
+    render(SettingsPage, { section: "plugins" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant search the web",
     })) as HTMLInputElement;
@@ -147,7 +163,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   it("keeps the browser off until turned on and says which program it would use", async () => {
     program = "/Applications/Ladybird.app/Contents/MacOS/WebDriver";
     const user = userEvent.setup();
-    render(SettingsPage, { section: "permissions" });
+    render(SettingsPage, { section: "plugins" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant browse the web",
     })) as HTMLInputElement;
@@ -159,7 +175,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   });
 
   it("says when Ladybird's WebDriver program wasn't found", async () => {
-    render(SettingsPage, { section: "permissions" });
+    render(SettingsPage, { section: "plugins" });
     expect(await screen.findByText(/WebDriver program wasn't found/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Choose WebDriver program…" })).toBeTruthy();
   });
