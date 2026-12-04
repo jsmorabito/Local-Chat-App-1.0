@@ -180,6 +180,8 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
             if now != over {
                 over = now;
                 let _ = window.emit("quick-pointer", over);
+                // Under the pointer an inactive window shows its (grey) traffic lights too.
+                show_lights(&app, label, over || window.is_focused().unwrap_or(false));
             }
         }
     });

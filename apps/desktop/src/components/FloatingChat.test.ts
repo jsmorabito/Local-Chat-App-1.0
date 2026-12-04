@@ -194,6 +194,16 @@ describe("floating chat", () => {
     await waitFor(() => expect(panel.classList.contains("over")).toBe(false));
   });
 
+  it("looks plainer when it isn't the active window, and is told when it is", async () => {
+    render(FloatingChat);
+    const panel = document.querySelector(".panel")!;
+    await screen.findByRole("button", { name: "New chat" });
+    window.dispatchEvent(new Event("blur"));
+    await waitFor(() => expect(panel.classList.contains("focused")).toBe(false));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(panel.classList.contains("focused")).toBe(true));
+  });
+
   it("closes when the model in it asks to, and not for the other window", async () => {
     render(FloatingChat);
     await fs.listening("quick-close-requested");

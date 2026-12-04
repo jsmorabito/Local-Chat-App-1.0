@@ -127,6 +127,8 @@
 
   /** The pointer is over the window while it isn't the active one (see `onQuickPointer`). */
   let pointerOver = $state(false);
+  /** Whether this is the active window: it looks plainer when it isn't. */
+  let focused = $state(typeof document === "undefined" || document.hasFocus());
 
   onMount(() => {
     // The app starts pinned; tell it if you'd unpinned it last time.
@@ -183,9 +185,9 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onfocus={() => (focused = true)} onblur={() => (focused = false)} />
 
-<div class="panel" class:over={pointerOver}>
+<div class="panel" class:over={pointerOver} class:focused>
   <div class="bar" data-tauri-drag-region="deep">
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
@@ -443,6 +445,26 @@
   .heading {
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
+  }
+  /* Like Raycast's floating note: an inactive window with nothing under the pointer is just its
+     text, the title faint; under the pointer it shows its buttons, and the window's grey traffic
+     lights; active, the buttons are brighter. */
+  .chooser .name,
+  .heading {
+    transition: color var(--duration-normal);
+  }
+  .panel:not(.focused):not(.over):not(:hover) .chooser .name,
+  .panel:not(.focused):not(.over):not(:hover) .heading {
+    color: var(--color-text-faint);
+  }
+  .panel:not(.focused) .modes,
+  .panel:not(.focused) .pill {
+    background: transparent;
+    border: var(--border-width) solid var(--color-border);
+  }
+  .panel:not(.focused) .mode.on {
+    background: var(--color-bg-subtle);
+    box-shadow: none;
   }
   /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
   /* The buttons are there only while the pointer is over the window (or a key put focus on

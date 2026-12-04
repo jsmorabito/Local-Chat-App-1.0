@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+- **The floating window looks like Raycast's note in each state.** Inactive with the pointer away,
+  it is just its text with a faint title and no traffic lights. Inactive with the pointer over it,
+  it shows its buttons in an outline and the window's grey traffic lights. Active, the buttons and
+  lights are in full color.
+
 - **The floating window follows its height again.** Dragging it shorter used to push the message
   box off the bottom; now the messages shrink and the box stays in view.
 - **The floating window shows its buttons on hover even when it isn't the active window.**
