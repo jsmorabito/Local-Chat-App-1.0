@@ -10,6 +10,8 @@
     onChatFileChanged,
     onFloatingOpenChat,
     onQuickClose,
+    obsidianNotes,
+    obsidianVaults,
     onQuickPointer,
     openInMainWindow,
     quickHide,
@@ -57,9 +59,63 @@
     }
   }
 
+  /** A note in an Obsidian vault you approved in Settings. */
+  interface NoteRef {
+    rootId: string;
+    path: string;
+    vault: string;
+  }
+  const NOTE_KEY = "floating-note-target";
+  /** The vault note being edited, or null for the floating note. */
+  let noteTarget = $state<NoteRef | null>(readNote());
+  let vaultNotes = $state<NoteRef[]>([]);
+  /** Whether any vault is approved; without one the note header stays a plain heading. */
+  let hasVaults = $state(false);
+
+  function readNote(): NoteRef | null {
+    try {
+      const saved = JSON.parse(localStorage.getItem(NOTE_KEY) ?? "null") as Partial<NoteRef> | null;
+      return saved && typeof saved.rootId === "string" && typeof saved.path === "string"
+        ? { rootId: saved.rootId, path: saved.path, vault: String(saved.vault ?? "") }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function noteName(path: string): string {
+    return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+  }
+
+  function chooseNote(next: NoteRef | null) {
+    noteTarget = next;
+    listOpen = false;
+    query = "";
+    try {
+      if (next) localStorage.setItem(NOTE_KEY, JSON.stringify(next));
+      else localStorage.removeItem(NOTE_KEY);
+    } catch {
+      // No storage: the choice lasts until the app quits.
+    }
+  }
+
+  /** The notes of every approved vault; also drops a choice whose vault is no longer approved. */
+  async function loadVaultNotes() {
+    const approved = (await obsidianVaults()).filter((v) => v.approved);
+    hasVaults = approved.length > 0;
+    const lists = await Promise.all(
+      approved.map(async (v) =>
+        (await obsidianNotes(v.id)).map((path) => ({ rootId: v.rootId, path, vault: v.name })),
+      ),
+    );
+    vaultNotes = lists.flat();
+    if (noteTarget && !approved.some((v) => v.rootId === noteTarget?.rootId)) chooseNote(null);
+  }
+
   function setMode(next: Mode) {
     mode = next;
     listOpen = false;
+    if (next === "notes") void loadVaultNotes();
     try {
       localStorage.setItem(MODE_KEY, next);
     } catch {
@@ -71,6 +127,12 @@
   let search: HTMLInputElement | undefined = $state(undefined);
 
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
+  const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Floating note");
+  const shownNotes = $derived(
+    vaultNotes
+      .filter((n) => `${n.vault} ${n.path}`.toLowerCase().includes(query.trim().toLowerCase()))
+      .slice(0, 60),
+  );
   const shown = $derived(
     items.filter((i) => i.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40),
   );
@@ -95,7 +157,7 @@
   function toggleList() {
     listOpen = !listOpen;
     if (listOpen) {
-      void refresh();
+      void (mode === "notes" ? loadVaultNotes() : refresh());
       queueMicrotask(() => search?.focus());
     }
   }
@@ -159,6 +221,7 @@
       }),
     );
     void refresh();
+    void loadVaultNotes();
     return () => {
       clearTimeout(timer);
       scope.dispose();
@@ -192,16 +255,16 @@
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
     <span class="spacer" data-tauri-drag-region></span>
-    {#if mode === "chat"}
+    {#if mode === "chat" || (mode === "notes" && hasVaults)}
       <button
         type="button"
         class="chooser"
         aria-haspopup="listbox"
         aria-expanded={listOpen}
-        aria-label="Choose a chat"
+        aria-label={mode === "chat" ? "Choose a chat" : "Choose a note"}
         onclick={toggleList}
       >
-        <span class="name">{title}</span>
+        <span class="name">{mode === "chat" ? title : noteTitle}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
     {:else}
@@ -304,6 +367,51 @@
       </button>
     </div>
   </div>
+  {#if mode === "notes" && listOpen}
+    <div class="drop">
+      <div class="picker">
+        <input
+          bind:this={search}
+          bind:value={query}
+          type="search"
+          placeholder="Search notes"
+          aria-label="Search notes"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <ul role="listbox" aria-label="Notes">
+          <li>
+            <button
+              type="button"
+              role="option"
+              aria-selected={noteTarget === null}
+              class:current={noteTarget === null}
+              onclick={() => chooseNote(null)}
+            >
+              <span class="t">Floating note</span>
+            </button>
+          </li>
+          {#each shownNotes as note (`${note.rootId}/${note.path}`)}
+            {@const current = noteTarget?.rootId === note.rootId && noteTarget.path === note.path}
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected={current}
+                class:current
+                onclick={() => chooseNote(note)}
+              >
+                <span class="t">{noteName(note.path)}</span>
+                <span class="when">{note.vault}</span>
+              </button>
+            </li>
+          {:else}
+            <li class="none">No notes match.</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
   {#if mode === "chat" && (problem || listOpen)}
     <div class="drop">
       {#if problem}
@@ -362,7 +470,13 @@
     {/key}
   </div>
   {#if mode === "notes"}
-    <div class="body"><NotesPad /></div>
+    <div class="body">
+      {#key noteTarget ? `${noteTarget.rootId}/${noteTarget.path}` : ""}
+        <NotesPad
+          target={noteTarget ? { library: noteTarget.rootId, path: noteTarget.path } : null}
+        />
+      {/key}
+    </div>
   {:else if mode === "tasks"}
     <div class="body"><TasksPad /></div>
   {:else if mode === "calendar"}

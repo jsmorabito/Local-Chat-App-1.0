@@ -85,6 +85,8 @@ export interface Settings {
     /** Ladybird's WebDriver program, when chosen; set only by `chooseBrowserProgram`. */
     browserPath: string | null;
   };
+  /** Obsidian vaults in the floating note; off until turned on. */
+  obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
   providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
+  obsidian: { enabled: false },
   tools: {
     shell: false,
     webSearch: false,
@@ -988,6 +991,43 @@ export interface ClaudeCodeStatus {
 export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
   if (!inTauri()) return { path: null, version: null };
   return invoke("claude_code_status");
+}
+
+/** An Obsidian vault found on this computer. */
+export interface Vault {
+  id: string;
+  name: string;
+  path: string;
+  /** You allowed the app to open it. */
+  approved: boolean;
+  /** The folder id its notes are read and written under (with `readChat` and `writeChat`). */
+  rootId: string;
+}
+
+/** The vaults Obsidian lists (none while the Obsidian setting is off, or outside the app). */
+export async function obsidianVaults(): Promise<Vault[]> {
+  if (!inTauri()) return [];
+  try {
+    return (await invoke<Vault[] | null>("obsidian_vaults")) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Allow or stop allowing the app to open a vault; the vaults after the change. */
+export async function obsidianSetApproved(id: string, approved: boolean): Promise<Vault[]> {
+  if (!inTauri()) return [];
+  return invoke("obsidian_set_approved", { id, approved });
+}
+
+/** The Markdown notes in an approved vault. */
+export async function obsidianNotes(vault: string): Promise<string[]> {
+  if (!inTauri()) return [];
+  try {
+    return (await invoke<string[] | null>("obsidian_notes", { vault })) ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /** The favicon of a service's site as a data URL, or null (none, offline, or outside the app). */

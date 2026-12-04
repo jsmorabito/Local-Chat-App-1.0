@@ -20,6 +20,7 @@ pub mod mcp_bridge;
 pub mod mcp_http;
 pub mod mcp_import;
 pub mod mcp_oauth;
+pub mod obsidian;
 pub mod pathguard;
 pub mod process;
 pub mod projects;
@@ -175,6 +176,8 @@ fn save_settings(
     let merged = settings::merge_ui_update(&stored, settings);
     store.save(&merged)?;
     drop(store);
+    // Turning Obsidian off closes its vaults; turning it on opens the ones already approved.
+    obsidian::sync(&merged.obsidian, &mut *lock(&state.guard)?);
     // Turn hold-to-talk and the panel shortcut on or off to match.
     voice::apply(&app, &merged.voice);
     Ok(merged)
@@ -693,6 +696,67 @@ fn claude_code_redacted(
 #[tauri::command]
 async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
     claude_code::status().await
+}
+
+/// The Obsidian vaults on this computer, for Settings and the floating note (none while the
+/// Obsidian setting is off).
+#[tauri::command]
+fn obsidian_vaults(state: tauri::State<'_, AppState>) -> Result<Vec<obsidian::VaultInfo>, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .obsidian;
+    Ok(obsidian_detect(&settings))
+}
+
+fn obsidian_detect(settings: &obsidian::ObsidianSettings) -> Vec<obsidian::VaultInfo> {
+    if !settings.enabled {
+        return Vec::new();
+    }
+    std::env::var_os("HOME")
+        .map(|home| obsidian::detect(std::path::Path::new(&home), settings))
+        .unwrap_or_default()
+}
+
+/// Approve or stop approving a vault from Obsidian's own list. The page names the vault by its
+/// Obsidian id; the folder always comes from Obsidian's list, never from the page.
+#[tauri::command]
+fn obsidian_set_approved(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    approved: bool,
+) -> Result<Vec<obsidian::VaultInfo>, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if !settings.obsidian.enabled {
+        return Err("Turn on Obsidian in Settings first.".into());
+    }
+    let listed = obsidian_detect(&settings.obsidian);
+    let vault = listed
+        .iter()
+        .find(|v| v.id == id)
+        .ok_or("Obsidian doesn't list that vault.")?;
+    settings.obsidian.vaults.retain(|v| v.id != id);
+    if approved {
+        settings.obsidian.vaults.push(obsidian::ApprovedVault {
+            id: vault.id.clone(),
+            path: vault.path.clone(),
+        });
+    }
+    store.save(&settings)?;
+    drop(store);
+    let failed = obsidian::sync(&settings.obsidian, &mut *lock(&state.guard)?);
+    if approved && failed.contains(&id) {
+        return Err("That vault couldn't be opened.".into());
+    }
+    Ok(obsidian_detect(&settings.obsidian))
+}
+
+/// The Markdown notes in an approved vault.
+#[tauri::command]
+fn obsidian_notes(state: tauri::State<'_, AppState>, vault: String) -> Result<Vec<String>, String> {
+    Ok(obsidian::notes(&*lock(&state.guard)?, &vault))
 }
 
 /// The favicon of a service's site, as a data URL, for the Connect card.
@@ -1951,6 +2015,7 @@ pub fn run() {
             };
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
+            obsidian::sync(&current.obsidian, &mut guard);
             let mcp_manager = mcp::McpManager::new();
             mcp_manager.set_secret_access(Arc::new(AppSecrets(app.handle().clone())));
             app.manage(AppState {
@@ -2053,6 +2118,9 @@ pub fn run() {
             claude_code_status,
             claude_code_sign_in,
             service_icon,
+            obsidian_vaults,
+            obsidian_set_approved,
+            obsidian_notes,
             claude_code_redacted,
             provider_cancel,
             add_provider,

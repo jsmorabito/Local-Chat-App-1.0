@@ -11,6 +11,15 @@
     writeChat,
   } from "../lib/backend";
 
+  interface Props {
+    /** An existing note to edit (in an Obsidian vault you approved); unset for the floating note. */
+    target?: { library: string; path: string } | null;
+  }
+  let { target = null }: Props = $props();
+  // The note is chosen when the pad is made: choosing another makes a new pad.
+  // svelte-ignore state_referenced_locally
+  const chosen = target;
+
   /** The note lives in a plain Markdown file in your first chat folder, so Obsidian sees it too. */
   const FOLDER = "Notes";
   const NAME = "Floating note";
@@ -43,6 +52,22 @@
   const count = $derived(text.length);
 
   async function load() {
+    if (chosen) {
+      library = chosen.library;
+      try {
+        const file = await readChat(chosen.library, chosen.path);
+        path = chosen.path;
+        version = file.version;
+        saved = file.text;
+        text = file.text;
+      } catch (e) {
+        problem = `Couldn't open the note: ${String(e)}`;
+        blocked = true;
+      }
+      ready = true;
+      queueMicrotask(() => editor?.focus());
+      return;
+    }
     try {
       const { settings } = await getSettings();
       library = chatLibraries(settings.libraries)[0]?.id;
@@ -102,6 +127,10 @@
         adopt(result.current, text);
         problem = "This note changed elsewhere, so your latest edits were added below it.";
         scheduleSave();
+      } else if (chosen) {
+        // A vault note deleted elsewhere is not brought back behind your back.
+        problem = "This note was deleted elsewhere, so your edits aren't saved.";
+        blocked = true;
       } else {
         // It was deleted: write it out again.
         const created = await createChat(library, FOLDER, NAME, mine);
@@ -165,11 +194,22 @@
       }),
     );
     void load();
-    // Leaving the window (or this mode) saves what you typed.
+    // Leaving the window (or this mode) saves what you typed. Coming back to a vault note takes
+    // what Obsidian saved meanwhile (the app's file watcher doesn't cover vaults).
     const onblur = () => void flush();
+    const onfocus = () => {
+      if (!chosen || !path || blocked || text !== saved) return;
+      readChat(chosen.library, path)
+        .then((file) => {
+          if (text === saved && file.version !== version) adopt(file, text);
+        })
+        .catch(() => {});
+    };
     window.addEventListener("blur", onblur);
+    window.addEventListener("focus", onfocus);
     return () => {
       window.removeEventListener("blur", onblur);
+      window.removeEventListener("focus", onfocus);
       void flush();
       scope.dispose();
       editor?.destroy();

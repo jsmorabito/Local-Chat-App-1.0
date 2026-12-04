@@ -18,6 +18,7 @@
   } from "../lib/backend";
   import ConnectorsSettings from "../components/ConnectorsSettings.svelte";
   import { attentionCount } from "../lib/connectorGroups";
+  import ObsidianSettings from "../components/ObsidianSettings.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -502,6 +503,9 @@
           it.
         </p>
       </fieldset>
+      {#if settings}
+        <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
+      {/if}
       <fieldset class="stacked">
         <legend>Web search</legend>
         <label>

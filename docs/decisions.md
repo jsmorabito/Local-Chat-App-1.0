@@ -579,3 +579,34 @@ downloads the image), and the model can't call it. The first run downloads the i
 
 **Not verified:** the Docker path was tested against a stand-in `docker` program in unit tests, not a real
 Docker daemon, and starting Docker Desktop is not covered by a test.
+
+## D23 — Obsidian vaults in the floating note (2026-12-04)
+
+**Decision:** the floating note can open and edit notes from the user's Obsidian vaults. It is off until
+turned on in Settings › Obsidian.
+
+- **Finding vaults.** With the setting on, the app reads Obsidian's own list of vaults
+  (`obsidian.json`, in Obsidian's config folder on macOS, Linux, Flatpak and Snap). Only vaults that
+  still exist are listed.
+- **Approval, per vault.** A vault can be opened only after the user ticks it in Settings. The tick
+  names the vault by Obsidian's id and the app takes the folder from Obsidian's list, so the webview can
+  never supply a path (`obsidian_set_approved`). An approval is remembered with the path it was given
+  for; if Obsidian lists the same id at another path, it isn't approved. `merge_ui_update` keeps the
+  approved list out of reach of a plain settings update.
+- **How notes are read and written.** An approved vault is a path-guard folder named `obsidian:<id>`,
+  so every read and write goes through the guard (never `.obsidian`, never outside the vault, atomic
+  writes). Reads and writes use the chat file commands, which also give the note editor its conditional
+  save: if the note changed in Obsidian while you typed, your edits are kept below the newer copy, as
+  with the floating note. Only Markdown files are offered. Turning the setting off closes the vaults.
+- **Not a chat folder.** A vault isn't a library: chats aren't saved in it, the chat list and search
+  don't see it, and the assistant's tools can't reach it unless the user also adds that folder as a
+  chat folder.
+- **In the window.** When a vault is approved, the Notes mode's heading becomes a chooser: "Floating
+  note" first, then the notes of every approved vault, searchable. The choice is remembered.
+
+**Why not a plugin system:** "plugin" here means something the user turns on. There is no general plugin
+API; Obsidian is a Settings switch like the shell and the browser tools.
+
+**Not covered:** a vault note changed in Obsidian while this window is active isn't shown until the window
+is focused again (the file watcher covers chat folders only); a vault's notes are listed when the chooser
+opens, up to a cap of 20,000 files; Linux and Windows paths for Obsidian's config were not tried.

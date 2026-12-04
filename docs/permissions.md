@@ -125,6 +125,13 @@ computer only.
 
 See D21 and D22 in [decisions](decisions.md) for the details.
 
+## Obsidian vaults
+
+Settings › Obsidian is off by default. With it on, the floating note can open and edit notes in the
+vaults you tick there, taken from Obsidian's own list; the page can't name a folder. Each approved vault
+is a guarded folder, so the hard limits above apply (never `.obsidian`, nothing outside the vault). It
+isn't a chat folder, so the assistant's tools don't reach it. Details in D23.
+
 ## Connectors (MCP servers)
 
 Connectors are MCP servers: programs or web services you add in Settings › Connectors. Their tools count as

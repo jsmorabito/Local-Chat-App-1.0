@@ -261,6 +261,10 @@ pub struct Settings {
     /// Changed only by its own command, like MCP servers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connection_suggestions_off: Vec<String>,
+    /// Obsidian vaults in the floating note (off until turned on). Which vaults are approved
+    /// changes only through its own commands: an approval gives access to a folder.
+    #[serde(default)]
+    pub obsidian: crate::obsidian::ObsidianSettings,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -281,12 +285,13 @@ impl Default for Settings {
             mcp_servers: Vec::new(),
             voice: VoiceSettings::default(),
             connection_suggestions_off: Vec::new(),
+            obsidian: crate::obsidian::ObsidianSettings::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 12] = [
+const KNOWN_KEYS: [&str; 13] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -299,6 +304,7 @@ const KNOWN_KEYS: [&str; 12] = [
     "mcpServers",
     "voice",
     "connectionSuggestionsOff",
+    "obsidian",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -363,6 +369,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     if let Some(v) = take(&mut map, "voice", &mut warnings) {
         settings.voice = v;
     }
+    if let Some(v) = take(&mut map, "obsidian", &mut warnings) {
+        settings.obsidian = v;
+    }
     for key in KNOWN_KEYS {
         map.remove(key);
     }
@@ -409,6 +418,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.connection_suggestions_off = stored.connection_suggestions_off.clone();
     // The browser program is one the app starts: only its own command can change it.
     incoming.tools.browser_path = stored.tools.browser_path.clone();
+    // Approving a vault opens a folder to the app: only its own command does that.
+    incoming.obsidian.vaults = stored.obsidian.vaults.clone();
     incoming
 }
 
