@@ -118,7 +118,12 @@ Permissions. They reach the internet, so they have a rule of their own, on top o
 - **What comes back is text, not instructions.** Results and page text are marked as coming from the
   internet; the assistant is told to read them as data.
 
-See D21 in [decisions](decisions.md) for the details.
+The **Set up with Docker** button in Settings and in the chat's setup card runs SearXNG in Docker on
+your computer. Only your click starts it (the assistant can't), and it does a fixed set of things: it
+writes SearXNG's settings in the app's own folder and runs one container, reachable from this
+computer only.
+
+See D21 and D22 in [decisions](decisions.md) for the details.
 
 ## Connectors (MCP servers)
 

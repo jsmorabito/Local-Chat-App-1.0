@@ -9,6 +9,11 @@ Changelog.
   the web" and point it at a SearXNG instance you run (`http://127.0.0.1:8080` by default; its
   `settings.yml` must list `json` under `search.formats`). It's off until you turn it on, asks
   the first time each chat searches, and only talks to that one address.
+- **Getting web search working is easier.** Settings › Permissions has a **Test** button that says
+  whether SearXNG answers and whether its JSON output is on, and in a chat, a search that fails
+  because SearXNG isn't there now shows a setup card instead of a quiet "1 failed". If Docker is
+  installed, one button runs SearXNG for you (on this computer only) and points web search at it.
+  Nothing runs until you press it.
 - **The assistant can open and read web pages.** Turn on Settings › Permissions › "Let the assistant
   browse the web" (it needs Ladybird; the app finds `Ladybird.app` in Applications, or you choose its
   WebDriver program). The assistant opens pages in a private browser with nothing of yours in it,

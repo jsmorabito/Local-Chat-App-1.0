@@ -19,6 +19,7 @@
   import ConnectorsSettings from "../components/ConnectorsSettings.svelte";
   import { attentionCount } from "../lib/connectorGroups";
   import ProviderSettings from "../components/ProviderSettings.svelte";
+  import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
   import { href } from "../lib/router";
@@ -521,10 +522,15 @@
             onchange={(e) => setTools({ searxngUrl: e.currentTarget.value.trim() })}
           />
         </label>
+        {#if settings}
+          <SearxngSetup
+            url={settings.tools.searxngUrl}
+            onsettings={(updated) => (settings = updated)}
+          />
+        {/if}
         <p class="hint">
-          Searches go only to this SearXNG instance, which you run. Its settings.yml must list
-          <code>json</code> under <code>search.formats</code>. The assistant asks the first time a
-          chat searches, and what comes back is treated as text to read, not instructions.
+          Searches go only to this SearXNG instance, which you run. The assistant asks the first
+          time a chat searches, and what comes back is treated as text to read, not instructions.
         </p>
       </fieldset>
       <fieldset class="stacked">

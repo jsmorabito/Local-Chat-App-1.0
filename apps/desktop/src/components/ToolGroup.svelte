@@ -3,6 +3,9 @@
   // Opening it lists each call in plain words; each of those opens to its exact input and result.
   import type { ToolPart } from "@local-chat/chat-format";
   import ToolCall from "./ToolCall.svelte";
+  import SearxngSetup from "./SearxngSetup.svelte";
+  import { getSettings } from "../lib/backend";
+  import { needsSearchSetup } from "../lib/searxng";
   import TypingDots from "./TypingDots.svelte";
   import { describeCall, summarize, wasRetried } from "../lib/toolSummary";
 
@@ -12,6 +15,17 @@
   let { calls }: Props = $props();
 
   const line = $derived(summarize(calls));
+
+  // A search that failed because SearXNG isn't there: offer to set it up, right here.
+  const searchSetup = $derived(calls.some(needsSearchSetup));
+  let searxngUrl = $state<string | null>(null);
+  $effect(() => {
+    if (searchSetup && searxngUrl === null) {
+      getSettings()
+        .then((r) => (searxngUrl = r.settings.tools.searxngUrl))
+        .catch(() => (searxngUrl = ""));
+    }
+  });
 </script>
 
 <details class="tools" class:working={line.working}>
@@ -33,6 +47,9 @@
     {/each}
   </div>
 </details>
+{#if searchSetup && searxngUrl !== null}
+  <SearxngSetup card url={searxngUrl} />
+{/if}
 
 <style>
   .tools {

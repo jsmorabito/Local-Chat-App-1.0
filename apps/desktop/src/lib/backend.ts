@@ -160,6 +160,36 @@ export async function chooseBrowserProgram(): Promise<Settings | null> {
   return invoke("choose_browser_program");
 }
 
+export interface SearxngProbe {
+  /** "ok", "setup" (unreachable, or JSON output off) or "error". */
+  state: "ok" | "setup" | "error";
+  message: string;
+}
+
+export interface DockerStatus {
+  docker: "missing" | "not-running" | "ready";
+  container: "none" | "stopped" | "running";
+}
+
+/** Tries the saved SearXNG address with one search. */
+export async function testSearxng(): Promise<SearxngProbe> {
+  if (!inTauri()) {
+    return { state: "error", message: "Testing needs the desktop app." };
+  }
+  return invoke("test_searxng");
+}
+
+export async function searxngDockerStatus(): Promise<DockerStatus> {
+  if (!inTauri()) return { docker: "missing", container: "none" };
+  return invoke("searxng_docker_status");
+}
+
+/** Runs SearXNG in Docker, turns web search on and points it there. */
+export async function setUpSearxngDocker(): Promise<Settings> {
+  if (!inTauri()) throw new Error("Setting up search needs the desktop app.");
+  return invoke("set_up_searxng_docker");
+}
+
 export async function secretStorageStatus(): Promise<StorageStatus> {
   if (!inTauri()) {
     return {

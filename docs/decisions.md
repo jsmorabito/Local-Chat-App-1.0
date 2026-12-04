@@ -549,3 +549,31 @@ key", file upload, script or cookie calls, and no screenshot.
   results can carry images; neither was built. (Decided with the user, 2026-12-03.)
 - **No site allowlist.** The prompt shows the exact URL; there is no setting to limit hosts. (Decided
   with the user, 2026-12-03.)
+
+## D22 — Getting SearXNG working: a test, a setup card, and an optional Docker setup (2026-12-03)
+
+**Decision:** web search (D21) needs a SearXNG instance, and a missing one used to show only "1 failed" in
+the chat. Three things now help, all driven by the user:
+
+- **Test.** `test_searxng` runs one search on the saved address and answers ok, setup (unreachable, or JSON
+  output off, each with what to fix) or error. Settings shows it under the address, and tests again when
+  the address changes. It uses the saved address, not one the webview passes.
+- **Setup card in the chat.** A `web_search` error that means "needs setting up" starts with a fixed
+  sentence (`SETUP_PREFIX`); the chat then shows the same setup panel under the tool group, so the user
+  can fix it without leaving the chat. Other failures (an HTTP 500, a time-out) show no card.
+- **Set up with Docker.** If Docker is installed, one button writes `searxng/settings.yml` (JSON on, a
+  random secret key kept between runs, no bot limiter) in the app's config folder and runs the
+  `searxng/searxng` image as the container `local-chat-searxng`, restarted
+  with Docker and published on `127.0.0.1` only, on port 8080 or another free port. It then turns web
+  search on and saves the address. A container the app made before is started again, not duplicated.
+  Docker not installed, or installed but not running, gets a plain message, and "Run it yourself" shows the
+  one-line command.
+
+**Why Docker, and why this is acceptable:** the earlier answer was not to bundle SearXNG (a Python
+server with its own updates). Using the user's own Docker keeps that: the app ships nothing and installs
+nothing. The command takes no input, so the webview can't choose what runs; Docker is started with a
+cleaned environment (only what it needs to find its daemon), a time limit (10 minutes, since the first run
+downloads the image), and the model can't call it. The first run downloads the image (about 100 MB).
+
+**Not verified:** the Docker path was tested against a stand-in `docker` program in unit tests, not a real
+Docker daemon.

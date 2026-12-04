@@ -28,6 +28,7 @@ pub mod providers;
 pub mod replies;
 pub mod rules;
 pub mod search;
+pub mod searxng_docker;
 pub mod secrets;
 pub mod settings;
 pub mod shell_tool;
@@ -842,6 +843,43 @@ async fn choose_browser_program(
     settings.tools.browser_path = Some(path.display().to_string());
     store.save(&settings)?;
     Ok(Some(settings))
+}
+
+/// Tries the saved SearXNG address with one search (Settings' Test button, the chat's setup card).
+#[tauri::command]
+async fn test_searxng(state: tauri::State<'_, AppState>) -> Result<web_search::Probe, String> {
+    let url = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .tools
+        .searxng_url;
+    Ok(web_search::probe(&url).await)
+}
+
+#[tauri::command]
+async fn searxng_docker_status() -> searxng_docker::Status {
+    searxng_docker::status(searxng_docker::find_docker().as_deref()).await
+}
+
+/// Runs SearXNG in Docker for the user and points web search at it (D22). Only the button calls
+/// this; it takes no input, so the webview can't choose what runs.
+#[tauri::command]
+async fn set_up_searxng_docker(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Settings, String> {
+    let docker = searxng_docker::find_docker().ok_or(
+        "Docker isn't installed. Install Docker Desktop, or run SearXNG yourself and enter its address.",
+    )?;
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let url = searxng_docker::set_up(&docker, &config, true).await?;
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.searxng_url = url;
+    settings.tools.web_search = true;
+    store.save(&settings)?;
+    Ok(settings)
 }
 
 /// The tools the model may use (the shell only once the user turned it on).
@@ -1966,6 +2004,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             browser_program_path,
+            test_searxng,
+            searxng_docker_status,
+            set_up_searxng_docker,
             choose_browser_program,
             app_version,
             get_settings,

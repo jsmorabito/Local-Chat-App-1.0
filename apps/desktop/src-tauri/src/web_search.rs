@@ -150,8 +150,12 @@ pub fn format_results(body: &str, query: &str, limit: usize) -> Result<String, S
     Ok(untrusted("web_search", &text))
 }
 
-const NOT_JSON: &str = "SearXNG answered, but not with search results. Check the address in Settings, and that json is in search.formats in the instance's settings.yml.";
-const JSON_OFF: &str = "SearXNG refused the request. JSON output is probably turned off: add json to search.formats in the instance's settings.yml, then restart it.";
+/// Starts every error that means "search needs setting up" (not reachable, or JSON off). The
+/// chat shows a setup card for these (`SETUP_PREFIX` in `lib/searxng.ts` is the same text).
+pub const SETUP_PREFIX: &str = "Web search isn't set up: ";
+
+const NOT_JSON: &str = "Web search isn't set up: SearXNG answered, but not with search results. Check the address in Settings, and that json is in search.formats in the instance's settings.yml.";
+const JSON_OFF: &str = "Web search isn't set up: SearXNG refused the request. JSON output is probably turned off: add json to search.formats in the instance's settings.yml, then restart it.";
 
 async fn fetch(url: reqwest::Url) -> Result<String, String> {
     let host = url.host_str().unwrap_or("").to_string();
@@ -170,7 +174,7 @@ async fn fetch(url: reqwest::Url) -> Result<String, String> {
             if e.is_timeout() {
                 format!("SearXNG at {host} didn't answer within {} s", TIMEOUT.as_secs())
             } else {
-                format!("Couldn't reach SearXNG at {host}. Check that it is running and that the address in Settings is right.")
+                format!("{SETUP_PREFIX}couldn't reach SearXNG at {host}. Check that it is running and that the address in Settings is right.")
             }
         })?;
     let status = response.status();
@@ -191,6 +195,38 @@ async fn fetch(url: reqwest::Url) -> Result<String, String> {
         }
     }
     Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
+/// What a test of the configured instance found, for Settings and the chat's setup card.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Probe {
+    /// "ok", "setup" (unreachable, or JSON output off) or "error" (anything else).
+    pub state: &'static str,
+    pub message: String,
+}
+
+/// Run one search on the instance at `base` and say whether it works.
+pub async fn probe(base: &str) -> Probe {
+    let result = async {
+        let base = check_base_url(base)?;
+        let body = fetch(search_url(&base, "test")).await?;
+        format_results(&body, "test", 1).map(|_| ())
+    }
+    .await;
+    match result {
+        Ok(()) => Probe {
+            state: "ok",
+            message: "SearXNG answered, and JSON search works.".into(),
+        },
+        Err(e) if e.starts_with(SETUP_PREFIX) => Probe {
+            state: "setup",
+            message: e[SETUP_PREFIX.len()..].to_string(),
+        },
+        Err(e) => Probe {
+            state: "error",
+            message: e,
+        },
+    }
 }
 
 impl Tool for WebSearch {
@@ -442,7 +478,25 @@ mod tests {
         )
         .await;
         assert_eq!(out.status, OutcomeStatus::Error);
-        assert!(out.result.unwrap().contains("Couldn't reach SearXNG"));
+        assert!(out.result.unwrap().starts_with(SETUP_PREFIX));
+    }
+
+    #[tokio::test]
+    async fn probe_tells_working_from_unreachable_from_json_off() {
+        let (url, _) = fake_searxng(http("200 OK", RESULTS)).await;
+        assert_eq!(probe(&url).await.state, "ok");
+        let (url, _) = fake_searxng(http("403 Forbidden", "no")).await;
+        let p = probe(&url).await;
+        assert_eq!(p.state, "setup");
+        assert!(p.message.contains("search.formats"), "{}", p.message);
+        let (url, _) = fake_searxng(http("200 OK", "<html>")).await;
+        assert_eq!(probe(&url).await.state, "setup");
+        let p = probe("http://127.0.0.1:1").await;
+        assert_eq!(p.state, "setup");
+        assert!(p.message.starts_with("couldn't reach"), "{}", p.message);
+        assert_eq!(probe("ftp://x").await.state, "error");
+        let (url, _) = fake_searxng(http("500 Internal Server Error", "x")).await;
+        assert_eq!(probe(&url).await.state, "error");
     }
 
     #[tokio::test]
