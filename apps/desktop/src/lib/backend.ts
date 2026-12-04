@@ -990,6 +990,12 @@ export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
   return invoke("claude_code_status");
 }
 
+/** Sign in to Claude Code in the browser; whether it is signed in afterwards. */
+export async function claudeCodeSignIn(): Promise<boolean> {
+  if (!inTauri()) return false;
+  return invoke("claude_code_sign_in");
+}
+
 // --- Voice: hold-to-talk and the floating quick-chat panel ---
 
 export interface VoiceModel {

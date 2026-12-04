@@ -76,6 +76,8 @@ export {
   CLAUDE_CODE_PROVIDER_ID,
   ClaudeCodeProvider,
   claudeCodeError,
+  CLAUDE_SIGN_IN_MESSAGE,
+  isSignInProblem,
   renderTranscript,
   type ClaudeCodeOptions,
   type ClaudeCodeRun,

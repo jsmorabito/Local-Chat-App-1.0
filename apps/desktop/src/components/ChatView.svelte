@@ -22,6 +22,7 @@
     removeAttachment,
     inTauri,
     chatLibraries,
+    claudeCodeSignIn,
     onVoiceLevel,
     onVoiceMainKey,
     voiceMainInputFocus,
@@ -105,7 +106,7 @@
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen } from "../lib/tools";
-  import { CLAUDE_CODE_MODELS, type Provider } from "@local-chat/providers";
+  import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
     APPROVE_PLAN_MESSAGE,
@@ -522,8 +523,50 @@
     const status = message.meta?.status;
     if (status === "streaming") return streaming && last ? null : "Interrupted";
     if (status === "cancelled") return "Stopped";
-    if (status === "error") return message.meta?.error ?? "The reply failed.";
+    if (status === "error") {
+      const failure = message.meta?.error ?? "The reply failed.";
+      // The detail Claude Code gave is noise next to the Sign in button.
+      return failure.startsWith(CLAUDE_SIGN_IN_MESSAGE) ? CLAUDE_SIGN_IN_MESSAGE : failure;
+    }
     return null;
+  }
+
+  /** Whether this reply failed because Claude Code is signed out. */
+  function needsSignIn(message: (typeof messages)[number], last: boolean): boolean {
+    return (
+      last &&
+      message.role === "assistant" &&
+      message.meta?.status === "error" &&
+      (message.meta.error ?? "").startsWith(CLAUDE_SIGN_IN_MESSAGE)
+    );
+  }
+
+  let signingIn = $state(false);
+  let signInNote = $state<string | null>(null);
+
+  /** Sign in to Claude Code in the browser, then send the last message again. */
+  async function signInAndRetry() {
+    if (signingIn || !open) return;
+    signingIn = true;
+    signInNote = "Finish signing in in your browser…";
+    try {
+      if (!(await claudeCodeSignIn())) {
+        signInNote = "Sign in didn't finish. Try again.";
+        return;
+      }
+      signInNote = null;
+      const next = $state.snapshot(open) as OpenChat;
+      const failed = next.chat.body.messages.at(-1);
+      if (failed?.role !== "assistant" || failed.meta?.status !== "error") return;
+      // The failed reply goes, so the retry answers the same message.
+      next.chat.body.messages.pop();
+      open = await saveChatFile(next);
+      reply($state.snapshot(open) as OpenChat);
+    } catch (e) {
+      signInNote = e instanceof Error ? e.message : String(e);
+    } finally {
+      signingIn = false;
+    }
   }
 
   // Tell the quick windows when the chat is working or waiting for an answer.
@@ -1649,6 +1692,14 @@
             {/if}
             {#if label}
               <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
+              {#if needsSignIn(message, i === messages.length - 1)}
+                <div class="sign-in">
+                  <button type="button" disabled={signingIn} onclick={signInAndRetry}>
+                    {signingIn ? "Signing in…" : "Sign in and try again"}
+                  </button>
+                  {#if signInNote}<span class="note">{signInNote}</span>{/if}
+                </div>
+              {/if}
             {/if}
           </article>
           {#if canBranch && !action && editingIndex !== i && message.meta?.status !== "streaming"}
@@ -2560,6 +2611,32 @@
   }
   .message .status.failed {
     color: var(--color-danger);
+  }
+  .message .sign-in {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .message .sign-in button {
+    padding: var(--space-1) var(--space-3);
+    border: var(--size-border) solid var(--color-accent);
+    border-radius: var(--radius-md);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .message .sign-in button:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+  .message .sign-in button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .message .sign-in .note {
+    color: var(--color-text-muted);
   }
   .input {
     width: 100%;

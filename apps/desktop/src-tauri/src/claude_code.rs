@@ -155,6 +155,48 @@ pub async fn status() -> ClaudeCodeStatus {
     }
 }
 
+/// Whether the program is signed in (`claude auth status`), or `None` when that can't be told.
+async fn signed_in(claude: &Path) -> Option<bool> {
+    let out = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        command(claude).args(["auth", "status", "--json"]).output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    json.get("loggedIn").and_then(|v| v.as_bool())
+}
+
+/// How long to wait for the person to finish signing in in their browser.
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Sign in with `claude auth login`: it opens the browser, waits for the approval and exits.
+/// The arguments are fixed, so the page can't pass anything to the program. Returns whether
+/// Claude Code is signed in afterwards.
+pub async fn sign_in() -> Result<bool, String> {
+    let claude = tokio::task::spawn_blocking(find_claude)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Claude Code isn't installed or couldn't be found.")?;
+    let mut child = command(&claude)
+        .args(["auth", "login", "--claudeai"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Couldn't start Claude Code: {e}"))?;
+    match tokio::time::timeout(SIGN_IN_TIMEOUT, child.wait()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => return Err(format!("Sign in stopped: {e}")),
+        Err(_) => {
+            let _ = child.kill().await;
+            return Err("Sign in took too long. Try again.".into());
+        }
+    }
+    Ok(signed_in(&claude).await.unwrap_or(false))
+}
+
 /// A command for the program with the environment it needs: its own folder first on PATH (it is
 /// a Node script, and Node usually sits beside it), and no API key variables, so it signs in with
 /// the user's Claude plan instead of billing an API key.

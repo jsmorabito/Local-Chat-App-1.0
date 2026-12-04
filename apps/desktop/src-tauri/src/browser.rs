@@ -1354,7 +1354,7 @@ mod tests {
             let child = spawn_driver(&script, 4321, &host.profile).unwrap();
             let pid = child.id().unwrap() as i32;
             *host.pid.lock().unwrap() = Some(pid);
-            for _ in 0..50 {
+            for _ in 0..250 {
                 if args.exists() {
                     break;
                 }

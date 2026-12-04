@@ -694,6 +694,12 @@ async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
     claude_code::status().await
 }
 
+/// Sign in to Claude Code from the chat (opens the browser); whether it worked.
+#[tauri::command]
+async fn claude_code_sign_in() -> Result<bool, String> {
+    claude_code::sign_in().await
+}
+
 #[tauri::command]
 fn provider_cancel(state: tauri::State<'_, AppState>, request_id: String) -> Result<(), String> {
     if let Some(cancel) = lock(&state.requests)?.remove(&request_id) {
@@ -2038,6 +2044,7 @@ pub fn run() {
             provider_request,
             claude_code_request,
             claude_code_status,
+            claude_code_sign_in,
             claude_code_redacted,
             provider_cancel,
             add_provider,

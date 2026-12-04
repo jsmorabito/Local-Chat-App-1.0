@@ -91,6 +91,8 @@ describe("chat view", () => {
                 };
               }),
             };
+          case "claude_code_sign_in":
+            return false;
           case "trash_chat":
             files.delete(k(a.library, a.path));
             return ".trash/x.md";
@@ -140,6 +142,24 @@ describe("chat view", () => {
     expect(parseChat(saved).chat.body.messages).toHaveLength(3);
     // The untouched part of the file is byte-identical.
     expect(saved).toContain(CHAT.slice(CHAT.indexOf("## User"), CHAT.indexOf("Three.") + 6));
+  });
+
+  it("offers to sign in to Claude Code when the reply failed for that", async () => {
+    const user = userEvent.setup();
+    const failed = CHAT.replace(
+      '"model":"gpt-4.1","provider":"openai"} -->\nThree.',
+      '"model":"gpt-4.1","provider":"openai","status":"error","error":"Claude Code needs you to sign in. (Failed to authenticate. API Error: 401)"} -->\n',
+    );
+    files.set("lib-1/saturn.md", failed);
+    render(ChatView, { chatId: "lib-1/saturn.md" });
+    const button = await screen.findByRole("button", { name: "Sign in and try again" });
+    const log = screen.getByRole("log");
+    // The message is shown once, without the raw detail.
+    expect(log.textContent?.match(/needs you to sign in/g)).toHaveLength(1);
+    expect(log.textContent).not.toContain("API Error");
+    await user.click(button);
+    await waitFor(() => expect(log.textContent).toContain("Sign in didn't finish"));
+    expect(calls.some((c) => c.cmd === "claude_code_sign_in")).toBe(true);
   });
 
   it("renames from the title field", async () => {

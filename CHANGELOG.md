@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+- **Sign in to Claude Code from the chat.** When Claude Code's sign-in has been revoked or has
+  expired, the reply now says so once, in plain words, with a "Sign in and try again" button. It
+  opens your browser to sign in, then sends your last message again. Before, the raw "401 OAuth
+  token revoked" error showed twice and the only fix was to use a terminal.
+
 - **The floating window is quieter.** Its buttons (mode switch, new chat, pin) show only while the
   pointer is over the window, the note's text fades out at the bottom edge, and the button that moved
   the window back to the lower right is gone.
