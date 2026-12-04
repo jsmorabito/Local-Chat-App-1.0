@@ -26,7 +26,8 @@
       "helpUrl": "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server",
       "helpLabel": "How to set it up in Google Cloud"
     },
-    "hint": "You make a Google sign-in client once (it works only for your account), then Connect opens your browser to sign in. It only reads your calendar."
+    "hint": "You make a Google sign-in client once (it works only for your account), then Connect opens your browser to sign in. It only reads your calendar.",
+    "site": "https://calendar.google.com"
   },
   {
     "id": "google-calendar-local",
@@ -43,7 +44,8 @@
       "helpUrl": "https://github.com/nspady/google-calendar-mcp/blob/main/docs/authentication.md",
       "helpLabel": "How to create the credentials file"
     },
-    "hint": "Create a Desktop-app OAuth client in Google Cloud, save its JSON file, and paste where it is. The first time, Google asks you to sign in in your browser."
+    "hint": "Create a Desktop-app OAuth client in Google Cloud, save its JSON file, and paste where it is. The first time, Google asks you to sign in in your browser.",
+    "site": "https://calendar.google.com"
   },
   {
     "id": "apple-calendar",
@@ -52,7 +54,8 @@
     "kind": "command",
     "command": "npx",
     "args": ["-y", "mcp-server-apple-events"],
-    "hint": "Needs Node.js 20 or later. macOS asks to let Local Chat read your calendars; allow it in System Settings › Privacy & Security › Calendars."
+    "hint": "Needs Node.js 20 or later. macOS asks to let Local Chat read your calendars; allow it in System Settings › Privacy & Security › Calendars.",
+    "site": "https://www.apple.com"
   },
   {
     "id": "linear",
@@ -60,7 +63,8 @@
     "description": "Issues, projects and cycles in Linear.",
     "kind": "url",
     "url": "https://mcp.linear.app/mcp",
-    "multiple": true
+    "multiple": true,
+    "site": "https://linear.app"
   },
   {
     "id": "notion",
@@ -68,7 +72,8 @@
     "description": "Search and edit pages and databases in Notion.",
     "kind": "url",
     "url": "https://mcp.notion.com/mcp",
-    "multiple": true
+    "multiple": true,
+    "site": "https://www.notion.so"
   },
   {
     "id": "github",
@@ -91,6 +96,7 @@
         "scope": "repo read:org read:user"
       }
     },
-    "hint": "Prefer a token? Create one, give it the repositories you want, and paste it here. It's saved in your keychain, never in the chat."
+    "hint": "Prefer a token? Create one, give it the repositories you want, and paste it here. It's saved in your keychain, never in the chat.",
+    "site": "https://github.com"
   }
 ]

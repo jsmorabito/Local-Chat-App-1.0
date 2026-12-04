@@ -990,6 +990,16 @@ export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
   return invoke("claude_code_status");
 }
 
+/** The favicon of a service's site as a data URL, or null (none, offline, or outside the app). */
+export async function serviceIcon(url: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  try {
+    return await invoke("service_icon", { url });
+  } catch {
+    return null;
+  }
+}
+
 /** Sign in to Claude Code in the browser; whether it is signed in afterwards. */
 export async function claudeCodeSignIn(): Promise<boolean> {
   if (!inTauri()) return false;

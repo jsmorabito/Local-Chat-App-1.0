@@ -30,6 +30,7 @@ pub mod rules;
 pub mod search;
 pub mod searxng_docker;
 pub mod secrets;
+pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
 pub mod vault_tools;
@@ -692,6 +693,12 @@ fn claude_code_redacted(
 #[tauri::command]
 async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
     claude_code::status().await
+}
+
+/// The favicon of a service's site, as a data URL, for the Connect card.
+#[tauri::command]
+async fn service_icon(url: String) -> Option<String> {
+    service_icon::service_icon(&url).await
 }
 
 /// Sign in to Claude Code from the chat (opens the browser); whether it worked.
@@ -2045,6 +2052,7 @@ pub fn run() {
             claude_code_request,
             claude_code_status,
             claude_code_sign_in,
+            service_icon,
             claude_code_redacted,
             provider_cancel,
             add_provider,

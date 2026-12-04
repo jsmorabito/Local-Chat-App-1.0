@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- **Connect cards show the service's icon.** The icon is the favicon of the service's own website,
+  fetched from that site only (no icon service is asked), with the first letter as a fallback.
+
 - **The Connect card is shorter.** It shows the service's name and a Connect button, and asks for
   an address only when none is saved. The "MCP endpoint" wording is gone from the card and from
   what the assistant tells you.
