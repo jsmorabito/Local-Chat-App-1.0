@@ -127,6 +127,8 @@ struct Live {
     child: Option<tokio::process::Child>,
     last_used: Instant,
     generation: u64,
+    /// The built-in browser window (`webkit_browser`), not a program the app started.
+    builtin: bool,
 }
 
 /// The one browser. Shared by the four tools.
@@ -139,6 +141,8 @@ pub struct BrowserHost {
     /// The page last opened, for approval prompts.
     page: StdMutex<Option<String>>,
     generation: StdMutex<u64>,
+    /// Where the built-in browser answers, once the app has started it.
+    builtin: StdMutex<Option<String>>,
     me: std::sync::Weak<BrowserHost>,
 }
 
@@ -207,7 +211,15 @@ impl BrowserHost {
             pid: StdMutex::new(None),
             page: StdMutex::new(None),
             generation: StdMutex::new(0),
+            builtin: StdMutex::new(None),
         })
+    }
+
+    /// Where the built-in browser's WebDriver answers (set once, at startup).
+    pub fn set_builtin(&self, base: String) {
+        if let Ok(mut b) = self.builtin.lock() {
+            *b = Some(base);
+        }
     }
 
     pub fn current_page(&self) -> Option<String> {
@@ -239,7 +251,9 @@ impl BrowserHost {
                     .send(),
             )
             .await;
-            self.kill_now();
+            if !live.builtin {
+                self.kill_now();
+            }
             if let Some(child) = live.child.as_mut() {
                 let _ = child.wait().await;
             }
@@ -256,8 +270,20 @@ impl BrowserHost {
             *g += 1;
             *g
         };
-        let (base, child) = match attach {
-            Some(base) => (base.to_string(), None),
+        let builtin = program == Path::new(crate::webkit_browser::PROGRAM);
+        let built_in_base = if builtin && attach.is_none() {
+            Some(
+                self.builtin
+                    .lock()
+                    .ok()
+                    .and_then(|b| b.clone())
+                    .ok_or("The built-in browser isn't ready yet")?,
+            )
+        } else {
+            None
+        };
+        let (base, child) = match attach.map(str::to_string).or(built_in_base) {
+            Some(base) => (base, None),
             None => {
                 self.reset_profile()?;
                 let port = free_port()?;
@@ -276,11 +302,14 @@ impl BrowserHost {
             child,
             last_used: Instant::now(),
             generation,
+            builtin,
         };
         match self.begin_session(&mut live).await {
             Ok(()) => Ok(live),
             Err(e) => {
-                self.kill_now();
+                if !builtin {
+                    self.kill_now();
+                }
                 if let Some(child) = live.child.as_mut() {
                     let _ = child.wait().await;
                 }
@@ -369,6 +398,13 @@ impl BrowserHost {
         Fut: std::future::Future<Output = Result<T, String>>,
     {
         let mut guard = self.live.lock().await;
+        // The engine was changed in Settings since this browser started: start the other one.
+        let want_builtin = program == Path::new(crate::webkit_browser::PROGRAM);
+        if guard.as_ref().is_some_and(|l| l.builtin != want_builtin) {
+            drop(guard);
+            self.shutdown().await;
+            guard = self.live.lock().await;
+        }
         if guard.is_none() {
             let live = self.start(program, attach).await?;
             let generation = live.generation;

@@ -225,6 +225,18 @@ pub struct ToolSettings {
     /// starts, so it changes only through `choose_browser_program` (native file picker), never
     /// through a plain settings update. Unset means "look in the usual places".
     pub browser_path: Option<String>,
+    /// Which browser the tools drive (D26).
+    pub browser_engine: BrowserEngine,
+}
+
+/// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserEngine {
+    #[default]
+    Ladybird,
+    /// A window of the system webview (WebKit on macOS) that the user can watch.
+    Builtin,
 }
 
 impl Default for ToolSettings {
@@ -235,6 +247,7 @@ impl Default for ToolSettings {
             searxng_url: crate::web_search::DEFAULT_URL.into(),
             browser: false,
             browser_path: None,
+            browser_engine: BrowserEngine::default(),
         }
     }
 }

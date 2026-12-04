@@ -636,3 +636,15 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 **Later (same day):** every catalog service except the local Google Calendar alternative has a tile too. Connectors stays for tool toggles, custom connectors and widgets until their parts move over.
 
 **Sign-in:** Penpot's server refuses a registration that asks for refresh tokens (`invalid_client_metadata`), which rmcp always sends. `mcp_oauth.rs` registers again with only a name and a redirect address when that happens. Penpot then issues access tokens only, so you may have to sign in again when one expires.
+
+## D26 — A built-in browser beside Ladybird (2026-12-04)
+
+**Decision:** Settings › Integrations › Browser can drive a window of the system webview (WebKit on macOS) instead of Ladybird. Ladybird stays the default. The four tools (`browser_open`, `browser_read`, `browser_click`, `browser_type`), their approvals and the untrusted-text wrapping don't change.
+
+**How:** `webkit_browser.rs` answers the few W3C WebDriver calls the tools make (session, timeouts, url, title, one script, find element, click, clear, send keys) on a loopback port, and carries them out in a Tauri webview window (`eval_with_callback` brings answers back). The tools attach to it the way they attach to a fake WebDriver in tests, so `browser.rs` only learned to start it (`PROGRAM`, `Live.builtin`) and to restart when the engine setting changes.
+
+**Why:** you can watch what the assistant does, and nothing has to be installed. A webview has no WebDriver of its own, so a shim kept the tools unchanged and testable.
+
+**Safety:** the window is incognito and has no Tauri permissions, so a page can't call the app. It refuses navigation to loopback, private and link-local addresses, including redirects (`on_navigation`). The shim's address starts with a random token and listens on 127.0.0.1 only.
+
+**Not done:** a pane inside the main window (this is a separate window); Linux and Windows were not tried (WebKitGTK and WebView2 should work through the same calls); the engine isn't changed mid-run for a page already open beyond restarting the browser.

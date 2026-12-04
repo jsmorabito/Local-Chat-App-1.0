@@ -538,17 +538,46 @@
               />
               Let the assistant browse the web
             </label>
-            <p class="hint">
-              {#if browserProgram}
-                Uses Ladybird's WebDriver program at <code>{browserProgram}</code>.
-              {:else}
-                Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program
-                (in Ladybird.app it is Contents/MacOS/WebDriver).
-              {/if}
-            </p>
-            <button type="button" class="secondary pick" onclick={pickBrowserProgram}
-              >Choose WebDriver program…</button
-            >
+            <fieldset class="engine" disabled={!settings}>
+              <legend>Browser to use</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="browser-engine"
+                  checked={(settings?.tools?.browserEngine ?? "ladybird") === "ladybird"}
+                  onchange={() => setTools({ browserEngine: "ladybird" })}
+                />
+                Ladybird, hidden
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="browser-engine"
+                  checked={settings?.tools?.browserEngine === "builtin"}
+                  onchange={() => setTools({ browserEngine: "builtin" })}
+                />
+                Built-in browser, in a window you can watch
+              </label>
+            </fieldset>
+            {#if settings?.tools?.browserEngine === "builtin"}
+              <p class="hint">
+                Opens a window of this computer's web view (WebKit on a Mac). It has no sign-ins,
+                cookies or storage of yours and is cleared when you quit. You can see what the
+                assistant opens, and close the window whenever you like.
+              </p>
+            {:else}
+              <p class="hint">
+                {#if browserProgram}
+                  Uses Ladybird's WebDriver program at <code>{browserProgram}</code>.
+                {:else}
+                  Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program
+                  (in Ladybird.app it is Contents/MacOS/WebDriver).
+                {/if}
+              </p>
+              <button type="button" class="secondary pick" onclick={pickBrowserProgram}
+                >Choose WebDriver program…</button
+              >
+            {/if}
             <p class="hint">
               The assistant opens and reads pages in a private browser with nothing of yours in it:
               no sign-ins, cookies or files, and a fresh profile each time it starts. It asks the
@@ -688,6 +717,16 @@
     padding-top: calc(var(--size-titlebar) + var(--space-4));
     background: var(--color-bg-subtle);
     border-right: var(--border-width) solid var(--color-border);
+  }
+  .engine {
+    margin: var(--space-0) var(--space-0) var(--space-3);
+    padding: var(--space-0);
+    border: none;
+  }
+  .engine legend {
+    margin-bottom: var(--space-1);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
   }
   .steps {
     margin: var(--space-0) var(--space-0) var(--space-4);

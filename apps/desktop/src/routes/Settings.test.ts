@@ -173,6 +173,19 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(screen.getByRole("heading", { name: "Integrations" })).toBeTruthy();
   });
 
+  it("lets you choose the built-in browser, and says what it is", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "integrations", item: "browser" });
+    const ladybird = (await screen.findByRole("radio", {
+      name: "Ladybird, hidden",
+    })) as HTMLInputElement;
+    expect(ladybird.checked).toBe(true);
+    await user.click(screen.getByRole("radio", { name: /Built-in browser/ }));
+    await waitFor(() => expect(saved.at(-1)?.tools.browserEngine).toBe("builtin"));
+    expect(await screen.findByText(/web view \(WebKit on a Mac\)/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Choose WebDriver program/ })).toBeNull();
+  });
+
   it("keeps shell commands off until turned on", async () => {
     const user = userEvent.setup();
     render(SettingsPage, { section: "integrations", item: "shell" });

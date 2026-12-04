@@ -84,6 +84,8 @@ export interface Settings {
     browser: boolean;
     /** Ladybird's WebDriver program, when chosen; set only by `chooseBrowserProgram`. */
     browserPath: string | null;
+    /** Which browser the tools drive: Ladybird (hidden) or the app's own window. */
+    browserEngine: "ladybird" | "builtin";
   };
   /** Obsidian vaults in the floating note; off until turned on. */
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: Settings = {
     searxngUrl: "http://127.0.0.1:8080",
     browser: false,
     browserPath: null,
+    browserEngine: "ladybird",
   },
   voice: {
     enabled: false,

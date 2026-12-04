@@ -38,6 +38,7 @@ pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
 pub mod web_search;
+pub mod webkit_browser;
 pub mod widgets;
 
 use libraries::{ChatList, LibraryProblem};
@@ -860,6 +861,9 @@ fn remove_attachment(
 fn browser_program(tools: &settings::ToolSettings) -> Option<std::path::PathBuf> {
     if !tools.browser {
         return None;
+    }
+    if tools.browser_engine == settings::BrowserEngine::Builtin {
+        return Some(std::path::PathBuf::from(webkit_browser::PROGRAM));
     }
     effective_browser_program(tools)
 }
@@ -2002,6 +2006,12 @@ pub fn run() {
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let browser_host = browser::BrowserHost::new(&config_dir);
+            // The built-in browser answers on its own loopback port, in a window made on demand.
+            // If the port can't be bound, the tools say the built-in browser isn't ready.
+            if let Ok(bound) = webkit_browser::bind() {
+                browser_host.set_builtin(bound.base.clone());
+                bound.serve(webkit_browser::WindowPane::new(app.handle().clone()));
+            }
             let settings = SettingsStore::new(&config_dir);
             // Load once at startup so a corrupt file is moved aside before anything saves.
             let loaded = settings.load();
