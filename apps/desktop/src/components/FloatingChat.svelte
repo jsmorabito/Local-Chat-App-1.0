@@ -567,8 +567,8 @@
   .heading {
     transition: color var(--duration-normal);
   }
-  .panel:not(.over):not(:hover) .chooser .name,
-  .panel:not(.over):not(:hover) .heading {
+  .panel:not(.over):not(:hover):not(:has(.bar :focus-visible)) .chooser .name,
+  .panel:not(.over):not(:hover):not(:has(.bar :focus-visible)) .heading {
     color: var(--color-text-faint);
   }
   .panel:not(.focused) .modes,
