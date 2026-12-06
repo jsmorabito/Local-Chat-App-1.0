@@ -5,11 +5,9 @@ Changelog.
 
 ## Unreleased
 
-- **A built-in browser you can watch.** Drag its left edge to make it wider or narrower, or ask sites for their phone layouts. A button in the top right opens the pane yourself. In Settings › Integrations › Browser, choose "Built-in browser" and the assistant's browser opens in a pane beside the chat (this computer's web view, WebKit on a Mac) instead of hidden Ladybird. It has none of your sign-ins or cookies, refuses addresses on your own network, and asks the same questions before it opens, clicks or types. Ladybird stays the default.
+## 0.4.0 — 2026-12-06
 
-- **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Nor do the message box, buttons or links; only the empty background of the chat pane does.
-
-- **Connecting Penpot works.** Its server refused the sign-in request the app sent; the app now asks for less when that happens.
+- **A built-in browser you can watch.** In Settings › Integrations › Browser, choose "Built-in browser" and the assistant's browser opens in a pane beside the chat (this computer's web view, WebKit on a Mac) instead of hidden Ladybird. Drag the pane's left edge to resize it, ask sites for their phone layouts if you like, and open it yourself from the button in the top right. It has none of your sign-ins or cookies, refuses addresses on your own network, and asks the same questions before it opens, clicks or types. Ladybird stays the default.
 
 - **Task App, GitHub, Penpot, Linear, Notion and the calendars are on the Integrations page.** Click a tile, then Connect. Penpot also needs a design file open in your browser with MCP › Connect chosen in its toolbar.
 
@@ -17,6 +15,10 @@ Changelog.
   features that are off until you turn them on, are tiles on one page. Click a tile to see what it does
   and change its settings. Tiles show the site's favicon when one is found. Permissions keeps the
   starting mode and the Auto mode reviewer.
+
+- **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Nor do the message box, buttons or links; only the empty background of the chat pane does.
+
+- **Connecting Penpot works.** Its server refused the sign-in request the app sent; the app now asks for less when that happens.
 
 - **"Open floating window" is in the help menu** (the corner button in the sidebar).
 
@@ -56,17 +58,17 @@ Changelog.
 - **"Move to" is in the chat's ⋯ menu.** It was a separate dropdown in the chat's header; it's now a
   submenu of the ⋯ menu.
 
-- **The assistant can search the web.** Turn on Settings › Permissions › "Let the assistant search
+- **The assistant can search the web.** Turn on Settings › Integrations › Web search › "Let the assistant search
   the web" and point it at a SearXNG instance you run (`http://127.0.0.1:8080` by default; its
   `settings.yml` must list `json` under `search.formats`). It's off until you turn it on, asks
   the first time each chat searches, and only talks to that one address.
-- **Getting web search working is easier.** Settings › Permissions has a **Test** button that says
+- **Getting web search working is easier.** Settings › Integrations › Web search has a **Test** button that says
   whether SearXNG answers and whether its JSON output is on, and in a chat, a search that fails
   because SearXNG isn't there now shows a setup card instead of a quiet "1 failed". If Docker is
   installed, one button starts Docker if needed, runs SearXNG for you (on this computer only) and
   points web search at it.
   Nothing runs until you press it.
-- **The assistant can open and read web pages.** Turn on Settings › Permissions › "Let the assistant
+- **The assistant can open and read web pages.** Turn on Settings › Integrations › Browser › "Let the assistant
   browse the web" (it needs Ladybird; the app finds `Ladybird.app` in Applications, or you choose its
   WebDriver program). The assistant opens pages in a private browser with nothing of yours in it,
   and reads their text and links. It asks the first time a chat opens a page, and refuses pages on
