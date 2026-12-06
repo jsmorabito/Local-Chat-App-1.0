@@ -12,4 +12,4 @@ export function hasTextToolCall(text: string): boolean {
 
 /** What the reply says when it ends with one and no tool really ran. */
 export const TEXT_TOOL_CALL_ERROR =
-  "The model wrote a tool call as text, so nothing ran and nothing was changed. Its tools may not have reached it. Try again, or check Settings › Connectors.";
+  "The model wrote a tool call as text, so nothing ran and nothing was changed. Its tools may not have reached it. Try again, or check Settings › Integrations.";

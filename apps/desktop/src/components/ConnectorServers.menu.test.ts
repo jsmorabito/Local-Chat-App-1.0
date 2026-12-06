@@ -6,7 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/svelt
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpServer } from "../lib/backend";
-import McpSettings from "./McpSettings.svelte";
+import ConnectorServers from "./ConnectorServers.svelte";
 
 const server = (over: Partial<McpServer> & { id: string; name: string }): McpServer => ({
   command: "npx",
@@ -83,7 +83,7 @@ describe("connector menu", () => {
 
   it("has a menu button on every connector, and no row of buttons at the bottom of one", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     expect(await screen.findByRole("button", { name: "Actions for GitHub" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Actions for Task App" })).toBeTruthy();
     // Expanding a connector shows its tools, with none of the old action buttons below them.
@@ -95,7 +95,7 @@ describe("connector menu", () => {
 
   it("offers Edit, Turn off, Reconnect and Remove, and closes on Escape or a click elsewhere", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     const menu = await menuFor(user, "GitHub");
     for (const name of ["Edit", "Turn off", "Reconnect", "Remove"]) {
       expect(within(menu).getByRole("menuitem", { name })).toBeTruthy();
@@ -111,7 +111,7 @@ describe("connector menu", () => {
 
   it("opens one menu at a time, for the connector you pressed", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     await menuFor(user, "GitHub");
     await user.click(screen.getByRole("button", { name: "Actions for Task App" }));
     expect(screen.getAllByRole("menu")).toHaveLength(1);
@@ -122,7 +122,7 @@ describe("connector menu", () => {
 
   it("turns a connector off and back on", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     let menu = await menuFor(user, "GitHub");
     await user.click(within(menu).getByRole("menuitem", { name: "Turn off" }));
     await waitFor(() =>
@@ -139,7 +139,7 @@ describe("connector menu", () => {
 
   it("reconnects from the menu", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     const menu = await menuFor(user, "Task App");
     await user.click(within(menu).getByRole("menuitem", { name: "Reconnect" }));
     await waitFor(() =>
@@ -151,7 +151,7 @@ describe("connector menu", () => {
 
   it("opens the edit form from the menu", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     const menu = await menuFor(user, "GitHub");
     await user.click(within(menu).getByRole("menuitem", { name: "Edit" }));
     const form = await screen.findByRole("form", { name: "Edit connector" });
@@ -164,7 +164,7 @@ describe("connector menu", () => {
       .spyOn(window, "confirm")
       .mockReturnValueOnce(false)
       .mockReturnValueOnce(true);
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     let menu = await menuFor(user, "GitHub");
     await user.click(within(menu).getByRole("menuitem", { name: "Remove" }));
     expect(calls.some((c) => c.cmd === "remove_mcp_server")).toBe(false);
