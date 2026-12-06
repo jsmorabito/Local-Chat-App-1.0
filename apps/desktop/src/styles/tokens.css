@@ -130,6 +130,14 @@
     rgb(0 0 0) calc(100% - var(--size-fade-bottom)),
     transparent
   );
+  /* The floating note's text fades under its header at the top as well as at the bottom. */
+  --size-fade-top-bottom-mask: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0) var(--size-quick-bar),
+    rgb(0 0 0) calc(100% - var(--size-fade-bottom)),
+    transparent
+  );
   /* A mask layer that hides nothing, for the parts of a masked element that mustn't fade. */
   --size-mask-solid: linear-gradient(rgb(0 0 0), rgb(0 0 0));
   /* A sidebar chat's title fades out under its ⋯ button (as wide as the button, then a fade). */

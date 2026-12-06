@@ -147,15 +147,32 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
     show_lights(app, kind.label(), false);
     // Only macOS stops sending hover to an inactive window.
     #[cfg(target_os = "macos")]
-    if kind == Kind::Chat {
-        watch_pointer(app.clone(), kind.label());
-    }
+    watch_pointer(app.clone(), kind.label());
     Ok(window)
 }
 
-/// Set while a pointer watcher runs, so recreating the window doesn't start a second one.
+/// The windows a pointer watcher runs for, so recreating one doesn't start a second watcher.
 #[cfg(target_os = "macos")]
-static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WATCHING: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// Notes that a watcher runs for `label`; false when one already does.
+#[cfg(target_os = "macos")]
+fn start_watching(label: &'static str) -> bool {
+    let mut watching = WATCHING.lock().unwrap_or_else(|e| e.into_inner());
+    if watching.contains(&label) {
+        return false;
+    }
+    watching.push(label);
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn stop_watching(label: &'static str) {
+    WATCHING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|l| *l != label);
+}
 
 /// Tells the page whether the pointer is over its window, and shows the window's traffic lights
 /// only then, active or not (like Raycast's note). An inactive window gets no hover from the
@@ -163,14 +180,14 @@ static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// rarely while it is hidden.
 #[cfg(target_os = "macos")]
 fn watch_pointer(app: AppHandle, label: &'static str) {
-    if WATCHING.swap(true, Ordering::SeqCst) {
+    if !start_watching(label) {
         return;
     }
     tauri::async_runtime::spawn(async move {
         let mut over = false;
         loop {
             let Some(window) = app.get_webview_window(label) else {
-                WATCHING.store(false, Ordering::SeqCst);
+                stop_watching(label);
                 return;
             };
             let visible = window.is_visible().unwrap_or(false);
@@ -830,6 +847,20 @@ pub fn show_inactive(app: &AppHandle, kind: Kind) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn each_window_gets_its_own_pointer_watcher() {
+        // Both small windows show their traffic lights under the pointer, so one watching must
+        // not stop the other from watching, and a window already watched isn't watched twice.
+        assert!(start_watching("test-chat"));
+        assert!(start_watching("test-action"));
+        assert!(!start_watching("test-chat"));
+        stop_watching("test-chat");
+        assert!(start_watching("test-chat"));
+        stop_watching("test-chat");
+        stop_watching("test-action");
+    }
+
     #[test]
     fn a_point_is_inside_a_window_only_within_its_rectangle() {
         let (o, z) = ((100.0, 200.0), (300.0, 400.0));
