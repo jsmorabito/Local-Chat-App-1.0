@@ -1032,12 +1032,6 @@ pub fn quick_hide(app: AppHandle, window: tauri::WebviewWindow) {
     }
 }
 
-/// Puts the floating chat back at the top centre of the screen.
-#[tauri::command]
-pub fn quick_reset_position(app: AppHandle) {
-    panel::reset_position(&app);
-}
-
 /// The quick action window switches between its listening card (fitted to its content) and its
 /// chat (resizable, at the size you last gave it).
 #[tauri::command]

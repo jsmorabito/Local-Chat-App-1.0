@@ -375,6 +375,7 @@ mod tests {
             watcher: Mutex::new(None),
             http: crate::provider_http::client(),
             gate,
+            browser: crate::browser::BrowserHost::new(&config),
             mcp,
             mcp_found: Mutex::new(Default::default()),
             search: Mutex::new(Default::default()),

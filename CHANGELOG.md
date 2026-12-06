@@ -5,6 +5,79 @@ Changelog.
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-06
+
+- **A built-in browser you can watch.** In Settings › Integrations › Browser, choose "Built-in browser" and the assistant's browser opens in a pane beside the chat (this computer's web view, WebKit on a Mac) instead of hidden Ladybird. Drag the pane's left edge to resize it, ask sites for their phone layouts if you like, and open it yourself from the button in the top right. It has none of your sign-ins or cookies, refuses addresses on your own network, and asks the same questions before it opens, clicks or types. Ladybird stays the default.
+
+- **Task App, GitHub, Penpot, Linear, Notion and the calendars are on the Integrations page.** Click a tile, then Connect. Penpot also needs a design file open in your browser with MCP › Connect chosen in its toolbar.
+
+- **An Integrations page in Settings.** Obsidian, web search, the browser and shell commands, the optional
+  features that are off until you turn them on, are tiles on one page. Click a tile to see what it does
+  and change its settings. Tiles show the site's favicon when one is found. Permissions keeps the
+  starting mode and the Auto mode reviewer.
+
+- **Clicking the sidebar no longer sets off the background animation** on the new chat screen. Nor do the message box, buttons or links; only the empty background of the chat pane does.
+
+- **Connecting Penpot works.** Its server refused the sign-in request the app sent; the app now asks for less when that happens.
+
+- **"Open floating window" is in the help menu** (the corner button in the sidebar).
+
+- **Open and edit your Obsidian notes in the floating note.** Turn on Settings › Integrations › Obsidian, tick the
+  vaults you want, and the Notes mode's title becomes a note chooser with a search box. Your edits
+  save to the note's file as you type. Off by default, and the assistant can't read these vaults.
+
+- **The floating window looks like Raycast's note in each state.** Inactive with the pointer away,
+  it is just its text with a faint title and no traffic lights. With the pointer over it, it shows
+  its buttons and the window's traffic lights, grey when the window is inactive and in full color
+  when it is active. The traffic lights are hidden whenever the pointer is away.
+
+- **The floating window follows its height again.** Dragging it shorter used to push the message
+  box off the bottom; now the messages shrink and the box stays in view.
+- **The floating window shows its buttons on hover even when it isn't the active window.**
+
+- **Connect cards show the service's icon.** The icon is the favicon of the service's own website,
+  fetched from that site only (no icon service is asked), with the first letter as a fallback.
+
+- **The Connect card is shorter.** It shows the service's name and a Connect button, and asks for
+  an address only when none is saved. The "MCP endpoint" wording is gone from the card and from
+  what the assistant tells you.
+
+- **The Connect card remembers the address.** If you added a service by its address (Task App, for
+  example) and it later needs you to sign in again, the card now fills in the saved address, so
+  you only click Connect. Before, it asked for the address again.
+
+- **Sign in to Claude Code from the chat.** When Claude Code's sign-in has been revoked or has
+  expired, the reply now says so once, in plain words, with a "Sign in and try again" button. It
+  opens your browser to sign in, then sends your last message again. Before, the raw "401 OAuth
+  token revoked" error showed twice and the only fix was to use a terminal.
+
+- **The floating window is quieter.** Its buttons (mode switch, new chat, pin) show only while the
+  pointer is over the window, the note's text fades out at the bottom edge, and the button that moved
+  the window back to the lower right is gone.
+
+- **"Move to" is in the chat's ⋯ menu.** It was a separate dropdown in the chat's header; it's now a
+  submenu of the ⋯ menu.
+
+- **The assistant can search the web.** Turn on Settings › Integrations › Web search › "Let the assistant search
+  the web" and point it at a SearXNG instance you run (`http://127.0.0.1:8080` by default; its
+  `settings.yml` must list `json` under `search.formats`). It's off until you turn it on, asks
+  the first time each chat searches, and only talks to that one address.
+- **Getting web search working is easier.** Settings › Integrations › Web search has a **Test** button that says
+  whether SearXNG answers and whether its JSON output is on, and in a chat, a search that fails
+  because SearXNG isn't there now shows a setup card instead of a quiet "1 failed". If Docker is
+  installed, one button starts Docker if needed, runs SearXNG for you (on this computer only) and
+  points web search at it.
+  Nothing runs until you press it.
+- **The assistant can open and read web pages.** Turn on Settings › Integrations › Browser › "Let the assistant
+  browse the web" (it needs Ladybird; the app finds `Ladybird.app` in Applications, or you choose its
+  WebDriver program). The assistant opens pages in a private browser with nothing of yours in it,
+  and reads their text and links. It asks the first time a chat opens a page, and refuses pages on
+  your own computer or network. The browser stops after five idle minutes and when you quit.
+- **The assistant can click and type on a page.** Clicking a button or link and typing into a text
+  box ask every time (Manual and Accept edits), are refused in Plan, and show you the exact text
+  before anything is typed. There is no "press Enter": Ladybird doesn't send it, so the assistant
+  clicks the button instead.
+
 ## 0.3.2 — 2026-12-03
 
 - **The message box is wider than the chat.** Messages now sit slightly inside the box's edges.

@@ -6,6 +6,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
   import { createScope } from "./lib/scope";
+  import BrowserPane from "./components/BrowserPane.svelte";
   import {
     getSettings,
     onOpenChat,
@@ -85,6 +86,25 @@
     }
   }
   let collapsed = $state(loadCollapsed());
+  /** The browser pane is open beside the chat. */
+  let browserOpen = $state(false);
+  /** The pane's width in pixels, as you dragged it (the token's width until then). */
+  let browserWidth = $state<number | null>(savedBrowserWidth());
+  function savedBrowserWidth(): number | null {
+    try {
+      return Number(localStorage.getItem("browserPaneWidth")) || null;
+    } catch {
+      return null;
+    }
+  }
+  function resizeBrowser(width: number) {
+    browserWidth = Math.round(width);
+    try {
+      localStorage.setItem("browserPaneWidth", String(browserWidth));
+    } catch {
+      // The width just isn't remembered.
+    }
+  }
   // While collapsed, hovering the toggle (or the revealed sidebar) previews it as an overlay.
   let peek = $state(false);
   let peekTimer: ReturnType<typeof setTimeout> | undefined;
@@ -128,11 +148,16 @@
 {#if route.name === "quick" || route.name === "action"}
   <!-- nothing else: the window above is everything -->
 {:else if route.name === "settings"}
-  <Settings section={route.section} />
+  <Settings section={route.section} item={route.item} />
 {:else if route.name === "styleguide"}
   <StyleGuide />
 {:else}
-  <div class="shell" class:collapsed>
+  <div
+    class="shell"
+    class:collapsed
+    class:browser={browserOpen}
+    style:--browser-width={browserWidth ? `${browserWidth}px` : undefined}
+  >
     <button
       type="button"
       class="sidebar-toggle"
@@ -147,6 +172,20 @@
         <path d="M9 4v16" />
       </svg>
     </button>
+    {#if !browserOpen}
+      <button
+        type="button"
+        class="sidebar-toggle browser-toggle"
+        aria-label="Open the browser"
+        title="Open the browser"
+        onclick={() => (browserOpen = true)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="M15 4v16" />
+        </svg>
+      </button>
+    {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="sidebar-slot"
@@ -171,6 +210,7 @@
         <p><a href={href({ name: "chat" })}>Go to chat</a></p>
       </main>
     {/if}
+    <BrowserPane bind:open={browserOpen} onresize={resizeBrowser} />
   </div>
 {/if}
 
@@ -193,6 +233,16 @@
   }
   .shell.collapsed {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* The browser pane takes a column on the right while it is open. */
+  .shell.browser {
+    grid-template-columns: var(--size-sidebar) minmax(0, 1fr) var(
+        --browser-width,
+        var(--size-browser-pane)
+      );
+  }
+  .shell.browser.collapsed {
+    grid-template-columns: minmax(0, 1fr) var(--browser-width, var(--size-browser-pane));
   }
   .sidebar-slot {
     min-width: 0;
@@ -232,6 +282,11 @@
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
+  }
+  /* The same button on the right: it opens the browser pane. */
+  .browser-toggle {
+    left: auto;
+    right: var(--space-4);
   }
   .sidebar-toggle:hover {
     color: var(--color-text);

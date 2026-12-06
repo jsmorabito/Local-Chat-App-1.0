@@ -2,6 +2,7 @@
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 pub mod attachments;
+pub mod browser;
 pub mod calendar_access;
 pub mod chats;
 pub mod claude_code;
@@ -19,6 +20,7 @@ pub mod mcp_bridge;
 pub mod mcp_http;
 pub mod mcp_import;
 pub mod mcp_oauth;
+pub mod obsidian;
 pub mod pathguard;
 pub mod process;
 pub mod projects;
@@ -27,12 +29,16 @@ pub mod providers;
 pub mod replies;
 pub mod rules;
 pub mod search;
+pub mod searxng_docker;
 pub mod secrets;
+pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
+pub mod web_search;
+pub mod webkit_browser;
 pub mod widgets;
 
 use libraries::{ChatList, LibraryProblem};
@@ -59,6 +65,8 @@ pub struct AppState {
     http: reqwest::Client,
     /// The permission gate and its tools; every tool call goes through it.
     gate: gate::Gate,
+    /// The Ladybird browser the browser tools drive; stopped when the app quits.
+    browser: Arc<browser::BrowserHost>,
     /// Running MCP servers; their tools reach the model only through the gate.
     mcp: Arc<mcp::McpManager>,
     /// Servers found in other apps' configs by the last scan, with their secret values, until
@@ -169,6 +177,8 @@ fn save_settings(
     let merged = settings::merge_ui_update(&stored, settings);
     store.save(&merged)?;
     drop(store);
+    // Turning Obsidian off closes its vaults; turning it on opens the ones already approved.
+    obsidian::sync(&merged.obsidian, &mut *lock(&state.guard)?);
     // Turn hold-to-talk and the panel shortcut on or off to match.
     voice::apply(&app, &merged.voice);
     Ok(merged)
@@ -689,6 +699,79 @@ async fn claude_code_status() -> claude_code::ClaudeCodeStatus {
     claude_code::status().await
 }
 
+/// The Obsidian vaults on this computer, for Settings and the floating note (none while the
+/// Obsidian setting is off).
+#[tauri::command]
+fn obsidian_vaults(state: tauri::State<'_, AppState>) -> Result<Vec<obsidian::VaultInfo>, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .obsidian;
+    Ok(obsidian_detect(&settings))
+}
+
+fn obsidian_detect(settings: &obsidian::ObsidianSettings) -> Vec<obsidian::VaultInfo> {
+    if !settings.enabled {
+        return Vec::new();
+    }
+    std::env::var_os("HOME")
+        .map(|home| obsidian::detect(std::path::Path::new(&home), settings))
+        .unwrap_or_default()
+}
+
+/// Approve or stop approving a vault from Obsidian's own list. The page names the vault by its
+/// Obsidian id; the folder always comes from Obsidian's list, never from the page.
+#[tauri::command]
+fn obsidian_set_approved(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    approved: bool,
+) -> Result<Vec<obsidian::VaultInfo>, String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if !settings.obsidian.enabled {
+        return Err("Turn on Obsidian in Settings first.".into());
+    }
+    let listed = obsidian_detect(&settings.obsidian);
+    let vault = listed
+        .iter()
+        .find(|v| v.id == id)
+        .ok_or("Obsidian doesn't list that vault.")?;
+    settings.obsidian.vaults.retain(|v| v.id != id);
+    if approved {
+        settings.obsidian.vaults.push(obsidian::ApprovedVault {
+            id: vault.id.clone(),
+            path: vault.path.clone(),
+        });
+    }
+    store.save(&settings)?;
+    drop(store);
+    let failed = obsidian::sync(&settings.obsidian, &mut *lock(&state.guard)?);
+    if approved && failed.contains(&id) {
+        return Err("That vault couldn't be opened.".into());
+    }
+    Ok(obsidian_detect(&settings.obsidian))
+}
+
+/// The Markdown notes in an approved vault.
+#[tauri::command]
+fn obsidian_notes(state: tauri::State<'_, AppState>, vault: String) -> Result<Vec<String>, String> {
+    Ok(obsidian::notes(&*lock(&state.guard)?, &vault))
+}
+
+/// The favicon of a service's site, as a data URL, for the Connect card.
+#[tauri::command]
+async fn service_icon(url: String) -> Option<String> {
+    service_icon::service_icon(&url).await
+}
+
+/// Sign in to Claude Code from the chat (opens the browser); whether it worked.
+#[tauri::command]
+async fn claude_code_sign_in() -> Result<bool, String> {
+    claude_code::sign_in().await
+}
+
 #[tauri::command]
 fn provider_cancel(state: tauri::State<'_, AppState>, request_id: String) -> Result<(), String> {
     if let Some(cancel) = lock(&state.requests)?.remove(&request_id) {
@@ -773,6 +856,144 @@ fn remove_attachment(
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
+/// Ladybird's `WebDriver` program, when the browser tools are on and it can be found: the one
+/// the user chose, else the usual place.
+fn browser_program(tools: &settings::ToolSettings) -> Option<std::path::PathBuf> {
+    if !tools.browser {
+        return None;
+    }
+    if tools.browser_engine == settings::BrowserEngine::Builtin {
+        return Some(std::path::PathBuf::from(webkit_browser::PROGRAM));
+    }
+    effective_browser_program(tools)
+}
+
+fn effective_browser_program(tools: &settings::ToolSettings) -> Option<std::path::PathBuf> {
+    tools
+        .browser_path
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .filter(|p| browser::is_program(p))
+        .or_else(browser::detect_binary)
+}
+
+fn browser_ready(tools: &settings::ToolSettings) -> bool {
+    browser_program(tools).is_some()
+}
+
+/// The program the browser tools would start (the chosen one, else the usual place), or None.
+type BuiltinPane = Arc<webkit_browser::WindowPane<tauri::Wry>>;
+
+/// The app says where the browser pane's space is (logical pixels in the window), which shows it.
+#[tauri::command]
+fn browser_pane_bounds(
+    app: tauri::AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    match app.try_state::<BuiltinPane>() {
+        Some(pane) => pane.set_bounds(x, y, width, height),
+        None => Ok(()),
+    }
+}
+
+/// The pane was closed, or the screen it was on went away: hide the browser.
+#[tauri::command]
+fn browser_pane_hide(app: tauri::AppHandle) {
+    if let Some(pane) = app.try_state::<BuiltinPane>() {
+        pane.hide();
+    }
+}
+
+#[tauri::command]
+fn browser_program_path(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
+    let tools = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .tools;
+    Ok(effective_browser_program(&tools).map(|p| p.display().to_string()))
+}
+
+/// Opens the native file picker for Ladybird's `WebDriver` program and saves the choice. The
+/// webview never supplies the path: it names a program the app will start.
+#[tauri::command]
+async fn choose_browser_program(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<Settings>, String> {
+    let picker = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        picker
+            .dialog()
+            .file()
+            .set_title("Choose Ladybird's WebDriver program")
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    if !browser::is_program(&path) {
+        return Err(
+            "That isn't a program named WebDriver. In Ladybird.app it is Contents/MacOS/WebDriver."
+                .into(),
+        );
+    }
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.browser_path = Some(path.display().to_string());
+    store.save(&settings)?;
+    Ok(Some(settings))
+}
+
+/// Tries the saved SearXNG address with one search (Settings' Test button, the chat's setup card).
+#[tauri::command]
+async fn test_searxng(state: tauri::State<'_, AppState>) -> Result<web_search::Probe, String> {
+    let url = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .tools
+        .searxng_url;
+    Ok(web_search::probe(&url).await)
+}
+
+#[tauri::command]
+async fn searxng_docker_status() -> searxng_docker::Status {
+    searxng_docker::status(searxng_docker::find_docker().as_deref()).await
+}
+
+/// Runs SearXNG in Docker for the user and points web search at it (D22). Only the button calls
+/// this; it takes no input, so the webview can't choose what runs.
+#[tauri::command]
+async fn set_up_searxng_docker(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Settings, String> {
+    let docker = searxng_docker::find_docker().ok_or(
+        "Docker isn't installed. Install Docker Desktop, or run SearXNG yourself and enter its address.",
+    )?;
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let url = searxng_docker::set_up(
+        &docker,
+        &config,
+        true,
+        searxng_docker::docker_app().as_deref(),
+    )
+    .await?;
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.searxng_url = url;
+    settings.tools.web_search = true;
+    store.save(&settings)?;
+    Ok(settings)
+}
+
 /// The tools the model may use (the shell only once the user turned it on).
 /// A chat shown in a small window also gets the tool to close that window.
 pub(crate) fn visible_tools<R: tauri::Runtime>(
@@ -780,17 +1001,19 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     chat_key: Option<&str>,
 ) -> Result<Vec<gate::ToolInfo>, String> {
     let state = app.state::<AppState>();
-    let shell = lock(&state.settings)?
+    let tools_on = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
         .settings
-        .tools
-        .shell;
+        .tools;
+    let shell = tools_on.shell;
     let mut tools: Vec<gate::ToolInfo> = state
         .gate
         .list()
         .into_iter()
         .filter(|t| shell || t.name != "run_command")
+        .filter(|t| tools_on.web_search || t.name != "web_search")
+        .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
     if chat_key.is_some_and(|key| voice::window_showing(app, key).is_some()) {
         tools.push(voice::close_window_tool());
@@ -865,6 +1088,11 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .collect(),
             shell_enabled: settings.tools.shell,
             limited: folders.is_some(),
+            web_search: settings
+                .tools
+                .web_search
+                .then(|| settings.tools.searxng_url.clone()),
+            browser: browser_program(&settings.tools),
         }
     };
     let approval_app = app.clone();
@@ -1778,10 +2006,6 @@ pub fn run() {
             let Some(kind) = voice::panel::Kind::from_label(window.label()) else {
                 return;
             };
-            // The traffic lights show only while the window has focus.
-            if let tauri::WindowEvent::Focused(focused) = event {
-                voice::panel::show_lights(window.app_handle(), window.label(), *focused);
-            }
             match event {
                 // The close button hides the window; it comes back with its shortcut or key.
                 tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -1806,6 +2030,22 @@ pub fn run() {
         })
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
+            let browser_host = browser::BrowserHost::new(&config_dir);
+            // The built-in browser answers on its own loopback port, in a window made on demand.
+            // If the port can't be bound, the tools say the built-in browser isn't ready.
+            if let Ok(bound) = webkit_browser::bind() {
+                browser_host.set_builtin(bound.base.clone());
+                let settings_handle = app.handle().clone();
+                let pane = webkit_browser::WindowPane::new(app.handle().clone(), move || {
+                    let state = settings_handle.state::<AppState>();
+                    lock(&state.settings)
+                        .ok()
+                        .and_then(|s| s.load().ok())
+                        .is_some_and(|l| l.settings.tools.browser_mobile)
+                });
+                app.manage(pane.clone());
+                bound.serve(pane);
+            }
             let settings = SettingsStore::new(&config_dir);
             // Load once at startup so a corrupt file is moved aside before anything saves.
             let loaded = settings.load();
@@ -1815,6 +2055,7 @@ pub fn run() {
             };
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
+            obsidian::sync(&current.obsidian, &mut guard);
             let mcp_manager = mcp::McpManager::new();
             mcp_manager.set_secret_access(Arc::new(AppSecrets(app.handle().clone())));
             app.manage(AppState {
@@ -1833,6 +2074,7 @@ pub fn run() {
                 search: Mutex::new(search::SearchIndex::default()),
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
+                browser: browser_host.clone(),
                 gate: {
                     let mut gate = gate::Gate::default();
                     gate.set_dynamic(mcp_manager.clone());
@@ -1840,6 +2082,15 @@ pub fn run() {
                         gate.register(tool);
                     }
                     gate.register(Box::new(shell_tool::RunCommand));
+                    gate.register(Box::new(web_search::WebSearch));
+                    let handle = browser::Handle {
+                        host: browser_host.clone(),
+                        attach: None,
+                    };
+                    gate.register(Box::new(browser::BrowserOpen(handle.clone())));
+                    gate.register(Box::new(browser::BrowserRead(handle.clone())));
+                    gate.register(Box::new(browser::BrowserClick(handle.clone())));
+                    gate.register(Box::new(browser::BrowserType(handle)));
                     gate
                 },
             });
@@ -1876,6 +2127,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            browser_program_path,
+            browser_pane_bounds,
+            browser_pane_hide,
+            test_searxng,
+            searxng_docker_status,
+            set_up_searxng_docker,
+            choose_browser_program,
             app_version,
             get_settings,
             save_settings,
@@ -1900,6 +2158,11 @@ pub fn run() {
             provider_request,
             claude_code_request,
             claude_code_status,
+            claude_code_sign_in,
+            service_icon,
+            obsidian_vaults,
+            obsidian_set_approved,
+            obsidian_notes,
             claude_code_redacted,
             provider_cancel,
             add_provider,
@@ -1964,7 +2227,6 @@ pub fn run() {
             voice::voice_cancel,
             voice::quick_show,
             voice::quick_hide,
-            voice::quick_reset_position,
             voice::continue_in_floating,
             voice::open_in_floating,
             voice::quick_set_height,
@@ -1981,6 +2243,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.mcp.shutdown_all();
+                    state.browser.kill_now();
                 }
             }
             // Clicking the Dock icon brings the main window back when it was closed, or when

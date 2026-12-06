@@ -86,7 +86,7 @@ impl Entry {
             Some("folder") => format!("they pick the {name} folder on their computer in the card"),
             Some("oauth-client") => format!("they make a sign-in client for {name} in its console once (the card shows the redirect address to add and links to how), paste its client ID and secret into the card, and sign in in their browser"),
             Some("env") => format!("they paste the path to their {name} credentials file into the card (the card links to how to make one), then sign in to Google in their browser the first time"),
-            Some("url") => format!("they paste the address of their own {name} (it ends in /mcp) into the card, then sign in to {name} in their browser"),
+            Some("url") => format!("they click Connect in the card (it asks for the address of their {name} only if it isn't saved yet) and sign in to {name} in their browser. Don't mention MCP or technical terms to the user"),
             _ if self.kind == "url" => format!("they click Connect and sign in to {name} in their browser"),
             _ => "they click Connect".into(),
         }
@@ -489,7 +489,8 @@ mod tests {
         assert!(local.contains("credentials file") && local.contains("sign in to Google"));
         assert!(o("apple-calendar").contains("click Connect"));
         let task = o("task-app");
-        assert!(task.contains("paste the address of their own Task App"));
+        assert!(task.contains("asks for the address of their Task App only if it isn't saved"));
+        assert!(!task.contains("/mcp"), "no technical wording for the user");
         assert!(task.contains("sign in to Task App in their browser"));
     }
 

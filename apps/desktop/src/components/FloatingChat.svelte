@@ -10,9 +10,11 @@
     onChatFileChanged,
     onFloatingOpenChat,
     onQuickClose,
+    obsidianNotes,
+    obsidianVaults,
+    onQuickPointer,
     openInMainWindow,
     quickHide,
-    quickResetPosition,
     quickSetPinned,
   } from "../lib/backend";
   import { isArchived } from "../lib/chatActions";
@@ -57,9 +59,63 @@
     }
   }
 
+  /** A note in an Obsidian vault you approved in Settings. */
+  interface NoteRef {
+    rootId: string;
+    path: string;
+    vault: string;
+  }
+  const NOTE_KEY = "floating-note-target";
+  /** The vault note being edited, or null for the floating note. */
+  let noteTarget = $state<NoteRef | null>(readNote());
+  let vaultNotes = $state<NoteRef[]>([]);
+  /** Whether any vault is approved; without one the note header stays a plain heading. */
+  let hasVaults = $state(false);
+
+  function readNote(): NoteRef | null {
+    try {
+      const saved = JSON.parse(localStorage.getItem(NOTE_KEY) ?? "null") as Partial<NoteRef> | null;
+      return saved && typeof saved.rootId === "string" && typeof saved.path === "string"
+        ? { rootId: saved.rootId, path: saved.path, vault: String(saved.vault ?? "") }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function noteName(path: string): string {
+    return (path.split("/").pop() ?? path).replace(/\.md$/i, "");
+  }
+
+  function chooseNote(next: NoteRef | null) {
+    noteTarget = next;
+    listOpen = false;
+    query = "";
+    try {
+      if (next) localStorage.setItem(NOTE_KEY, JSON.stringify(next));
+      else localStorage.removeItem(NOTE_KEY);
+    } catch {
+      // No storage: the choice lasts until the app quits.
+    }
+  }
+
+  /** The notes of every approved vault; also drops a choice whose vault is no longer approved. */
+  async function loadVaultNotes() {
+    const approved = (await obsidianVaults()).filter((v) => v.approved);
+    hasVaults = approved.length > 0;
+    const lists = await Promise.all(
+      approved.map(async (v) =>
+        (await obsidianNotes(v.id)).map((path) => ({ rootId: v.rootId, path, vault: v.name })),
+      ),
+    );
+    vaultNotes = lists.flat();
+    if (noteTarget && !approved.some((v) => v.rootId === noteTarget?.rootId)) chooseNote(null);
+  }
+
   function setMode(next: Mode) {
     mode = next;
     listOpen = false;
+    if (next === "notes") void loadVaultNotes();
     try {
       localStorage.setItem(MODE_KEY, next);
     } catch {
@@ -71,6 +127,12 @@
   let search: HTMLInputElement | undefined = $state(undefined);
 
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
+  const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Floating note");
+  const shownNotes = $derived(
+    vaultNotes
+      .filter((n) => `${n.vault} ${n.path}`.toLowerCase().includes(query.trim().toLowerCase()))
+      .slice(0, 60),
+  );
   const shown = $derived(
     items.filter((i) => i.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40),
   );
@@ -95,7 +157,7 @@
   function toggleList() {
     listOpen = !listOpen;
     if (listOpen) {
-      void refresh();
+      void (mode === "notes" ? loadVaultNotes() : refresh());
       queueMicrotask(() => search?.focus());
     }
   }
@@ -125,6 +187,11 @@
     void quickSetPinned(pinned);
   }
 
+  /** The pointer is over the window while it isn't the active one (see `onQuickPointer`). */
+  let pointerOver = $state(false);
+  /** Whether this is the active window: it looks plainer when it isn't. */
+  let focused = $state(typeof document === "undefined" || document.hasFocus());
+
   onMount(() => {
     // The app starts pinned; tell it if you'd unpinned it last time.
     void quickSetPinned(pinned).catch(() => {});
@@ -138,6 +205,8 @@
         void refresh();
       }),
     );
+    // An inactive window gets no hover from the system; the app says when the pointer is over it.
+    keep(onQuickPointer((over) => (pointerOver = over)));
     // The model in this chat closed the window (its close_window tool).
     keep(
       onQuickClose((label) => {
@@ -152,6 +221,7 @@
       }),
     );
     void refresh();
+    void loadVaultNotes();
     return () => {
       clearTimeout(timer);
       scope.dispose();
@@ -178,23 +248,23 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onfocus={() => (focused = true)} onblur={() => (focused = false)} />
 
-<div class="panel">
+<div class="panel" class:over={pointerOver} class:focused>
   <div class="bar" data-tauri-drag-region="deep">
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
     <span class="spacer" data-tauri-drag-region></span>
-    {#if mode === "chat"}
+    {#if mode === "chat" || (mode === "notes" && hasVaults)}
       <button
         type="button"
         class="chooser"
         aria-haspopup="listbox"
         aria-expanded={listOpen}
-        aria-label="Choose a chat"
+        aria-label={mode === "chat" ? "Choose a chat" : "Choose a note"}
         onclick={toggleList}
       >
-        <span class="name">{title}</span>
+        <span class="name">{mode === "chat" ? title : noteTitle}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
     {:else}
@@ -271,17 +341,6 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
       {/if}
-      <button
-        type="button"
-        class="icon"
-        aria-label="Reset position"
-        title="Move the window back to the lower right"
-        onclick={() => quickResetPosition()}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="8" r="3.5" /><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5" />
-        </svg>
-      </button>
       {#if mode === "chat"}
         <button
           type="button"
@@ -308,6 +367,51 @@
       </button>
     </div>
   </div>
+  {#if mode === "notes" && listOpen}
+    <div class="drop">
+      <div class="picker">
+        <input
+          bind:this={search}
+          bind:value={query}
+          type="search"
+          placeholder="Search notes"
+          aria-label="Search notes"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <ul role="listbox" aria-label="Notes">
+          <li>
+            <button
+              type="button"
+              role="option"
+              aria-selected={noteTarget === null}
+              class:current={noteTarget === null}
+              onclick={() => chooseNote(null)}
+            >
+              <span class="t">Floating note</span>
+            </button>
+          </li>
+          {#each shownNotes as note (`${note.rootId}/${note.path}`)}
+            {@const current = noteTarget?.rootId === note.rootId && noteTarget.path === note.path}
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected={current}
+                class:current
+                onclick={() => chooseNote(note)}
+              >
+                <span class="t">{noteName(note.path)}</span>
+                <span class="when">{note.vault}</span>
+              </button>
+            </li>
+          {:else}
+            <li class="none">No notes match.</li>
+          {/each}
+        </ul>
+      </div>
+    </div>
+  {/if}
   {#if mode === "chat" && (problem || listOpen)}
     <div class="drop">
       {#if problem}
@@ -366,7 +470,13 @@
     {/key}
   </div>
   {#if mode === "notes"}
-    <div class="body"><NotesPad /></div>
+    <div class="body">
+      {#key noteTarget ? `${noteTarget.rootId}/${noteTarget.path}` : ""}
+        <NotesPad
+          target={noteTarget ? { library: noteTarget.rootId, path: noteTarget.path } : null}
+        />
+      {/key}
+    </div>
   {:else if mode === "tasks"}
     <div class="body"><TasksPad /></div>
   {:else if mode === "calendar"}
@@ -450,7 +560,48 @@
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
   }
+  /* Like Raycast's floating note: an inactive window with nothing under the pointer is just its
+     text, the title faint; under the pointer it shows its buttons, and the window's grey traffic
+     lights; active, the buttons are brighter. */
+  .chooser .name,
+  .heading {
+    transition: color var(--duration-normal);
+  }
+  .panel:not(.focused):not(.over):not(:hover) .chooser .name,
+  .panel:not(.focused):not(.over):not(:hover) .heading {
+    color: var(--color-text-faint);
+  }
+  .panel:not(.focused) .modes,
+  .panel:not(.focused) .pill {
+    background: transparent;
+    border: var(--border-width) solid var(--color-border);
+  }
+  .panel:not(.focused) .mode.on {
+    background: var(--color-bg-subtle);
+    box-shadow: none;
+  }
   /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
+  /* The buttons are there only while the pointer is over the window (or a key put focus on
+     one), so an idle window is just its text. The title stays. */
+  .modes,
+  .pill,
+  .chooser svg {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-normal);
+  }
+  .panel:hover .modes,
+  .panel:hover .pill,
+  .panel:hover .chooser svg,
+  .panel.over .modes,
+  .panel.over .pill,
+  .panel.over .chooser svg,
+  .bar:has(:focus-visible) .modes,
+  .bar:has(:focus-visible) .pill,
+  .bar:has(:focus-visible) .chooser svg {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .modes {
     flex: none;
     display: flex;
@@ -488,9 +639,14 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+  /* A column, so the chat's message list takes whatever height the window has (the chat sizes
+     itself with flex, not a fixed height) and the message box stays at the bottom when you drag
+     the window shorter. */
   .body {
     position: absolute;
     inset: 0;
+    display: flex;
+    flex-direction: column;
   }
   .body[hidden] {
     display: none;

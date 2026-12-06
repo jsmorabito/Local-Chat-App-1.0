@@ -12,6 +12,7 @@
     deviceSignInFinish,
     deviceSignInStart,
     listMcpServers,
+    serviceIcon,
     openLink,
     pickConnectionFolder,
     reconnectMcpServer,
@@ -55,7 +56,7 @@
     quick = false,
     onConnected,
     dismissible = true,
-    about = true,
+    about = false,
     onHide,
     hideHint = "",
   }: Props = $props();
@@ -93,6 +94,24 @@
   const device = $derived(usesDevice(entry) && !pasting);
   /** Bumped by Cancel, so a sign-in finishing later doesn't move the card on. */
   let attempt = 0;
+  /** The address of the server saved earlier, whose site the icon can come from. */
+  let savedUrl = $state<string | null>(null);
+  let icon = $state<string | null>(null);
+  // The icon is the favicon of the service's own site (fetched from it, nowhere else).
+  $effect(() => {
+    const site = entry.site ?? savedUrl ?? entry.url;
+    if (!site) return;
+    let current = true;
+    // The old icon stays until the new answer arrives, so it doesn't blink.
+    void serviceIcon(site).then((found) => {
+      if (current) icon = found;
+    });
+    return () => {
+      current = false;
+    };
+  });
+  /** The address came from the saved server, so the card doesn't ask for it again. */
+  let savedAddress = $state(false);
 
   $effect(() => {
     void entry;
@@ -108,12 +127,21 @@
   async function look() {
     try {
       const server = serverFor(entry, await listMcpServers());
+      savedUrl = server?.url ?? null;
+      savedAddress = false;
       if (!server) phase = "ready";
       else if (cardState(server) === "connected") {
         tools = toolNames(server);
         phase = "already";
       } else if (cardState(server) === "off") phase = "off";
-      else phase = "ready";
+      else {
+        // Added before but signed out: its saved address is filled in, so only signing in is left.
+        if (entry.needs?.type === "url" && server.url && !value.trim()) {
+          value = server.url;
+          savedAddress = true;
+        }
+        phase = "ready";
+      }
     } catch {
       phase = "ready";
     }
@@ -151,6 +179,7 @@
       }
       if (mine !== attempt) return;
       server = serverFor(entry, servers);
+      if (server?.url) savedUrl = server.url;
       // A client you made is given to the sign-in (and kept for next time), also when the server
       // is just not connected yet.
       const client = oauthClient(entry, value, secret);
@@ -254,7 +283,11 @@
 
 <section class="connect" class:quick aria-label={`Connect ${name}`}>
   <header>
-    <span class="badge" aria-hidden="true">{name.slice(0, 1)}</span>
+    {#if icon}
+      <img class="badge icon" src={icon} alt="" />
+    {:else}
+      <span class="badge" aria-hidden="true">{name.slice(0, 1)}</span>
+    {/if}
     <div>
       <p class="title">Connect {name}</p>
       {#if about}<p class="muted">{offer.reason ?? entry.description}</p>{/if}
@@ -371,7 +404,7 @@
             void openLink(entry.needs.helpUrl)}>{entry.needs.helpLabel ?? "How to get it"} ↗</button
         >
       {/if}
-    {:else if entry.needs?.type === "url"}
+    {:else if entry.needs?.type === "url" && (!savedAddress || phase === "error")}
       <label class="field">
         <span class="label">{entry.needs.label}</span>
         <input
@@ -408,8 +441,6 @@
           >{entry.needs.createLabel ?? "Create one"} ↗</button
         >
       {/if}
-    {:else if entry.kind === "url"}
-      <p class="muted">You'll sign in to {name} in your browser.</p>
     {/if}
     {#if entry.hint && !device}<p class="muted">{entry.hint}</p>{/if}
     {#if phase === "error" && error}<p class="error" role="alert">{error}</p>{/if}
@@ -486,6 +517,11 @@
     color: var(--color-on-accent);
     background: var(--color-accent);
     border-radius: var(--radius-md);
+  }
+  .badge.icon {
+    padding: var(--space-1);
+    object-fit: contain;
+    background: var(--color-bg-subtle);
   }
   p {
     margin: var(--space-0);

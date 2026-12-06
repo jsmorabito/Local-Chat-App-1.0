@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The help menu in the sidebar's corner: Settings, the keyboard shortcuts list and the app's
 // version, opened from a Platonic solid; ⌘, and ⌘/ reach the first two from anywhere.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import pkg from "../../package.json";
@@ -25,12 +26,32 @@ describe("help menu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((m) => m.textContent?.trim()),
-    ).toEqual([`Settings${modKey()} ,`, `Keyboard shortcuts${modKey()} /`, "Changelog"]);
+    ).toEqual([
+      "Open floating window",
+      `Settings${modKey()} ,`,
+      `Keyboard shortcuts${modKey()} /`,
+      "Changelog",
+    ]);
     expect(within(menu).getByText(`Local Chat ${pkg.version}`)).toBeTruthy();
 
     await user.click(within(menu).getByRole("menuitem", { name: /Settings/ }));
     expect(window.location.hash).toBe("#/settings");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens the floating window and closes the menu", async () => {
+    const calls: string[] = [];
+    mockIPC((cmd) => {
+      calls.push(cmd);
+      return null;
+    });
+    const user = userEvent.setup();
+    render(HelpMenu);
+    await user.click(screen.getByRole("button", { name: "Help and settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Open floating window" }));
+    await waitFor(() => expect(calls).toContain("quick_show"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    clearMocks();
   });
 
   it("shows the changelog in a dialog, newest version first", async () => {

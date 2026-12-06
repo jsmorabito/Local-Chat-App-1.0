@@ -2,7 +2,8 @@
 
 export type Route =
   | { name: "chat"; chatId?: string }
-  | { name: "settings"; section?: string }
+  /** `item` is one thing on a page, such as an integration (`#/settings/integrations/obsidian`). */
+  | { name: "settings"; section?: string; item?: string }
   /** `project` is `<library id>/<project folder>`, for example `lib-1/AI/Projects/apollo`. */
   | { name: "projects"; project?: string }
   /** The hub of widgets (it was the Widgets page; #/widgets still opens it). */
@@ -20,8 +21,12 @@ export function parseRoute(hash: string): Route {
   if (parts.length === 0) return { name: "chat" };
   if (parts[0] === "chat" && parts.length <= 2)
     return parts[1] ? { name: "chat", chatId: parts[1] } : { name: "chat" };
-  if (parts[0] === "settings" && parts.length <= 2)
-    return parts[1] ? { name: "settings", section: parts[1] } : { name: "settings" };
+  if (parts[0] === "settings" && parts.length <= 3) {
+    if (!parts[1]) return { name: "settings" };
+    return parts[2]
+      ? { name: "settings", section: parts[1], item: parts[2] }
+      : { name: "settings", section: parts[1] };
+  }
   if ((parts[0] === "dashboard" || parts[0] === "widgets") && parts.length === 1)
     return { name: "dashboard" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
@@ -37,7 +42,10 @@ export function href(route: Route): string {
     case "chat":
       return route.chatId ? `#/chat/${encodeURIComponent(route.chatId)}` : "#/";
     case "settings":
-      return route.section ? `#/settings/${encodeURIComponent(route.section)}` : "#/settings";
+      if (!route.section) return "#/settings";
+      return route.item
+        ? `#/settings/${encodeURIComponent(route.section)}/${encodeURIComponent(route.item)}`
+        : `#/settings/${encodeURIComponent(route.section)}`;
     case "dashboard":
       return "#/dashboard";
     case "styleguide":

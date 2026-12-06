@@ -76,8 +76,21 @@ export interface Settings {
   };
   /** Math (KaTeX) and diagrams (Mermaid) in messages; off by default. */
   rendering: { math: boolean; diagrams: boolean };
-  /** Optional tools; the shell is off until the user turns it on. */
-  tools: { shell: boolean };
+  /** Optional tools; each is off until the user turns it on. */
+  tools: {
+    shell: boolean;
+    webSearch: boolean;
+    searxngUrl: string;
+    browser: boolean;
+    /** Ladybird's WebDriver program, when chosen; set only by `chooseBrowserProgram`. */
+    browserPath: string | null;
+    /** Which browser the tools drive: Ladybird (hidden) or the app's own window. */
+    browserEngine: "ladybird" | "builtin";
+    /** The built-in browser asks sites for their phone layouts, which suit its narrow pane. */
+    browserMobile: boolean;
+  };
+  /** Obsidian vaults in the floating note; off until turned on. */
+  obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
@@ -99,7 +112,16 @@ export const DEFAULT_SETTINGS: Settings = {
   providers: [],
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
-  tools: { shell: false },
+  obsidian: { enabled: false },
+  tools: {
+    shell: false,
+    webSearch: false,
+    searxngUrl: "http://127.0.0.1:8080",
+    browser: false,
+    browserPath: null,
+    browserEngine: "ladybird",
+    browserMobile: false,
+  },
   voice: {
     enabled: false,
     triggerKey: "right-option",
@@ -133,6 +155,73 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
     return settings;
   }
   return invoke("save_settings", { settings });
+}
+
+/** The assistant opened a page in the built-in browser (open), or it was closed (not open). */
+export async function onBrowserPane(handler: (open: boolean) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ open: boolean }>("browser-pane", (e) => handler(e.payload.open));
+}
+
+/** Where the browser pane's space is (logical pixels in the window). This shows the browser there. */
+export async function browserPaneBounds(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("browser_pane_bounds", { x, y, width, height });
+}
+
+/** Hides the built-in browser (its pane was closed). It keeps its page. */
+export async function browserPaneHide(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("browser_pane_hide");
+}
+
+/** The Ladybird program the browser tools would start, or null when none was found. */
+export async function browserProgramPath(): Promise<string | null> {
+  if (!inTauri()) return null;
+  return invoke("browser_program_path");
+}
+
+/** Opens the native file picker for Ladybird's WebDriver program; null if cancelled. */
+export async function chooseBrowserProgram(): Promise<Settings | null> {
+  if (!inTauri()) return null;
+  return invoke("choose_browser_program");
+}
+
+export interface SearxngProbe {
+  /** "ok", "setup" (unreachable, or JSON output off) or "error". */
+  state: "ok" | "setup" | "error";
+  message: string;
+}
+
+export interface DockerStatus {
+  docker: "missing" | "not-running" | "ready";
+  container: "none" | "stopped" | "running";
+  /** Docker Desktop is installed, so setting up can start it. */
+  canLaunch: boolean;
+}
+
+/** Tries the saved SearXNG address with one search. */
+export async function testSearxng(): Promise<SearxngProbe> {
+  if (!inTauri()) {
+    return { state: "error", message: "Testing needs the desktop app." };
+  }
+  return invoke("test_searxng");
+}
+
+export async function searxngDockerStatus(): Promise<DockerStatus> {
+  if (!inTauri()) return { docker: "missing", container: "none", canLaunch: false };
+  return invoke("searxng_docker_status");
+}
+
+/** Runs SearXNG in Docker, turns web search on and points it there. */
+export async function setUpSearxngDocker(): Promise<Settings> {
+  if (!inTauri()) throw new Error("Setting up search needs the desktop app.");
+  return invoke("set_up_searxng_docker");
 }
 
 export async function secretStorageStatus(): Promise<StorageStatus> {
@@ -933,6 +1022,59 @@ export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
   return invoke("claude_code_status");
 }
 
+/** An Obsidian vault found on this computer. */
+export interface Vault {
+  id: string;
+  name: string;
+  path: string;
+  /** You allowed the app to open it. */
+  approved: boolean;
+  /** The folder id its notes are read and written under (with `readChat` and `writeChat`). */
+  rootId: string;
+}
+
+/** The vaults Obsidian lists (none while the Obsidian setting is off, or outside the app). */
+export async function obsidianVaults(): Promise<Vault[]> {
+  if (!inTauri()) return [];
+  try {
+    return (await invoke<Vault[] | null>("obsidian_vaults")) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Allow or stop allowing the app to open a vault; the vaults after the change. */
+export async function obsidianSetApproved(id: string, approved: boolean): Promise<Vault[]> {
+  if (!inTauri()) return [];
+  return invoke("obsidian_set_approved", { id, approved });
+}
+
+/** The Markdown notes in an approved vault. */
+export async function obsidianNotes(vault: string): Promise<string[]> {
+  if (!inTauri()) return [];
+  try {
+    return (await invoke<string[] | null>("obsidian_notes", { vault })) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** The favicon of a service's site as a data URL, or null (none, offline, or outside the app). */
+export async function serviceIcon(url: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  try {
+    return await invoke("service_icon", { url });
+  } catch {
+    return null;
+  }
+}
+
+/** Sign in to Claude Code in the browser; whether it is signed in afterwards. */
+export async function claudeCodeSignIn(): Promise<boolean> {
+  if (!inTauri()) return false;
+  return invoke("claude_code_sign_in");
+}
+
 // --- Voice: hold-to-talk and the floating quick-chat panel ---
 
 export interface VoiceModel {
@@ -1091,6 +1233,13 @@ export async function voiceMainInputFocus(focused: boolean): Promise<void> {
   if (inTauri()) await invoke("voice_main_input_focus", { focused }).catch(() => {});
 }
 
+/** Whether the pointer is over the floating window while it isn't the active one (the page gets
+ *  no hover from the system then). */
+export async function onQuickPointer(handler: (over: boolean) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<boolean>("quick-pointer", (e) => handler(e.payload));
+}
+
 /** The talk key started dictation for the main window (its message box had the keyboard), as
  *  its mic button does. */
 export async function onVoiceMainKey(handler: () => void): Promise<() => void> {
@@ -1121,8 +1270,9 @@ export async function voiceCancel(): Promise<void> {
 }
 
 /** Put the panel back at the top centre of the screen. */
-export async function quickResetPosition(): Promise<void> {
-  if (inTauri()) await invoke("quick_reset_position");
+/** Show the floating window (the same as its shortcut). */
+export async function quickShow(): Promise<void> {
+  if (inTauri()) await invoke("quick_show");
 }
 
 export async function quickHide(): Promise<void> {

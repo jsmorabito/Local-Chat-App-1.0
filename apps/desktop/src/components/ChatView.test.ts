@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { parseChat } from "@local-chat/chat-format";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../lib/backend";
@@ -34,6 +34,7 @@ Three.
 
 describe("chat view", () => {
   let files: Map<string, string>;
+  let signedIn = false;
   let calls: { cmd: string; args: Record<string, unknown> }[];
   const libraries = [
     { id: "lib-1", label: "App Chats", path: "/x/App Chats" },
@@ -44,6 +45,7 @@ describe("chat view", () => {
     window.location.hash = "";
     files = new Map([["lib-1/saturn.md", CHAT]]);
     calls = [];
+    signedIn = false;
     const k = (lib: unknown, path: unknown) => `${lib}/${path}`;
     mockIPC(
       (cmd, raw) => {
@@ -91,6 +93,8 @@ describe("chat view", () => {
                 };
               }),
             };
+          case "claude_code_sign_in":
+            return signedIn;
           case "trash_chat":
             files.delete(k(a.library, a.path));
             return ".trash/x.md";
@@ -142,6 +146,47 @@ describe("chat view", () => {
     expect(saved).toContain(CHAT.slice(CHAT.indexOf("## User"), CHAT.indexOf("Three.") + 6));
   });
 
+  it("offers to sign in to Claude Code when the reply failed for that", async () => {
+    const user = userEvent.setup();
+    const failed = CHAT.replace(
+      '"model":"gpt-4.1","provider":"openai"} -->\nThree.',
+      '"model":"gpt-4.1","provider":"openai","status":"error","error":"Claude Code needs you to sign in. (Failed to authenticate. API Error: 401)"} -->\n',
+    );
+    files.set("lib-1/saturn.md", failed);
+    render(ChatView, { chatId: "lib-1/saturn.md" });
+    const button = await screen.findByRole("button", { name: "Sign in and try again" });
+    const log = screen.getByRole("log");
+    // The message is shown once, without the raw detail.
+    expect(log.textContent?.match(/needs you to sign in/g)).toHaveLength(1);
+    expect(log.textContent).not.toContain("API Error");
+    await user.click(button);
+    await waitFor(() => expect(log.textContent).toContain("Sign in didn't finish"));
+    expect(calls.some((c) => c.cmd === "claude_code_sign_in")).toBe(true);
+  });
+
+  it("keeps the failed reply and its button when signing in worked but no model is chosen", async () => {
+    const user = userEvent.setup();
+    files.set(
+      "lib-1/saturn.md",
+      CHAT.replace(
+        '"model":"gpt-4.1","provider":"openai"} -->\nThree.',
+        '"model":"gpt-4.1","provider":"openai","status":"error","error":"Claude Code needs you to sign in. (x)"} -->\n',
+      ),
+    );
+    signedIn = true;
+    render(ChatView, { chatId: "lib-1/saturn.md" });
+    await user.click(await screen.findByRole("button", { name: "Sign in and try again" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "claude_code_sign_in")).toBe(true));
+    // No provider is set up here, so the reply can't start; the chat file is not changed.
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Sign in and try again" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    expect(calls.some((c) => c.cmd === "write_chat")).toBe(false);
+  });
+
   it("renames from the title field", async () => {
     const user = userEvent.setup();
     render(ChatView, { chatId: "lib-1/saturn.md" });
@@ -160,8 +205,15 @@ describe("chat view", () => {
   it("moves to another library", async () => {
     const user = userEvent.setup();
     render(ChatView, { chatId: "lib-1/saturn.md" });
-    const select = await screen.findByRole("combobox", { name: "Move to library" });
-    await user.selectOptions(select, "lib-2");
+    // Move to is a submenu of the chat's "⋯" menu.
+    expect(screen.queryByRole("combobox", { name: "Move to library" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Chat actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Move to" }));
+    await user.click(
+      within(screen.getByRole("menu", { name: "Move to library" })).getByRole("menuitem", {
+        name: "Dev Vault",
+      }),
+    );
     await waitFor(() =>
       expect(window.location.hash).toBe("#/chat/" + encodeURIComponent("lib-2/saturn.md")),
     );

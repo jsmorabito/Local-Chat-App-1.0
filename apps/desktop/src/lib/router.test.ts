@@ -13,6 +13,10 @@ describe("router", () => {
     ],
     ["#/settings", { name: "settings" }],
     ["#/settings/providers/", { name: "settings", section: "providers" }],
+    [
+      "#/settings/integrations/obsidian",
+      { name: "settings", section: "integrations", item: "obsidian" },
+    ],
     ["#/dashboard", { name: "dashboard" }],
     // The old name for the page.
     ["#/widgets", { name: "dashboard" }],
@@ -29,6 +33,7 @@ describe("router", () => {
       { name: "chat" },
       { name: "chat", chatId: "a b/c" },
       { name: "settings", section: "libraries" },
+      { name: "settings", section: "integrations", item: "web-search" },
       { name: "dashboard" },
       { name: "styleguide" },
       { name: "quick" },

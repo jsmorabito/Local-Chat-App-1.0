@@ -79,6 +79,10 @@ describe("Connect card", () => {
           // Whichever server was added is the one that signed in.
           servers = servers.map((s) => ({ ...s, status: { ...connected, name: s.name } }));
           return structuredClone(servers);
+        case "service_icon":
+          return a.url === "https://tasks.example.com/mcp" || a.url === "https://linear.app"
+            ? "data:image/png;base64,AAAA"
+            : null;
         case "stop_connection_suggestion":
           return null;
         case "cancel_mcp_sign_in":
@@ -126,7 +130,9 @@ describe("Connect card", () => {
       offer: { entry: catalogEntry("linear")!, reason: "to add the reminder" },
       onConnected,
     });
-    expect(await screen.findByText("to add the reminder")).toBeTruthy();
+    // The card stays short: no description or reason under the title.
+    expect(await screen.findByText("Connect Linear")).toBeTruthy();
+    expect(screen.queryByText("to add the reminder")).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
 
     expect(await screen.findByText(/Finish signing in to Linear in your browser/)).toBeTruthy();
@@ -162,6 +168,64 @@ describe("Connect card", () => {
     });
     finishSignIn!();
     await waitFor(() => expect(onConnected).toHaveBeenCalledWith("Task App"));
+  });
+
+  it("fills in the address of a server added before that needs signing in again", async () => {
+    servers = [
+      {
+        id: "s1",
+        name: "Task App",
+        command: "",
+        args: [],
+        envNames: [],
+        url: "https://tasks.example.com/mcp",
+        enabled: true,
+        status: { id: "s1", name: "Task App", state: "failed", needsAuth: true, tools: [] },
+      },
+    ];
+    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null } });
+    const connect = (await screen.findByRole("button", { name: "Connect" })) as HTMLButtonElement;
+    // The saved address is used, so the card doesn't ask for it or mention it again.
+    await waitFor(() => expect(connect.disabled).toBe(false));
+    expect(screen.queryByLabelText("Your Task App's address")).toBeNull();
+    expect(screen.queryByText(/MCP|\/mcp/)).toBeNull();
+    // If connecting fails (a wrong saved address, say), the address can be edited.
+    await userEvent.click(connect);
+    expect(await screen.findByLabelText("Your Task App's address")).toBeTruthy();
+  });
+
+  it("shows the favicon of the service's site, or a letter when there is none", async () => {
+    render(ConnectCard, { offer: { entry: catalogEntry("linear")!, reason: null } });
+    const logo = await waitFor(() => {
+      const img = document.querySelector("img.badge");
+      if (!img) throw new Error("no icon yet");
+      return img as HTMLImageElement;
+    });
+    expect(logo.src).toBe("data:image/png;base64,AAAA");
+    // The icon came from the service's own site, which the catalog names.
+    expect(calls.find((c) => c.cmd === "service_icon")?.args.url).toBe("https://linear.app");
+    cleanup();
+    render(ConnectCard, { offer: { entry: catalogEntry("github")!, reason: null } });
+    await screen.findByRole("button", { name: "Connect" });
+    expect(document.querySelector("img.badge")).toBeNull();
+    expect(document.querySelector("span.badge")?.textContent).toBe("G");
+  });
+
+  it("takes a saved Task App's icon from its own address", async () => {
+    servers = [
+      {
+        id: "s1",
+        name: "Task App",
+        command: "",
+        args: [],
+        envNames: [],
+        url: "https://tasks.example.com/mcp",
+        enabled: true,
+        status: { id: "s1", name: "Task App", state: "failed", needsAuth: true, tools: [] },
+      },
+    ];
+    render(ConnectCard, { offer: { entry: catalogEntry("task-app")!, reason: null } });
+    await waitFor(() => expect(document.querySelector("img.badge")).not.toBeNull());
   });
 
   it("asks for the Google credentials file, links to how to make one, and keeps it as an environment value", async () => {

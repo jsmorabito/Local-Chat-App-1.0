@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 /// The floating chat window's label.
@@ -145,7 +145,69 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
         .map_err(|e| format!("Couldn't create the {} window: {e}", kind.title()))?;
     raise_above_everything(&window);
     show_lights(app, kind.label(), false);
+    // Only macOS stops sending hover to an inactive window.
+    #[cfg(target_os = "macos")]
+    if kind == Kind::Chat {
+        watch_pointer(app.clone(), kind.label());
+    }
     Ok(window)
+}
+
+/// Set while a pointer watcher runs, so recreating the window doesn't start a second one.
+#[cfg(target_os = "macos")]
+static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the page whether the pointer is over its window, and shows the window's traffic lights
+/// only then, active or not (like Raycast's note). An inactive window gets no hover from the
+/// system, so the page can't tell on its own. It checks often while the window is showing and
+/// rarely while it is hidden.
+#[cfg(target_os = "macos")]
+fn watch_pointer(app: AppHandle, label: &'static str) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let mut over = false;
+        loop {
+            let Some(window) = app.get_webview_window(label) else {
+                WATCHING.store(false, Ordering::SeqCst);
+                return;
+            };
+            let visible = window.is_visible().unwrap_or(false);
+            let wait = if visible { 100 } else { 500 };
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            let now = visible && pointer_over(&window);
+            if now != over {
+                over = now;
+                let _ = window.emit("quick-pointer", over);
+                show_lights(&app, label, over);
+            }
+        }
+    });
+}
+
+/// Whether a point is inside a window's rectangle (all in physical pixels).
+fn inside(point: (f64, f64), origin: (f64, f64), size: (f64, f64)) -> bool {
+    point.0 >= origin.0
+        && point.1 >= origin.1
+        && point.0 < origin.0 + size.0
+        && point.1 < origin.1 + size.1
+}
+
+#[cfg(target_os = "macos")]
+fn pointer_over(window: &WebviewWindow) -> bool {
+    let (Ok(cursor), Ok(at), Ok(size)) = (
+        window.cursor_position(),
+        window.outer_position(),
+        window.outer_size(),
+    ) else {
+        return false;
+    };
+    inside(
+        (cursor.x, cursor.y),
+        (f64::from(at.x), f64::from(at.y)),
+        (f64::from(size.width), f64::from(size.height)),
+    )
 }
 
 /// Shows the window's traffic lights only while it has focus, as Raycast's notes window does
@@ -209,7 +271,7 @@ fn position_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// The sizes the user last gave the two windows, kept across launches (apart from the floating
-/// chat's position, so "Reset position" keeps its size).
+/// chat's position, which has its own file).
 fn size_file(app: &AppHandle) -> Option<PathBuf> {
     app.path()
         .app_config_dir()
@@ -529,22 +591,6 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
     }
 }
 
-/// Forgets where the user put the floating chat, so it goes back to the lower right. (The quick
-/// action window always opens in the lower right.)
-pub fn reset_position(app: &AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut moved) = state.voice.moved.lock() {
-            *moved = None;
-        }
-    }
-    if let Some(file) = position_file(app) {
-        let _ = std::fs::remove_file(file);
-    }
-    if let Some(window) = app.get_webview_window(LABEL) {
-        place(&window, app, Kind::Chat);
-    }
-}
-
 /// Puts the window where the user left it, or else the lower right of the screen the
 /// pointer is on.
 fn place(window: &WebviewWindow, app: &AppHandle, kind: Kind) {
@@ -784,6 +830,16 @@ pub fn show_inactive(app: &AppHandle, kind: Kind) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_point_is_inside_a_window_only_within_its_rectangle() {
+        let (o, z) = ((100.0, 200.0), (300.0, 400.0));
+        assert!(inside((100.0, 200.0), o, z));
+        assert!(inside((399.0, 599.0), o, z));
+        assert!(!inside((400.0, 300.0), o, z));
+        assert!(!inside((200.0, 600.0), o, z));
+        assert!(!inside((99.0, 300.0), o, z));
+    }
+
     use super::*;
 
     #[test]

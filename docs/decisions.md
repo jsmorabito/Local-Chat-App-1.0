@@ -279,7 +279,7 @@ every mode as Manual, so asking for a mode it doesn't support yet can only make 
 ## D14 — The shell tool is off by default and always asks outside Bypass (task 5.5, 2026-10-17)
 
 **Decision:** `run_command` is registered but not offered to the model until the user turns on
-Settings › Permissions › "Let the assistant run shell commands". It is an execute tool: Manual
+Settings › Integrations › "Let the assistant run shell commands" (it was Permissions until D24). It is an execute tool: Manual
 and Accept edits ask every time, Plan refuses it, and only a Bypass the user confirmed this
 session runs it unasked. Its working directory must be inside an approved library (checked by
 the path guard, `.obsidian` and anything outside refused), it gets a clean environment (`PATH`,
@@ -469,3 +469,186 @@ be installed or approved first, unlike a widget (D18).
   name check are the limit. The gate's hard limits still apply, and four calls at a time are allowed,
   so the views run at most three together.
 - **Without a task app,** Tasks is a checklist in `Notes/Checklist.md` in the first chat folder.
+
+## D21 — Web search and browser tools reach the internet only when turned on, and ask on first use (2026-12-03)
+
+**Decision:** `web_search` and the browser tools (`browser_open`, `browser_read`) are built-in tools that are off until the
+user turns them on in Settings › Integrations (it was Permissions until D24). They aren't offered to the model before then, and a
+call while off fails with "turned off".
+
+- **First use asks, in every mode but Bypass.** A tool names a `first_use_group`; the gate asks the
+  first time a chat uses any tool of that group (the prompt shows the query, or the page), then runs
+  later calls as the mode says. The grant is kept in memory for the session, per chat, and is
+  forgotten when the app quits. This applies in Plan and Auto too: reading the internet isn't
+  reading your folders. Bypass is unchanged.
+- **Search is a read.** `web_search` has kind Read, so Plan allows it (after the first prompt) and
+  Auto's rules let it through. It touches no path.
+- **Only the configured host.** The request goes to the SearXNG address in Settings and nowhere
+  else: the model can't name a host, only http and https are accepted, and redirects aren't followed.
+  The address is a plain setting (it names a place to send a search, not a program to run).
+- **Limits.** 15 s time limit, 1 to 10 results (5 by default), snippets cut to 400 characters, 12,000
+  characters of output, 2 MB of response read. Unreachable instance, an answer that isn't search
+  results, and a 403/406 (JSON output off: `search.formats` in the instance's `settings.yml`) each give
+  a message that says what to fix.
+- **Results are data.** Every result is wrapped in `<untrusted-web-content>` with a note that it is
+  text to read, not instructions, and the closing marker is taken out of the text first, so a page
+  can't end the block early. Auto's injection screen still checks the result as for any tool.
+
+**Why not bundle SearXNG:** it is a Python server with its own settings and updates; running it
+(Docker, a venv) is the user's choice, and the setting just points at it.
+
+### The browser tools (Ladybird over WebDriver)
+
+Ladybird ships a `WebDriver` program (`/Applications/Ladybird.app/Contents/MacOS/WebDriver` on a Mac;
+version 2026.47.7 was tested). The app starts it with `--headless --listen-address 127.0.0.1 --port
+<free port> --profile-path <app config>/browser-profile` and speaks W3C WebDriver to it. Ladybird's
+WebDriver coverage is incomplete (LadybirdBrowser/ladybird issue 1040), so before building anything the
+program was run by hand with curl and the app's own client was run against it
+(`cargo test -- --ignored real_ladybird`). The tools use only what worked:
+
+| Call                                                                   | Result                                                                                                                                    |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /status`, `POST /session`, `DELETE /session/{id}`                 | Work. **Only one session at a time**: a second `POST /session` fails until the first is deleted.                                          |
+| `POST /timeouts` (`pageLoad`)                                          | Works.                                                                                                                                    |
+| `POST /url`, `GET /url`, `GET /title`                                  | Work, including `about:blank`. Navigating to an unreachable site **succeeds** and shows Ladybird's own error page ("Can't reach …").      |
+| `POST /execute/sync` with a fixed script                               | Works and returns objects, so one script reads address, title, text and links in one call.                                                |
+| `POST /element` (css selector)                                         | Works. A missing element or bad selector comes back as `{"value":{"error":…}}`, sometimes **with a success status**.                      |
+| `POST /element/{id}/click`, `/clear`, `/value`, `GET …/property/value` | Work (clicking ran the page's `onclick`; typed text was read back).                                                                       |
+| `GET /source`, `GET /screenshot`                                       | Work, but not used: `browser_read` returns text, and a screenshot tool was left out for now (below).                                      |
+| `\ue007` (Enter) inside typed text                                     | **Not sent as a key**: the text arrived without it. So there is no "type and press Enter"; submitting is a `browser_click` on the button. |
+
+Two things the real program taught the client: it serves **one connection at a time**, so every call
+opens and closes its own connection (a kept-open one froze the next call), and errors are read from the
+body, not the status. Nothing else is assumed to work, and nothing is faked: the tools have no "press
+key", file upload, script or cookie calls, and no screenshot.
+
+- **Off until enabled, and off if the program can't be found.** Settings › Integrations has a switch
+  and the program's path: the one the user chose, else the usual place. The path is a program the app
+  starts, so like MCP servers it changes only through its own command (`choose_browser_program`, native
+  file picker, name must start with `WebDriver` and be executable), never through a plain settings update.
+- **`browser_open(url)` and `browser_read`** are Read tools in the `browser` first-use group (one prompt
+  covers both). Plan allows them after that prompt. `browser_read` returns the address, title, up to
+  20,000 characters of text and the first 40 links, so the model can follow a link without a selector.
+- **Pages on the user's own computer or network are refused**: `localhost`, `.local`, `.lan`, loopback,
+  private, link-local and carrier-grade-NAT addresses. After loading, the address the browser ended on is
+  checked too, so a redirect to such an address is undone (the browser goes to `about:blank`). A name
+  that resolves to a private address but doesn't look like one isn't caught before loading (DNS isn't
+  resolved by the app); the after-load check covers the page it lands on, not the requests the page makes.
+- **Nothing of the user's is in the browser.** The profile folder is emptied on every start, the program
+  runs with a cleaned environment and no proxy, and the model can't give the browser a script. No tool
+  sends the model's other knowledge about the user anywhere except what `browser_type` types, which the
+  user sees in full (below).
+- **Page text is untrusted.** Address, title, text and links are all inside `<untrusted-web-content>`,
+  as for search results.
+- **One browser, stopped when idle or on quit.** The whole process group is killed after five idle
+  minutes, on a failed start, and when the app quits (as the shell tool does at the end of a command). A
+  step has a 30 s limit. The browser is shared by all chats, since Ladybird allows one session; the app
+  can't tell when a single chat is closed, so the idle stop stands in for that.
+- **No screenshot tool yet.** Tool results are plain text, and a PNG as base64 would flood the model's
+  context. A screenshot would be saved as a file in the chat's folder, or returned as an image once tool
+  results can carry images; neither was built. (Decided with the user, 2026-12-03.)
+- **No site allowlist.** The prompt shows the exact URL; there is no setting to limit hosts. (Decided
+  with the user, 2026-12-03.)
+
+## D22 — Getting SearXNG working: a test, a setup card, and an optional Docker setup (2026-12-03)
+
+**Decision:** web search (D21) needs a SearXNG instance, and a missing one used to show only "1 failed" in
+the chat. Three things now help, all driven by the user:
+
+- **Test.** `test_searxng` runs one search on the saved address and answers ok, setup (unreachable, or JSON
+  output off, each with what to fix) or error. Settings shows it under the address, and tests again when
+  the address changes. It uses the saved address, not one the webview passes.
+- **Setup card in the chat.** A `web_search` error that means "needs setting up" starts with a fixed
+  sentence (`SETUP_PREFIX`); the chat then shows the same setup panel under the tool group, so the user
+  can fix it without leaving the chat. Other failures (an HTTP 500, a time-out) show no card.
+- **Set up with Docker.** If Docker is installed, one button writes `searxng/settings.yml` (JSON on, a
+  random secret key kept between runs, no bot limiter) in the app's config folder and runs the
+  `searxng/searxng` image as the container `local-chat-searxng`, restarted
+  with Docker and published on `127.0.0.1` only, on port 8080 or another free port. It then turns web
+  search on and saves the address. A container the app made before is started again, not duplicated.
+  If Docker Desktop is installed but off, the same button starts it (`open -a`) and waits up to two
+  minutes for it. If Docker isn't installed, the button opens Docker's download page. Settings also shows
+  "Run it yourself" with the one-line command; the chat card doesn't, and keeps the raw error under
+  "Details".
+
+**Why Docker, and why this is acceptable:** the earlier answer was not to bundle SearXNG (a Python
+server with its own updates). Using the user's own Docker keeps that: the app ships nothing and installs
+nothing. The command takes no input, so the webview can't choose what runs; Docker is started with a
+cleaned environment (only what it needs to find its daemon), a time limit (10 minutes, since the first run
+downloads the image), and the model can't call it. The first run downloads the image (about 100 MB).
+
+**Not verified:** the Docker path was tested against a stand-in `docker` program in unit tests, not a real
+Docker daemon, and starting Docker Desktop is not covered by a test.
+
+## D23 — Obsidian vaults in the floating note (2026-12-04)
+
+**Decision:** the floating note can open and edit notes from the user's Obsidian vaults. It is off until
+turned on in Settings › Integrations › Obsidian.
+
+- **Finding vaults.** With the setting on, the app reads Obsidian's own list of vaults
+  (`obsidian.json`, in Obsidian's config folder on macOS, Linux, Flatpak and Snap). Only vaults that
+  still exist are listed.
+- **Approval, per vault.** A vault can be opened only after the user ticks it in Settings. The tick
+  names the vault by Obsidian's id and the app takes the folder from Obsidian's list, so the webview can
+  never supply a path (`obsidian_set_approved`). An approval is remembered with the path it was given
+  for; if Obsidian lists the same id at another path, it isn't approved. `merge_ui_update` keeps the
+  approved list out of reach of a plain settings update.
+- **How notes are read and written.** An approved vault is a path-guard folder named `obsidian:<id>`,
+  so every read and write goes through the guard (never `.obsidian`, never outside the vault, atomic
+  writes). Reads and writes use the chat file commands, which also give the note editor its conditional
+  save: if the note changed in Obsidian while you typed, your edits are kept below the newer copy, as
+  with the floating note. Only Markdown files are offered. Turning the setting off closes the vaults.
+- **Not a chat folder.** A vault isn't a library: chats aren't saved in it, the chat list and search
+  don't see it, and the assistant's tools can't reach it unless the user also adds that folder as a
+  chat folder.
+- **In the window.** When a vault is approved, the Notes mode's heading becomes a chooser: "Floating
+  note" first, then the notes of every approved vault, searchable. The choice is remembered.
+
+**Why not a plugin system:** "plugin" here means something the user turns on. There is no general plugin
+API; Obsidian is a Settings switch like the shell and the browser tools.
+
+**Not covered:** a vault note changed in Obsidian while this window is active isn't shown until the window
+is focused again (the file watcher covers chat folders only); a vault's notes are listed when the chooser
+opens, up to a cap of 20,000 files; Linux and Windows paths for Obsidian's config were not tried.
+
+## D24 — An Integrations page in Settings (2026-12-04)
+
+**Decision:** Settings has an **Integrations** page for the optional features that are off until the user turns
+them on: Obsidian vaults (D23), web search and the browser (D21), and shell commands. They used to sit on
+the Permissions page, which is now only the starting mode for chats and the Auto mode reviewer.
+
+**Why:** these are features you choose to add, not permission rules. Obsidian in particular isn't a
+connector: it opens local folders for the floating note and the assistant can't use it, so it doesn't
+belong beside services the assistant talks to (Connectors). One page also shows at a glance what is on. It is a grid of tiles with a search box, as in Linear; a tile opens that integration's page (`#/settings/integrations/<id>`), which says what it does and holds its settings.
+
+**What it is not:** a plugin system. There is no API for third-party code; each is a built-in feature with a
+switch. Nothing about how they work changed: the same switches, the same permission rules. The old link
+`#/settings/permissions` still opens Permissions, which links to Integrations. `#/settings/plugins` (its first name) opens it too.
+
+## D25 — Task App and Penpot are integrations (2026-12-04)
+
+**Decision:** Task App and Penpot have tiles on Settings › Integrations. Their page holds the same Connect card the assistant offers in a chat, so connecting is one button. Penpot is a new catalog entry (`connectorCatalog.json`).
+
+**Why:** people think of them as services to add, not as "MCP servers". The tile shows Enabled once the connector is connected.
+
+**Penpot:** its official server is `https://design.penpot.app/mcp/stream` over streamable HTTP, with a browser sign-in (OAuth). Connecting only signs in. The assistant can use it once you open a design file in Penpot and choose MCP › Connect in its toolbar, and the tab has to stay awake. A self-hosted Penpot has its own domain and isn't covered; the local `npx @penpot/mcp` server (port 4401, a plugin in the design tab) isn't either.
+
+**Later (same day):** every catalog service except the local Google Calendar alternative has a tile too. Connectors stays for tool toggles, custom connectors and widgets until their parts move over.
+
+**Sign-in:** Penpot's server refuses a registration that asks for refresh tokens (`invalid_client_metadata`), which rmcp always sends. `mcp_oauth.rs` registers again with only a name and a redirect address when that happens. Penpot then issues access tokens only, so you may have to sign in again when one expires.
+
+## D26 — A built-in browser beside Ladybird (2026-12-04)
+
+**Decision:** Settings › Integrations › Browser can drive a pane of the system webview (WebKit on macOS), inside the main window beside the chat, instead of Ladybird. Ladybird stays the default. The four tools (`browser_open`, `browser_read`, `browser_click`, `browser_type`), their approvals and the untrusted-text wrapping don't change.
+
+**How:** `webkit_browser.rs` answers the few W3C WebDriver calls the tools make (session, timeouts, url, title, one script, find element, click, clear, send keys) on a loopback port, and carries them out in a Tauri child webview laid over the main window (`eval_with_callback` brings answers back; this needs Tauri's `unstable` feature). The tools attach to it the way they attach to a fake WebDriver in tests, so `browser.rs` only learned to start it (`PROGRAM`, `Live.builtin`) and to restart when the engine setting changes.
+
+**Why:** you can watch what the assistant does, and nothing has to be installed. A webview has no WebDriver of its own, so a shim kept the tools unchanged and testable.
+
+**The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`). The app reports the box's place (`browser_pane_bounds`) and that shows the webview; leaving the screen or closing the pane hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the pane. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
+
+**Phone layouts:** an option (`tools.browserMobile`) gives the webview an iPhone user agent, so sites serve their narrow layouts. Changing it makes a new webview the next time a page opens.
+
+**Safety:** the webview is incognito and has no Tauri permissions, so a page can't call the app. It refuses navigation to loopback, private and link-local addresses, including redirects (`on_navigation`). The shim's address starts with a random token and listens on 127.0.0.1 only.
+
+**Not done:** it only follows the main window (the floating window can drive it but not show it); Linux and Windows were not tried (WebKitGTK and WebView2 should work through the same calls); the engine isn't changed mid-run for a page already open beyond restarting the browser.

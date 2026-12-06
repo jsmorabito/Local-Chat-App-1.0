@@ -212,10 +212,47 @@ fn enabled_by_default() -> bool {
 }
 
 /// Optional tools (task 5.5). The shell is off until the user turns it on, like the plugin's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ToolSettings {
     pub shell: bool,
+    /// The `web_search` tool (D21): off until turned on, and it only talks to `searxng_url`.
+    pub web_search: bool,
+    pub searxng_url: String,
+    /// The browser tools (D21): off until turned on.
+    pub browser: bool,
+    /// Ladybird's `WebDriver` program, when the user chose one. It is a program the app
+    /// starts, so it changes only through `choose_browser_program` (native file picker), never
+    /// through a plain settings update. Unset means "look in the usual places".
+    pub browser_path: Option<String>,
+    /// Which browser the tools drive (D26).
+    pub browser_engine: BrowserEngine,
+    /// The built-in browser asks for phone layouts, which suit its narrow pane.
+    pub browser_mobile: bool,
+}
+
+/// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserEngine {
+    #[default]
+    Ladybird,
+    /// A window of the system webview (WebKit on macOS) that the user can watch.
+    Builtin,
+}
+
+impl Default for ToolSettings {
+    fn default() -> Self {
+        Self {
+            shell: false,
+            web_search: false,
+            searxng_url: crate::web_search::DEFAULT_URL.into(),
+            browser: false,
+            browser_path: None,
+            browser_engine: BrowserEngine::default(),
+            browser_mobile: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -240,6 +277,10 @@ pub struct Settings {
     /// Changed only by its own command, like MCP servers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connection_suggestions_off: Vec<String>,
+    /// Obsidian vaults in the floating note (off until turned on). Which vaults are approved
+    /// changes only through its own commands: an approval gives access to a folder.
+    #[serde(default)]
+    pub obsidian: crate::obsidian::ObsidianSettings,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -260,12 +301,13 @@ impl Default for Settings {
             mcp_servers: Vec::new(),
             voice: VoiceSettings::default(),
             connection_suggestions_off: Vec::new(),
+            obsidian: crate::obsidian::ObsidianSettings::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 12] = [
+const KNOWN_KEYS: [&str; 13] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -278,6 +320,7 @@ const KNOWN_KEYS: [&str; 12] = [
     "mcpServers",
     "voice",
     "connectionSuggestionsOff",
+    "obsidian",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -342,6 +385,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     if let Some(v) = take(&mut map, "voice", &mut warnings) {
         settings.voice = v;
     }
+    if let Some(v) = take(&mut map, "obsidian", &mut warnings) {
+        settings.obsidian = v;
+    }
     for key in KNOWN_KEYS {
         map.remove(key);
     }
@@ -386,6 +432,10 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     // MCP servers are programs the app starts: they change only through their own commands.
     incoming.mcp_servers = stored.mcp_servers.clone();
     incoming.connection_suggestions_off = stored.connection_suggestions_off.clone();
+    // The browser program is one the app starts: only its own command can change it.
+    incoming.tools.browser_path = stored.tools.browser_path.clone();
+    // Approving a vault opens a folder to the app: only its own command does that.
+    incoming.obsidian.vaults = stored.obsidian.vaults.clone();
     incoming
 }
 
@@ -500,6 +550,33 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(s.voice, VoiceSettings::default());
         assert!(!s.extra.contains_key("voice"));
+    }
+
+    #[test]
+    fn web_search_is_off_by_default_with_a_local_address() {
+        let t = Settings::default().tools;
+        assert!(!t.web_search && t.searxng_url == "http://127.0.0.1:8080");
+        let (s, w) = from_value_lenient(serde_json::json!({ "tools": { "webSearch": true } }));
+        assert!(s.tools.web_search && s.tools.searxng_url == "http://127.0.0.1:8080");
+        assert!(w.is_empty());
+    }
+
+    #[test]
+    fn the_browser_is_off_by_default_and_its_program_changes_only_by_command() {
+        let stored = Settings {
+            tools: ToolSettings {
+                browser_path: Some("/Applications/Ladybird.app/Contents/MacOS/WebDriver".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(!Settings::default().tools.browser);
+        let mut incoming = stored.clone();
+        incoming.tools.browser = true;
+        incoming.tools.browser_path = Some("/bin/sh".into());
+        let merged = merge_ui_update(&stored, incoming);
+        assert!(merged.tools.browser);
+        assert_eq!(merged.tools.browser_path, stored.tools.browser_path);
     }
 
     #[test]

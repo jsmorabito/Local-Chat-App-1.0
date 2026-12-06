@@ -56,7 +56,7 @@ pub struct Bridge {
 }
 
 /// 32 random bytes as hex, from the system's random source.
-fn random_token() -> std::io::Result<String> {
+pub(crate) fn random_token() -> std::io::Result<String> {
     use std::io::Read;
     let mut bytes = [0u8; 32];
     std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;

@@ -11,11 +11,13 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let more: Partial<Settings> = {};
   let status: { backend: string; warning: string | null } = { backend: "keychain", warning: null };
   let connectors: unknown[] = [];
+  let program: string | null = null;
 
   beforeEach(() => {
     saved = [];
     more = {};
     connectors = [];
+    program = null;
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     mockIPC(
@@ -31,6 +33,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
           return s;
         }
         if (cmd === "secret_storage_status") return status;
+        if (cmd === "browser_program_path") return program;
         if (cmd === "list_mcp_servers") return connectors;
         if (cmd === "list_widgets") return { widgets: [], problems: [] };
         throw new Error(`unexpected command ${cmd}`);
@@ -111,16 +114,128 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     });
   });
 
+  it("shows the optional features as tiles that open a page each, away from Permissions", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "integrations" });
+    for (const name of ["Obsidian", "Web search", "Browser", "Shell commands"]) {
+      expect(await screen.findByRole("link", { name: new RegExp(name) })).toBeTruthy();
+    }
+    // Nothing is on yet, so there is no Enabled row, and the search narrows the tiles.
+    expect(screen.queryByText("Enabled", { selector: "h2" })).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "Search integrations" }), "obs");
+    expect(screen.queryByRole("link", { name: /Web search/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Obsidian/ }).getAttribute("href")).toBe(
+      "#/settings/integrations/obsidian",
+    );
+    cleanup();
+    // The old "plugins" link opens the same page.
+    render(SettingsPage, { section: "plugins" });
+    expect(await screen.findByRole("heading", { name: "Integrations" })).toBeTruthy();
+    cleanup();
+    render(SettingsPage, { section: "permissions" });
+    await screen.findByText("Starting mode", { selector: "legend" });
+    expect(screen.queryByText("Web search", { selector: "legend" })).toBeNull();
+    // One link in the page's text, besides the one in the navigation.
+    const links = screen.getAllByRole("link", { name: "Integrations" });
+    expect(links).toHaveLength(2);
+    expect(links.every((l) => l.getAttribute("href") === "#/settings/integrations")).toBe(true);
+  });
+
+  it("shows an integration's page with what it does, and lists it as enabled once it is on", async () => {
+    render(SettingsPage, { section: "integrations", item: "web-search" });
+    expect(await screen.findByRole("heading", { name: "Web search" })).toBeTruthy();
+    expect(screen.getByText(/search the web through a SearXNG/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /‹ Integrations/ }).getAttribute("href")).toBe(
+      "#/settings/integrations",
+    );
+    cleanup();
+    more = { tools: { ...DEFAULT_SETTINGS.tools, webSearch: true } };
+    render(SettingsPage, { section: "integrations" });
+    expect(await screen.findByText("Enabled", { selector: "h2" })).toBeTruthy();
+  });
+
+  it("lists Task App and Penpot as integrations, and Penpot's page has the Connect card and its steps", async () => {
+    render(SettingsPage, { section: "integrations" });
+    expect(await screen.findByRole("link", { name: /Task App/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Penpot/ }).getAttribute("href")).toBe(
+      "#/settings/integrations/penpot",
+    );
+    cleanup();
+    render(SettingsPage, { section: "integrations", item: "penpot" });
+    expect(await screen.findByRole("heading", { name: "Penpot" })).toBeTruthy();
+    expect(screen.getByText(/choose MCP › Connect in its toolbar/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Connect" })).toBeTruthy();
+  });
+
+  it("says so when an integration's address is wrong", async () => {
+    render(SettingsPage, { section: "integrations", item: "nope" });
+    expect(await screen.findByText(/There is no integration called/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Integrations" })).toBeTruthy();
+  });
+
+  it("lets you choose the built-in browser, and says what it is", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "integrations", item: "browser" });
+    const ladybird = (await screen.findByRole("radio", {
+      name: "Ladybird, hidden",
+    })) as HTMLInputElement;
+    expect(ladybird.checked).toBe(true);
+    await user.click(screen.getByRole("radio", { name: /Built-in browser/ }));
+    await waitFor(() => expect(saved.at(-1)?.tools.browserEngine).toBe("builtin"));
+    expect(await screen.findByText(/web view \(WebKit on a Mac\)/)).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: "Ask sites for their phone layouts" }));
+    await waitFor(() => expect(saved.at(-1)?.tools.browserMobile).toBe(true));
+    expect(screen.queryByRole("button", { name: /Choose WebDriver program/ })).toBeNull();
+  });
+
   it("keeps shell commands off until turned on", async () => {
     const user = userEvent.setup();
-    render(SettingsPage, { section: "permissions" });
+    render(SettingsPage, { section: "integrations", item: "shell" });
     const box = (await screen.findByRole("checkbox", {
       name: "Let the assistant run shell commands",
     })) as HTMLInputElement;
     await waitFor(() => expect(box.disabled).toBe(false));
     expect(box.checked).toBe(false);
     await user.click(box);
-    expect(saved.at(-1)?.tools).toEqual({ shell: true });
+    expect(saved.at(-1)?.tools).toMatchObject({ shell: true });
+  });
+
+  it("keeps web search off until turned on, and saves the SearXNG address", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "integrations", item: "web-search" });
+    const box = (await screen.findByRole("checkbox", {
+      name: "Let the assistant search the web",
+    })) as HTMLInputElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(false);
+    const url = screen.getByLabelText("SearXNG URL") as HTMLInputElement;
+    expect(url.value).toBe("http://127.0.0.1:8080");
+    await user.click(box);
+    expect(saved.at(-1)?.tools).toMatchObject({ webSearch: true, shell: false });
+    await user.clear(url);
+    await user.type(url, " http://127.0.0.1:9090 ");
+    url.blur();
+    await waitFor(() => expect(saved.at(-1)?.tools.searxngUrl).toBe("http://127.0.0.1:9090"));
+  });
+
+  it("keeps the browser off until turned on and says which program it would use", async () => {
+    program = "/Applications/Ladybird.app/Contents/MacOS/WebDriver";
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "integrations", item: "browser" });
+    const box = (await screen.findByRole("checkbox", {
+      name: "Let the assistant browse the web",
+    })) as HTMLInputElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(false);
+    expect(await screen.findByText(program)).toBeTruthy();
+    await user.click(box);
+    expect(saved.at(-1)?.tools).toMatchObject({ browser: true, webSearch: false });
+  });
+
+  it("says when Ladybird's WebDriver program wasn't found", async () => {
+    render(SettingsPage, { section: "integrations", item: "browser" });
+    expect(await screen.findByText(/WebDriver program wasn't found/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose WebDriver program…" })).toBeTruthy();
   });
 
   it("picks Auto's reviewer model, or none", async () => {

@@ -22,6 +22,7 @@
     removeAttachment,
     inTauri,
     chatLibraries,
+    claudeCodeSignIn,
     onVoiceLevel,
     onVoiceMainKey,
     voiceMainInputFocus,
@@ -105,7 +106,7 @@
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen } from "../lib/tools";
-  import { CLAUDE_CODE_MODELS, type Provider } from "@local-chat/providers";
+  import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
     APPROVE_PLAN_MESSAGE,
@@ -522,9 +523,59 @@
     const status = message.meta?.status;
     if (status === "streaming") return streaming && last ? null : "Interrupted";
     if (status === "cancelled") return "Stopped";
-    if (status === "error") return message.meta?.error ?? "The reply failed.";
+    if (status === "error") {
+      const failure = message.meta?.error ?? "The reply failed.";
+      // The detail Claude Code gave is noise next to the Sign in button.
+      return failure.startsWith(CLAUDE_SIGN_IN_MESSAGE) ? CLAUDE_SIGN_IN_MESSAGE : failure;
+    }
     return null;
   }
+
+  /** Whether this reply failed because Claude Code is signed out. */
+  function needsSignIn(message: (typeof messages)[number], last: boolean): boolean {
+    return (
+      last &&
+      message.role === "assistant" &&
+      message.meta?.status === "error" &&
+      (message.meta.error ?? "").startsWith(CLAUDE_SIGN_IN_MESSAGE)
+    );
+  }
+
+  let signingIn = $state(false);
+  let signInNote = $state<string | null>(null);
+
+  /** Sign in to Claude Code in the browser, then send the last message again. */
+  async function signInAndRetry() {
+    if (signingIn || !open) return;
+    const chatKey = keyOf(open.ref);
+    signingIn = true;
+    signInNote = "Finish signing in in your browser…";
+    try {
+      if (!(await claudeCodeSignIn())) {
+        signInNote = "Sign in didn't finish. Try again.";
+        return;
+      }
+      signInNote = null;
+      // Signing in can take minutes: only retry if the same chat is still open.
+      if (!open || keyOf(open.ref) !== chatKey) return;
+      const next = $state.snapshot(open) as OpenChat;
+      const failed = next.chat.body.messages.at(-1);
+      if (failed?.role !== "assistant" || failed.meta?.status !== "error") return;
+      // The failed reply goes, so the retry answers the same message. It is only dropped from
+      // this copy: if the reply can't start, the chat file is untouched and the button stays.
+      next.chat.body.messages.pop();
+      reply(next);
+    } catch (e) {
+      signInNote = e instanceof Error ? e.message : String(e);
+    } finally {
+      signingIn = false;
+    }
+  }
+
+  // A new reply starts afresh: an old sign-in note doesn't belong to it.
+  $effect(() => {
+    if (streaming) signInNote = null;
+  });
 
   // Tell the quick windows when the chat is working or waiting for an answer.
   $effect(() => {
@@ -1289,6 +1340,11 @@
   }
 
   let menuOpen = $state(false);
+  /** The menu's "Move to" submenu is open. */
+  let moveOpen = $state(false);
+  $effect(() => {
+    if (!menuOpen) moveOpen = false;
+  });
 
   async function remove() {
     if (!open) return;
@@ -1354,14 +1410,6 @@
           onchange={(e) => rename(e.currentTarget.value)}
           onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
-        {#if otherLibraries.length > 0 && !readOnly && !streaming}
-          <select aria-label="Move to library" onchange={(e) => moveTo(e.currentTarget.value)}>
-            <option value="">Move to…</option>
-            {#each otherLibraries as lib (lib.id)}
-              <option value={lib.id}>{lib.label}</option>
-            {/each}
-          </select>
-        {/if}
         {#if !readOnly && !streaming}
           <div class="menu-wrap">
             <button
@@ -1397,6 +1445,31 @@
                   }}
                   >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
                 >
+                {#if otherLibraries.length > 0}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={moveOpen}
+                    onclick={() => (moveOpen = !moveOpen)}
+                    >Move to<span class="chevron" class:open={moveOpen} aria-hidden="true">›</span
+                    ></button
+                  >
+                  {#if moveOpen}
+                    <div class="submenu" role="menu" aria-label="Move to library">
+                      {#each otherLibraries as lib (lib.id)}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onclick={() => {
+                            menuOpen = false;
+                            moveTo(lib.id);
+                          }}>{lib.label}</button
+                        >
+                      {/each}
+                    </div>
+                  {/if}
+                {/if}
                 {#if channel}
                   <button
                     type="button"
@@ -1627,6 +1700,14 @@
             {/if}
             {#if label}
               <p class="status" class:failed={message.meta?.status === "error"}>{label}</p>
+              {#if needsSignIn(message, i === messages.length - 1)}
+                <div class="sign-in">
+                  <button type="button" disabled={signingIn} onclick={signInAndRetry}>
+                    {signingIn ? "Signing in…" : "Sign in and try again"}
+                  </button>
+                  {#if signInNote}<span class="note">{signInNote}</span>{/if}
+                </div>
+              {/if}
             {/if}
           </article>
           {#if canBranch && !action && editingIndex !== i && message.meta?.status !== "streaming"}
@@ -2073,6 +2154,19 @@
     text-align: left;
     white-space: nowrap;
     border: none;
+  }
+  /* The libraries under "Move to", indented below it. */
+  .submenu {
+    margin-left: var(--space-3);
+    padding-left: var(--space-1);
+    border-left: var(--border-width) solid var(--color-border);
+  }
+  .chevron {
+    margin-left: var(--space-3);
+    color: var(--color-text-muted);
+  }
+  .chevron.open {
+    transform: rotate(90deg);
   }
   .notice {
     margin: var(--space-2) var(--space-4) var(--space-0);
@@ -2525,6 +2619,32 @@
   }
   .message .status.failed {
     color: var(--color-danger);
+  }
+  .message .sign-in {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+    font-size: var(--font-size-sm);
+  }
+  .message .sign-in button {
+    padding: var(--space-1) var(--space-3);
+    border: var(--size-border) solid var(--color-accent);
+    border-radius: var(--radius-md);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .message .sign-in button:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+  }
+  .message .sign-in button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .message .sign-in .note {
+    color: var(--color-text-muted);
   }
   .input {
     width: 100%;

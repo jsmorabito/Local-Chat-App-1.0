@@ -1,6 +1,6 @@
 # How permissions work
 
-The assistant can use tools: your notes, shell commands and connectors (MCP servers). Every tool call goes
+The assistant can use tools: your notes, shell commands, web search, a browser and connectors (MCP servers). Every tool call goes
 through a permission check in the app's Rust backend before anything happens. The check has two
 layers: **hard limits**, which nothing can turn off, and the chat's **permission mode**, which
 you choose.
@@ -92,12 +92,45 @@ Auto is never saved as confirmed: a chat file set to Auto opens in Manual until 
 
 ## Shell commands
 
-The assistant can't run commands until you turn on Settings › Permissions › "Let the assistant
+The assistant can't run commands until you turn on Settings › Integrations › "Let the assistant
 run shell commands". Even then, every command asks first in every mode except Bypass, and Plan
 refuses them. A command runs in one of your library folders with a time limit, without your API
 keys in its environment, and stops when you press Stop.
 
 A command can still reach anything your user account can, so read each one before you allow it.
+
+## Web search and the browser
+
+`web_search` (your own SearXNG instance) and the browser tools (`browser_open`, `browser_read`,
+`browser_click`, `browser_type`, through Ladybird) are off until you turn them on in Settings ›
+Permissions. They reach the internet, so they have a rule of their own, on top of the modes:
+
+- **Searching and reading ask the first time.** The first time a chat searches or opens a page, in
+  any mode except Bypass, you're asked (Plan and Auto too). After you allow it, that chat's later
+  searches and page reads run as the mode says, until you quit the app. Searching and opening a
+  page count as reads, so Plan allows them after that first question.
+- **Clicking and typing are commands.** They ask every time in Manual and Accept edits, Plan refuses
+  them, Auto's reviewer decides, and only Bypass runs them unasked. The prompt shows the exact text
+  that would be typed and the page it goes to.
+- **What they can reach.** Search goes only to the address you set. The browser can open any public
+  http or https page, but not pages on your own computer or network, and it holds none of your
+  sign-ins, cookies or files.
+- **What comes back is text, not instructions.** Results and page text are marked as coming from the
+  internet; the assistant is told to read them as data.
+
+The **Set up with Docker** button in Settings and in the chat's setup card runs SearXNG in Docker on
+your computer. Only your click starts it (the assistant can't), and it does a fixed set of things: it
+writes SearXNG's settings in the app's own folder and runs one container, reachable from this
+computer only.
+
+See D21 and D22 in [decisions](decisions.md) for the details.
+
+## Obsidian vaults
+
+Settings › Integrations › Obsidian is off by default. With it on, the floating note can open and edit notes in the
+vaults you tick there, taken from Obsidian's own list; the page can't name a folder. Each approved vault
+is a guarded folder, so the hard limits above apply (never `.obsidian`, nothing outside the vault). It
+isn't a chat folder, so the assistant's tools don't reach it. Details in D23.
 
 ## Connectors (MCP servers)
 

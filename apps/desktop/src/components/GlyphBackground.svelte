@@ -94,8 +94,27 @@
       }
     }
 
+    /** The events come from the whole window; only the ones over this pane's empty background count (not the sidebar). */
+    function over(e: PointerEvent, rect: DOMRect): boolean {
+      // Not over a control either: the message box, buttons, links and menus.
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          "button, a, input, textarea, select, [contenteditable], [role='button'], [role='menu'], [role='dialog']",
+        )
+      )
+        return false;
+      return (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      );
+    }
+
     function onPointerDown(e: PointerEvent) {
       const rect = canvas.getBoundingClientRect();
+      if (!over(e, rect)) return;
       const r = 150 + Math.random() * 100;
       stamps.push({
         x: e.clientX - rect.left,
@@ -113,6 +132,7 @@
       if (now - lastMove < 60) return;
       lastMove = now;
       const rect = canvas.getBoundingClientRect();
+      if (!over(e, rect)) return;
       dot(e.clientX - rect.left, e.clientY - rect.top, 24, 0.5);
     }
 

@@ -56,6 +56,8 @@ export interface CatalogEntry {
   /** Shown above the form when the entry needs something from the user first. */
   note?: string;
   needs?: CatalogNeeds;
+  /** The service's own website, where the card gets its icon (its server's address often has none). */
+  site?: string;
   /** One line the Connect card shows under the field. */
   hint?: string;
   /** One account or workspace per connection, so it can be connected again under another name. */

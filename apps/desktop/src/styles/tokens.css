@@ -115,6 +115,8 @@
 
   /* Sizes */
   --size-sidebar: 280px;
+  /* The browser pane beside the chat, when the assistant has opened a page. */
+  --size-browser-pane: 640px;
   --size-content-max: 760px;
   /* The message box's width inside that column (it has side padding). */
   --size-input-max: calc(var(--size-content-max) - 2 * var(--space-4));

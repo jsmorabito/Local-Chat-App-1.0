@@ -160,6 +160,8 @@ interface Line {
   type?: string;
   subtype?: string;
   is_error?: boolean;
+  /** Set on the reply Claude Code makes up to show an API error. */
+  isApiErrorMessage?: boolean;
   result?: string;
   error?: string;
   model?: string;
@@ -195,6 +197,16 @@ function usageOf(u: NonNullable<Line["usage"]>): Usage {
   };
 }
 
+/** What a signed-out Claude Code reply says; the chat looks for it to offer a Sign in button. */
+export const CLAUDE_SIGN_IN_MESSAGE = "Claude Code needs you to sign in.";
+
+/** Whether Claude Code's error text means its sign-in is missing, expired or revoked. */
+export function isSignInProblem(text: string): boolean {
+  return /not logged in|please (log|sign) in|run \/login|invalid (api key|credentials|token)|authentication (failed|error|required)|failed to authenticate|oauth (access )?token (has been )?(revoked|expired)|\bunauthorized\b|\bHTTP 401\b|\bAPI Error: 401\b/i.test(
+    text,
+  );
+}
+
 /** Turn Claude Code's own error text into the app's error kinds. */
 export function claudeCodeError(
   message: string,
@@ -203,16 +215,8 @@ export function claudeCodeError(
   const text = message.trim() || "Claude Code failed without saying why.";
   // Whole phrases Claude Code uses, not loose words: "design in", "generate" and a stray "401"
   // inside a longer message are not auth or limit problems.
-  if (
-    /not logged in|please (log|sign) in|run \/login|invalid (api key|credentials|token)|authentication (failed|error|required)|\bunauthorized\b|\bHTTP 401\b/i.test(
-      text,
-    )
-  ) {
-    return new ProviderError(
-      "auth",
-      `Claude Code isn't signed in. Open a terminal, run \`claude\`, and sign in with your Claude plan, then try again. (${text})`,
-      { provider },
-    );
+  if (isSignInProblem(text)) {
+    return new ProviderError("auth", `${CLAUDE_SIGN_IN_MESSAGE} (${text})`, { provider });
   }
   if (
     /usage limit|rate limit|limit reached|hit your limit|quota|too many requests|\bHTTP 429\b/i.test(
@@ -273,6 +277,7 @@ export class ClaudeCodeProvider implements Provider {
     });
     let sawDelta = false;
     let sawModel = false;
+    let held = "";
     for await (const raw of lines) {
       const text = raw.trim();
       if (!text.startsWith("{")) continue;
@@ -298,7 +303,11 @@ export class ClaudeCodeProvider implements Provider {
         if (!sawDelta) {
           // Partial messages weren't sent: take the whole message.
           const whole = blocks.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
-          if (whole) yield { type: "text", text: whole };
+          // Claude Code makes up a reply that repeats an API error the result then reports. That
+          // text is held back: shown once, as the error, and only if no error follows.
+          if (whole && line.isApiErrorMessage) held = whole;
+          else if (whole && isSignInProblem(whole)) held += whole;
+          else if (whole) yield { type: "text", text: whole };
         }
         for (const b of blocks) {
           if (b.type === "tool_use" && b.id && b.name) {
@@ -328,6 +337,7 @@ export class ClaudeCodeProvider implements Provider {
         }
       } else if (line.type === "result") {
         if (line.is_error) throw claudeCodeError(line.result ?? line.error ?? "");
+        if (held) yield { type: "text", text: held };
         if (line.usage) yield { type: "usage", usage: usageOf(line.usage) };
         yield { type: "done", stopReason: "end" };
         return;

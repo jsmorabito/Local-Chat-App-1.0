@@ -86,6 +86,7 @@ describe("floating chat", () => {
   let failOpen: boolean;
   let pins: boolean[];
   let readError: ((path: string) => string | undefined) | undefined;
+  let vaults: unknown[];
 
   beforeEach(() => {
     // jsdom has no ResizeObserver; the window uses one to fit itself to its content.
@@ -108,6 +109,7 @@ describe("floating chat", () => {
     failOpen = false;
     pins = [];
     readError = undefined;
+    vaults = [];
     localStorage.clear();
     fs = fakeFs(undefined, {
       readError: (path) => readError?.(path),
@@ -116,6 +118,9 @@ describe("floating chat", () => {
         else if (cmd === "quick_set_pinned") pins.push(args.pinned as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
         else if (cmd === "floating_sources") return [];
+        else if (cmd === "obsidian_vaults") return vaults;
+        else if (cmd === "obsidian_notes")
+          return args.vault === "v1" ? ["Ideas/Rocket.md", "Todo.md"] : [];
         else if (cmd === "open_in_main_window") {
           opened.push(args.chatKey);
           if (failOpen) throw "The main window isn't set up.";
@@ -175,6 +180,33 @@ describe("floating chat", () => {
     const again = await screen.findByRole("button", { name: "Pin" });
     expect(again.getAttribute("aria-pressed")).toBe("false");
     await waitFor(() => expect(pins).toEqual([true, false, false]));
+  });
+
+  it("has no button that moves the window back to the corner", async () => {
+    render(FloatingChat);
+    await screen.findByRole("button", { name: "Pin" });
+    expect(screen.queryByRole("button", { name: "Reset position" })).toBeNull();
+  });
+
+  it("shows its buttons when the app says the pointer is over an inactive window", async () => {
+    render(FloatingChat);
+    const panel = document.querySelector(".panel")!;
+    await screen.findByRole("button", { name: "New chat" });
+    expect(panel.classList.contains("over")).toBe(false);
+    await emit("quick-pointer", true);
+    await waitFor(() => expect(panel.classList.contains("over")).toBe(true));
+    await emit("quick-pointer", false);
+    await waitFor(() => expect(panel.classList.contains("over")).toBe(false));
+  });
+
+  it("looks plainer when it isn't the active window, and is told when it is", async () => {
+    render(FloatingChat);
+    const panel = document.querySelector(".panel")!;
+    await screen.findByRole("button", { name: "New chat" });
+    window.dispatchEvent(new Event("blur"));
+    await waitFor(() => expect(panel.classList.contains("focused")).toBe(false));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(panel.classList.contains("focused")).toBe(true));
   });
 
   it("closes when the model in it asks to, and not for the other window", async () => {
@@ -274,6 +306,45 @@ describe("floating chat", () => {
     const list = await screen.findByRole("listbox", { name: "Chats" });
     await waitFor(() => expect(list.textContent).toContain("Trip planning"));
     expect(list.textContent).not.toContain("Floating note");
+  });
+
+  it("opens and edits a note from an approved Obsidian vault, and goes back to the floating note", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      { id: "v1", name: "Work", path: "/v/work", approved: true, rootId: "obsidian:v1" },
+      { id: "v2", name: "Old", path: "/v/old", approved: false, rootId: "obsidian:v2" },
+    ];
+    fs.files.set("obsidian:v1/Ideas/Rocket.md", "# Rocket\n\nlaunch");
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Choose a note" }));
+    const list = await screen.findByRole("listbox", { name: "Notes" });
+    // Only approved vaults' notes are offered, and the floating note stays first.
+    await waitFor(() => expect(list.textContent).toContain("Rocket"));
+    expect(list.textContent).toContain("Floating note");
+    expect(list.textContent).not.toContain("Old");
+    await user.click(screen.getByRole("option", { name: /Rocket/ }));
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(noteText(note)).toBe("# Rocket\n\nlaunch"));
+    await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+    typeInto(note, " now");
+    await waitFor(() =>
+      expect(fs.files.get("obsidian:v1/Ideas/Rocket.md")).toBe("# Rocket\n\nlaunch now"),
+    );
+    // The floating note was not touched, and the choice is remembered.
+    expect(fs.files.has("lib-1/Notes/Floating note.md")).toBe(false);
+    expect(localStorage.getItem("floating-note-target")).toContain("Ideas/Rocket.md");
+    await user.click(screen.getByRole("button", { name: "Choose a note" }));
+    await user.click(await screen.findByRole("option", { name: /Floating note/ }));
+    await waitFor(() => expect(localStorage.getItem("floating-note-target")).toBeNull());
+  });
+
+  it("keeps the plain Notes heading when no vault is approved", async () => {
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await screen.findByRole("textbox", { name: "Note" });
+    expect(screen.queryByRole("button", { name: "Choose a note" })).toBeNull();
+    expect(screen.getByText("Notes")).toBeTruthy();
   });
 
   it("opens in the mode you left it and shows the note you wrote before", async () => {

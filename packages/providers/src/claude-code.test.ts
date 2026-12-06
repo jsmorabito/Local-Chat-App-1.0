@@ -3,6 +3,7 @@ import { collect } from "./stream.js";
 import {
   HIDDEN_NOTE,
   ClaudeCodeProvider,
+  CLAUDE_SIGN_IN_MESSAGE,
   claudeCodeError,
   renderTranscript,
   toolOutcome,
@@ -95,6 +96,40 @@ describe("claude code provider", () => {
     expect(claudeCodeError("5-hour usage limit reached").kind).toBe("rate_limit");
     expect(claudeCodeError("spawn claude ENOENT").kind).toBe("not_found");
     expect(claudeCodeError("something odd").kind).toBe("server");
+  });
+
+  it("recognises a revoked or expired sign-in and shows it once", async () => {
+    const text = "Failed to authenticate. API Error: 401 OAuth access token has been revoked.";
+    expect(claudeCodeError(text)).toMatchObject({ kind: "auth" });
+    expect(claudeCodeError(text).message.startsWith(CLAUDE_SIGN_IN_MESSAGE)).toBe(true);
+    // Claude Code also makes the same text up as a reply; only the error is kept.
+    const p = provider([
+      j({
+        type: "assistant",
+        isApiErrorMessage: true,
+        message: { content: [{ type: "text", text }] },
+      }),
+      j({ type: "result", is_error: true, result: text }),
+    ]);
+    const seen: string[] = [];
+    await expect(
+      (async () => {
+        for await (const e of p.stream({ model: "", messages: [user("x")] })) {
+          if (e.type === "text") seen.push(e.text);
+        }
+      })(),
+    ).rejects.toMatchObject({ kind: "auth" });
+    expect(seen).toEqual([]);
+  });
+
+  it("keeps a normal reply that only mentions an auth error", async () => {
+    const text =
+      "A 401 Unauthorized means the token is bad; authentication failed errors are the same.";
+    const p = provider([
+      j({ type: "assistant", message: { content: [{ type: "text", text }] } }),
+      j({ type: "result", is_error: false, result: text }),
+    ]);
+    expect((await collect(p.stream({ model: "", messages: [user("x")] }))).text).toBe(text);
   });
 
   it("is an error if the program ends without a result", async () => {
