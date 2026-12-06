@@ -11,6 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
 import FloatingChat from "./FloatingChat.svelte";
 
+/** Picks a view from the view menu. */
+const view = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole("button", { name: "View" }));
+  await user.click(screen.getByRole("menuitemradio", { name: new RegExp(name) }));
+};
 const editorOf = (note: HTMLElement) =>
   EditorView.findFromDOM(note.closest(".cm-editor") as HTMLElement)!;
 const noteText = (note: HTMLElement) => editorOf(note).state.doc.toString();
@@ -85,7 +90,6 @@ describe("floating chat", () => {
   let heights: number[];
   let opened: unknown[];
   let failOpen: boolean;
-  let pins: boolean[];
   let readError: ((path: string) => string | undefined) | undefined;
   let vaults: unknown[];
 
@@ -108,7 +112,6 @@ describe("floating chat", () => {
     heights = [];
     opened = [];
     failOpen = false;
-    pins = [];
     readError = undefined;
     vaults = [];
     localStorage.clear();
@@ -116,7 +119,6 @@ describe("floating chat", () => {
       readError: (path) => readError?.(path),
       extra: (cmd, args) => {
         if (cmd === "quick_hide") hidden++;
-        else if (cmd === "quick_set_pinned") pins.push(args.pinned as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
         else if (cmd === "floating_sources") return [];
         else if (cmd === "obsidian_vaults") return vaults;
@@ -166,26 +168,76 @@ describe("floating chat", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  it("stays pinned on top by default and remembers when you unpin it", async () => {
-    const user = userEvent.setup();
+  it("has no pin: the window always floats, and tells the app nothing about it", async () => {
     render(FloatingChat);
-    const pin = await screen.findByRole("button", { name: "Pin" });
-    expect(pin.getAttribute("aria-pressed")).toBe("true");
-    await waitFor(() => expect(pins).toEqual([true]));
-    await user.click(pin);
-    expect(pin.getAttribute("aria-pressed")).toBe("false");
-    expect(pins).toEqual([true, false]);
-    // Next launch it comes back unpinned.
-    cleanup();
-    render(FloatingChat);
-    const again = await screen.findByRole("button", { name: "Pin" });
-    expect(again.getAttribute("aria-pressed")).toBe("false");
-    await waitFor(() => expect(pins).toEqual([true, false, false]));
+    await screen.findByRole("button", { name: "View" });
+    expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
+    expect(fs.calls.some((c) => c.cmd === "quick_set_pinned")).toBe(false);
+  });
+
+  describe("the view menu", () => {
+    it("is one button instead of a button per view, and lists the four views", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      const button = await screen.findByRole("button", { name: "View" });
+      for (const name of ["Chat", "Notes", "Tasks", "Calendar"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      await user.click(button);
+      const items = screen.getAllByRole("menuitemradio");
+      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+        "Chat ⌘1",
+        "Notes ⌘2",
+        "Tasks ⌘3",
+        "Calendar ⌘4",
+      ]);
+      // The view you're in is the one checked.
+      expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual([
+        "true",
+        "false",
+        "false",
+        "false",
+      ]);
+    });
+
+    it("switches the view, closes, and remembers the choice", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      await user.click(await screen.findByRole("button", { name: "View" }));
+      await user.click(screen.getByRole("menuitemradio", { name: /Calendar/ }));
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(localStorage.getItem("floating-chat-mode")).toBe("calendar");
+      await user.click(screen.getByRole("button", { name: "View" }));
+      expect(
+        screen.getByRole("menuitemradio", { name: /Calendar/ }).getAttribute("aria-checked"),
+      ).toBe("true");
+    });
+
+    it("closes on Escape without closing the window, and on a click elsewhere", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      await user.click(await screen.findByRole("button", { name: "View" }));
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(hidden).toBe(0);
+      await user.click(screen.getByRole("button", { name: "View" }));
+      await user.click(document.body);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("still switches with ⌘1 to ⌘4", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      await screen.findByRole("button", { name: "View" });
+      await user.keyboard("{Meta>}3{/Meta}");
+      expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
+    });
   });
 
   it("has no button that moves the window back to the corner", async () => {
     render(FloatingChat);
-    await screen.findByRole("button", { name: "Pin" });
+    await screen.findByRole("button", { name: "View" });
     expect(screen.queryByRole("button", { name: "Reset position" })).toBeNull();
   });
 
@@ -292,7 +344,7 @@ describe("floating chat", () => {
   it("switches to notes, saves what you type as a Markdown file, and remembers the mode", async () => {
     const user = userEvent.setup();
     render(FloatingChat);
-    await user.click(await screen.findByRole("button", { name: "Notes" }));
+    await view(user, "Notes");
     const note = await screen.findByRole("textbox", { name: "Note" });
     await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
     typeInto(note, "buy milk");
@@ -302,7 +354,7 @@ describe("floating chat", () => {
     // The chat's own buttons give way to the note's.
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
     // Notes aren't chats, so they stay out of the chat list.
-    await user.click(screen.getByRole("button", { name: "Chat" }));
+    await view(user, "Chat");
     await user.click(await screen.findByRole("button", { name: "Choose a chat" }));
     const list = await screen.findByRole("listbox", { name: "Chats" });
     await waitFor(() => expect(list.textContent).toContain("Trip planning"));
@@ -405,7 +457,7 @@ describe("floating chat", () => {
   it("switches to tasks and calendar with the buttons or ⌘3 and ⌘4, and remembers the mode", async () => {
     const user = userEvent.setup();
     render(FloatingChat);
-    await user.click(await screen.findByRole("button", { name: "Tasks" }));
+    await view(user, "Tasks");
     expect(screen.getByText("Tasks", { selector: ".heading" })).toBeTruthy();
     expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();

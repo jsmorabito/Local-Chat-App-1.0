@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **The floating window has no pin button and one view button.** It always floats above other windows, so the pin is gone. The four view buttons (chat, note, tasks, calendar) are one button with a menu; ⌘1 to ⌘4 still switch.
+
 - **The floating window's title is faint whenever the pointer is outside it,** as in Raycast's note, even while you're typing in it. It was only faint when the window wasn't active.
 
 ## 0.5.1 — 2026-12-06

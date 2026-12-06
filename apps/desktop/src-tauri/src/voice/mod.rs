@@ -130,9 +130,6 @@ pub struct VoiceState {
     /// How many captures of the focused field are still running (the talk key can be released
     /// before one finishes).
     capturing: AtomicUsize,
-    /// The panel stays open when it loses focus (on until the user unpins it; the floating chat
-    /// sends its remembered choice when it loads).
-    pinned: AtomicBool,
     /// The chat each small window shows, by window label, so the model in that chat can close it.
     showing: Mutex<HashMap<String, String>>,
 }
@@ -159,7 +156,6 @@ impl Default for VoiceState {
             action_was_visible: AtomicBool::new(false),
             target: Mutex::new(None),
             capturing: AtomicUsize::new(0),
-            pinned: AtomicBool::new(true),
             showing: Mutex::new(HashMap::new()),
         }
     }
@@ -830,25 +826,6 @@ fn transcribe(
     Ok((!text.is_empty()).then_some(text))
 }
 
-/// Hides the panel when it loses focus, unless pinned (called from the window's focus event).
-pub fn on_panel_blur(app: &AppHandle) {
-    let Some(state) = voice_state(app) else {
-        return;
-    };
-    if state.voice.pinned.load(Ordering::SeqCst) {
-        return;
-    }
-    let busy = state
-        .voice
-        .session
-        .lock()
-        .map(|s| !matches!(*s, Session::Idle))
-        .unwrap_or(false);
-    if !busy {
-        panel::hide(app, panel::Kind::Chat);
-    }
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
@@ -1128,11 +1105,6 @@ pub fn request_close<R: tauri::Runtime>(
         review: None,
         fallback: false,
     }
-}
-
-#[tauri::command]
-pub fn quick_set_pinned(state: tauri::State<'_, AppState>, pinned: bool) {
-    state.voice.pinned.store(pinned, Ordering::SeqCst);
 }
 
 /// A string made safe to drop into a URL path and a script: everything but letters, digits and
