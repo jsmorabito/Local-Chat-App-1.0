@@ -2014,11 +2014,6 @@ pub fn run() {
                     api.prevent_close();
                     voice::panel::hide(window.app_handle(), kind);
                 }
-                // Unpinned, the floating chat goes away when you click elsewhere, like Raycast's window.
-                // The quick action window stays: it may be waiting on your approval.
-                tauri::WindowEvent::Focused(false) if kind == voice::panel::Kind::Chat => {
-                    voice::on_panel_blur(window.app_handle());
-                }
                 // Dragged by the user: remember where.
                 tauri::WindowEvent::Moved(pos) if kind == voice::panel::Kind::Chat => {
                     voice::panel::on_moved(window.app_handle(), pos.x, pos.y);
@@ -2237,7 +2232,6 @@ pub fn run() {
             voice::quick_set_expanded,
             voice::quick_showing,
             voice::open_route_in_main_window,
-            voice::quick_set_pinned,
             voice::open_in_main_window
         ])
         .build(tauri::generate_context!())

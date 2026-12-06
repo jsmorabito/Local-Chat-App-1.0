@@ -15,7 +15,6 @@
     onQuickPointer,
     openInMainWindow,
     quickHide,
-    quickSetPinned,
   } from "../lib/backend";
   import { isArchived } from "../lib/chatActions";
   import { sidebarItems, type SidebarItem } from "../lib/chatList";
@@ -30,22 +29,16 @@
   const items = $derived(all.filter((i) => !isArchived(i)));
   let listOpen = $state(false);
   let query = $state("");
-  /** Where the pin choice is kept between launches. */
-  const PIN_KEY = "floating-chat-pinned";
-  /** Stays open (and on top) when you click elsewhere, until you unpin it. */
-  let pinned = $state(readPinned());
-
-  function readPinned(): boolean {
-    try {
-      return localStorage.getItem(PIN_KEY) !== "false";
-    } catch {
-      return true;
-    }
-  }
   /** Where the mode choice is kept between launches. */
   const MODE_KEY = "floating-chat-mode";
   type Mode = "chat" | "notes" | "tasks" | "calendar";
   const MODES: Mode[] = ["chat", "notes", "tasks", "calendar"];
+  const LABELS: Record<Mode, string> = {
+    chat: "Chat",
+    notes: "Notes",
+    tasks: "Tasks",
+    calendar: "Calendar",
+  };
   const HEADINGS = { notes: "Notes", tasks: "Tasks", calendar: "Calendar" } as const;
   /** Chat, a note, your tasks or your calendar; the window opens in whichever you left it. */
   let mode = $state<Mode>(readMode());
@@ -112,9 +105,13 @@
     if (noteTarget && !approved.some((v) => v.rootId === noteTarget?.rootId)) chooseNote(null);
   }
 
+  /** The view menu is open. */
+  let viewMenu = $state(false);
+
   function setMode(next: Mode) {
     mode = next;
     listOpen = false;
+    viewMenu = false;
     if (next === "notes") void loadVaultNotes();
     try {
       localStorage.setItem(MODE_KEY, next);
@@ -177,24 +174,12 @@
     }
   }
 
-  function togglePin() {
-    pinned = !pinned;
-    try {
-      localStorage.setItem(PIN_KEY, String(pinned));
-    } catch {
-      // No storage: the choice lasts until the app quits.
-    }
-    void quickSetPinned(pinned);
-  }
-
   /** The pointer is over the window while it isn't the active one (see `onQuickPointer`). */
   let pointerOver = $state(false);
   /** Whether this is the active window: it looks plainer when it isn't. */
   let focused = $state(typeof document === "undefined" || document.hasFocus());
 
   onMount(() => {
-    // The app starts pinned; tell it if you'd unpinned it last time.
-    void quickSetPinned(pinned).catch(() => {});
     const scope = createScope();
     const keep = scope.keep;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -231,8 +216,9 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
-      // Esc closes the chat list first, then the window.
-      if (listOpen) listOpen = false;
+      // Esc closes the view menu, then the chat list, then the window.
+      if (viewMenu) viewMenu = false;
+      else if (listOpen) listOpen = false;
       else void quickHide();
     } else if ((event.metaKey || event.ctrlKey) && /^[1-4]$/.test(event.key)) {
       event.preventDefault();
@@ -248,7 +234,32 @@
   }
 </script>
 
-<svelte:window {onkeydown} onfocus={() => (focused = true)} onblur={() => (focused = false)} />
+<svelte:window
+  {onkeydown}
+  onfocus={() => (focused = true)}
+  onblur={() => (focused = false)}
+  onpointerdowncapture={(e) => {
+    if (viewMenu && !(e.target as Element).closest?.(".views")) viewMenu = false;
+  }}
+/>
+
+{#snippet modeIcon(which: Mode)}
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    {#if which === "chat"}
+      <path
+        d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
+      />
+    {:else if which === "notes"}
+      <path d="M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4" />
+    {:else if which === "tasks"}
+      <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
+    {:else}
+      <path
+        d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
+      />
+    {/if}
+  </svg>
+{/snippet}
 
 <div class="panel" class:over={pointerOver} class:focused>
   <div class="bar" data-tauri-drag-region="deep">
@@ -271,63 +282,36 @@
       <span class="heading">{HEADINGS[mode]}</span>
     {/if}
     <span class="spacer" data-tauri-drag-region></span>
-    <div class="modes" role="group" aria-label="Mode">
+    <div class="views">
       <button
         type="button"
-        class="mode"
-        class:on={mode === "chat"}
-        aria-label="Chat"
-        aria-pressed={mode === "chat"}
-        title="Chat (⌘1)"
-        onclick={() => setMode("chat")}
+        class="view"
+        aria-haspopup="menu"
+        aria-expanded={viewMenu}
+        aria-label="View"
+        title={`View: ${LABELS[mode]}`}
+        onclick={() => (viewMenu = !viewMenu)}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
-          />
-        </svg>
+        {@render modeIcon(mode)}
+        <svg class="caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
-      <button
-        type="button"
-        class="mode"
-        class:on={mode === "notes"}
-        aria-label="Notes"
-        aria-pressed={mode === "notes"}
-        title="Notes (⌘2)"
-        onclick={() => setMode("notes")}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="mode"
-        class:on={mode === "tasks"}
-        aria-label="Tasks"
-        aria-pressed={mode === "tasks"}
-        title="Tasks (⌘3)"
-        onclick={() => setMode("tasks")}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="mode"
-        class:on={mode === "calendar"}
-        aria-label="Calendar"
-        aria-pressed={mode === "calendar"}
-        title="Calendar (⌘4)"
-        onclick={() => setMode("calendar")}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
-          />
-        </svg>
-      </button>
+      {#if viewMenu}
+        <div class="view-menu" role="menu" aria-label="View">
+          {#each MODES as m, n (m)}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={mode === m}
+              class:on={mode === m}
+              onclick={() => setMode(m)}
+            >
+              {@render modeIcon(m)}
+              <span>{LABELS[m]}</span>
+              <kbd>⌘{n + 1}</kbd>
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
     <div class="pill" role="toolbar" aria-label="Window actions">
       {#if mode === "chat"}
@@ -352,19 +336,6 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
         </button>
       {/if}
-      <button
-        type="button"
-        class="icon"
-        class:on={pinned}
-        aria-label="Pin"
-        aria-pressed={pinned}
-        title="Keep open when you click elsewhere"
-        onclick={togglePin}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M6 2.5h4l-.5 4 2 2.5H4.5l2-2.5zM8 9v4.5" />
-        </svg>
-      </button>
     </div>
   </div>
   {#if mode === "notes" && listOpen}
@@ -571,66 +542,107 @@
   .panel:not(.over):not(:hover):not(:has(.bar :focus-visible)) .heading {
     color: var(--color-text-faint);
   }
-  .panel:not(.focused) .modes,
+  .panel:not(.focused) .view,
   .panel:not(.focused) .pill {
     background: transparent;
     border: var(--border-width) solid var(--color-border);
   }
-  .panel:not(.focused) .mode.on {
-    background: var(--color-bg-subtle);
-    box-shadow: none;
-  }
   /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
   /* The buttons are there only while the pointer is over the window (or a key put focus on
      one), so an idle window is just its text. The title stays. */
-  .modes,
+  .views,
   .pill,
   .chooser svg {
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--duration-normal);
   }
-  .panel:hover .modes,
+  .panel:hover .views,
   .panel:hover .pill,
   .panel:hover .chooser svg,
-  .panel.over .modes,
+  .panel.over .views,
   .panel.over .pill,
   .panel.over .chooser svg,
-  .bar:has(:focus-visible) .modes,
+  .bar:has(:focus-visible) .views,
   .bar:has(:focus-visible) .pill,
   .bar:has(:focus-visible) .chooser svg {
     opacity: 1;
     pointer-events: auto;
   }
-  .modes {
+  /* One button for the view, with a menu of the four. */
+  .views {
+    position: relative;
     flex: none;
-    display: flex;
-    gap: var(--space-1);
-    padding: var(--space-1);
-    background: var(--color-bg-subtle);
-    border-radius: var(--radius-full);
   }
-  .mode {
-    display: grid;
-    place-items: center;
-    width: var(--space-6);
-    height: var(--space-6);
-    padding: var(--space-0);
-    color: var(--color-text-muted);
-    background: none;
-    border: none;
+  .view {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: var(--space-8);
+    padding: var(--space-0) var(--space-2);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-full);
     cursor: pointer;
   }
-  .mode:hover {
-    color: var(--color-text);
+  .view svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  .mode.on {
-    color: var(--color-text);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-sm);
+  .view .caret {
+    color: var(--color-text-muted);
   }
-  .mode svg {
+  .view-menu {
+    position: absolute;
+    top: 100%;
+    right: var(--space-0);
+    z-index: var(--z-menu);
+    display: flex;
+    flex-direction: column;
+    min-width: var(--size-menu-min);
+    margin-top: var(--space-1);
+    padding: var(--space-1);
+    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  .view-menu button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    text-align: left;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .view-menu button:hover,
+  .view-menu button:focus-visible {
+    background: var(--color-bg-subtle);
+  }
+  .view-menu button.on {
+    color: var(--color-accent);
+  }
+  .view-menu span {
+    flex: 1;
+  }
+  .view-menu kbd {
+    font: inherit;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .view-menu svg {
     width: var(--size-icon);
     height: var(--size-icon);
     fill: none;
@@ -676,10 +688,6 @@
   .icon:hover {
     color: var(--color-text);
     background: var(--color-bg-subtle);
-  }
-  .icon.on {
-    color: var(--color-accent);
-    background: var(--color-accent-subtle);
   }
   .icon svg {
     width: var(--size-icon);

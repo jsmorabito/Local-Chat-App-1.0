@@ -1320,10 +1320,6 @@ export async function quickSetExpanded(expanded: boolean): Promise<void> {
   if (inTauri()) await invoke("quick_set_expanded", { expanded });
 }
 
-export async function quickSetPinned(pinned: boolean): Promise<void> {
-  if (inTauri()) await invoke("quick_set_pinned", { pinned });
-}
-
 export async function openInMainWindow(chatKey: string | null): Promise<void> {
   if (inTauri()) await invoke("open_in_main_window", { chatKey });
 }
