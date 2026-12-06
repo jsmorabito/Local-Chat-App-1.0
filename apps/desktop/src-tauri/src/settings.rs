@@ -281,6 +281,10 @@ pub struct Settings {
     /// changes only through its own commands: an approval gives access to a folder.
     #[serde(default)]
     pub obsidian: crate::obsidian::ObsidianSettings,
+    /// Look for a newer version when the app starts (D27). It asks GitHub's releases and
+    /// nothing else, and installs only when the user says so.
+    #[serde(default = "enabled_by_default")]
+    pub check_updates: bool,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -302,12 +306,13 @@ impl Default for Settings {
             voice: VoiceSettings::default(),
             connection_suggestions_off: Vec::new(),
             obsidian: crate::obsidian::ObsidianSettings::default(),
+            check_updates: true,
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 13] = [
+const KNOWN_KEYS: [&str; 14] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -321,6 +326,7 @@ const KNOWN_KEYS: [&str; 13] = [
     "voice",
     "connectionSuggestionsOff",
     "obsidian",
+    "checkUpdates",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -387,6 +393,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "obsidian", &mut warnings) {
         settings.obsidian = v;
+    }
+    if let Some(v) = take(&mut map, "checkUpdates", &mut warnings) {
+        settings.check_updates = v;
     }
     for key in KNOWN_KEYS {
         map.remove(key);

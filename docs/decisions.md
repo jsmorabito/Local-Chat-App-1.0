@@ -652,3 +652,21 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 **Safety:** the webview is incognito and has no Tauri permissions, so a page can't call the app. It refuses navigation to loopback, private and link-local addresses, including redirects (`on_navigation`). The shim's address starts with a random token and listens on 127.0.0.1 only.
 
 **Not done:** it only follows the main window (the floating window can drive it but not show it); Linux and Windows were not tried (WebKitGTK and WebView2 should work through the same calls); the engine isn't changed mid-run for a page already open beyond restarting the browser.
+
+## D27 — The app updates itself from GitHub releases (2026-12-06)
+
+**Decision:** the app uses the Tauri updater to look for, download and install a newer version, then
+restarts. It installs only when you click "Update and restart".
+
+- **Where it looks.** `https://github.com/jsmorabito/Local-Chat-App-1.0/releases/latest/download/latest.json`
+  (`plugins.updater` in `tauri.conf.json`). Nothing else is sent beyond that request.
+- **Trust.** Each archive is signed with a minisign key. The public key is in `tauri.conf.json`; the app
+  refuses an archive whose signature doesn't match. The private key lives at
+  `~/.tauri/local-chat-updater.key` (empty password, outside the repo). Losing it means installed copies
+  can't update and must be reinstalled by hand with a new key.
+- **When.** Help › Check for updates, and at startup in the main window when `checkUpdates` is on
+  (default). A version you chose Later for isn't offered again at startup.
+- **Releasing.** `scripts/release-mac.sh` builds with the key and writes `latest.json`
+  (`scripts/make-latest-json.mjs`). Upload the dmg, `Local.Chat.app.tar.gz`, its `.sig` and `latest.json`.
+- **Not done:** Apple Silicon macOS only; the build is not notarized, so a first manual install still
+  needs the usual unsigned-app steps.

@@ -173,6 +173,8 @@
   --size-chat-card: 260px;
   /* While a permission prompt shows: all of the window below its header, less a little air. */
   --size-quick-input-asking-max: calc(100vh - var(--size-quick-bar) - var(--space-4));
+  /* Tallest the release notes in the update dialog grow before they scroll. */
+  --size-update-notes-max: 40vh;
   --size-prose-max: 60ch;
   --size-wave-width: 112px;
   --size-wave-big: 48px;

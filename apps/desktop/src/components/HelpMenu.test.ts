@@ -31,6 +31,7 @@ describe("help menu", () => {
       `Settings${modKey()} ,`,
       `Keyboard shortcuts${modKey()} /`,
       "Changelog",
+      "Check for updates…",
     ]);
     expect(within(menu).getByText(`Local Chat ${pkg.version}`)).toBeTruthy();
 

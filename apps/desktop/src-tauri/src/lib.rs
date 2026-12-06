@@ -34,6 +34,7 @@ pub mod secrets;
 pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
+pub mod updates;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
@@ -1970,6 +1971,7 @@ async fn floating_tool_call(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -2129,6 +2131,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             browser_program_path,
             browser_pane_bounds,
+            updates::check_for_update,
+            updates::install_update,
             browser_pane_hide,
             test_searxng,
             searxng_docker_status,

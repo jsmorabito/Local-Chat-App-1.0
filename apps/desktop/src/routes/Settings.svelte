@@ -258,6 +258,17 @@
     }
   }
 
+  async function setCheckUpdates(on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.checkUpdates = on;
+    try {
+      settings = await saveSettings(next);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function setRendering(key: "math" | "diagrams", on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -371,6 +382,22 @@
           />
           Draw Mermaid diagrams
         </label>
+      </fieldset>
+      <fieldset>
+        <legend>Updates</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.checkUpdates ?? true}
+            disabled={!settings}
+            onchange={(e) => setCheckUpdates(e.currentTarget.checked)}
+          />
+          Look for a newer version when the app starts
+        </label>
+        <p class="hint">
+          It asks this app's releases on GitHub and nothing else, and installs only when you say so.
+          Help › Check for updates does it any time.
+        </p>
       </fieldset>
       <label class="prompt-field">
         <span>Default system prompt</span>

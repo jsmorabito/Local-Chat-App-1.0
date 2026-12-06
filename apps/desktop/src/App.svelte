@@ -7,12 +7,15 @@
   import { href, parseRoute } from "./lib/router";
   import { createScope } from "./lib/scope";
   import BrowserPane from "./components/BrowserPane.svelte";
+  import UpdateDialog from "./components/UpdateDialog.svelte";
   import {
+    checkForUpdate,
     getSettings,
     onOpenChat,
     onOpenRoute,
     openInMainWindow,
     openRouteInMainWindow,
+    type UpdateInfo,
   } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
   import Projects from "./routes/Projects.svelte";
@@ -30,6 +33,40 @@
     .catch(() => {
       // The settings page shows load errors; the shell keeps working with the cached theme.
     });
+
+  /** A newer version found when the app started, shown once until you pick Later. */
+  let found = $state<UpdateInfo | null>(null);
+  const DISMISSED = "update-dismissed";
+  $effect(() => {
+    // Only the main window looks, and only if the setting is on. A version you said Later to
+    // isn't offered again at startup (Help › Check for updates still finds it).
+    if (smallWindowHash) return;
+    let live = true;
+    void getSettings()
+      .then(async ({ settings }) => {
+        if (!settings.checkUpdates) return;
+        const info = await checkForUpdate();
+        let dismissed: string | null = null;
+        try {
+          dismissed = localStorage.getItem(DISMISSED);
+        } catch {
+          // Offered again next time.
+        }
+        if (live && info.version && info.version !== dismissed) found = info;
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  });
+  function laterForUpdate() {
+    try {
+      if (found?.version) localStorage.setItem(DISMISSED, found.version);
+    } catch {
+      // Offered again next time.
+    }
+    found = null;
+  }
 
   let route = $state(parseRoute(location.hash));
   /** A small window's own page (the floating chat, the quick action window); null in the main
@@ -143,6 +180,10 @@
   <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
   <div class="titlebar" data-tauri-drag-region></div>
   <ChatFolderSetup />
+{/if}
+
+{#if found}
+  <UpdateDialog initial={found} onClose={laterForUpdate} />
 {/if}
 
 {#if route.name === "quick" || route.name === "action"}

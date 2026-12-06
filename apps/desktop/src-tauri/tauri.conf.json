@@ -36,6 +36,7 @@
     "active": true,
     "targets": ["app", "dmg", "appimage"],
     "category": "Productivity",
+    "createUpdaterArtifacts": true,
     "shortDescription": "Local-first AI chat",
     "icon": [
       "icons/32x32.png",
@@ -51,6 +52,14 @@
       "appimage": {
         "bundleMediaFramework": false
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBDNDJGREY5REMzNzlDODMKUldTRG5EZmMrZjFDREVNVVBWZ2VPNW5LU1FHK2NQbm9QVWp2aHArbUJyMWpldkxzZDZET0xZcEsK",
+      "endpoints": [
+        "https://github.com/jsmorabito/Local-Chat-App-1.0/releases/latest/download/latest.json"
+      ]
     }
   }
 }
