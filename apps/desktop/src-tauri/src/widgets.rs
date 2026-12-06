@@ -15,7 +15,7 @@ const MANIFEST: &str = "widget.json";
 const GRANTS_FILE: &str = "grants.json";
 const HIDDEN_FILE: &str = "hidden-prompts.json";
 const MAX_FILE: u64 = 5 * 1024 * 1024;
-/// One MCP tool a widget uses: the connector it comes from (its name in Settings › Connectors,
+/// One MCP tool a widget uses: the connector it comes from (its name in Settings › Integrations,
 /// or its id; any case) and the server's own name for the tool.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ToolRef {
@@ -316,7 +316,7 @@ pub static GRANTS_LOCK: Mutex<()> = Mutex::new(());
 
 /// The connect prompts the user has hidden: for each widget, the connectors whose "Connect" card it
 /// no longer shows. Only the card is hidden; the widget still lists the connector and can be used
-/// with the others, and Settings › Connectors › Widgets turns the card back on.
+/// with the others, and Settings › Widgets turns the card back on.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct HiddenPrompts(BTreeMap<String, Vec<String>>);
 

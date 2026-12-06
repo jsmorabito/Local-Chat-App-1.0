@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Connectors › Widgets: the widgets installed in the app's config folder, and which
+  // Settings › Widgets: the widgets installed in the app's config folder, and which
   // connector tools each may run without asking (docs/decisions.md D18). The widgets themselves
   // are shown on the Widgets page; this is where access is given and taken back.
   import {
@@ -12,7 +12,7 @@
   import { href } from "../lib/router";
 
   interface Props {
-    /** Asked to take you to connecting this connector (Connectors › Discover). */
+    /** Asked to take you to connecting this connector (its page in Integrations). */
     onConnect?: (connection: string) => void;
   }
   let { onConnect }: Props = $props();

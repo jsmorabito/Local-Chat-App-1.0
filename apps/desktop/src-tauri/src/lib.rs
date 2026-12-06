@@ -1891,7 +1891,7 @@ async fn widget_tool_call(
         .mcp_servers;
     let name = widgets::qualified_for(&servers, &call).ok_or_else(|| {
         format!(
-            "There is no connector named \"{}\". Add it in Settings › Connectors.",
+            "There is no connector named \"{}\". Add it in Settings › Integrations.",
             call.connection
         )
     })?;
