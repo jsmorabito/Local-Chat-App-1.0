@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-06
+
 - **Update the app from inside it.** Help › Check for updates looks for a newer version, shows what
   changed, and on your click downloads it, checks its signature, replaces the app and restarts. The app
   also looks when it starts (turn that off in Settings › General) and asks before installing. Version
