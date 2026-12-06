@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The floating chat: a browser of all your chats. Open one, search, start a new one, and take over
 // a chat a quick action hands across.
+import { readFileSync } from "node:fs";
 import { EditorView } from "@codemirror/view";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks } from "@tauri-apps/api/mocks";
@@ -424,5 +425,24 @@ describe("floating chat", () => {
     expect(await screen.findByText("Italy.")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
     expect(localStorage.getItem("floating-chat-mode")).toBe("chat");
+  });
+
+  // jsdom doesn't load a component's scoped CSS, so the rule that dims the title is read from the
+  // source: it must not depend on the window being inactive, and the keyboard must keep it full.
+  describe("the title is faint whenever the pointer is outside", () => {
+    const rule = () => {
+      const css = readFileSync("apps/desktop/src/components/FloatingChat.svelte", "utf8");
+      const found = css.match(/(\.panel:not\(\.over\)[^{]*\.chooser \.name,[^{]*\.heading) \{/);
+      return found?.[1] ?? "";
+    };
+
+    it("whether or not the window is active", () => {
+      expect(rule()).toContain(":not(.over):not(:hover)");
+      expect(rule()).not.toContain(".focused");
+    });
+
+    it("unless a key put focus on one of the buttons", () => {
+      expect(rule()).toContain(":not(:has(.bar :focus-visible))");
+    });
   });
 });
