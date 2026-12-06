@@ -150,6 +150,9 @@ export interface NoteEditor {
   /** Replaces the text (a reload from disk) without reporting it as an edit. */
   setText(text: string): void;
   setEditable(editable: boolean): void;
+  /** Types text at the cursor (in place of a selection), with a space in front when it would
+   *  run into the word before it. Reported as an edit. */
+  insertAtCursor(text: string): void;
   focus(): void;
   destroy(): void;
 }
@@ -162,6 +165,8 @@ export function createNoteEditor(
     placeholder?: string;
     editable: boolean;
     onChange: (text: string) => void;
+    /** The editor gained or lost the keyboard. */
+    onFocusChange?: (focused: boolean) => void;
   },
 ): NoteEditor {
   const editable = new Compartment();
@@ -182,6 +187,7 @@ export function createNoteEditor(
         styling,
         placeholder(options.placeholder ?? ""),
         EditorView.updateListener.of((update) => {
+          if (update.focusChanged) options.onFocusChange?.(update.view.hasFocus);
           if (update.docChanged && !update.transactions.some((t) => t.annotation(fromApp))) {
             options.onChange(update.state.doc.toString());
           }
@@ -203,6 +209,18 @@ export function createNoteEditor(
     },
     setEditable(value) {
       view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(value)) });
+    },
+    insertAtCursor(text) {
+      const words = text.trim();
+      if (!words) return;
+      const { from, to } = view.state.selection.main;
+      const before = from > 0 ? view.state.sliceDoc(from - 1, from) : "";
+      const added = before && !/\s/.test(before) ? ` ${words}` : words;
+      view.dispatch({
+        changes: { from, to, insert: added },
+        selection: { anchor: from + added.length },
+        scrollIntoView: true,
+      });
     },
     focus() {
       view.focus();

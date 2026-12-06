@@ -670,6 +670,13 @@ restarts. It installs only when you click "Update and restart".
   (`scripts/make-latest-json.mjs`). Upload the dmg, `Local.Chat.app.tar.gz`, its `.sig` and `latest.json`.
 - **Not done:** Apple Silicon macOS only; the build is not notarized, so a first manual install still
   needs the usual unsigned-app steps.
+- **Code signature.** macOS ties Input Monitoring and Accessibility to the signature, and an ad-hoc one
+  changes with every build, so each update left an old entry that showed as on but didn't apply.
+  `scripts/release-mac.sh` signs with a self-signed certificate ("Local Chat Signing", made once by
+  `scripts/setup-signing.sh`) and refuses an ad-hoc build unless `ALLOW_ADHOC=1`. Its requirement is the
+  bundle id plus that certificate, which doesn't change between builds. Settings › Voice › Fix
+  permissions (`tccutil reset`, ask again, restart) clears an entry that went stale anyway. A Developer
+  ID certificate would replace the self-signed one and also remove Gatekeeper's warning.
 
 ## D27 — Connectors move into Integrations; Widgets get their own page (2026-12-06)
 

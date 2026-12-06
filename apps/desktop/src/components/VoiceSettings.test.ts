@@ -65,6 +65,11 @@ describe("Settings › Voice", () => {
         case "voice_request_accessibility":
           status = { ...status, accessibility: true };
           return status;
+        case "voice_reset_permissions":
+          status = { ...status, keyPermission: false, accessibility: false };
+          return status;
+        case "voice_restart_app":
+          return null;
         case "voice_request_speech_permission":
           status = { ...status, appleSpeech: "authorized" };
           return status;
@@ -124,6 +129,18 @@ describe("Settings › Voice", () => {
     );
     await user.click(toggle);
     await waitFor(() => expect(saved.at(-1)?.voice.typeIntoFields).toBe(false));
+  });
+
+  it("starts the permissions over from a button, then offers a restart", async () => {
+    settings.voice.enabled = true;
+    status = { ...status, keyPermission: true, listenerRunning: true };
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    expect(screen.queryByRole("button", { name: "Restart Local Chat" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Fix permissions" }));
+    await waitFor(() => expect(calls.some(([c]) => c === "voice_reset_permissions")).toBe(true));
+    await user.click(await screen.findByRole("button", { name: "Restart Local Chat" }));
+    await waitFor(() => expect(calls.some(([c]) => c === "voice_restart_app")).toBe(true));
   });
 
   it("downloads a model on request and picks the one in use", async () => {

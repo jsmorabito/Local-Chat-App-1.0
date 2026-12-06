@@ -1176,6 +1176,18 @@ export async function voiceRequestAccessibility(): Promise<VoiceStatus> {
   return invoke("voice_request_accessibility");
 }
 
+/** Starts the Input Monitoring and Accessibility permissions over (macOS keeps an old entry that
+ *  shows as on but no longer applies after an update) and asks for both again. */
+export async function voiceResetPermissions(): Promise<VoiceStatus> {
+  if (!inTauri()) return NO_VOICE;
+  return invoke("voice_reset_permissions");
+}
+
+/** Restarts the app, so the talk key's listener starts over with the permissions as they are. */
+export async function voiceRestartApp(): Promise<void> {
+  if (inTauri()) await invoke("voice_restart_app");
+}
+
 /** Asks macOS to allow Apple speech recognition, and waits for the answer. */
 export async function voiceRequestSpeechPermission(): Promise<VoiceStatus> {
   if (!inTauri()) return NO_VOICE;
@@ -1265,6 +1277,25 @@ export async function voiceMainInputFocus(focused: boolean): Promise<void> {
   if (inTauri()) await invoke("voice_main_input_focus", { focused }).catch(() => {});
 }
 
+/** Tells the backend whether the floating window's note has the keyboard: only then does the
+ *  talk key dictate into it instead of the quick action window. */
+export async function voiceNoteFocus(focused: boolean): Promise<void> {
+  // Only a flag: if it can't be set, the talk key goes to the quick action window as before.
+  if (inTauri()) await invoke("voice_note_focus", { focused }).catch(() => {});
+}
+
+/** Tells the backend whether the floating window shows its note. With the note gone, words that
+ *  finish transcribing go to the quick action chat instead of being dropped. */
+export async function voiceNoteOpen(open: boolean): Promise<void> {
+  if (inTauri()) await invoke("voice_note_open", { open }).catch(() => {});
+}
+
+/** The app is about to restart: save anything you haven't yet. */
+export async function onAppWillRestart(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("app-will-restart", () => handler());
+}
+
 /** Whether the pointer is over the floating window while it isn't the active one (the page gets
  *  no hover from the system then). */
 export async function onQuickPointer(handler: (over: boolean) => void): Promise<() => void> {
@@ -1272,15 +1303,15 @@ export async function onQuickPointer(handler: (over: boolean) => void): Promise<
   return listen<boolean>("quick-pointer", (e) => handler(e.payload));
 }
 
-/** The talk key started dictation for the main window (its message box had the keyboard), as
- *  its mic button does. */
+/** The talk key started dictation for this window's own text box (the main window's message box,
+ *  or the floating note, when it had the keyboard), as the main window's mic button does. */
 export async function onVoiceMainKey(handler: () => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen("voice-main-key", () => handler());
 }
 
-/** Text from dictation for the main window (its mic button, or the talk key while it has
- *  focus), for its message box. */
+/** Text from dictation for this window's own text box: the main window's (its mic button, or the
+ *  talk key while it has focus) or the floating note's (the talk key while it has the cursor). */
 export async function onVoiceMainTranscript(handler: (text: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));

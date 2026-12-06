@@ -92,6 +92,8 @@ describe("floating chat", () => {
   let failOpen: boolean;
   let readError: ((path: string) => string | undefined) | undefined;
   let vaults: unknown[];
+  let noteFocus: boolean[];
+  let noteOpen: boolean[];
 
   beforeEach(() => {
     // jsdom has no ResizeObserver; the window uses one to fit itself to its content.
@@ -114,11 +116,15 @@ describe("floating chat", () => {
     failOpen = false;
     readError = undefined;
     vaults = [];
+    noteFocus = [];
+    noteOpen = [];
     localStorage.clear();
     fs = fakeFs(undefined, {
       readError: (path) => readError?.(path),
       extra: (cmd, args) => {
         if (cmd === "quick_hide") hidden++;
+        else if (cmd === "voice_note_focus") noteFocus.push(args.focused as boolean);
+        else if (cmd === "voice_note_open") noteOpen.push(args.open as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
         else if (cmd === "floating_sources") return [];
         else if (cmd === "obsidian_vaults") return vaults;
@@ -359,6 +365,51 @@ describe("floating chat", () => {
     const list = await screen.findByRole("listbox", { name: "Chats" });
     await waitFor(() => expect(list.textContent).toContain("Trip planning"));
     expect(list.textContent).not.toContain("Floating note");
+  });
+
+  it("tells the app when the note has the keyboard, and types the talk key's words at the cursor", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await view(user, "Notes");
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+    typeInto(note, "buy milk");
+    const editor = editorOf(note);
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } });
+    editor.focus();
+    await waitFor(() => expect(noteFocus.at(-1)).toBe(true));
+    // Words that arrive without the talk key having started in this note are ignored.
+    await emit("voice-main-transcript", { text: "stray" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(noteText(note)).toBe("buy milk");
+    await emit("voice-main-key");
+    expect(await screen.findByText("Listening…")).toBeTruthy();
+    await emit("voice-partial", { text: "and eggs" });
+    expect(await screen.findByText("and eggs")).toBeTruthy();
+    await emit("voice-state", { state: "transcribing" });
+    expect(await screen.findByText("Transcribing…")).toBeTruthy();
+    await emit("voice-main-transcript", { text: " and eggs " });
+    await emit("voice-state", { state: "idle" });
+    await waitFor(() => expect(noteText(note)).toBe("buy milk and eggs"));
+    await waitFor(() => expect(screen.queryByText("Transcribing…")).toBeNull());
+    await waitFor(() =>
+      expect(fs.files.get("lib-1/Notes/Floating note.md")).toBe("buy milk and eggs"),
+    );
+  });
+
+  it("tells the app when the note is on screen, and saves it before the app restarts", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await view(user, "Notes");
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+    await waitFor(() => expect(noteOpen.at(-1)).toBe(true));
+    typeInto(note, "unsaved");
+    // Before the save delay has passed.
+    await emit("app-will-restart");
+    await waitFor(() => expect(fs.files.get("lib-1/Notes/Floating note.md")).toBe("unsaved"));
+    await view(user, "Chat");
+    await waitFor(() => expect(noteOpen.at(-1)).toBe(false));
   });
 
   it("opens and edits a note from an approved Obsidian vault, and goes back to the floating note", async () => {
