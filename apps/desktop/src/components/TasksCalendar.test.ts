@@ -154,7 +154,7 @@ describe("Calendar", () => {
     sources = [tool("Task App", "list_issues")];
     render(CalendarPad);
     expect(await screen.findByText(/Connect Google Calendar or Apple Calendar/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open Connectors" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Integrations" })).toBeTruthy();
     expect(calls).toEqual([]);
   });
 

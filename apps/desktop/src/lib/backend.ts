@@ -1346,7 +1346,7 @@ export interface WidgetTool {
   granted: boolean;
   /** The connection is set up and offers the tool right now. */
   available: boolean;
-  /** You hid this connector's Connect card on the widget (Settings › Connectors › Widgets shows it again). */
+  /** You hid this connector's Connect card on the widget (Settings › Widgets shows it again). */
   promptHidden?: boolean;
 }
 

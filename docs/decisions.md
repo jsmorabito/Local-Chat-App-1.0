@@ -633,7 +633,7 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 
 **Penpot:** its official server is `https://design.penpot.app/mcp/stream` over streamable HTTP, with a browser sign-in (OAuth). Connecting only signs in. The assistant can use it once you open a design file in Penpot and choose MCP › Connect in its toolbar, and the tab has to stay awake. A self-hosted Penpot has its own domain and isn't covered; the local `npx @penpot/mcp` server (port 4401, a plugin in the design tab) isn't either.
 
-**Later (same day):** every catalog service except the local Google Calendar alternative has a tile too. Connectors stays for tool toggles, custom connectors and widgets until their parts move over.
+**Later (same day):** every catalog service except the local Google Calendar alternative has a tile too. Connectors stays for tool toggles, custom connectors and widgets until their parts move over (done in D27).
 
 **Sign-in:** Penpot's server refuses a registration that asks for refresh tokens (`invalid_client_metadata`), which rmcp always sends. `mcp_oauth.rs` registers again with only a name and a redirect address when that happens. Penpot then issues access tokens only, so you may have to sign in again when one expires.
 
@@ -670,3 +670,20 @@ restarts. It installs only when you click "Update and restart".
   (`scripts/make-latest-json.mjs`). Upload the dmg, `Local.Chat.app.tar.gz`, its `.sig` and `latest.json`.
 - **Not done:** Apple Silicon macOS only; the build is not notarized, so a first manual install still
   needs the usual unsigned-app steps.
+
+## D27 — Connectors move into Integrations; Widgets get their own page (2026-12-06)
+
+**Decision:** The Settings › Connectors tab is removed. Everything it did is on Settings › Integrations:
+
+- A service's page shows every connector saved for it (`IntegrationConnector.svelte` › `ConnectorServers.svelte`, the old list): state and tool count, the error text, Sign in, Reconnect or Allow calendar access, the Apple Calendar permission note, the ⋯ menu (Edit, Turn on/off, Reconnect, Remove with a confirm), the saved address, env and header names, and a switch for each tool with "Always allowed in Accept edits · Ask again". The Connect card (D25) shows while the service isn't connected. A second account ("Linear (Fielder)") is Add another account on the page and sits under the same tile.
+- A connector that belongs to no service (added by hand or imported) gets its own tile and page (`#/settings/integrations/custom-<server id>`). The **Add custom connector** tile (`custom-new`) holds the URL form, the local command form and Import from other apps.
+- The local Google Calendar server is "Another way to connect" on Google Calendar's page, so it keeps a place without its own tile (D25).
+- Tiles that need you (signed out, or not working while on) are listed first under "Needs attention", and the count that sat beside Connectors sits beside Integrations.
+
+**Widgets:** they move to **Settings › Widgets** (`#/settings/widgets`). They manage which connector tools a widget may run (D18), not a connector, so the Integrations grid wasn't the place. Connect… there opens the connector's page (`integrationForConnection`), or the grid when it isn't one the app knows.
+
+**Old links:** `#/settings/connectors` and `#/settings/mcp` open Integrations (the section name is mapped in `Settings.svelte`, as `plugins` was in D24). In-app links, and "Settings › Connectors" in messages from the app and the assistant, now say Integrations.
+
+**What changed in behavior:** two things. Discover's search and the "Needs attention" filter button are gone (the grid has a search, and the attention group replaces the filter). The Connect card replaces Discover's Connect and Set up rows, so a service that needs a token or a Google sign-in client asks for it on its page, as it already did in a chat.
+
+**Not changed:** the Rust side: commands, the catalog JSON, approvals and the per-tool switches' storage.

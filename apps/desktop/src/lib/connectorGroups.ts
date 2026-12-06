@@ -1,4 +1,4 @@
-// How the connectors list is organised (Settings › Connectors): connections to the same service
+// How the connectors list is organised (Settings › Integrations): connections to the same service
 // under different names ("Linear (Fielder)", "Linear (Discourse Graphs)") sit together, each row
 // says how it signs in, and the ones that need you are easy to find.
 import type { McpServer } from "./backend";

@@ -69,7 +69,7 @@ pub fn resolve(
         .find(|s| s.enabled && (s.id == connection || s.name.eq_ignore_ascii_case(connection)))
         .ok_or_else(|| {
             format!(
-                "There is no connector named \"{connection}\". Add it in Settings › Connectors."
+                "There is no connector named \"{connection}\". Add it in Settings › Integrations."
             )
         })?;
     if !supports(&server.name, tool) {

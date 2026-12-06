@@ -6,7 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/svelt
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { McpImportScan, McpServer } from "../lib/backend";
-import McpSettings from "./McpSettings.svelte";
+import ConnectorServers from "./ConnectorServers.svelte";
 
 const FOUND: McpImportScan = {
   candidates: [
@@ -120,7 +120,7 @@ describe("finding connectors in other apps", () => {
 
   it("lists what it found with nothing picked, and adds only the picked servers", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     await openImport(user);
     const list = await screen.findByRole("list", { name: "Servers found" });
     const boxes = within(list).getAllByRole("checkbox") as HTMLInputElement[];
@@ -147,7 +147,7 @@ describe("finding connectors in other apps", () => {
 
   it("can be cancelled without adding anything", async () => {
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     await openImport(user);
     const list = await screen.findByRole("list", { name: "Servers found" });
     await user.click(within(list).getAllByRole("checkbox")[1]!);
@@ -160,7 +160,7 @@ describe("finding connectors in other apps", () => {
     SCAN.candidates.length = 0;
     SCAN.problems.length = 0;
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers, { adding: true });
     await openImport(user);
     expect(await screen.findByText("No connectors found in other apps.")).toBeTruthy();
   });
