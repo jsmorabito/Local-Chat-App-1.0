@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **The floating window's title is faint whenever the pointer is outside it,** as in Raycast's note, even while you're typing in it. It was only faint when the window wasn't active.
+
 ## 0.5.1 — 2026-12-06
 
 - **A small release to try updating.** Nothing changes in how the app works. If you got here from Help › Check for updates, the update worked.

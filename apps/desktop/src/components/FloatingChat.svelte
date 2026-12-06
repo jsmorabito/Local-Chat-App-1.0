@@ -560,15 +560,15 @@
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
   }
-  /* Like Raycast's floating note: an inactive window with nothing under the pointer is just its
-     text, the title faint; under the pointer it shows its buttons, and the window's grey traffic
-     lights; active, the buttons are brighter. */
+  /* Like Raycast's floating note: with the pointer outside the window, active or not, it is just
+     its text and the title is faint; under the pointer it shows its buttons and traffic lights,
+     and the title is full. An inactive window's buttons are plainer than an active one's. */
   .chooser .name,
   .heading {
     transition: color var(--duration-normal);
   }
-  .panel:not(.focused):not(.over):not(:hover) .chooser .name,
-  .panel:not(.focused):not(.over):not(:hover) .heading {
+  .panel:not(.over):not(:hover) .chooser .name,
+  .panel:not(.over):not(:hover) .heading {
     color: var(--color-text-faint);
   }
   .panel:not(.focused) .modes,
