@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+## 0.5.1 — 2026-12-06
+
+- **A small release to try updating.** Nothing changes in how the app works. If you got here from Help › Check for updates, the update worked.
+
 ## 0.5.0 — 2026-12-06
 
 - **Update the app from inside it.** Help › Check for updates looks for a newer version, shows what
