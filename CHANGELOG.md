@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **Connectors are now on the Integrations page.** The Connectors tab is gone. Each service's page (Linear, GitHub, Notion, the calendars, Task App, Penpot) now has what the tab had: its sign-in and connection problems with Sign in, Reconnect or Allow calendar access, a switch for each of its tools, Edit, Turn off and Remove, and Add another account for Linear and Notion. Tiles that need you are listed first under "Needs attention", with a count in the menu. A connector you added yourself has its own tile, and the new **Add custom connector** tile adds one by address, by local command, or by importing from other apps. Old `#/settings/connectors` and `#/settings/mcp` links open Integrations.
+
+- **Widgets have their own page in Settings.** Which connector tools each widget may run, and its hidden Connect prompts, moved from Connectors › Widgets to Settings › Widgets. Connect… there opens the connector's page.
+
 ## 0.5.1 — 2026-12-06
 
 - **A small release to try updating.** Nothing changes in how the app works. If you got here from Help › Check for updates, the update worked.

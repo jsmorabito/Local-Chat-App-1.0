@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings › Connectors › Widgets: which connector tools each widget may run.
+// Settings › Widgets: which connector tools each widget may run.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";

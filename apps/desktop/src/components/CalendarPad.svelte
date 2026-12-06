@@ -149,9 +149,9 @@
       <button
         type="button"
         class="connect"
-        onclick={() => openRouteInMainWindow("#/settings/connectors")}
+        onclick={() => openRouteInMainWindow("#/settings/integrations")}
       >
-        Open Connectors
+        Open Integrations
       </button>
     {:else if loading && items.length === 0}
       <p class="empty">Loading…</p>

@@ -39,7 +39,7 @@
   const missing = $derived([
     ...new Set(widget.tools.filter((t) => !t.available).map((t) => t.connection)),
   ]);
-  const HIDE_HINT = "Hide this. You can turn it back on in Settings › Connectors › Widgets.";
+  const HIDE_HINT = "Hide this. You can turn it back on in Settings › Widgets.";
 
   /** Whether the user hid the Connect card for a connector (all of the widget's tools on it). */
   const isHidden = (connection: string) =>
@@ -155,7 +155,7 @@
         <button
           type="button"
           class="quiet"
-          title="Show the Connect cards you hid. They can also be turned back on in Settings › Connectors › Widgets."
+          title="Show the Connect cards you hid. They can also be turned back on in Settings › Widgets."
           onclick={() => void setHidden(hidden, false)}
           >Show hidden prompts ({hidden.length})</button
         >
@@ -181,7 +181,7 @@
         />
       {:else}
         <p>{connection} isn't connected. {widget.name} needs it to show anything.</p>
-        <a class="button primary" href={href({ name: "settings", section: "connectors" })}
+        <a class="button primary" href={href({ name: "settings", section: "integrations" })}
           >Connect</a
         >
         <button
