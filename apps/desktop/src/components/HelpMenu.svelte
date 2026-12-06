@@ -6,6 +6,7 @@
   import ChangelogDialog from "./ChangelogDialog.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
   import SpinningSolid from "./SpinningSolid.svelte";
+  import UpdateDialog from "./UpdateDialog.svelte";
 
   let {
     current = false,
@@ -21,6 +22,7 @@
   let hovered = $state(false);
   let showShortcuts = $state(false);
   let showChangelog = $state(false);
+  let showUpdate = $state(false);
   let voice = $state<VoiceSettings>(DEFAULT_SETTINGS.voice);
   let wrap: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
@@ -123,6 +125,16 @@
       >
         <span>Changelog</span>
       </button>
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          open = false;
+          showUpdate = true;
+        }}
+      >
+        <span>Check for updates…</span>
+      </button>
       <p class="version">Local Chat {pkg.version}</p>
     </div>
   {/if}
@@ -130,6 +142,9 @@
 
 {#if showChangelog}
   <ChangelogDialog onClose={() => (showChangelog = false)} />
+{/if}
+{#if showUpdate}
+  <UpdateDialog onClose={() => (showUpdate = false)} />
 {/if}
 {#if showShortcuts}
   <ShortcutsDialog groups={shortcutGroups(voice)} onClose={() => (showShortcuts = false)} />

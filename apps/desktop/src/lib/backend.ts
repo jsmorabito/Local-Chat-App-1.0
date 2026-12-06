@@ -91,6 +91,8 @@ export interface Settings {
   };
   /** Obsidian vaults in the floating note; off until turned on. */
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
+  /** Look for a newer version when the app starts. */
+  checkUpdates: boolean;
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
@@ -113,6 +115,7 @@ export const DEFAULT_SETTINGS: Settings = {
   redaction: { apiKeys: true, tokens: true, jwt: true, privateKeys: true, cardNumbers: true },
   rendering: { math: false, diagrams: false },
   obsidian: { enabled: false },
+  checkUpdates: true,
   tools: {
     shell: false,
     webSearch: false,
@@ -155,6 +158,35 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
     return settings;
   }
   return invoke("save_settings", { settings });
+}
+
+/** What an update check found: the version running, and the newer one if there is one. */
+export interface UpdateInfo {
+  current: string;
+  version: string | null;
+  notes: string | null;
+}
+
+/** Asks GitHub's releases whether a newer version exists. Outside Tauri there is nothing to check. */
+export async function checkForUpdate(): Promise<UpdateInfo> {
+  if (!inTauri()) return { current: "", version: null, notes: null };
+  return invoke("check_for_update");
+}
+
+/** Downloads the newer version, checks its signature, replaces the app and restarts it. */
+export async function installUpdate(): Promise<void> {
+  if (!inTauri()) throw new Error("Updates can only be installed in the desktop app");
+  await invoke("install_update");
+}
+
+/** Download progress while an update installs. */
+export async function onUpdateProgress(
+  handler: (p: { downloaded: number; total: number | null }) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ downloaded: number; total: number | null }>("update-progress", (e) =>
+    handler(e.payload),
+  );
 }
 
 /** The assistant opened a page in the built-in browser (open), or it was closed (not open). */

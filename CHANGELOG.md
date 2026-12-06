@@ -5,6 +5,13 @@ Changelog.
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-06
+
+- **Update the app from inside it.** Help › Check for updates looks for a newer version, shows what
+  changed, and on your click downloads it, checks its signature, replaces the app and restarts. The app
+  also looks when it starts (turn that off in Settings › General) and asks before installing. Version
+  0.4.0 can't do this, so the first version with it has to be installed by hand once.
+
 ## 0.4.0 — 2026-12-06
 
 - **A built-in browser you can watch.** In Settings › Integrations › Browser, choose "Built-in browser" and the assistant's browser opens in a pane beside the chat (this computer's web view, WebKit on a Mac) instead of hidden Ladybird. Drag the pane's left edge to resize it, ask sites for their phone layouts if you like, and open it yourself from the button in the top right. It has none of your sign-ins or cookies, refuses addresses on your own network, and asks the same questions before it opens, clicks or types. Ladybird stays the default.
