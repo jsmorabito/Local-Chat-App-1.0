@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **The floating note's text fades under its header again,** and the quick action window shows its traffic lights under the pointer, as the floating chat does. They had stopped appearing when they were changed to show only under the pointer.
+
 ## 0.5.1 — 2026-12-06
 
 - **A small release to try updating.** Nothing changes in how the app works. If you got here from Help › Check for updates, the update worked.
