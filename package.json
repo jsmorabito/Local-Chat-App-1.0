@@ -1,6 +1,6 @@
 {
   "name": "local-chat-app",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "description": "Local-first AI chat desktop app (Tauri) with a shared chat format and provider package.",
   "license": "MIT",
