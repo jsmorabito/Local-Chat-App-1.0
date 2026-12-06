@@ -20,6 +20,18 @@ KEY="${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/local-chat-updater.key}"
 export TAURI_SIGNING_PRIVATE_KEY="$KEY"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 
+# Sign with the same certificate every time (made by scripts/setup-signing.sh), so macOS keeps the
+# permissions people gave the app (Input Monitoring, Accessibility) across updates. An ad-hoc
+# signature changes with every build, and each update then needs the permissions started over.
+IDENTITY="${SIGNING_IDENTITY_NAME:-Local Chat Signing}"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+  export APPLE_SIGNING_IDENTITY="$IDENTITY"
+else
+  echo "No \"$IDENTITY\" certificate: run scripts/setup-signing.sh first." >&2
+  echo "Building with an ad-hoc signature would make the next update reset everyone's permissions." >&2
+  [ "${ALLOW_ADHOC:-}" = 1 ] || exit 1
+fi
+
 VERSION="$(node -p "require('./apps/desktop/package.json').version")"
 NOTES="${1:-}"
 
@@ -35,6 +47,13 @@ DMG="$(ls "$BUNDLE"/dmg/*_"$VERSION"_*.dmg | head -1)"
 URL="https://github.com/jsmorabito/Local-Chat-App-1.0/releases/download/v$VERSION/Local.Chat.app.tar.gz"
 OUT="$BUNDLE/latest.json"
 node scripts/make-latest-json.mjs "$VERSION" "$URL" "$SIG" "$NOTES" > "$OUT"
+
+# The app must carry the certificate's signature, not an ad-hoc one.
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+  APP="$BUNDLE/macos/Local Chat.app"
+  codesign -dr - "$APP" 2>&1 | grep -q "certificate leaf" \
+    || { echo "The built app isn't signed with \"$IDENTITY\" (it has an ad-hoc signature)." >&2; exit 1; }
+fi
 
 echo
 echo "Upload these with: gh release create v$VERSION <files> --notes-file …"

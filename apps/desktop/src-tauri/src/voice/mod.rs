@@ -18,7 +18,7 @@ use crate::settings::{SpeechEngine, VoiceSettings};
 use crate::{lock, AppState};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -32,15 +32,20 @@ pub const FLOATING_OPEN_CHAT: &str = "floating-open-chat";
 pub const VOICE_LEVEL: &str = "voice-level";
 /// Event with finished text, ready to send (payload: `TranscriptEvent`).
 pub const VOICE_TRANSCRIPT: &str = "voice-transcript";
-/// Event with finished text from dictation for the main window, from its mic button or the talk
-/// key while it has focus (payload: `TranscriptEvent`); it goes into that window's message box,
-/// not the quick chat.
+/// Event with finished text from dictation for a window's own text box (the main window's message
+/// box, from its mic button or the talk key while it has focus, or the floating window's note,
+/// from the talk key); payload `TranscriptEvent`. Only that window gets it, not the quick chat.
 pub const VOICE_MAIN_TRANSCRIPT: &str = "voice-main-transcript";
-/// Event telling the main window that the talk key started dictation for it (its message box had
-/// the keyboard), so it shows the listening state as it does for its mic button.
+/// Event telling a window that the talk key started dictation for its own text box (it had the
+/// keyboard), so it shows the listening state as it does for the main window's mic button.
 pub const VOICE_MAIN_KEY: &str = "voice-main-key";
 /// The main window's label.
 const MAIN_LABEL: &str = "main";
+
+/// `VoiceState::direct`: where the recording in progress goes.
+const DIRECT_NONE: u8 = 0;
+const DIRECT_MAIN: u8 = 1;
+const DIRECT_NOTE: u8 = 2;
 /// Event asking a small window to close itself (payload: its label).
 pub const QUICK_CLOSE: &str = "quick-close-requested";
 /// The tool that lets the model close the small window its chat is in.
@@ -83,6 +88,8 @@ enum Dest {
     /// The main window's message box: from its mic button, or the talk key while that window
     /// has focus. The quick window stays hidden.
     Main,
+    /// The floating window's note, while that window has focus and the note has the keyboard.
+    Note,
 }
 
 enum Session {
@@ -114,11 +121,18 @@ pub struct VoiceState {
     /// The sizes the app recently gave each window itself, to tell its resizes from the user's.
     chat_sized: Mutex<Vec<(i32, i32)>>,
     action_sized: Mutex<Vec<(i32, i32)>>,
-    /// The recording in progress is for the main window's message box.
-    to_main: AtomicBool,
+    /// The recording in progress is for one window's own text box (`DIRECT_*`), not the quick
+    /// action window.
+    direct: AtomicU8,
     /// The main window's message box has the keyboard (as that window last said), so the talk
     /// key dictates into it while the window has focus.
     main_input_focused: AtomicBool,
+    /// The floating window's note has the keyboard (as that window last said), so the talk key
+    /// dictates into it while the window has focus.
+    note_focused: AtomicBool,
+    /// The floating window shows its note (it can take the text). When it has gone by the time a
+    /// transcript is ready, the text goes to the quick action chat instead of being lost.
+    note_open: AtomicBool,
     /// The quick action window shows its chat (resizable) rather than its listening card.
     action_expanded: AtomicBool,
     /// The quick action window was already on screen when this recording started, so typing
@@ -142,8 +156,10 @@ impl Default for VoiceState {
             listener_error: Mutex::new(None),
             problem: Mutex::new(None),
             session: Mutex::new(Session::Idle),
-            to_main: AtomicBool::new(false),
+            direct: AtomicU8::new(DIRECT_NONE),
             main_input_focused: AtomicBool::new(false),
+            note_focused: AtomicBool::new(false),
+            note_open: AtomicBool::new(false),
             engine: Mutex::new(None),
             downloading: Mutex::new(HashSet::new()),
             placed: Mutex::new(Vec::new()),
@@ -177,15 +193,23 @@ fn emit_state(app: &AppHandle, state: &'static str, detail: Option<String>) {
     emit_voice(app, VOICE_STATE, StateEvent { state, detail });
 }
 
-/// Sends a dictation event to the windows following this recording: just the main window for
-/// its own (its mic button, or the talk key while it has focus), every window otherwise. The
-/// quick action window reacts to every event it gets, so it mustn't see the main window's.
+/// The window whose own text box the recording in progress is for, if any.
+fn direct_label(app: &AppHandle) -> Option<&'static str> {
+    match voice_state(app)?.voice.direct.load(Ordering::SeqCst) {
+        DIRECT_MAIN => Some(MAIN_LABEL),
+        DIRECT_NOTE => Some(panel::LABEL),
+        _ => None,
+    }
+}
+
+/// Sends a dictation event to the windows following this recording: just the window whose own
+/// text box it is for (the main window's message box, or the floating note: by its mic button or
+/// the talk key while it has focus), every window otherwise. The quick action window reacts to
+/// every event it gets, so it mustn't see those.
 fn emit_voice<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
-    let to_main = voice_state(app).is_some_and(|s| s.voice.to_main.load(Ordering::SeqCst));
-    let _ = if to_main {
-        app.emit_to(MAIN_LABEL, event, payload)
-    } else {
-        app.emit(event, payload)
+    let _ = match direct_label(app) {
+        Some(label) => app.emit_to(label, event, payload),
+        None => app.emit(event, payload),
     };
 }
 
@@ -426,20 +450,41 @@ fn spawn_latch_timeout(app: &AppHandle, level: audio::Level) {
     });
 }
 
-/// Where the talk key's dictation goes: the main window's message box while it has the keyboard
-/// (the window has focus and so does its box), so talking there types into it; the quick action
-/// window otherwise.
+/// Where the talk key's dictation goes: the main window's message box, or the floating note,
+/// while it has the keyboard (the window has focus and so does its box), so talking there types
+/// into it; the quick action window otherwise.
 fn key_dest(app: &AppHandle) -> Dest {
-    let input_focused =
-        voice_state(app).is_some_and(|s| s.voice.main_input_focused.load(Ordering::SeqCst));
-    let main_focused = input_focused
-        && app
-            .get_webview_window(MAIN_LABEL)
-            .is_some_and(|w| w.is_focused().unwrap_or(false));
-    if main_focused {
+    let focused = |flag: fn(&VoiceState) -> &AtomicBool, label: &str| {
+        voice_state(app).is_some_and(|s| flag(&s.voice).load(Ordering::SeqCst))
+            && app
+                .get_webview_window(label)
+                .is_some_and(|w| w.is_focused().unwrap_or(false))
+    };
+    choose_dest(
+        focused(|v| &v.main_input_focused, MAIN_LABEL),
+        focused(|v| &v.note_focused, panel::LABEL),
+    )
+}
+
+/// The main window's message box wins over the floating note, which wins over the quick action
+/// window (only one window has the keyboard, so both being true is a stale flag).
+fn choose_dest(main_box_focused: bool, note_focused: bool) -> Dest {
+    if main_box_focused {
         Dest::Main
+    } else if note_focused {
+        Dest::Note
     } else {
         Dest::Action
+    }
+}
+
+/// Where a finished transcript goes: to the window it was recorded for, unless that is the
+/// floating note and the note has gone (the window switched to chat meanwhile), when the text
+/// goes to the quick action chat so it isn't lost.
+fn transcript_target(direct: Option<&'static str>, note_open: bool) -> Option<&'static str> {
+    match direct {
+        Some(label) if label == panel::LABEL && !note_open => None,
+        other => other,
     }
 }
 
@@ -458,13 +503,17 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, latched: bool) {
         }
     }
     // Before anything is emitted, so even an early error goes only to the window that asked.
-    state
-        .voice
-        .to_main
-        .store(dest == Dest::Main, Ordering::SeqCst);
-    // The talk key into the main window: tell it first, so it follows this recording's events.
-    if dest == Dest::Main && !latched {
-        let _ = app.emit_to(MAIN_LABEL, VOICE_MAIN_KEY, ());
+    let direct = match dest {
+        Dest::Action => DIRECT_NONE,
+        Dest::Main => DIRECT_MAIN,
+        Dest::Note => DIRECT_NOTE,
+    };
+    state.voice.direct.store(direct, Ordering::SeqCst);
+    // The talk key into a window's own box: tell it first, so it follows this recording's events.
+    if !latched {
+        if let Some(label) = direct_label(app) {
+            let _ = app.emit_to(label, VOICE_MAIN_KEY, ());
+        }
     }
     // Say so before recording if the speech model isn't there yet.
     if voice.engine == SpeechEngine::Whisper {
@@ -656,17 +705,24 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
         return;
     };
     let held = started.elapsed();
-    let to_main = state.voice.to_main.load(Ordering::SeqCst);
     let app = app.clone();
     emit_state(&app, "transcribing", None);
     std::thread::spawn(move || {
         let outcome = recording
             .finish()
             .and_then(|samples| transcribe(&app, &voice, held, &samples));
+        // The note can close while this runs; then its words go to the quick action chat.
+        let note_open = voice_state(&app).is_some_and(|s| s.voice.note_open.load(Ordering::SeqCst));
+        let direct = transcript_target(direct_label(&app), note_open);
+        if direct.is_none() {
+            if let Some(state) = voice_state(&app) {
+                state.voice.direct.store(DIRECT_NONE, Ordering::SeqCst);
+            }
+        }
         // Typing happens while the session is still busy, so the talk key can't start another
         // recording until it's done (its events would land out of order).
         let typed = match &outcome {
-            Ok(Some(text)) if voice.type_into_fields && !to_main => {
+            Ok(Some(text)) if voice.type_into_fields && direct.is_none() => {
                 type_into_target(&app, &voice, text)
             }
             _ => false,
@@ -685,8 +741,10 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
                     panel::hide(&app, panel::Kind::Action);
                 }
             }
-            Ok(Some(text)) if to_main => {
-                let _ = app.emit_to(MAIN_LABEL, VOICE_MAIN_TRANSCRIPT, TranscriptEvent { text });
+            Ok(Some(text)) if direct.is_some() => {
+                if let Some(label) = direct {
+                    let _ = app.emit_to(label, VOICE_MAIN_TRANSCRIPT, TranscriptEvent { text });
+                }
                 emit_state(&app, "idle", None);
             }
             Ok(Some(text)) => {
@@ -890,6 +948,63 @@ pub fn voice_request_accessibility(app: AppHandle) -> Result<VoiceStatus, String
     status(&app)
 }
 
+/// Forgets what macOS has recorded for this app under Input Monitoring and Accessibility, then
+/// asks for both again. A grant belongs to the app's code signature; after an update the old
+/// entry can still show as on while it no longer applies, and only starting it over clears
+/// that. The key listener keeps running with the old state until the app restarts.
+#[tauri::command]
+pub fn voice_reset_permissions(app: AppHandle) -> Result<VoiceStatus, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if !is_bundled(&exe) {
+        return Err("Run Fix permissions from the installed Local Chat app. Started from a terminal or editor, macOS gives the permissions to that program, so there is nothing of this app's to reset.".into());
+    }
+    reset_permissions(&app.config().identifier)?;
+    keys::permission::request();
+    typing::request();
+    status(&app)
+}
+
+/// Event telling every window the app is about to restart, so one with text it hasn't saved yet
+/// (the floating note saves a moment after you stop typing) saves it first.
+pub const APP_WILL_RESTART: &str = "app-will-restart";
+/// How long windows get to save before the app restarts.
+const RESTART_GRACE: Duration = Duration::from_millis(800);
+
+/// Restarts the app, so the key listener starts over with the permissions as they now are.
+#[tauri::command]
+pub fn voice_restart_app(app: AppHandle) {
+    let _ = app.emit(APP_WILL_RESTART, ());
+    std::thread::spawn(move || {
+        std::thread::sleep(RESTART_GRACE);
+        app.restart();
+    });
+}
+
+/// Whether the program is the one inside an app bundle (not a development build run from a
+/// terminal).
+fn is_bundled(exe: &std::path::Path) -> bool {
+    exe.to_string_lossy().contains(".app/Contents/MacOS/")
+}
+
+#[cfg(target_os = "macos")]
+fn reset_permissions(bundle_id: &str) -> Result<(), String> {
+    for service in ["ListenEvent", "Accessibility"] {
+        let done = std::process::Command::new("/usr/bin/tccutil")
+            .args(["reset", service, bundle_id])
+            .output()
+            .map_err(|e| format!("Couldn't reset the {service} permission: {e}"))?;
+        if !done.status.success() {
+            return Err(format!("Couldn't reset the {service} permission."));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn reset_permissions(_bundle_id: &str) -> Result<(), String> {
+    Err("Permissions are only managed on macOS.".into())
+}
+
 fn apple_authorization() -> &'static str {
     #[cfg(target_os = "macos")]
     return apple::authorization();
@@ -979,6 +1094,31 @@ pub fn voice_main_input_focus(
             .voice
             .main_input_focused
             .store(focused, Ordering::SeqCst);
+    }
+}
+
+/// The floating window says whether its note has the keyboard. Only then does the talk key
+/// dictate into the note instead of the quick action window.
+#[tauri::command]
+pub fn voice_note_focus(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    focused: bool,
+) {
+    if window.label() == panel::LABEL {
+        state.voice.note_focused.store(focused, Ordering::SeqCst);
+    }
+}
+
+/// The floating window says whether it shows its note (it can take the dictated text).
+#[tauri::command]
+pub fn voice_note_open(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    open: bool,
+) {
+    if window.label() == panel::LABEL {
+        state.voice.note_open.store(open, Ordering::SeqCst);
     }
 }
 
@@ -1208,6 +1348,40 @@ pub fn open_in_floating(app: AppHandle, chat_key: String) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_main_box_beats_the_note_beats_the_quick_action_window() {
+        use super::{choose_dest, Dest};
+        assert_eq!(choose_dest(true, true), Dest::Main);
+        assert_eq!(choose_dest(true, false), Dest::Main);
+        assert_eq!(choose_dest(false, true), Dest::Note);
+        assert_eq!(choose_dest(false, false), Dest::Action);
+    }
+
+    #[test]
+    fn a_note_that_has_gone_hands_its_words_to_the_quick_chat() {
+        use super::{panel, transcript_target, MAIN_LABEL};
+        assert_eq!(
+            transcript_target(Some(panel::LABEL), true),
+            Some(panel::LABEL)
+        );
+        assert_eq!(transcript_target(Some(panel::LABEL), false), None);
+        // The main window's box doesn't depend on the note.
+        assert_eq!(transcript_target(Some(MAIN_LABEL), false), Some(MAIN_LABEL));
+        assert_eq!(transcript_target(None, false), None);
+    }
+
+    #[test]
+    fn only_a_program_inside_an_app_bundle_can_reset_its_permissions() {
+        use super::is_bundled;
+        use std::path::Path;
+        assert!(is_bundled(Path::new(
+            "/Applications/Local Chat.app/Contents/MacOS/local-chat"
+        )));
+        assert!(!is_bundled(Path::new(
+            "/Users/me/src/target/debug/local-chat"
+        )));
+    }
+
     use super::*;
 
     #[test]

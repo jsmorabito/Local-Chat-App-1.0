@@ -5,6 +5,14 @@ Changelog.
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-06
+
+- **The talk key now dictates into the floating note.** Hold it while the note has the cursor and what you say is typed at the cursor, as it is in the main window's message box. A small bar over the note shows what is being heard. It used to open the quick action chat instead.
+
+- **Settings › Voice has a Fix permissions button.** After an update macOS can keep an old Input Monitoring or Accessibility entry that shows as on but no longer applies, so the talk key does nothing. The button starts both permissions over and asks again; then restart Local Chat from the button that appears.
+
+- **Releases are signed with the same certificate every time,** so updates keep the permissions you gave the app. Until now each build was signed differently, which is why permissions stopped applying after an update. `scripts/setup-signing.sh` makes the certificate once; the first update that carries it needs Fix permissions once more.
+
 ## 0.6.0 — 2026-12-06
 
 - **The floating window has no pin button and one view button.** It always floats above other windows, so the pin is gone. The four view buttons (chat, note, tasks, calendar) are one button with a menu; ⌘1 to ⌘4 still switch.

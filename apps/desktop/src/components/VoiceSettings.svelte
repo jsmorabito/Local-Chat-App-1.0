@@ -9,6 +9,8 @@
     voiceRequestPermission,
     voiceRequestAccessibility,
     voiceRequestSpeechPermission,
+    voiceResetPermissions,
+    voiceRestartApp,
     voiceStatus,
     type ModelProgress,
     type Settings,
@@ -158,6 +160,19 @@
   async function allowAccessibility() {
     try {
       status = await voiceRequestAccessibility();
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** Set once the permissions were started over: they apply after you allow them and restart. */
+  let resetDone = $state(false);
+
+  async function fixPermissions() {
+    try {
+      status = await voiceResetPermissions();
+      resetDone = true;
       error = null;
     } catch (e) {
       error = String(e);
@@ -403,6 +418,20 @@
         <button type="button" onclick={allowAccessibility}>Allow…</button>
         <button type="button" onclick={refresh}>Check again</button>
       </p>
+    {/if}
+    {#if status.supported}
+      <p class="hint">
+        Does the talk key do nothing, even though Local Chat is allowed in System Settings? After an
+        update macOS can keep an old entry that shows as on but no longer applies.
+        <button type="button" onclick={fixPermissions}>Fix permissions</button>
+      </p>
+      {#if resetDone}
+        <p class="notice warning" role="status">
+          Allow Local Chat under Input Monitoring and Accessibility in the macOS prompts (or System
+          Settings › Privacy &amp; Security), then restart it.
+          <button type="button" onclick={() => void voiceRestartApp()}>Restart Local Chat</button>
+        </p>
+      {/if}
     {/if}
   </fieldset>
 

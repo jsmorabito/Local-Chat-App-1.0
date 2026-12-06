@@ -6,8 +6,16 @@
     chatLibraries,
     createChat,
     getSettings,
+    onAppWillRestart,
     onChatFileChanged,
+    onVoiceMainKey,
+    onVoiceMainTranscript,
+    onVoicePartial,
+    onVoiceState,
     readChat,
+    voiceCancel,
+    voiceNoteFocus,
+    voiceNoteOpen,
     writeChat,
   } from "../lib/backend";
 
@@ -50,6 +58,10 @@
   let chain: Promise<void> = Promise.resolve();
 
   const count = $derived(text.length);
+
+  /** The talk key's dictation into this note while it runs: the words heard so far, or null once
+   *  they are being transcribed. The finished text goes in at the cursor. */
+  let dictating = $state<{ text: string | null } | null>(null);
 
   async function load() {
     if (chosen) {
@@ -178,9 +190,46 @@
         placeholder: "Start typing…",
         editable: false,
         onChange: oninput,
+        // The talk key dictates into the note while it has the keyboard, not into the quick
+        // action window.
+        onFocusChange: (focused) => void voiceNoteFocus(focused),
       });
     }
     const scope = createScope();
+    void voiceNoteOpen(true);
+    // The app restarts from Settings: save what is still waiting first.
+    scope.keep(onAppWillRestart(() => void flush()));
+    // Only the dictation for this note: the talk key's while the note has the keyboard.
+    scope.keep(
+      onVoiceMainKey(() => {
+        if (!dictating) dictating = { text: "" };
+      }),
+    );
+    scope.keep(
+      onVoiceState((e) => {
+        if (!dictating) return;
+        if (e.state === "transcribing") dictating = { text: null };
+        else if (e.state === "error") {
+          dictating = null;
+          problem = e.detail ?? "Dictation didn't work.";
+        } else if (e.state === "idle") {
+          // Nothing heard just leaves the note as it was.
+          dictating = null;
+        }
+      }),
+    );
+    scope.keep(
+      onVoicePartial((words) => {
+        if (dictating && dictating.text !== null) dictating = { text: words };
+      }),
+    );
+    scope.keep(
+      onVoiceMainTranscript((words) => {
+        if (!dictating) return;
+        editor?.insertAtCursor(words);
+        editor?.focus();
+      }),
+    );
     // The note changed outside this window (say, in Obsidian): show it unless you're mid-edit.
     scope.keep(
       onChatFileChanged((change) => {
@@ -211,6 +260,11 @@
       window.removeEventListener("blur", onblur);
       window.removeEventListener("focus", onfocus);
       void flush();
+      // Leaving while listening throws the recording away. One already being transcribed
+      // goes on: with the note gone, its words open in the quick action chat.
+      if (dictating?.text !== null && dictating) void voiceCancel();
+      void voiceNoteOpen(false);
+      void voiceNoteFocus(false);
       scope.dispose();
       editor?.destroy();
     };
@@ -221,6 +275,11 @@
   <div class="editor" bind:this={host}></div>
   {#if problem}
     <p class="problem" role="alert">{problem}</p>
+  {/if}
+  {#if dictating}
+    <p class="dictating" role="status">
+      {dictating.text === null ? "Transcribing…" : dictating.text || "Listening…"}
+    </p>
   {/if}
   <p class="count" aria-live="off">{count} {count === 1 ? "character" : "characters"}</p>
 </div>
@@ -328,6 +387,19 @@
     font-size: var(--font-size-xs);
     color: var(--color-text-faint);
     text-align: center;
+    pointer-events: none;
+  }
+  .dictating {
+    position: absolute;
+    right: var(--space-3);
+    bottom: var(--space-8);
+    left: var(--space-3);
+    margin: var(--space-0);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    background: var(--color-accent-subtle);
+    border-radius: var(--radius-md);
     pointer-events: none;
   }
   .problem {

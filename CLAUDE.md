@@ -56,9 +56,12 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
 ## Rust
 
 - Commands live in `apps/desktop/src-tauri/src` and are registered in `lib.rs`.
-- Dictation (`voice/mod.rs`) has two destinations: the talk key's recordings go to the quick
-  action window, unless the main window's message box has the keyboard; those and the main window mic button's go only
-  to the main window (`emit_voice` routes by `to_main`). The quick action window reacts to every voice event it gets, so keep it that way.
+- Dictation (`voice/mod.rs`) has three destinations (`Dest`): the talk key's recordings go to the
+  quick action window, unless the main window's message box or the floating window's note has the
+  keyboard (`key_dest`). Those, and the main window mic button's, go only to that window
+  (`emit_voice` routes by `direct`); the note reports focus with `voice_note_focus`, and its words
+  go to the quick action chat if the note has closed by then (`transcript_target`). The quick
+  action window reacts to every voice event it gets, so keep it that way.
 
 ## Writing
 
