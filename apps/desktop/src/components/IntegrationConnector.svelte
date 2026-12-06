@@ -14,8 +14,10 @@
     integration: Integration;
     /** Told the saved connectors whenever they are read or change. */
     onServers?: (servers: McpServer[]) => void;
+    /** Told the connector that was just added or edited here. */
+    onSaved?: (server: McpServer) => void;
   }
-  let { integration: item, onServers }: Props = $props();
+  let { integration: item, onServers, onSaved }: Props = $props();
 
   const entry = $derived(item.connector ? catalogEntry(item.connector) : undefined);
   const alternatives = $derived(
@@ -61,6 +63,7 @@
   <ConnectCard
     offer={{ entry, reason: null }}
     dismissible={false}
+    settings
     onConnected={() => connectedFrom(entry)}
   />
 {/if}
@@ -69,6 +72,7 @@
   adding={item.custom === "new"}
   filter={(s) => serversOf(item, [s]).length === 1}
   {refreshKey}
+  {onSaved}
   onServers={(list) => {
     saved = list;
     loaded = true;
@@ -96,6 +100,7 @@
           <ConnectCard
             offer={{ entry: anotherEntry, reason: null }}
             dismissible={false}
+            settings
             onConnected={() => {
               another = false;
               anotherName = "";
@@ -124,6 +129,7 @@
       <ConnectCard
         offer={{ entry: alt, reason: null }}
         dismissible={false}
+        settings
         about
         onConnected={() => connectedFrom(alt)}
       />

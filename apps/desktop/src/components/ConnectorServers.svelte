@@ -31,10 +31,12 @@
     adding?: boolean;
     /** Told the saved connectors whenever they are read or change. */
     onServers?: (servers: McpServer[]) => void;
+    /** Told the connector that was just added or edited. */
+    onSaved?: (server: McpServer) => void;
     /** Changes when something outside saved a connector (a Connect card), so the list is read again. */
     refreshKey?: number;
   }
-  let { filter, adding = false, onServers, refreshKey = 0 }: Props = $props();
+  let { filter, adding = false, onServers, onSaved, refreshKey = 0 }: Props = $props();
 
   /** The connector whose details (address, saved names, tools) are open. */
   let expanded = $state<string | null>(null);
@@ -44,12 +46,15 @@
   let servers = $state<McpServer[]>([]);
   let importing = $state(false);
   let loaded = $state(false);
+  /** The list was read at least once without an error: only then is it told to the page. */
+  let read = $state(false);
   let error = $state<string | null>(null);
   let busy = $state<string | null>(null);
 
   async function refresh() {
     try {
       servers = await listMcpServers();
+      read = true;
       error = null;
     } catch (e) {
       error = String(e);
@@ -64,7 +69,7 @@
   });
   // Told once the list is here, and again after every change.
   $effect(() => {
-    if (loaded) onServers?.($state.snapshot(servers) as McpServer[]);
+    if (read) onServers?.($state.snapshot(servers) as McpServer[]);
   });
 
   // While a server is starting, look again every two seconds.
@@ -203,10 +208,14 @@
           }),
     };
     const id = editing;
+    const before = new Set(servers.map((s) => s.id));
     const ok = await run(isNew ? "Adding…" : "Saving…", () =>
       isNew ? addMcpServer(input) : updateMcpServer(id, input),
     );
-    if (ok) editing = null;
+    if (!ok) return;
+    editing = null;
+    const saved = servers.find((s) => (isNew ? !before.has(s.id) : s.id === id));
+    if (saved) onSaved?.($state.snapshot(saved) as McpServer);
   }
 
   function inputFor(server: McpServer, change: Partial<McpServerInput>): McpServerInput {

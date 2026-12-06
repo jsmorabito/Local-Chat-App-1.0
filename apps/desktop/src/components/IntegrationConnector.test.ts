@@ -163,6 +163,15 @@ describe("an integration's page for a connector", () => {
       await waitFor(() => expect(list.textContent).toContain("Google Calendar (local server)"));
     });
 
+    it("doesn't talk about a chat carrying on, here on a settings page", async () => {
+      const user = userEvent.setup();
+      page("linear");
+      await user.click(await screen.findByRole("button", { name: "Connect" }));
+      const status = await screen.findByText(/^Connected · 1 tool\./, { selector: "p.status" });
+      expect(status.textContent).not.toContain("Picking up");
+      expect(screen.queryByText(/Picking up where you left off/)).toBeNull();
+    });
+
     it("shows no Connect card once the service is connected", async () => {
       mcp.servers = [saved("Linear")];
       page("linear");

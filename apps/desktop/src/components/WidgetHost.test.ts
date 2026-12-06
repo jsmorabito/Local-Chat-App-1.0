@@ -179,8 +179,34 @@ describe("a widget on the Widgets page", () => {
     it("links to Settings for a connector it has no shortcut for", () => {
       render(WidgetHost, { widget: widget(true, "My CRM", false), onChange: () => {} });
       const connect = screen.getByRole("link", { name: "Connect" });
-      expect(connect.getAttribute("href")).toBe("#/settings/integrations");
+      // Not saved anywhere yet, so the page that adds your own connector.
+      expect(connect.getAttribute("href")).toBe("#/settings/integrations/custom-new");
       expect(screen.getByText(/My CRM isn't connected/)).toBeTruthy();
+    });
+
+    it("links to the page of a saved connector of your own that it needs", async () => {
+      mockIPC((cmd) =>
+        cmd === "list_mcp_servers"
+          ? [
+              {
+                id: "c1",
+                name: "My CRM",
+                command: "",
+                args: [],
+                envNames: [],
+                url: "https://crm.example.com/mcp",
+                enabled: true,
+                status: null,
+              },
+            ]
+          : null,
+      );
+      render(WidgetHost, { widget: widget(true, "My CRM", false), onChange: () => {} });
+      await waitFor(() =>
+        expect(screen.getByRole("link", { name: "Connect" }).getAttribute("href")).toBe(
+          "#/settings/integrations/custom-c1",
+        ),
+      );
     });
 
     it("says nothing extra when everything it needs is connected", () => {

@@ -3,12 +3,15 @@
   // declares, only a card showing them is rendered, not the widget's page. After that its page
   // runs in a sandboxed iframe and can ask this component for data, nothing else.
   import {
+    listMcpServers,
+    type McpServer,
     setWidgetGrants,
     setWidgetPromptHidden,
     widgetToolCall,
     type WidgetInfo,
   } from "../lib/backend";
   import { CONNECTOR_CATALOG, type CatalogEntry } from "../lib/connectorCatalog";
+  import { ADD_CUSTOM_ID, integrationForConnection } from "../lib/integrations";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
   import {
@@ -32,6 +35,13 @@
   let { widget, onChange, fill = false }: Props = $props();
 
   let frame = $state<HTMLIFrameElement>();
+  /** Saved connectors, to send Connect to the page of one that isn't in the catalog. */
+  let servers = $state<McpServer[]>([]);
+  $effect(() => {
+    void listMcpServers()
+      .then((found) => (servers = found ?? []))
+      .catch(() => {});
+  });
   let error = $state<string | null>(null);
 
   const allowed = $derived(widget.tools.every((t) => t.granted));
@@ -181,8 +191,13 @@
         />
       {:else}
         <p>{connection} isn't connected. {widget.name} needs it to show anything.</p>
-        <a class="button primary" href={href({ name: "settings", section: "integrations" })}
-          >Connect</a
+        <a
+          class="button primary"
+          href={href({
+            name: "settings",
+            section: "integrations",
+            item: (integrationForConnection(connection, servers) ?? { id: ADD_CUSTOM_ID }).id,
+          })}>Connect</a
         >
         <button
           type="button"

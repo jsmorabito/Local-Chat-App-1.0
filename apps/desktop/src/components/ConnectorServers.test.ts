@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Settings › Integrations, a connector's list (task 6.1c), against a fake Rust side.
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -384,6 +384,36 @@ describe("a connector's saved servers", () => {
       cleanup();
       render(ConnectorServers, { filter: () => false });
       expect(await screen.findByText("Nothing saved for this yet.")).toBeTruthy();
+    });
+
+    it("doesn't tell the page a list it couldn't read", async () => {
+      const seen: McpServer[][] = [];
+      mockIPC((cmd) => {
+        if (cmd === "list_mcp_servers") throw "busy";
+        return null;
+      });
+      render(ConnectorServers, { onServers: (list: McpServer[]) => seen.push(list) });
+      expect((await screen.findByRole("alert")).textContent).toContain("busy");
+      expect(seen).toEqual([]);
+    });
+
+    it("tells the page which connector was added, and which was edited", async () => {
+      const saved: string[] = [];
+      const user = userEvent.setup();
+      render(ConnectorServers, { adding: true, onSaved: (s: McpServer) => saved.push(s.name) });
+      await user.click(await screen.findByRole("button", { name: "+ Add ▾" }));
+      await user.click(screen.getByRole("menuitem", { name: "Custom connector (URL)" }));
+      await user.type(screen.getByLabelText("Name"), "Remote");
+      await user.type(screen.getByLabelText("URL"), "https://mcp.example.com/mcp");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(saved).toEqual(["Remote"]));
+      await user.click(await screen.findByRole("button", { name: "Actions for Remote" }));
+      await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+      const name = screen.getByLabelText("Name");
+      await user.clear(name);
+      await user.type(name, "Renamed");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(saved).toEqual(["Remote", "Renamed"]));
     });
 
     it("offers no Add menu except where you add your own", async () => {

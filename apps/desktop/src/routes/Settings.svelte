@@ -519,7 +519,19 @@
           </ol>
         {/if}
         {#if current.connector || current.custom}
-          <IntegrationConnector integration={current} onServers={useServers} />
+          {#key current.id}
+            <IntegrationConnector
+              integration={current}
+              onServers={useServers}
+              onSaved={(server) => {
+                // An edit can make it another service's (a new name or address): follow it.
+                const page = integrationForConnection(server.name, [server]);
+                if (!page || page.id === current.id) return;
+                if (current.custom === "new" && page.custom) return;
+                location.hash = href({ name: "settings", section: "integrations", item: page.id });
+              }}
+            />
+          {/key}
         {:else if current.id === "obsidian"}
           {#if settings}
             <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />

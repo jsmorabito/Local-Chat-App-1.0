@@ -46,6 +46,8 @@
     dismissible?: boolean;
     /** Say what the service is under the title (off where the page around it already says). */
     about?: boolean;
+    /** On a Settings page, not in a chat: nothing carries on after connecting, and the page is the place to turn it on. */
+    settings?: boolean;
     /** Shows a close button in the corner that calls this (the widget it was shown for hides it). */
     onHide?: () => void;
     /** What the close button says it does, as a tooltip. */
@@ -57,6 +59,7 @@
     onConnected,
     dismissible = true,
     about = false,
+    settings = false,
     onHide,
     hideHint = "",
   }: Props = $props();
@@ -308,19 +311,23 @@
   {:else if phase === "already"}
     <p class="status ok">{name} is connected.</p>
   {:else if phase === "off"}
-    <p class="muted">{name} is turned off. Turn it on in Settings › Integrations.</p>
+    <p class="muted">
+      {name} is turned off. Turn it on {settings ? "below" : "in Settings › Integrations"}.
+    </p>
   {:else if phase === "dismissed"}
     <p class="muted">Okay. The assistant won't suggest {name} again unless you ask.</p>
   {:else if phase === "connected"}
     <p class="status ok" role="status">
       Connected{tools.length ? ` · ${tools.length} tool${tools.length === 1 ? "" : "s"}` : ""}.
-      Picking up where you left off…
+      {#if !settings}Picking up where you left off…{/if}
     </p>
   {:else if phase === "signing-in"}
     <div class="waiting" role="status">
       <TypingDots label="Waiting for sign-in" />
       <p>
-        Finish signing in to {name} in your browser. This window will carry on once you're done.
+        Finish signing in to {name} in your browser.{settings
+          ? ""
+          : " This window will carry on once you're done."}
       </p>
     </div>
     <div class="actions">
@@ -334,7 +341,9 @@
     </div>
     <div class="waiting" role="status">
       <TypingDots label="Waiting for you to approve" />
-      <p>Waiting for you to approve. This window carries on once you're done.</p>
+      <p>
+        Waiting for you to approve.{settings ? "" : " This window carries on once you're done."}
+      </p>
     </div>
     <div class="actions">
       <button

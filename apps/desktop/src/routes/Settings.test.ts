@@ -37,6 +37,23 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
         if (cmd === "secret_storage_status") return status;
         if (cmd === "browser_program_path") return program;
         if (cmd === "list_mcp_servers") return connectors;
+        if (cmd === "add_mcp_server") {
+          const input = (args as { input: { name: string; url: string } }).input;
+          connectors = [
+            ...connectors,
+            {
+              id: "new-1",
+              name: input.name,
+              command: "",
+              args: [],
+              envNames: [],
+              url: input.url,
+              enabled: true,
+              status: { id: "new-1", name: input.name, state: "connected", tools: [] },
+            },
+          ];
+          return connectors;
+        }
         if (cmd === "list_widgets") return { widgets, problems: [] };
         throw new Error(`unexpected command ${cmd}`);
       },
@@ -366,6 +383,18 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
       expect(await screen.findByRole("heading", { name: "Mine" })).toBeTruthy();
       expect(await screen.findByRole("button", { name: "Actions for Mine" })).toBeTruthy();
       expect(screen.queryByText(/There is no integration called/)).toBeNull();
+    });
+
+    it("follows a connector you add to the service it turns out to be", async () => {
+      location.hash = "";
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "integrations", item: "custom-new" });
+      await user.click(await screen.findByRole("button", { name: "+ Add ▾" }));
+      await user.click(screen.getByRole("menuitem", { name: "Custom connector (URL)" }));
+      await user.type(screen.getByLabelText("Name"), "Work tracker");
+      await user.type(screen.getByLabelText("URL"), "https://mcp.linear.app/mcp");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(location.hash).toBe("#/settings/integrations/linear"));
     });
 
     it("says a connector of your own is gone only once the list is read", async () => {
