@@ -154,8 +154,6 @@
   /* Scroll bars: a thin rounded thumb on a clear track, like Linear's. */
   --size-scrollbar: 10px;
   --size-control: 32px;
-  /* The box for the address of your own server, in Settings › Connectors › Discover. */
-  --size-address-input: 18rem;
   /* One row of the Dashboard's grid; a widget's height is a number of these. */
   --size-dashboard-row: 5rem;
   --size-composer-max: 240px;

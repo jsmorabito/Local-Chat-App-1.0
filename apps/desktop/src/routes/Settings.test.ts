@@ -11,12 +11,14 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let more: Partial<Settings> = {};
   let status: { backend: string; warning: string | null } = { backend: "keychain", warning: null };
   let connectors: unknown[] = [];
+  let widgets: unknown[] = [];
   let program: string | null = null;
 
   beforeEach(() => {
     saved = [];
     more = {};
     connectors = [];
+    widgets = [];
     program = null;
     localStorage.clear();
     delete document.documentElement.dataset.theme;
@@ -35,7 +37,24 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
         if (cmd === "secret_storage_status") return status;
         if (cmd === "browser_program_path") return program;
         if (cmd === "list_mcp_servers") return connectors;
-        if (cmd === "list_widgets") return { widgets: [], problems: [] };
+        if (cmd === "add_mcp_server") {
+          const input = (args as { input: { name: string; url: string } }).input;
+          connectors = [
+            ...connectors,
+            {
+              id: "new-1",
+              name: input.name,
+              command: "",
+              args: [],
+              envNames: [],
+              url: input.url,
+              enabled: true,
+              status: { id: "new-1", name: input.name, state: "connected", tools: [] },
+            },
+          ];
+          return connectors;
+        }
+        if (cmd === "list_widgets") return { widgets, problems: [] };
         throw new Error(`unexpected command ${cmd}`);
       },
       { shouldMockEvents: true },
@@ -283,7 +302,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(screen.getByText(/stored in a private file/)).toBeTruthy();
   });
 
-  describe("the menu and the Connectors page", () => {
+  describe("the menu, Integrations and Widgets", () => {
     const broken = (id: string) => ({
       id,
       name: `Linear (${id})`,
@@ -295,23 +314,113 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
       status: { id, name: id, state: "failed", needsAuth: true, tools: [] },
     });
 
-    it("calls them Models and Connectors", async () => {
+    it("has Models, Integrations and Widgets, and no Connectors tab", async () => {
       render(SettingsPage);
       const nav = await screen.findByRole("navigation", { name: "Settings sections" });
       const links = Array.from(nav.querySelectorAll("li a")).map((a) => a.textContent?.trim());
       expect(links).toContain("Models");
-      expect(links.some((l) => l?.startsWith("Connectors"))).toBe(true);
+      expect(links.some((l) => l?.startsWith("Integrations"))).toBe(true);
+      expect(links).toContain("Widgets");
+      expect(links.some((l) => l?.startsWith("Connectors"))).toBe(false);
       expect(links).not.toContain("Providers");
       expect(links.some((l) => l?.includes("MCP"))).toBe(false);
     });
 
-    it("opens Connectors, with its Widgets tab, and still honours the old mcp link", async () => {
-      render(SettingsPage, { section: "mcp" });
-      expect(await screen.findByRole("heading", { name: "Connectors" })).toBeTruthy();
-      expect(screen.getByRole("tab", { name: "Widgets" })).toBeTruthy();
+    it.each(["connectors", "mcp", "plugins"])(
+      "opens Integrations from the old %s link",
+      async (old) => {
+        render(SettingsPage, { section: old });
+        expect(await screen.findByRole("searchbox", { name: "Search integrations" })).toBeTruthy();
+        expect(screen.queryByRole("heading", { name: "Connectors" })).toBeNull();
+      },
+    );
+
+    it("opens Widgets on its own page", async () => {
+      render(SettingsPage, { section: "widgets" });
+      expect(await screen.findByRole("heading", { name: "Widgets" })).toBeTruthy();
+      expect(await screen.findByText(/No widgets installed/)).toBeTruthy();
     });
 
-    it("shows how many connectors need you beside the menu item", async () => {
+    it("lists what needs you first on Integrations, with your own connectors and the Add tile", async () => {
+      connectors = [
+        broken("a"),
+        {
+          ...broken("b"),
+          name: "Mine",
+          url: "https://mine.example.com/mcp",
+          status: { id: "b", name: "Mine", state: "connected", tools: [] },
+        },
+      ];
+      render(SettingsPage, { section: "integrations" });
+      const first = await screen.findByRole("heading", { name: "Needs attention" });
+      // The Linear tile under it says so; the other tiles are not in that row.
+      const row = first.nextElementSibling as HTMLElement;
+      expect(row.textContent).toContain("Linear");
+      expect(row.textContent).toContain("Needs attention");
+      expect(row.textContent).not.toContain("Mine");
+      // A connector of your own has a tile that opens its page, and Add custom connector is last.
+      await screen.findByRole("heading", { name: "All integrations" });
+      const mine = screen.getAllByRole("link", { name: /Mine/ });
+      expect(mine.every((l) => l.getAttribute("href") === "#/settings/integrations/custom-b")).toBe(
+        true,
+      );
+      const links = screen.getAllByRole("link", { name: /.+/ });
+      const add = screen.getByRole("link", { name: /Add custom connector/ });
+      expect(add.getAttribute("href")).toBe("#/settings/integrations/custom-new");
+      expect(links.indexOf(add)).toBeGreaterThan(links.indexOf(mine.at(-1)!));
+    });
+
+    it("opens a connector of your own on its own page, with its tools and menu", async () => {
+      connectors = [
+        {
+          ...broken("b"),
+          name: "Mine",
+          url: "https://mine.example.com/mcp",
+          status: { id: "b", name: "Mine", state: "connected", tools: [] },
+        },
+      ];
+      render(SettingsPage, { section: "integrations", item: "custom-b" });
+      expect(await screen.findByRole("heading", { name: "Mine" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Actions for Mine" })).toBeTruthy();
+      expect(screen.queryByText(/There is no integration called/)).toBeNull();
+    });
+
+    it("follows a connector you add to the service it turns out to be", async () => {
+      location.hash = "";
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "integrations", item: "custom-new" });
+      await user.click(await screen.findByRole("button", { name: "+ Add ▾" }));
+      await user.click(screen.getByRole("menuitem", { name: "Custom connector (URL)" }));
+      await user.type(screen.getByLabelText("Name"), "Work tracker");
+      await user.type(screen.getByLabelText("URL"), "https://mcp.linear.app/mcp");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(location.hash).toBe("#/settings/integrations/linear"));
+    });
+
+    it("says a connector of your own is gone only once the list is read", async () => {
+      render(SettingsPage, { section: "integrations", item: "custom-b" });
+      expect(await screen.findByText(/There is no integration called/)).toBeTruthy();
+    });
+
+    it("sends a widget's Connect… to the page of the connector it needs", async () => {
+      const connectorWidget = {
+        id: "w",
+        name: "Projects",
+        entry: "index.html",
+        tools: [
+          { connection: "Linear (a)", tool: "list_projects", granted: false, available: false },
+        ],
+      };
+      widgets = [connectorWidget];
+      connectors = [broken("a")];
+      location.hash = "";
+      render(SettingsPage, { section: "widgets" });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Connect…" }));
+      expect(location.hash).toBe("#/settings/integrations/linear");
+    });
+
+    it("shows how many connectors need you beside Integrations", async () => {
       connectors = [broken("a"), broken("b")];
       render(SettingsPage);
       expect(await screen.findByRole("img", { name: "2 need attention" })).toBeTruthy();

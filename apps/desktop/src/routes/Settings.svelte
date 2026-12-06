@@ -17,14 +17,13 @@
     type Settings,
     type StorageStatus,
   } from "../lib/backend";
-  import ConnectorsSettings from "../components/ConnectorsSettings.svelte";
+  import IntegrationConnector from "../components/IntegrationConnector.svelte";
+  import WidgetsSettings from "../components/WidgetsSettings.svelte";
   import { attentionCount } from "../lib/connectorGroups";
   import IntegrationIcon from "../components/IntegrationIcon.svelte";
   import IntegrationsIndex from "../components/IntegrationsIndex.svelte";
   import ObsidianSettings from "../components/ObsidianSettings.svelte";
-  import { catalogEntry } from "../lib/connectorCatalog";
-  import { integration, siteOf } from "../lib/integrations";
-  import ConnectCard from "../components/ConnectCard.svelte";
+  import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -38,33 +37,39 @@
     item?: string;
   }
   let { section: requested = "general", item }: Props = $props();
-  // Old names still work: "mcp" became Connectors, and "plugins" became Integrations.
+  // Old names still work: the Connectors tab ("connectors", first "mcp") and "plugins" are now
+  // Integrations.
   const section = $derived(
-    requested === "mcp" ? "connectors" : requested === "plugins" ? "integrations" : requested,
+    ["mcp", "connectors", "plugins"].includes(requested) ? "integrations" : requested,
   );
-  const current = $derived(section === "integrations" ? integration(item) : undefined);
 
   const sections = [
     { id: "general", label: "General" },
     { id: "libraries", label: "Libraries" },
     { id: "providers", label: "Models" },
-    { id: "connectors", label: "Connectors" },
     { id: "voice", label: "Voice" },
     { id: "integrations", label: "Integrations" },
+    { id: "widgets", label: "Widgets" },
     { id: "permissions", label: "Permissions" },
   ];
 
-  /** Connectors that need you (to sign in, or that stopped working), shown beside Connectors. */
+  /** Connectors that need you (to sign in, or that stopped working), shown beside Integrations. */
   let attention = $state(0);
   let mcpServers = $state<McpServer[]>([]);
-  // Known from the start, so the mark is there before you open Connectors.
+  /** Your own connectors have pages too, so "no such integration" waits for them to be read. */
+  let serversRead = $state(false);
+  function useServers(servers: McpServer[]) {
+    serversRead = true;
+    mcpServers = servers;
+    attention = attentionCount(servers);
+  }
+  // Your own connectors have tiles too, so a page can't be found before they are read.
+  const current = $derived(section === "integrations" ? integration(item, mcpServers) : undefined);
+  // Known from the start, so the mark is there before you open Integrations.
   function loadServers() {
     listMcpServers()
-      .then((servers) => {
-        mcpServers = servers;
-        attention = attentionCount(servers);
-      })
-      .catch(() => {});
+      .then(useServers)
+      .catch(() => (serversRead = true));
   }
   $effect(loadServers);
 
@@ -327,7 +332,7 @@
             aria-current={section === s.id ? "page" : undefined}
           >
             {s.label}
-            {#if s.id === "connectors" && attention > 0}
+            {#if s.id === "integrations" && attention > 0}
               <span class="count" role="img" aria-label={`${attention} need attention`}
                 >{attention}</span
               >
@@ -482,9 +487,15 @@
       {#if settings}
         <ProviderSettings {settings} onChange={(next) => (settings = next)} />
       {/if}
-    {:else if section === "connectors"}
-      <h1>Connectors</h1>
-      <ConnectorsSettings onAttention={(n) => (attention = n)} />
+    {:else if section === "widgets"}
+      <h1>Widgets</h1>
+      <WidgetsSettings
+        onConnect={(connection) => {
+          // To the page of the connector it needs, or the list of them when it isn't one we know.
+          const page = integrationForConnection(connection, mcpServers);
+          location.hash = href({ name: "settings", section: "integrations", item: page?.id });
+        }}
+      />
     {:else if section === "voice"}
       <VoiceSettings />
     {:else if section === "integrations"}
@@ -507,15 +518,20 @@
             {#each current.steps as step (step)}<li>{step}</li>{/each}
           </ol>
         {/if}
-        {#if current.connector}
-          {@const entry = catalogEntry(current.connector)}
-          {#if entry}
-            <ConnectCard
-              offer={{ entry, reason: null }}
-              dismissible={false}
-              onConnected={loadServers}
+        {#if current.connector || current.custom}
+          {#key current.id}
+            <IntegrationConnector
+              integration={current}
+              onServers={useServers}
+              onSaved={(server) => {
+                // An edit can make it another service's (a new name or address): follow it.
+                const page = integrationForConnection(server.name, [server]);
+                if (!page || page.id === current.id) return;
+                if (current.custom === "new" && page.custom) return;
+                location.hash = href({ name: "settings", section: "integrations", item: page.id });
+              }}
             />
-          {/if}
+          {/key}
         {:else if current.id === "obsidian"}
           {#if settings}
             <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
@@ -644,12 +660,12 @@
         {/if}
       {:else}
         <h1>Integrations</h1>
-        {#if item}
+        {#if item && serversRead}
           <p class="notice warning" role="status">There is no integration called “{item}”.</p>
         {/if}
         <p class="hint">
-          Optional features. Each is off until you turn it on, and the assistant asks before using
-          the ones it can reach (see Permissions).
+          Optional features, and the services the assistant can connect to. Each is off until you
+          turn it on, and the assistant asks before using the ones it can reach (see Permissions).
         </p>
         <IntegrationsIndex {settings} />
       {/if}

@@ -1,10 +1,11 @@
 // The optional features on Settings › Integrations: each is off until the user turns it on, and
 // has a tile on the page and a page of its own. They are built in; this is a list, not an API.
 import type { McpServer, Settings } from "./backend";
-import { cardState, serverFor } from "./connect";
-import { catalogEntry } from "./connectorCatalog";
+import { cardState, isAppleCalendar, serverFor } from "./connect";
+import { catalogEntry, CONNECTOR_CATALOG, matchesEntry } from "./connectorCatalog";
+import { accessLabel, baseName, needsAttention } from "./connectorGroups";
 
-export type IntegrationIcon = "vault" | "search" | "globe" | "terminal" | "plug";
+export type IntegrationIcon = "vault" | "search" | "globe" | "terminal" | "plug" | "plus";
 
 export interface Integration {
   id: string;
@@ -20,6 +21,10 @@ export interface Integration {
   steps?: string[];
   /** A service the assistant talks to: the id of its entry in the connector catalog. Its page holds the Connect card. */
   connector?: string;
+  /** Other catalog entries for the same service, offered on its page (a way to run it on this Mac). */
+  alternatives?: string[];
+  /** A connector you added yourself: one saved server, or "new" for the tile that adds one. */
+  custom?: string;
   /** On: a switch is set, or the service is connected. */
   enabled: (settings: Settings, servers: McpServer[]) => boolean;
 }
@@ -125,6 +130,7 @@ export const INTEGRATIONS: Integration[] = [
     icon: "plug",
     site: "https://calendar.google.com",
     connector: "google-calendar",
+    alternatives: ["google-calendar-local"],
     enabled: connected("google-calendar"),
   },
   {
@@ -157,8 +163,95 @@ export const INTEGRATIONS: Integration[] = [
   },
 ];
 
-export function integration(id: string | undefined): Integration | undefined {
-  return INTEGRATIONS.find((i) => i.id === id);
+/** The tile that opens the page for adding your own MCP server. */
+export const ADD_CUSTOM_ID = "custom-new";
+
+const ADD_CUSTOM: Integration = {
+  id: ADD_CUSTOM_ID,
+  name: "Add custom connector",
+  summary: "Connect your own MCP server by its address, a local command, or from another app",
+  about:
+    "Connect an MCP server that isn't in the list: one at a web address, or a program that starts on this Mac. Each tool call asks you first, and a connector runs with your account's access, so only add ones you trust.",
+  icon: "plus",
+  custom: "new",
+  enabled: () => false,
+};
+
+/** The built-in integration a saved server belongs to, if it is one of theirs. */
+function ownerOf(server: McpServer): Integration | undefined {
+  return INTEGRATIONS.find((i) => {
+    if (!i.connector) return false;
+    const entries = [i.connector, ...(i.alternatives ?? [])].map(catalogEntry);
+    // Apple Calendar is found by its program too, for one added by hand under another name.
+    if (i.id === "apple-calendar" && isAppleCalendar(server)) return true;
+    return entries.some(
+      (e) =>
+        e &&
+        (matchesEntry(e, server) ||
+          // "Linear (Fielder)": another account of a service that can have several.
+          (e.multiple && baseName(server.name).toLowerCase() === e.name.toLowerCase())),
+    );
+  });
+}
+
+/** The tile for a server that belongs to no built-in integration (one you or an import added). */
+function customOf(server: McpServer): Integration {
+  return {
+    id: `custom-${server.id}`,
+    name: server.name,
+    summary: `Your own connector · ${accessLabel(server)}`,
+    about:
+      "A connector you added yourself. Each tool call asks you first, and it runs with your account's access, so only keep ones you trust.",
+    icon: "plug",
+    site: server.url,
+    custom: server.id,
+    enabled: (_s, servers) => {
+      const saved = servers.find((x) => x.id === server.id);
+      return !!saved && cardState(saved) === "connected";
+    },
+  };
+}
+
+/** Every tile: the built-in ones, a tile for each connector of your own, and the one that adds more. */
+export function allIntegrations(servers: McpServer[]): Integration[] {
+  const own = servers.filter((s) => !ownerOf(s)).map(customOf);
+  return [...INTEGRATIONS, ...own, ADD_CUSTOM];
+}
+
+export function integration(
+  id: string | undefined,
+  servers: McpServer[] = [],
+): Integration | undefined {
+  return allIntegrations(servers).find((i) => i.id === id);
+}
+
+/** The saved servers an integration's page manages: every account of a service, or your one connector. */
+export function serversOf(i: Integration, servers: McpServer[]): McpServer[] {
+  if (i.custom === "new") return servers.filter((s) => !ownerOf(s));
+  if (i.custom) return servers.filter((s) => s.id === i.custom);
+  return servers.filter((s) => ownerOf(s)?.id === i.id);
+}
+
+/** Turned on, but waiting for you to sign in or not working. */
+export function needsYou(i: Integration, servers: McpServer[]): boolean {
+  return i.custom === "new" ? false : serversOf(i, servers).some(needsAttention);
+}
+
+/** The page that holds a connector, by the name a widget calls it (`Task App`, `Linear (Fielder)`). */
+export function integrationForConnection(
+  name: string,
+  servers: McpServer[],
+): Integration | undefined {
+  const wanted = name.trim().toLowerCase();
+  const server = servers.find((s) => s.name.toLowerCase() === wanted);
+  if (server) {
+    const owner = ownerOf(server);
+    return owner ?? customOf(server);
+  }
+  const entry = CONNECTOR_CATALOG.find((e) => e.name.toLowerCase() === wanted);
+  return entry
+    ? INTEGRATIONS.find((i) => i.connector === entry.id || i.alternatives?.includes(entry.id))
+    : undefined;
 }
 
 /**

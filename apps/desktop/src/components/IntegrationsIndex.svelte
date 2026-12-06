@@ -1,8 +1,9 @@
 <script lang="ts">
   // The Integrations page: a search box, the ones that are on, then every one as a tile.
   import { listMcpServers, type McpServer, type Settings } from "../lib/backend";
-  import { INTEGRATIONS, siteOf } from "../lib/integrations";
+  import { allIntegrations, needsYou, siteOf } from "../lib/integrations";
   import { href } from "../lib/router";
+  import type { Integration } from "../lib/integrations";
   import IntegrationIcon from "./IntegrationIcon.svelte";
 
   let { settings }: { settings: Settings | null } = $props();
@@ -22,11 +23,15 @@
   });
 
   const matching = $derived(
-    INTEGRATIONS.filter((i) =>
+    allIntegrations(servers).filter((i) =>
       `${i.name} ${i.summary}`.toLowerCase().includes(query.trim().toLowerCase()),
     ),
   );
-  const on = $derived(matching.filter((i) => settings && i.enabled(settings, servers)));
+  // Waiting for you to sign in, or not working: first, so it isn't missed.
+  const attention = $derived(matching.filter((i) => needsYou(i, servers)));
+  const on = $derived(
+    matching.filter((i) => settings && i.enabled(settings, servers) && !needsYou(i, servers)),
+  );
 </script>
 
 <input
@@ -39,19 +44,29 @@
   bind:value={query}
 />
 
-{#snippet tile(i: (typeof INTEGRATIONS)[number])}
+{#snippet tile(i: Integration)}
   <a class="card" href={href({ name: "settings", section: "integrations", item: i.id })}>
     <span class="top">
       <IntegrationIcon icon={i.icon} site={siteOf(i, servers)} />
       <span class="name">
         <span class="title">{i.name}</span>
-        {#if settings && i.enabled(settings, servers)}<span class="state">Enabled</span>{/if}
+        {#if needsYou(i, servers)}
+          <span class="state attention">Needs attention</span>
+        {:else if settings && i.enabled(settings, servers)}
+          <span class="state">Enabled</span>
+        {/if}
       </span>
     </span>
     <span class="summary">{i.summary}</span>
   </a>
 {/snippet}
 
+{#if attention.length > 0}
+  <h2>Needs attention</h2>
+  <div class="grid">
+    {#each attention as i (i.id)}{@render tile(i)}{/each}
+  </div>
+{/if}
 {#if on.length > 0}
   <h2>Enabled</h2>
   <div class="grid">
@@ -118,6 +133,9 @@
   .state {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
+  }
+  .state.attention {
+    color: var(--color-danger);
   }
   .summary {
     font-size: var(--font-size-sm);

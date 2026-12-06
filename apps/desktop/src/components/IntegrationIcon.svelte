@@ -49,6 +49,8 @@
         <circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" />
       {:else if icon === "globe"}
         <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+      {:else if icon === "plus"}
+        <path d="M12 5v14M5 12h14" />
       {:else if icon === "plug"}
         <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
       {:else}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Per-tool switches (task 6.3b): in Settings › Connectors, and "always allow" in the prompt.
+// Per-tool switches (task 6.3b): in Settings › Integrations, and "always allow" in the prompt.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { answer } from "../lib/approvals";
 import type { ApprovalRequest, McpServer } from "../lib/backend";
 import ApprovalPrompt from "./ApprovalPrompt.svelte";
-import McpSettings from "./McpSettings.svelte";
+import ConnectorServers from "./ConnectorServers.svelte";
 
 const server = (): McpServer => ({
   id: "m-1",
@@ -62,7 +62,7 @@ describe("MCP tool switches", () => {
       throw new Error(`unexpected ${cmd}`);
     });
     const user = userEvent.setup();
-    render(McpSettings);
+    render(ConnectorServers);
     await user.click(await screen.findByText("GitHub"));
     expect(screen.getByText("Search code")).toBeTruthy();
     expect(screen.getByText(/Always allowed in Accept edits/)).toBeTruthy();

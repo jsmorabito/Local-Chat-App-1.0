@@ -225,7 +225,7 @@
       {/each}
       {#if !loading && checklist.length === 0}
         <p class="empty">
-          Your checklist is empty. Connect a task app in Settings › Connectors to see its issues
+          Your checklist is empty. Connect a task app in Settings › Integrations to see its issues
           here instead.
         </p>
       {/if}
