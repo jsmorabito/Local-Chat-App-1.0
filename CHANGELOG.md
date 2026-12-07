@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **Long chats clear old tool results first.** In Everything and channels, when a conversation gets too big to send, the oldest tool results (file reads, searches, connector answers) are replaced by a short note before any of your messages are left out. The newest four stay whole, and the chat file keeps everything. The assistant is told how many were cleared.
+
 - **Channels can run for months.** A channel you make in the sidebar now sends the model only its newest messages (up to 60, or about 80,000 characters), as Everything does. Every message stays in the chat file, and the assistant is told how many were left out and where to find them.
 
 - **A suggested task in Everything (experimental).** Settings › General › Experimental › Suggest a task in Everything puts a card in the empty Everything thread. It picks your overdue issues, or today's, from a connected task app (Linear or the Task App), with Hide to dismiss it and Start to hand it to the assistant. It is off until you turn it on.

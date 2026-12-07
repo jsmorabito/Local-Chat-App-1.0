@@ -20,7 +20,7 @@ import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
 import { hasTextToolCall, TEXT_TOOL_CALL_ERROR } from "./textToolCall";
 import { combineSystem } from "./projectContext";
-import { QUICK_LIMITS, windowConversation } from "./contextWindow";
+import { QUICK_LIMITS, clearOldToolResults, windowConversation } from "./contextWindow";
 import { isLongRunning } from "./quickThread";
 import {
   withToolNote,
@@ -109,10 +109,23 @@ export async function streamReply(
   // but send only the newest ones; the model is told, and where the rest is, so it can look
   // things up.
   if (isLongRunning(fields.tags)) {
-    const windowed = windowConversation(built.messages, QUICK_LIMITS);
+    // Old tool results go first, so fewer messages have to be dropped.
+    const trimmed = clearOldToolResults(built.messages, QUICK_LIMITS);
+    const windowed = windowConversation(trimmed.messages, QUICK_LIMITS);
+    const notes: string[] = [];
+    if (trimmed.cleared > 0) {
+      notes.push(
+        `${trimmed.cleared} older tool results were cleared to save space and show a short note instead. If you need one again, run the tool again or look in the chat file.`,
+      );
+    }
     if (windowed.dropped > 0) {
+      notes.push(
+        `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_notes or open with read_note.`,
+      );
+    }
+    if (trimmed.cleared > 0 || windowed.dropped > 0) {
       built.messages = windowed.messages;
-      const note = `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_notes or open with read_note.`;
+      const note = notes.join("\n\n");
       system = system ? `${system}\n\n${note}` : note;
     }
   }

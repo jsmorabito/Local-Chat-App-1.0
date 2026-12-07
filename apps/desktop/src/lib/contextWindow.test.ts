@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@local-chat/providers";
 import { describe, expect, it } from "vitest";
-import { windowConversation } from "./contextWindow";
+import { clearOldToolResults, windowConversation } from "./contextWindow";
 
 const user = (text: string): ChatMessage => ({ role: "user", content: [{ type: "text", text }] });
 const bot = (text: string): ChatMessage => ({
@@ -52,5 +52,58 @@ describe("context window", () => {
     const out = windowConversation(all, { maxMessages: 10, maxChars: 100 });
     expect(out.messages).toEqual([user(big)]);
     expect(out.dropped).toBe(2);
+  });
+});
+
+describe("clearing old tool results", () => {
+  const call = (id: string): ChatMessage => ({
+    role: "assistant",
+    content: [{ type: "tool_call", id, name: "read_note", input: {} }],
+  });
+  const result = (id: string, chars: number): ChatMessage => ({
+    role: "user",
+    content: [{ type: "tool_result", callId: id, content: "r".repeat(chars) }],
+  });
+  const text = (m: ChatMessage) => (m.content[0] as { content: string }).content;
+
+  it("changes nothing while the conversation fits", () => {
+    const all = [user("a"), call("1"), result("1", 100), bot("b")];
+    const out = clearOldToolResults(all, { maxMessages: 60, maxChars: 10_000 });
+    expect(out.cleared).toBe(0);
+    expect(out.messages).toBe(all);
+  });
+
+  it("clears the oldest results first, and only as many as needed", () => {
+    const all = [
+      user("a"),
+      call("1"),
+      result("1", 4000),
+      call("2"),
+      result("2", 4000),
+      call("3"),
+      result("3", 4000),
+      bot("done"),
+    ];
+    const out = clearOldToolResults(all, { maxMessages: 60, maxChars: 9000 }, 1);
+    expect(out.cleared).toBe(1);
+    expect(text(out.messages[2]!)).toMatch(/^\[Cleared to save space: this tool result was 4,000/);
+    expect(text(out.messages[4]!)).toHaveLength(4000);
+    expect(text(out.messages[6]!)).toHaveLength(4000);
+  });
+
+  it("always keeps the newest results whole, and leaves the input alone", () => {
+    const all = [call("1"), result("1", 5000), call("2"), result("2", 5000)];
+    const out = clearOldToolResults(all, { maxMessages: 60, maxChars: 100 }, 2);
+    expect(out.cleared).toBe(0);
+    const out2 = clearOldToolResults(all, { maxMessages: 60, maxChars: 100 }, 1);
+    expect(out2.cleared).toBe(1);
+    expect(text(all[1]!)).toHaveLength(5000);
+  });
+
+  it("keeps each call paired with its result", () => {
+    const all = [call("1"), result("1", 5000), call("2"), result("2", 5000)];
+    const out = clearOldToolResults(all, { maxMessages: 60, maxChars: 6000 }, 1);
+    const block = out.messages[1]!.content[0] as { type: string; callId: string };
+    expect(block).toMatchObject({ type: "tool_result", callId: "1" });
   });
 });
