@@ -165,28 +165,6 @@ describe("Settings › Voice", () => {
     ).toBe(true);
   });
 
-  it("shows a refused shortcut and keeps the old one", async () => {
-    const user = userEvent.setup();
-    render(VoiceSettings);
-    const box = (await screen.findByLabelText(
-      "Show or hide the floating window",
-    )) as HTMLInputElement;
-    expect(box.value).toBe("Alt+Space");
-    mockIPC((cmd, raw) => {
-      if (cmd === "save_settings") throw new Error("That isn't a valid shortcut: nope");
-      if (cmd === "plugin:event|listen") return 1;
-      if (cmd === "voice_status") return status;
-      if (cmd === "get_settings") return { settings, warnings: [] };
-      void raw;
-      return null;
-    });
-    await user.clear(box);
-    await user.type(box, "Banana+Nothing");
-    await user.tab();
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    await waitFor(() => expect(box.value).toBe("Alt+Space"));
-  });
-
   it("lets you choose the provider and model quick actions use", async () => {
     settings.providers = [
       { id: "p-1", label: "Local", preset: "ollama", defaultModel: "small" },
@@ -270,60 +248,5 @@ describe("Settings › Voice", () => {
     await user.selectOptions(engine, "apple");
     expect(await screen.findByText(/disk full/)).toBeTruthy();
     expect(calls.some(([c]) => c === "voice_request_speech_permission")).toBe(false);
-  });
-
-  it("records the keys you press as the floating window's shortcut", async () => {
-    const user = userEvent.setup();
-    render(VoiceSettings);
-    await user.click(await screen.findByRole("button", { name: "Record" }));
-    // Modifiers alone, and a bare letter, aren't shortcuts yet.
-    await user.keyboard("{Shift}a");
-    expect(saved).toHaveLength(0);
-    await user.keyboard("{Alt>}{Shift>}k{/Shift}{/Alt}");
-    await waitFor(() => expect(saved.at(-1)?.voice.panelShortcut).toBe("Alt+Shift+K"));
-  });
-
-  it("stops recording on Escape and offers to reset a changed shortcut", async () => {
-    settings.voice.panelShortcut = "Control+Alt+K";
-    const user = userEvent.setup();
-    render(VoiceSettings);
-    await user.click(await screen.findByRole("button", { name: "Record" }));
-    await user.keyboard("{Escape}");
-    expect(await screen.findByRole("button", { name: "Record" })).toBeTruthy();
-    expect(saved).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Reset" }));
-    await waitFor(() => expect(saved.at(-1)?.voice.panelShortcut).toBe("Alt+Space"));
-  });
-
-  it("stops recording when you click elsewhere, so other fields take keys again", async () => {
-    const user = userEvent.setup();
-    render(VoiceSettings);
-    await user.click(await screen.findByRole("button", { name: "Record" }));
-    expect(
-      calls.some(([cmd, a]) => cmd === "voice_pause_shortcut" && (a as { paused: boolean }).paused),
-    ).toBe(true);
-    const box = screen.getByLabelText("Show or hide the floating window") as HTMLInputElement;
-    await user.click(box);
-    expect(await screen.findByRole("button", { name: "Record" })).toBeTruthy();
-    // The current shortcut is switched back on.
-    expect(calls.at(-1)).toEqual(["voice_pause_shortcut", { paused: false }]);
-    await user.type(box, "x");
-    expect(box.value).toBe("Alt+Spacex");
-  });
-
-  it("won't take a key the app already uses", async () => {
-    const user = userEvent.setup();
-    render(VoiceSettings);
-    await user.click(await screen.findByRole("button", { name: "Record" }));
-    await user.keyboard("{Meta>}n{/Meta}");
-    expect(await screen.findByText(/The app uses that one itself/)).toBeTruthy();
-    expect(saved).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Press the keys…" })).toBeTruthy();
-  });
-
-  it("shows why the shortcut didn't register even with hold-to-talk off", async () => {
-    status = { ...status, error: "Couldn't use that shortcut (another app may have it)" };
-    render(VoiceSettings);
-    expect((await screen.findByRole("alert")).textContent).toContain("another app may have it");
   });
 });

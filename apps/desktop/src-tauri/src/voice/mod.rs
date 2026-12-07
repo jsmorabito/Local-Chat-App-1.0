@@ -253,11 +253,18 @@ pub fn validate(voice: &VoiceSettings) -> Result<(), String> {
     if models::spec(&voice.model).is_none() {
         return Err("Choose one of the listed speech models.".into());
     }
-    voice
+    let launcher = voice
+        .launcher_shortcut
+        .parse::<Shortcut>()
+        .map_err(|e| format!("That isn't a valid shortcut: {e}"))?;
+    let panel = voice
         .panel_shortcut
         .parse::<Shortcut>()
-        .map(|_| ())
-        .map_err(|e| format!("That isn't a valid shortcut: {e}"))
+        .map_err(|e| format!("That isn't a valid shortcut: {e}"))?;
+    if launcher == panel {
+        return Err("The launcher and the floating window need different shortcuts.".into());
+    }
+    Ok(())
 }
 
 /// Builds the panel window and applies the saved settings. Called once at startup.
@@ -284,25 +291,47 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-/// Registers the shortcut that shows or hides the floating window, replacing any registered
-/// before. It works with hold-to-talk off too: the floating window is useful on its own.
+/// The registration problems as one message, one per line (none when there are none), so each
+/// Settings page can show the line about its own shortcut.
+fn join_problems(problems: Vec<String>) -> Option<String> {
+    if problems.is_empty() {
+        None
+    } else {
+        Some(problems.join("\n"))
+    }
+}
+
+/// Registers the shortcuts that show or hide the launcher and the floating window, replacing any
+/// registered before. They work with hold-to-talk off too: both windows are useful on their own.
 fn register_panel_shortcut(app: &AppHandle, voice: &VoiceSettings) {
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
+    let mut problems = Vec::new();
+    if let Ok(shortcut) = voice.launcher_shortcut.parse::<Shortcut>() {
+        let handle = app.clone();
+        if let Err(e) = shortcuts.on_shortcut(shortcut, move |_app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                let _ = crate::launcher::toggle(&handle);
+            }
+        }) {
+            problems.push(format!(
+                "Couldn't use the launcher shortcut (another app may have it): {e}"
+            ));
+        }
+    }
     if let Ok(shortcut) = voice.panel_shortcut.parse::<Shortcut>() {
         let handle = app.clone();
-        let registered = shortcuts.on_shortcut(shortcut, move |_app, _shortcut, event| {
+        if let Err(e) = shortcuts.on_shortcut(shortcut, move |_app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
                 let _ = panel::toggle(&handle, panel::Kind::Chat);
             }
-        });
-        set_problem(
-            app,
-            registered
-                .err()
-                .map(|e| format!("Couldn't use that shortcut (another app may have it): {e}")),
-        );
+        }) {
+            problems.push(format!(
+                "Couldn't use the floating window shortcut (another app may have it): {e}"
+            ));
+        }
     }
+    set_problem(app, join_problems(problems));
 }
 
 /// Lets Settings record a new shortcut: while it listens, the current one is switched off so
@@ -1451,6 +1480,37 @@ mod tests {
     fn a_bad_shortcut_is_refused() {
         let v = VoiceSettings {
             panel_shortcut: "Banana+Nothing".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&v).is_err());
+        let v = VoiceSettings {
+            launcher_shortcut: "Banana+Nothing".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&v).is_err());
+    }
+
+    #[test]
+    fn every_registration_problem_is_kept_one_per_line() {
+        assert_eq!(join_problems(vec![]), None);
+        assert_eq!(join_problems(vec!["a".into()]), Some("a".into()));
+        assert_eq!(
+            join_problems(vec!["a".into(), "b".into()]),
+            Some("a\nb".into())
+        );
+    }
+
+    #[test]
+    fn the_launcher_and_the_floating_window_cannot_share_a_shortcut() {
+        let v = VoiceSettings {
+            launcher_shortcut: "Alt+Space".into(),
+            panel_shortcut: "alt+space".into(),
+            ..VoiceSettings::default()
+        };
+        assert!(validate(&v).unwrap_err().contains("different shortcuts"));
+        // An empty launcher shortcut (a file from before the launcher) isn't saved as it is.
+        let v = VoiceSettings {
+            launcher_shortcut: String::new(),
             ..VoiceSettings::default()
         };
         assert!(validate(&v).is_err());

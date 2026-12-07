@@ -56,7 +56,10 @@ const TALK_KEYS: Record<VoiceSettings["triggerKey"], string> = {
 };
 
 export function shortcutGroups(
-  voice: Pick<VoiceSettings, "enabled" | "triggerKey" | "panelShortcut" | "autoSend">,
+  voice: Pick<
+    VoiceSettings,
+    "enabled" | "triggerKey" | "panelShortcut" | "launcherShortcut" | "autoSend"
+  >,
   mac = isMac(),
 ): ShortcutGroup[] {
   const cap = (name: string) => keycaps(name, mac)[0]!;
@@ -92,6 +95,12 @@ export function shortcutGroups(
       ],
     });
   }
+  groups.push({
+    title: "Launcher",
+    shortcuts: [
+      { keys: keycaps(voice.launcherShortcut, mac), what: "Show or hide it, from any app" },
+    ],
+  });
   groups.push({
     title: "Floating window",
     shortcuts: [{ keys: keycaps(voice.panelShortcut, mac), what: "Show or hide it, from any app" }],

@@ -95,6 +95,12 @@ describe("floating chat", () => {
   let created: { vault: unknown; name: unknown }[];
   let noteFocus: boolean[];
   let noteOpen: boolean[];
+  let apps: { name: string; path: string }[];
+  let appQueries: string[];
+  let launched: string[];
+  let failLaunch: boolean;
+  let holdAppsFor: string | null;
+  let releaseApps: () => void;
 
   beforeEach(() => {
     // jsdom has no ResizeObserver; the window uses one to fit itself to its content.
@@ -120,16 +126,36 @@ describe("floating chat", () => {
     created = [];
     noteFocus = [];
     noteOpen = [];
+    apps = [];
+    appQueries = [];
+    launched = [];
+    failLaunch = false;
+    holdAppsFor = null;
+    releaseApps = () => {};
     localStorage.clear();
     fs = fakeFs(undefined, {
       readError: (path) => readError?.(path),
       extra: (cmd, args) => {
+        if (cmd === "search_apps" && String(args.query).toLowerCase() === holdAppsFor) {
+          appQueries.push(args.query as string);
+          const q = String(args.query).toLowerCase();
+          return new Promise((done) => {
+            releaseApps = () => done(apps.filter((a) => a.name.toLowerCase().includes(q)));
+          });
+        }
         if (cmd === "quick_hide") hidden++;
         else if (cmd === "voice_note_focus") noteFocus.push(args.focused as boolean);
         else if (cmd === "voice_note_open") noteOpen.push(args.open as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
         else if (cmd === "floating_sources") return [];
-        else if (cmd === "obsidian_vaults") return vaults;
+        else if (cmd === "search_apps") {
+          appQueries.push(args.query as string);
+          const q = String(args.query).toLowerCase();
+          return apps.filter((a) => a.name.toLowerCase().includes(q));
+        } else if (cmd === "open_app") {
+          if (failLaunch) throw "That app isn't installed";
+          launched.push(args.path as string);
+        } else if (cmd === "obsidian_vaults") return vaults;
         else if (cmd === "obsidian_notes")
           return args.vault === "v1" ? ["Ideas/Rocket.md", "Todo.md"] : [];
         else if (cmd === "obsidian_create_note") {
@@ -530,6 +556,80 @@ describe("floating chat", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
     expect(search.isConnected).toBe(false);
+    expect(hidden).toBe(0);
+  });
+
+  it("the action panel lists matching apps and Enter opens the first, then hides the window", async () => {
+    const user = userEvent.setup();
+    apps = [
+      { name: "Safari", path: "/Applications/Safari.app" },
+      { name: "Slack", path: "/Applications/Slack.app" },
+    ];
+    render(FloatingChat);
+    await user.keyboard("{Meta>}k{/Meta}");
+    const search = await screen.findByRole("textbox", { name: "Search for actions" });
+    // Nothing is searched until something is typed.
+    expect(appQueries).toEqual([]);
+    expect(screen.queryByText("Applications")).toBeNull();
+    await user.type(search, "saf");
+    expect(await screen.findByRole("option", { name: /Safari/ })).toBeTruthy();
+    expect(screen.getByText("Applications")).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Slack/ })).toBeNull();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(launched).toEqual(["/Applications/Safari.app"]));
+    await waitFor(() => expect(hidden).toBe(1));
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
+  });
+
+  it("shows matching actions before apps, and drops an app list for a query that has changed", async () => {
+    const user = userEvent.setup();
+    apps = [{ name: "Notes", path: "/System/Applications/Notes.app" }];
+    render(FloatingChat);
+    await user.keyboard("{Meta>}k{/Meta}");
+    const search = await screen.findByRole("textbox", { name: "Search for actions" });
+    await user.type(search, "go to");
+    // Actions only: no app has that name.
+    await waitFor(() => expect(appQueries.at(-1)).toBe("go to"));
+    expect(screen.queryByText("Applications")).toBeNull();
+    await user.clear(search);
+    await user.type(search, "notes");
+    const rows = await screen.findAllByRole("option");
+    expect(rows.at(-1)?.textContent).toContain("Notes");
+    // Clearing the box clears the apps too.
+    await user.clear(search);
+    await waitFor(() => expect(screen.queryByText("Applications")).toBeNull());
+  });
+
+  it("Enter in the action panel waits for the apps for what is typed", async () => {
+    const user = userEvent.setup();
+    // No action's name matches these, so the first row is always an app.
+    apps = [
+      { name: "Slack", path: "/Applications/Slack.app" },
+      { name: "Slate", path: "/Applications/Slate.app" },
+    ];
+    holdAppsFor = "slate";
+    render(FloatingChat);
+    await user.keyboard("{Meta>}k{/Meta}");
+    const search = await screen.findByRole("textbox", { name: "Search for actions" });
+    await user.type(search, "sla");
+    expect(await screen.findByRole("option", { name: /Slack/ })).toBeTruthy();
+    // The answer for "slate" is still on its way; Enter must not open Slack from the old list.
+    await user.type(search, "te{Enter}");
+    await waitFor(() => expect(appQueries.at(-1)).toBe("slate"));
+    expect(launched).toEqual([]);
+    releaseApps();
+    await waitFor(() => expect(launched).toEqual(["/Applications/Slate.app"]));
+  });
+
+  it("says so when an app can't be opened and keeps the window", async () => {
+    const user = userEvent.setup();
+    apps = [{ name: "Safari", path: "/Applications/Safari.app" }];
+    failLaunch = true;
+    render(FloatingChat);
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(await screen.findByRole("textbox", { name: "Search for actions" }), "saf");
+    await user.click(await screen.findByRole("option", { name: /Safari/ }));
+    expect(await screen.findByText(/Couldn't open the app/)).toBeTruthy();
     expect(hidden).toBe(0);
   });
 

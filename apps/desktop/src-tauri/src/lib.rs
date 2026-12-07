@@ -1,6 +1,7 @@
 //! Tauri backend for Local Chat. Every file access and tool call will go through the Rust
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
+pub mod apps;
 pub mod attachments;
 pub mod browser;
 pub mod calendar_access;
@@ -13,6 +14,7 @@ pub mod device_auth;
 pub mod floating;
 mod fsutil;
 pub mod gate;
+pub mod launcher;
 pub mod libraries;
 pub mod links;
 pub mod mcp;
@@ -1764,6 +1766,47 @@ fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open the link: {e}"))
 }
 
+/// Hides the launcher (Esc, or after an app opens).
+#[tauri::command]
+fn launcher_hide(app: tauri::AppHandle) {
+    launcher::hide(&app);
+}
+
+/// Fits the launcher's height to its search box and results.
+#[tauri::command]
+fn launcher_set_height(app: tauri::AppHandle, height: f64) {
+    launcher::set_height(&app, height);
+}
+
+/// Installed apps that match what you typed in the floating window's search.
+#[tauri::command]
+async fn search_apps(query: String) -> Result<Vec<apps::AppEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || apps::search(&query))
+        .await
+        .map_err(|e| format!("Couldn't search apps: {e}"))
+}
+
+/// An installed app's icon as a PNG data URL, or none if it has no icon file to read.
+#[tauri::command]
+async fn app_icon(app: tauri::AppHandle, path: String) -> Result<Option<String>, String> {
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("app-icons");
+    tauri::async_runtime::spawn_blocking(move || apps::icon(&cache, &path))
+        .await
+        .map_err(|e| format!("Couldn't read the icon: {e}"))?
+}
+
+/// Opens an installed app chosen from the search results.
+#[tauri::command]
+async fn open_app(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || apps::open(&path))
+        .await
+        .map_err(|e| format!("Couldn't open the app: {e}"))?
+}
+
 /// A widget as the Widgets page shows it: what it declares and what you've allowed.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2134,6 +2177,9 @@ pub fn run() {
                 eprintln!("{e}");
             }
             voice::init(app.handle());
+            if let Err(e) = launcher::create(app.handle()) {
+                eprintln!("{e}");
+            }
             // Start the MCP servers in the background; their status shows in Settings.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -2208,6 +2254,11 @@ pub fn run() {
             update_provider,
             remove_provider,
             open_link,
+            launcher_hide,
+            launcher_set_height,
+            search_apps,
+            open_app,
+            app_icon,
             list_widgets,
             get_dashboard_layout,
             set_dashboard_layout,

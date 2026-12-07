@@ -306,7 +306,7 @@ pub fn show_lights(_app: &AppHandle, _label: &str, _visible: bool) {}
 /// Window level and Space behaviour that "always on top" alone doesn't give: above full-screen
 /// apps, on every Space, and not part of window cycling.
 #[cfg(target_os = "macos")]
-fn raise_above_everything(window: &WebviewWindow) {
+pub(crate) fn raise_above_everything(window: &WebviewWindow) {
     use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
     let Ok(ptr) = window.ns_window() else { return };
     let ptr = ptr as usize;
@@ -325,7 +325,7 @@ fn raise_above_everything(window: &WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn raise_above_everything(_window: &WebviewWindow) {}
+pub(crate) fn raise_above_everything(_window: &WebviewWindow) {}
 
 /// Where the user last dragged the panel (physical pixels), kept across launches.
 fn position_file(app: &AppHandle) -> Option<PathBuf> {

@@ -4,7 +4,7 @@ import "./styles/base.css";
 import App from "./App.svelte";
 
 // The floating quick-chat panel is its own window with a see-through background and no title bar.
-const isQuickWindow = /^#\/(quick|action)/.test(location.hash);
+const isQuickWindow = /^#\/(quick|action|launcher)/.test(location.hash);
 if (isQuickWindow) {
   document.documentElement.classList.add("quick-window");
 }

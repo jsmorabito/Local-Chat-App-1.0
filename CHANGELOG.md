@@ -5,6 +5,14 @@ Changelog.
 
 ## Unreleased
 
+- **App icons in the launcher.** Each app in the results shows its own icon, in the launcher and in the floating window's ⌘K box. An app whose icon can't be read shows a plain square. Icons are made once and kept in the app's cache folder.
+
+- **A launcher: a search window for opening apps.** Press Alt+Space from any app, type a name, and press Enter to open the app; Esc, or clicking away, closes it. Typing the first letters of each word works too ("vsc" finds Visual Studio Code). It lists apps from /Applications, /System/Applications and ~/Applications, and an app you've just installed shows up within a minute.
+
+- **Settings has a Launcher page and a Floating window page,** each with its own shortcut (Record, type one in, or Reset). The launcher is Alt+Space. The floating window used to be on Alt+Space, so if you never chose a shortcut for it, it moves to Alt+Shift+Space once; one you chose yourself stays. The two can't be the same. Settings › Voice no longer has the floating window's shortcut.
+
+- **Open apps from the floating window too.** In its ⌘K box, type an app's name; matching apps appear under "Applications" after any matching actions, and Enter opens the highlighted one.
+
 - **An action panel in the floating window.** Press ⌘K, or click the ⌘ button in the title bar, to search the actions for the open view (new chat or note, browse, open in the app) and to jump to another view. Arrow keys move, Enter runs, Esc closes. In Notes, ⌘N starts a new note and ⌘P browses notes.
 
 - **A + button in the floating window's title bar for whatever the open view makes.** It starts a new chat, note, task or calendar event. A new task puts the cursor in the add box; a new event opens Google Calendar's new-event page on the day you're looking at.

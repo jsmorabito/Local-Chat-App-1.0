@@ -17,8 +17,10 @@
     obsidianNotes,
     obsidianVaults,
     onQuickPointer,
+    openApp,
     openInMainWindow,
     quickHide,
+    searchApps,
     type Vault,
   } from "../lib/backend";
   import { isArchived } from "../lib/chatActions";
@@ -165,6 +167,7 @@
     chat: "M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
     notes: "M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4",
     tasks: "M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4",
+    app: "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 6h4v4H6z",
     calendar:
       "M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3",
   } as const;
@@ -227,6 +230,30 @@
       .map(({ m: _m, ...action }) => action);
     return [...own, ...views];
   });
+
+  /** Installed apps that match what is typed in the action panel. */
+  async function appRows(query: string): Promise<PanelAction[]> {
+    const apps = await searchApps(query).catch(() => []);
+    return apps.map((app) => ({
+      id: `app:${app.path}`,
+      label: app.name,
+      icon: ICONS.app,
+      section: "Applications",
+      appPath: app.path,
+      run: () => void launchApp(app.path),
+    }));
+  }
+
+  async function launchApp(path: string) {
+    problem = null;
+    try {
+      await openApp(path);
+      // The app has the screen now; the floating window gets out of its way.
+      void quickHide();
+    } catch (e) {
+      problem = `Couldn't open the app: ${String(e)}`;
+    }
+  }
 
   /** The view menu is open. */
   let viewMenu = $state(false);
@@ -555,7 +582,7 @@
     <div class="body"><CalendarPad addRequest={addEventRequest} /></div>
   {/if}
   {#if actionsOpen}
-    <ActionPanel actions={panelActions} onclose={() => (actionsOpen = false)} />
+    <ActionPanel actions={panelActions} more={appRows} onclose={() => (actionsOpen = false)} />
   {/if}
 </div>
 

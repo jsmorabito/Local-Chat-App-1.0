@@ -21,6 +21,8 @@
   import WidgetsSettings from "../components/WidgetsSettings.svelte";
   import { attentionCount } from "../lib/connectorGroups";
   import IntegrationIcon from "../components/IntegrationIcon.svelte";
+  import FloatingSettings from "../components/FloatingSettings.svelte";
+  import LauncherSettings from "../components/LauncherSettings.svelte";
   import IntegrationsIndex from "../components/IntegrationsIndex.svelte";
   import ObsidianSettings from "../components/ObsidianSettings.svelte";
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
@@ -47,6 +49,8 @@
     { id: "general", label: "General" },
     { id: "libraries", label: "Libraries" },
     { id: "providers", label: "Models" },
+    { id: "launcher", label: "Launcher" },
+    { id: "floating", label: "Floating window" },
     { id: "voice", label: "Voice" },
     { id: "integrations", label: "Integrations" },
     { id: "widgets", label: "Widgets" },
@@ -496,6 +500,10 @@
           location.hash = href({ name: "settings", section: "integrations", item: page?.id });
         }}
       />
+    {:else if section === "launcher"}
+      <LauncherSettings />
+    {:else if section === "floating"}
+      <FloatingSettings />
     {:else if section === "voice"}
       <VoiceSettings />
     {:else if section === "integrations"}

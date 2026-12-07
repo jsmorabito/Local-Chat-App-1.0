@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChatFolderSetup from "./components/ChatFolderSetup.svelte";
   import ChatView from "./components/ChatView.svelte";
+  import Launcher from "./components/Launcher.svelte";
   import ActionWindow from "./components/ActionWindow.svelte";
   import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -73,7 +74,10 @@
    * window. A small window never leaves it: anything else it's asked to show opens in the main
    * window instead. */
   const firstPage = parseRoute(location.hash).name;
-  const smallWindowHash = firstPage === "quick" || firstPage === "action" ? location.hash : null;
+  const smallWindowHash =
+    firstPage === "quick" || firstPage === "action" || firstPage === "launcher"
+      ? location.hash
+      : null;
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
 
@@ -88,7 +92,8 @@
     keep(
       onOpenRoute((hash) => {
         const target = parseRoute(hash);
-        if (target.name !== "quick" && target.name !== "action") location.hash = href(target);
+        if (target.name !== "quick" && target.name !== "action" && target.name !== "launcher")
+          location.hash = href(target);
       }),
     );
     return scope.dispose;
@@ -176,6 +181,9 @@
 {:else if route.name === "action"}
   <!-- The quick action window the talk key opens. -->
   <ActionWindow />
+{:else if route.name === "launcher"}
+  <!-- The launcher window its shortcut opens. -->
+  <Launcher />
 {:else}
   <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
   <div class="titlebar" data-tauri-drag-region></div>
@@ -186,7 +194,7 @@
   <UpdateDialog initial={found} onClose={laterForUpdate} />
 {/if}
 
-{#if route.name === "quick" || route.name === "action"}
+{#if route.name === "quick" || route.name === "action" || route.name === "launcher"}
   <!-- nothing else: the window above is everything -->
 {:else if route.name === "settings"}
   <Settings section={route.section} item={route.item} />
