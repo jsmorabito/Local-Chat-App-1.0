@@ -2,6 +2,7 @@
 // small in-memory stand-in keeps the UI usable; it never stores API keys anywhere.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { ChatList } from "./chatList";
 import type { Theme } from "./theme";
 
@@ -1063,6 +1064,8 @@ export interface Vault {
   approved: boolean;
   /** The folder id its notes are read and written under (with `readChat` and `writeChat`). */
   rootId: string;
+  /** Where new notes are created in it: a folder in the vault, or "" for its root. */
+  newNoteFolder: string;
 }
 
 /** The vaults Obsidian lists (none while the Obsidian setting is off, or outside the app). */
@@ -1079,6 +1082,18 @@ export async function obsidianVaults(): Promise<Vault[]> {
 export async function obsidianSetApproved(id: string, approved: boolean): Promise<Vault[]> {
   if (!inTauri()) return [];
   return invoke("obsidian_set_approved", { id, approved });
+}
+
+/** Set the folder new notes are created in for an approved vault; the vaults after the change. */
+export async function obsidianSetNewNoteFolder(id: string, folder: string): Promise<Vault[]> {
+  if (!inTauri()) return [];
+  return invoke("obsidian_set_new_note_folder", { id, folder });
+}
+
+/** Create an empty note in an approved vault, in its new-note folder; its path in the vault. */
+export async function obsidianCreateNote(vault: string, name: string): Promise<string> {
+  if (!inTauri()) throw new Error("Notes can only be created in the app.");
+  return invoke("obsidian_create_note", { vault, name });
 }
 
 /** The Markdown notes in an approved vault. */
@@ -1301,6 +1316,30 @@ export async function onAppWillRestart(handler: () => void): Promise<() => void>
 export async function onQuickPointer(handler: (over: boolean) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<boolean>("quick-pointer", (e) => handler(e.payload));
+}
+
+/** This window's label, or null when it can't be told (a test, say). */
+function ownLabel(): string | null {
+  try {
+    return getCurrentWebviewWindow().label;
+  } catch {
+    return null;
+  }
+}
+
+/** Where the pointer is in this window, in page pixels, as it moves, or null once it has left
+ *  (the page gets no mouse events while the window isn't the active one). The app tells every
+ *  window about every panel's pointer, so positions that belong to another window are ignored. */
+export async function onQuickPointerAt(
+  handler: (point: { x: number; y: number } | null) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<{ label: string; x: number | null; y: number | null }>("quick-pointer-at", (e) => {
+    const mine = ownLabel();
+    if (mine !== null && e.payload.label !== mine) return;
+    const { x, y } = e.payload;
+    handler(x === null || y === null ? null : { x, y });
+  });
 }
 
 /** The talk key started dictation for this window's own text box (the main window's message box,

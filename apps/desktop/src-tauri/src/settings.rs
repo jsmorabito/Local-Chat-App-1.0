@@ -445,6 +445,7 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.tools.browser_path = stored.tools.browser_path.clone();
     // Approving a vault opens a folder to the app: only its own command does that.
     incoming.obsidian.vaults = stored.obsidian.vaults.clone();
+    incoming.obsidian.saved_folders = stored.obsidian.saved_folders.clone();
     incoming
 }
 

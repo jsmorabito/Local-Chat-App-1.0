@@ -163,6 +163,12 @@ export function sortItems(items: AgendaItem[]): AgendaItem[] {
   });
 }
 
+/** Google Calendar's new-event page for a whole day (the end date is the day after). */
+export function newEventUrl(day: Date): string {
+  const compact = (d: Date) => ymd(d).replaceAll("-", "");
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&dates=${compact(day)}/${compact(addDays(day, 1))}`;
+}
+
 export const CALENDAR_TOOLS = ["list_events", "list-events", "calendar_events"];
 
 /** The arguments to ask a calendar tool for the entries between two days (end exclusive). */

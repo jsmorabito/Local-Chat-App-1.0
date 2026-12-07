@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     CALENDAR_TOOLS,
     addDays,
@@ -7,6 +7,7 @@
     dayLabel,
     eventArgs,
     eventsFrom,
+    newEventUrl,
     onDay,
     sortItems,
     startOfDay,
@@ -16,6 +17,17 @@
   import { openLink } from "../lib/backend";
   import { MAX_AT_ONCE, callTool, mapLimit, sourcesOf } from "../lib/connectorData";
   import { openRouteInMainWindow, type WidgetTool } from "../lib/backend";
+
+  interface Props {
+    /** Counts the window's "new event" requests; each one opens the new-event page. */
+    addRequest?: number;
+  }
+  let { addRequest = 0 }: Props = $props();
+  // A request made before this view was shown (it is made again each time you switch to it)
+  // is not for it.
+  let seenRequest = untrack(() => addRequest);
+  /** Why an event couldn't be started, shown above the list. */
+  let notice = $state<string | null>(null);
 
   /** Days in the strip, starting with today. */
   const DAYS = 7;
@@ -62,6 +74,18 @@
     !i.allDay &&
     i.start.getTime() <= now.getTime() &&
     (i.end ?? i.start).getTime() > now.getTime();
+
+  /** Adding goes through Google Calendar in the browser, on the day you're looking at. */
+  $effect(() => {
+    if (addRequest === seenRequest) return;
+    seenRequest = addRequest;
+    notice = null;
+    if (calendars.some((c) => c.tool === "list_events" || c.tool === "list-events")) {
+      void openLink(newEventUrl(day)).catch((e) => (notice = `Couldn't open it: ${String(e)}`));
+    } else {
+      notice = "New events open in Google Calendar. Connect it in Integrations to add them here.";
+    }
+  });
 
   async function load() {
     now = new Date();
@@ -136,6 +160,7 @@
   </div>
   <div class="agenda">
     <h3>{dayLabel(day, now)}</h3>
+    {#if notice}<p class="error" role="alert">{notice}</p>{/if}
     {#if next}
       <p class="next">
         Next: <strong>{next.title}</strong> at {next.start.toLocaleTimeString(undefined, {

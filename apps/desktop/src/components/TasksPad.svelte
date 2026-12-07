@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { openLink } from "../lib/backend";
   import { sourcesOf } from "../lib/connectorData";
   import {
@@ -23,6 +23,22 @@
   import { priorityName } from "../lib/issues";
 
   import type { WidgetTool } from "../lib/backend";
+
+  interface Props {
+    /** Counts the window's "new task" requests; each one puts the cursor in the add box. */
+    addRequest?: number;
+  }
+  let { addRequest = 0 }: Props = $props();
+  let addBox: HTMLInputElement | undefined = $state(undefined);
+  // A request made before this view was shown (it is made again each time you switch to it)
+  // is not for it.
+  let seenRequest = untrack(() => addRequest);
+  $effect(() => {
+    if (addRequest === seenRequest) return;
+    seenRequest = addRequest;
+    if (addBox) addBox.focus();
+    else problem = "Allow adding tasks in your task app's connector.";
+  });
 
   let tools = $state<WidgetTool[]>([]);
   let tasks = $state<Task[]>([]);
@@ -150,6 +166,7 @@
   {#if !connected || chosen}
     <form class="add" onsubmit={add}>
       <input
+        bind:this={addBox}
         bind:value={draft}
         type="text"
         placeholder="Add a task"

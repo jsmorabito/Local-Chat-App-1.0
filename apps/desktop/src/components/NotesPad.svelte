@@ -10,6 +10,7 @@
     onChatFileChanged,
     onVoiceMainKey,
     onVoiceMainTranscript,
+    onQuickPointerAt,
     onVoicePartial,
     onVoiceState,
     readChat,
@@ -199,6 +200,9 @@
     void voiceNoteOpen(true);
     // The app restarts from Settings: save what is still waiting first.
     scope.keep(onAppWillRestart(() => void flush()));
+    // An inactive window gets no mouse events, so where the pointer is comes from the app:
+    // it shows the grip on the bullet under the pointer.
+    scope.keep(onQuickPointerAt((point) => editor?.pointerAt(point ? point.y : null)));
     // Only the dictation for this note: the talk key's while the note has the keyboard.
     scope.keep(
       onVoiceMainKey(() => {
@@ -311,7 +315,7 @@
     outline: none;
   }
   .editor :global(.cm-scroller) {
-    padding: var(--size-quick-bar) var(--space-4) var(--space-8);
+    padding: var(--size-quick-bar) var(--space-4) var(--space-8) var(--space-6);
     font-family: inherit;
     line-height: inherit;
   }
@@ -331,6 +335,47 @@
   }
   .editor :global(.cm-placeholder) {
     color: var(--color-text-faint);
+  }
+  /* The grip that moves a bullet sits in the left margin beside it, and a line shows where the
+     bullet will land. */
+  .editor :global(.note-drag-handle) {
+    position: absolute;
+    left: var(--space-1);
+    z-index: var(--z-raised);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--space-4);
+    color: var(--color-text-muted);
+    cursor: grab;
+    border-radius: var(--radius-sm);
+    touch-action: none;
+  }
+  .editor :global(.note-drag-handle[hidden]),
+  .editor :global(.note-drop-line[hidden]) {
+    display: none;
+  }
+  .editor :global(.note-drag-handle:hover) {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+  }
+  .editor :global(.note-drag-handle svg) {
+    width: var(--size-icon);
+    height: var(--size-icon);
+  }
+  .editor :global(.note-dragging),
+  .editor :global(.note-dragging .note-drag-handle) {
+    cursor: grabbing;
+  }
+  .editor :global(.note-drop-line) {
+    position: absolute;
+    right: var(--space-4);
+    left: var(--space-6);
+    z-index: var(--z-raised);
+    height: var(--border-width-strong);
+    pointer-events: none;
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
   }
   /* The Markdown, drawn as you write it. */
   .editor :global(.note-h1) {

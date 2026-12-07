@@ -176,8 +176,9 @@ fn stop_watching(label: &'static str) {
 
 /// Tells the page whether the pointer is over its window, and shows the window's traffic lights
 /// only then, active or not (like Raycast's note). An inactive window gets no hover from the
-/// system, so the page can't tell on its own. It checks often while the window is showing and
-/// rarely while it is hidden.
+/// system, so the page can't tell on its own: it is also told where the pointer is, in the
+/// page's own coordinates, as it moves. It checks often while the window is showing and rarely
+/// while it is hidden.
 #[cfg(target_os = "macos")]
 fn watch_pointer(app: AppHandle, label: &'static str) {
     if !start_watching(label) {
@@ -185,19 +186,50 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
     }
     tauri::async_runtime::spawn(async move {
         let mut over = false;
+        let mut last_at: Option<(i64, i64)> = None;
         loop {
             let Some(window) = app.get_webview_window(label) else {
                 stop_watching(label);
                 return;
             };
             let visible = window.is_visible().unwrap_or(false);
-            let wait = if visible { 100 } else { 500 };
+            let wait = match (visible, over) {
+                (false, _) => 500,
+                (true, false) => 100,
+                (true, true) => 50,
+            };
             tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-            let now = visible && pointer_over(&window);
+            let at = if visible {
+                pointer_in_page(&window)
+            } else {
+                None
+            };
+            let now = at.is_some();
             if now != over {
                 over = now;
                 let _ = window.emit("quick-pointer", over);
                 show_lights(&app, label, over);
+            }
+            // Every panel's watcher emits to the whole app, so each position says whose it is.
+            match at {
+                Some((x, y)) => {
+                    // Whole pixels are enough, and an unmoved pointer sends nothing.
+                    let rounded = (x.round() as i64, y.round() as i64);
+                    if last_at != Some(rounded) {
+                        last_at = Some(rounded);
+                        let _ = window.emit(
+                            "quick-pointer-at",
+                            serde_json::json!({ "label": label, "x": x, "y": y }),
+                        );
+                    }
+                }
+                None if last_at.take().is_some() => {
+                    let _ = window.emit(
+                        "quick-pointer-at",
+                        serde_json::json!({ "label": label, "x": null, "y": null }),
+                    );
+                }
+                None => {}
             }
         }
     });
@@ -225,6 +257,22 @@ fn pointer_over(window: &WebviewWindow) -> bool {
         (f64::from(at.x), f64::from(at.y)),
         (f64::from(size.width), f64::from(size.height)),
     )
+}
+
+/// Where the pointer is in the page (CSS pixels from its top left corner), or None when it is
+/// outside the window.
+#[cfg(target_os = "macos")]
+fn pointer_in_page(window: &WebviewWindow) -> Option<(f64, f64)> {
+    if !pointer_over(window) {
+        return None;
+    }
+    let cursor = window.cursor_position().ok()?;
+    let page = window.inner_position().ok()?;
+    let scale = window.scale_factor().ok()?.max(1.0);
+    Some((
+        (cursor.x - f64::from(page.x)) / scale,
+        (cursor.y - f64::from(page.y)) / scale,
+    ))
 }
 
 /// Shows the window's traffic lights only while it has focus, as Raycast's notes window does

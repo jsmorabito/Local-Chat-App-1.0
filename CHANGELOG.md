@@ -5,6 +5,24 @@ Changelog.
 
 ## Unreleased
 
+- **An action panel in the floating window.** Press ⌘K, or click the ⌘ button in the title bar, to search the actions for the open view (new chat or note, browse, open in the app) and to jump to another view. Arrow keys move, Enter runs, Esc closes. In Notes, ⌘N starts a new note and ⌘P browses notes.
+
+- **A + button in the floating window's title bar for whatever the open view makes.** It starts a new chat, note, task or calendar event. A new task puts the cursor in the add box; a new event opens Google Calendar's new-event page on the day you're looking at.
+
+- **The view button no longer shows a chevron.**
+
+- **Create a note from the note list.** When your search finds no note, the floating note offers "Create “name”" in each Obsidian vault you allowed, and opens the new note. A note never replaces one with the same name.
+
+- **Choose where new notes go in each vault.** Settings › Obsidian has a "New notes in" folder for every allowed vault (the vault root if left empty).
+
+- **Arrow keys work in the chat and note lists.** Down from the search box walks the rows, up from the first row returns to it, and Enter opens the row.
+
+- **Drag bullets to move them.** In a note, a grip appears in the left margin beside the bullet under the pointer. Drag it to move the bullet with everything nested under it; a line shows where it will land, and it takes the indent of the bullet it's dropped beside. The text is still plain Markdown, and Undo puts it back.
+
+- **The note and chat lists are floating cards.** They sit under the title bar like the action panel, with a "Notes" section, each note's vault and folder under its name, a dot on the open note, and a "Create" section. The highlight follows the arrow keys while the cursor stays in the search box, and Enter opens the highlighted row, so typing a new name and pressing Enter creates it.
+
+- **No more stray white dot in the floating note.** An empty button group was left in the title bar when the window showed a note. It is now hidden there.
+
 ## 0.7.0 — 2026-12-06
 
 - **The talk key now dictates into the floating note.** Hold it while the note has the cursor and what you say is typed at the cursor, as it is in the main window's message box. A small bar over the note shows what is being heard. It used to open the quick action chat instead.

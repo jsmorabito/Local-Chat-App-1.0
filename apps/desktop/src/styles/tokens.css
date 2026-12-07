@@ -208,6 +208,8 @@
   --size-switch-max: 14rem;
   --size-quick-bar: 44px;
   --size-picker-max: 260px;
+  /* The floating window's ⌘K action panel. */
+  --size-action-panel: 22rem;
   --size-menu-min: 12rem;
   --z-menu: 50;
   /* Dialogs that block the whole window, above menus and the title bar. */

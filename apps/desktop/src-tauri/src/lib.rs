@@ -739,13 +739,7 @@ fn obsidian_set_approved(
         .iter()
         .find(|v| v.id == id)
         .ok_or("Obsidian doesn't list that vault.")?;
-    settings.obsidian.vaults.retain(|v| v.id != id);
-    if approved {
-        settings.obsidian.vaults.push(obsidian::ApprovedVault {
-            id: vault.id.clone(),
-            path: vault.path.clone(),
-        });
-    }
+    obsidian::apply_approval(&mut settings.obsidian, vault, approved);
     store.save(&settings)?;
     drop(store);
     let failed = obsidian::sync(&settings.obsidian, &mut *lock(&state.guard)?);
@@ -759,6 +753,50 @@ fn obsidian_set_approved(
 #[tauri::command]
 fn obsidian_notes(state: tauri::State<'_, AppState>, vault: String) -> Result<Vec<String>, String> {
     Ok(obsidian::notes(&*lock(&state.guard)?, &vault))
+}
+
+/// Where new notes are created in an approved vault (a folder in it; "" for its root). Like
+/// approving a vault, only this command changes it, never a plain settings update.
+#[tauri::command]
+fn obsidian_set_new_note_folder(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    folder: String,
+) -> Result<Vec<obsidian::VaultInfo>, String> {
+    let folder = obsidian::clean_folder(&folder)?;
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    let vault = settings
+        .obsidian
+        .vaults
+        .iter_mut()
+        .find(|v| v.id == id)
+        .ok_or("That vault isn't approved.")?;
+    vault.new_note_folder = folder;
+    store.save(&settings)?;
+    Ok(obsidian_detect(&settings.obsidian))
+}
+
+/// Create an empty note in an approved vault, in the folder set for it in Settings. The page
+/// gives only the vault and a name; the path inside the vault it gets back.
+#[tauri::command]
+fn obsidian_create_note(
+    state: tauri::State<'_, AppState>,
+    vault: String,
+    name: String,
+) -> Result<String, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .obsidian;
+    let folder = settings
+        .vaults
+        .iter()
+        .find(|v| v.id == vault)
+        .map(|v| v.new_note_folder.clone())
+        .ok_or("That vault isn't approved.")?;
+    obsidian::create_note(&*lock(&state.guard)?, &vault, &folder, &name)
 }
 
 /// The favicon of a service's site, as a data URL, for the Connect card.
@@ -2162,6 +2200,8 @@ pub fn run() {
             obsidian_vaults,
             obsidian_set_approved,
             obsidian_notes,
+            obsidian_set_new_note_folder,
+            obsidian_create_note,
             claude_code_redacted,
             provider_cancel,
             add_provider,
