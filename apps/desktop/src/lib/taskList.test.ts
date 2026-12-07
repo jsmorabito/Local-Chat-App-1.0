@@ -145,3 +145,47 @@ describe("loadTasks", () => {
     expect(errors).toEqual(["Linear: Sign in again"]);
   });
 });
+
+describe("GitHub issues", () => {
+  const item = { number: 7, title: "Fix it", html_url: "https://github.com/acme/web/issues/7" };
+
+  it("takes an issue with no state as the kind that was asked for", () => {
+    expect(tasksIn({ items: [item] }, "GitHub")).toHaveLength(1);
+    expect(tasksIn({ items: [item] }, "GitHub", true)).toHaveLength(1);
+  });
+
+  it("goes by the state when the answer gives one", () => {
+    const closed = { ...item, state: "closed", closed_at: "2026-12-05T10:00:00Z" };
+    expect(tasksIn({ items: [closed] }, "GitHub")).toHaveLength(0);
+    const found = tasksIn({ items: [closed] }, "GitHub", true);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ identifier: "web#7", scope: "acme/web" });
+  });
+});
+
+describe("Linear's list", () => {
+  it("names each issue by `id`, with its team, priority and a link built from it", () => {
+    const answer = {
+      issues: [
+        {
+          id: "PRO-268",
+          title: "Change node type prefix",
+          status: "Backlog",
+          statusType: "backlog",
+          priority: { value: 2, name: "High" },
+          dueDate: "2026-12-09",
+          team: "Product",
+        },
+      ],
+      hasNextPage: false,
+    };
+    const [task] = tasksIn(answer, "Linear (Discourse Graphs)");
+    expect(task).toMatchObject({
+      identifier: "PRO-268",
+      scope: "Product",
+      priority: 2,
+      url: "https://linear.app/issue/PRO-268",
+    });
+    expect(task!.due).toEqual(new Date(2026, 11, 9));
+  });
+});

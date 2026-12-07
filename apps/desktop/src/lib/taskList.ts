@@ -12,6 +12,12 @@ export interface Task {
   identifier: string;
   title: string;
   due: Date | null;
+  /** Its description, as far as the app sent it. */
+  description: string;
+  /** The repository (GitHub) or team (Linear, Task App) it belongs to, for the filter menu. */
+  scope: string;
+  /** When it was finished, for the recently completed list. */
+  completedAt: Date | null;
   /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
   priority: number;
   statusType: string;
@@ -19,14 +25,70 @@ export interface Task {
   connection: string;
 }
 
+/** The value of the "new tasks go to" setting that means this app's own checklist. */
+export const LOCAL_TASKS = "local";
+
 const IDENTIFIER = /^[A-Z][A-Z0-9]*-\d+$/;
 export const isLinear = (connection: string) => /linear/i.test(connection);
+export const isGitHub = (connection: string) => /github/i.test(connection);
 
-function asTask(value: unknown, connection: string): Task | null {
+/** GitHub issues can't be finished or given a due date from here; the app only reads them. */
+export const canFinish = (task: Task) => !isGitHub(task.connection);
+export const canSetDue = (task: Task) => !isGitHub(task.connection);
+
+const GITHUB_URL = /github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)/;
+
+/** An issue in GitHub's search answer, or null if the value isn't one. */
+function asGitHubTask(value: unknown, connection: string, done: boolean): Task | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const o = value as Record<string, unknown>;
-  if (typeof o.identifier !== "string" || !IDENTIFIER.test(o.identifier)) return null;
-  if (typeof o.title !== "string" || !o.title.trim() || isDone(o)) return null;
+  if (typeof o.number !== "number" || typeof o.title !== "string" || !o.title.trim()) return null;
+  const url = String(o.html_url ?? o.url ?? "");
+  const fromUrl = GITHUB_URL.exec(url);
+  const repoUrl = String(o.repository_url ?? "")
+    .split("/")
+    .slice(-2)
+    .join("/");
+  const repo = fromUrl?.[1] ?? (repoUrl.includes("/") ? repoUrl : "");
+  // An answer that says neither state nor closing time is taken to match what was asked for.
+  const known = o.state != null || o.closed_at != null;
+  const closed = known ? /^closed$/i.test(String(o.state ?? "")) || !!o.closed_at : done;
+  if (closed !== done) return null;
+  const finishedRaw = o.closed_at ? parseDate(o.closed_at)?.date : null;
+  return {
+    key: `${connection}/${repo}#${o.number}`,
+    identifier: `${repo.split("/")[1] ?? repo}#${o.number}`,
+    title: o.title.trim(),
+    due: null,
+    description: typeof o.body === "string" ? o.body : "",
+    scope: repo,
+    completedAt: finishedRaw ?? null,
+    priority: 0,
+    statusType: closed ? "completed" : "started",
+    url,
+    connection,
+  };
+}
+
+/** 0 none, 1 urgent, 2 high, 3 medium, 4 low: a number, or Linear's `{ value, name }`. */
+function priorityOf(p: unknown): number {
+  if (typeof p === "number") return p;
+  if (p && typeof p === "object") {
+    const v = (p as Record<string, unknown>).value;
+    if (typeof v === "number") return v;
+  }
+  return 0;
+}
+
+function asTask(value: unknown, connection: string, done = false): Task | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const o = value as Record<string, unknown>;
+  // The Task App says `identifier`; Linear's list says `id` (PRO-268).
+  const identifier = [o.identifier, o.id].find(
+    (v): v is string => typeof v === "string" && IDENTIFIER.test(v),
+  );
+  if (!identifier) return null;
+  if (typeof o.title !== "string" || !o.title.trim() || isDone(o) !== done) return null;
   const status = (o.status ?? o.state) as unknown;
   const statusType =
     typeof o.statusType === "string"
@@ -34,27 +96,50 @@ function asTask(value: unknown, connection: string): Task | null {
       : status && typeof status === "object"
         ? String((status as Record<string, unknown>).type ?? "")
         : "";
+  // Cancelled issues are done, but they aren't something you finished.
+  if (done && (o.canceledAt || o.cancelledAt || /cancel/i.test(statusType))) return null;
+  const finishedRaw = o.completedAt ? parseDate(o.completedAt)?.date : null;
+  const team = o.team;
+  const teamName =
+    typeof team === "string"
+      ? team
+      : team && typeof team === "object"
+        ? String(
+            (team as Record<string, unknown>).name ?? (team as Record<string, unknown>).key ?? "",
+          )
+        : "";
   const dueRaw = firstOf(o, DUE);
   const due = dueRaw == null ? null : (parseDate(dueRaw, true)?.date ?? null);
   return {
-    key: `${connection}/${o.identifier}`,
-    identifier: o.identifier,
+    key: `${connection}/${identifier}`,
+    identifier,
     title: o.title.trim(),
     due: due ? startOfDay(due) : null,
-    priority: typeof o.priority === "number" ? o.priority : 0,
+    // The team's name, or failing that the prefix of its identifier (FIE-7 is in FIE).
+    description: typeof o.description === "string" ? o.description : "",
+    scope: teamName.trim() || identifier.split("-")[0]!,
+    completedAt: finishedRaw ?? null,
+    priority: priorityOf(o.priority),
     statusType,
-    url: typeof o.url === "string" ? o.url : "",
+    // Linear sends its address only when asked; this one reaches the issue from the identifier.
+    url:
+      typeof o.url === "string" && o.url
+        ? o.url
+        : isLinear(connection)
+          ? `https://linear.app/issue/${identifier}`
+          : "",
     connection,
   };
 }
 
 /** The open issues in one connector's answer. */
-export function tasksIn(result: unknown, connection: string): Task[] {
+export function tasksIn(result: unknown, connection: string, done = false): Task[] {
   const out: Task[] = [];
   const seen = new Set<string>();
+  const github = isGitHub(connection);
   const walk = (v: unknown, depth: number) => {
     if (depth > 5 || !v || typeof v !== "object") return;
-    const t = asTask(v, connection);
+    const t = github ? asGitHubTask(v, connection, done) : asTask(v, connection, done);
     if (t) {
       if (!seen.has(t.key)) {
         seen.add(t.key);
@@ -69,25 +154,31 @@ export function tasksIn(result: unknown, connection: string): Task[] {
 }
 
 export type GroupName = "Overdue" | "Today" | "Upcoming" | "No date";
-export interface Group {
+/** What a line in the list needs to be grouped: an issue, or an item of your own checklist. */
+export interface Dated {
+  due: Date | null;
+  priority: number;
+  title: string;
+}
+export interface Group<T extends Dated = Task> {
   name: GroupName;
-  tasks: Task[];
+  tasks: T[];
 }
 
 /** Most urgent first within a day; no priority last. */
 const rank = (p: number) => (p === 0 ? 5 : p);
 
 /** The tasks split into Overdue, Today, Upcoming and No date, empty groups left out. */
-export function groupTasks(tasks: Task[], now: Date = new Date()): Group[] {
+export function groupTasks<T extends Dated>(tasks: T[], now: Date = new Date()): Group<T>[] {
   const today = startOfDay(now).getTime();
-  const groups: Record<GroupName, Task[]> = { Overdue: [], Today: [], Upcoming: [], "No date": [] };
+  const groups: Record<GroupName, T[]> = { Overdue: [], Today: [], Upcoming: [], "No date": [] };
   for (const t of tasks) {
     if (!t.due) groups["No date"].push(t);
     else if (t.due.getTime() < today) groups.Overdue.push(t);
     else if (t.due.getTime() === today) groups.Today.push(t);
     else groups.Upcoming.push(t);
   }
-  const order = (a: Task, b: Task) =>
+  const order = (a: T, b: T) =>
     (a.due?.getTime() ?? 0) - (b.due?.getTime() ?? 0) ||
     rank(a.priority) - rank(b.priority) ||
     a.title.localeCompare(b.title);
@@ -100,7 +191,7 @@ const usable = (t: WidgetTool, tool: string) => t.tool === tool && t.granted && 
 
 /** The connectors to read issues from. */
 export function readers(tools: WidgetTool[]): WidgetTool[] {
-  return tools.filter((t) => usable(t, "list_issues"));
+  return tools.filter((t) => usable(t, isGitHub(t.connection) ? "search_issues" : "list_issues"));
 }
 
 /** The connectors an issue can be made in. */
@@ -116,6 +207,18 @@ export interface Loaded {
 
 /** The states a Task App issue is open in (triage waits for its owner to accept it). */
 const OPEN_STATES = ["unstarted", "started", "backlog"];
+/** What Linear is asked to include; without `fields` it leaves out the state type and address. */
+const LINEAR_FIELDS = [
+  "title",
+  "status",
+  "statusType",
+  "priority",
+  "dueDate",
+  "url",
+  "team",
+  "completedAt",
+  "canceledAt",
+];
 /** How many pages of Linear's answer are read: 5 pages of 100. */
 const MAX_PAGES = 5;
 
@@ -129,11 +232,18 @@ function nextCursor(result: unknown): string | undefined {
 /** The open issues assigned to you in one connector. */
 async function readOne(t: WidgetTool): Promise<Task[]> {
   const out: Task[] = [];
-  if (isLinear(t.connection)) {
+  if (isGitHub(t.connection)) {
+    const result = await callTool(t.connection, "search_issues", {
+      query: "is:issue is:open assignee:@me archived:false",
+      perPage: 100,
+    });
+    out.push(...tasksIn(result, t.connection));
+  } else if (isLinear(t.connection)) {
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
       const result = await callTool(t.connection, "list_issues", {
         assignee: "me",
+        fields: LINEAR_FIELDS,
         limit: 100,
         ...(cursor ? { cursor } : {}),
       });
@@ -170,27 +280,80 @@ export async function loadTasks(tools: WidgetTool[]): Promise<Loaded> {
   return { tasks: [...byKey.values()], errors };
 }
 
-/** Makes an issue assigned to you, due today if `dueToday`. */
-export async function addTask(connection: string, title: string, dueToday: boolean): Promise<void> {
+/** How many days back "recently completed" looks. */
+export const COMPLETED_DAYS = 7;
+
+/** The issues assigned to you that were finished in the last week, newest first. */
+export async function loadCompleted(tools: WidgetTool[], now: Date = new Date()): Promise<Task[]> {
+  const since = now.getTime() - COMPLETED_DAYS * 86_400_000;
+  const found = await mapLimit(readers(tools), MAX_AT_ONCE, async (t) => {
+    try {
+      const result = isGitHub(t.connection)
+        ? await callTool(t.connection, "search_issues", {
+            query: `is:issue is:closed assignee:@me closed:>=${ymd(new Date(since))}`,
+            perPage: 50,
+          })
+        : await callTool(
+            t.connection,
+            "list_issues",
+            isLinear(t.connection)
+              ? {
+                  assignee: "me",
+                  fields: LINEAR_FIELDS,
+                  completedAt: `-P${COMPLETED_DAYS}D`,
+                  limit: 50,
+                }
+              : { assignee: "me", stateType: "completed", limit: 50 },
+          );
+      return tasksIn(result, t.connection, true);
+    } catch {
+      // Only a nicety: a connector that can't say is left out, with no error shown.
+      return [];
+    }
+  });
+  return (
+    found
+      .flat()
+      // Linear and GitHub are asked only for the last week. For the others, an issue that doesn't
+      // say when it was finished could be any age, so it is left out.
+      .filter((t) =>
+        t.completedAt
+          ? t.completedAt.getTime() >= since
+          : isLinear(t.connection) || isGitHub(t.connection),
+      )
+      .sort((a, b) => (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0))
+  );
+}
+
+/**
+ * Makes an issue assigned to you, due today if `dueToday`. Returns the issue the connector says it
+ * made, or null if its answer doesn't name one.
+ */
+export async function addTask(
+  connection: string,
+  title: string,
+  dueToday: boolean,
+): Promise<Task | null> {
   const dueDate = ymd(startOfDay(new Date()));
   if (isLinear(connection)) {
     // Linear makes an issue in a team; use your first one.
     const teams = await callTool(connection, "list_teams", {});
     const first = findTeam(teams);
     if (!first) throw new Error("Couldn't find a Linear team to add this to.");
-    await callTool(connection, "save_issue", {
+    const made = await callTool(connection, "save_issue", {
       title,
       team: first,
       assignee: "me",
       ...(dueToday ? { dueDate } : {}),
     });
-  } else {
-    await callTool(connection, "create_issue", {
-      title,
-      assignee: "me",
-      ...(dueToday ? { dueDate } : {}),
-    });
+    return tasksIn(made, connection)[0] ?? null;
   }
+  const made = await callTool(connection, "create_issue", {
+    title,
+    assignee: "me",
+    ...(dueToday ? { dueDate } : {}),
+  });
+  return tasksIn(made, connection)[0] ?? null;
 }
 
 function findTeam(result: unknown): string | null {
@@ -211,6 +374,7 @@ function findTeam(result: unknown): string | null {
 
 /** Marks an issue done. */
 export async function completeTask(task: Task): Promise<void> {
+  if (!canFinish(task)) throw new Error(`Close it on ${task.connection}.`);
   if (isLinear(task.connection)) {
     await callTool(task.connection, "save_issue", {
       id: task.identifier,
@@ -222,6 +386,62 @@ export async function completeTask(task: Task): Promise<void> {
       state: "Done",
     });
   }
+}
+
+/**
+ * A Linear issue's full description. The list leaves it out (it can be long), so it is asked for
+ * when the issue is opened. Null when Linear doesn't give it, which keeps the notes from being
+ * saved over what it holds.
+ */
+export async function loadDescription(task: Task): Promise<string | null> {
+  if (!isLinear(task.connection)) return task.description;
+  try {
+    const result = await callTool(task.connection, "list_issues", {
+      query: task.identifier,
+      fields: ["title", "description"],
+      limit: 10,
+    });
+    const found = tasksIn(result, task.connection).find((t) => t.identifier === task.identifier);
+    return found ? found.description : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What can be changed on an issue from its detail page. */
+export interface TaskChanges {
+  title?: string;
+  description?: string;
+  /** A day, or null to clear it. */
+  due?: Date | null;
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+  priority?: number;
+}
+
+/**
+ * Saves changes to an issue in its own app: only the fields given are sent. Linear's `save_issue`
+ * and the Task App's `update_issue` take these by name; an app that doesn't know one refuses it.
+ */
+export async function saveTask(task: Task, changes: TaskChanges): Promise<void> {
+  if (isGitHub(task.connection))
+    throw new Error(`${task.connection} issues can't be changed here.`);
+  const fields: Record<string, unknown> = {};
+  if (changes.title !== undefined) fields.title = changes.title;
+  if (changes.description !== undefined) fields.description = changes.description;
+  if (changes.priority !== undefined) fields.priority = changes.priority;
+  if (changes.due !== undefined) fields.dueDate = changes.due ? ymd(startOfDay(changes.due)) : null;
+  if (Object.keys(fields).length === 0) return;
+  if (isLinear(task.connection)) {
+    await callTool(task.connection, "save_issue", { id: task.identifier, ...fields });
+  } else {
+    await callTool(task.connection, "update_issue", { ref: task.identifier, ...fields });
+  }
+}
+
+/** Sets a task's due day in its own app, or clears it when `day` is null. */
+export async function setDue(task: Task, day: Date | null): Promise<void> {
+  if (!canSetDue(task)) throw new Error(`${task.connection} issues have no due date.`);
+  await saveTask(task, { due: day });
 }
 
 /** Whether a task's due day is before today. */

@@ -499,6 +499,11 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// The Tasks view's own choices (where new tasks go, and what is hidden). They are kept among the
+/// keys this version doesn't type, and change only through `save_task_view`, so a window holding
+/// an older copy of the settings can't put them back.
+pub const TASK_VIEW_KEYS: [&str; 3] = ["taskAddTo", "taskSourcesHidden", "taskScopesHidden"];
+
 /// Apply a settings update from the webview. Libraries are approved folders, so they can only
 /// change through the library commands (native folder picker), never through a plain update.
 pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
@@ -516,6 +521,17 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     // The browser for web search is an app the app starts: only its own command changes it.
     incoming.web.browser = stored.web.browser.clone();
     incoming.obsidian.saved_folders = stored.obsidian.saved_folders.clone();
+    // The Tasks view's choices change only through their own command.
+    for key in TASK_VIEW_KEYS {
+        match stored.extra.get(key) {
+            Some(value) => {
+                incoming.extra.insert(key.to_string(), value.clone());
+            }
+            None => {
+                incoming.extra.remove(key);
+            }
+        }
+    }
     incoming
 }
 
@@ -694,6 +710,27 @@ mod tests {
         let merged = merge_ui_update(&stored, incoming);
         assert!(merged.tools.browser);
         assert_eq!(merged.tools.browser_path, stored.tools.browser_path);
+    }
+
+    #[test]
+    fn a_plain_update_cannot_change_the_task_view_choices() {
+        let mut stored = Settings::default();
+        stored
+            .extra
+            .insert("taskAddTo".into(), Value::String("Linear".into()));
+        let mut incoming = Settings::default();
+        incoming
+            .extra
+            .insert("taskAddTo".into(), Value::String("local".into()));
+        incoming
+            .extra
+            .insert("taskSourcesHidden".into(), serde_json::json!(["Task App"]));
+        let merged = merge_ui_update(&stored, incoming);
+        assert_eq!(
+            merged.extra.get("taskAddTo"),
+            Some(&Value::String("Linear".into()))
+        );
+        assert!(merged.extra.get("taskSourcesHidden").is_none());
     }
 
     #[test]

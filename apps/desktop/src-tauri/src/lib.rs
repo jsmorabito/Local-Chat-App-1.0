@@ -1647,6 +1647,35 @@ fn stop_connection_suggestion(state: tauri::State<'_, AppState>, id: String) -> 
     Ok(())
 }
 
+/// The Tasks view's choices: where new tasks go, and which sources and repositories or teams are
+/// hidden. Each one given replaces the stored value. Plain settings updates leave them alone.
+#[tauri::command]
+fn save_task_view(
+    state: tauri::State<'_, AppState>,
+    add_to: Option<String>,
+    hidden_sources: Option<Vec<String>>,
+    hidden_scopes: Option<Vec<String>>,
+) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if let Some(value) = add_to {
+        settings
+            .extra
+            .insert("taskAddTo".into(), serde_json::Value::String(value));
+    }
+    if let Some(list) = hidden_sources {
+        settings
+            .extra
+            .insert("taskSourcesHidden".into(), serde_json::json!(list));
+    }
+    if let Some(list) = hidden_scopes {
+        settings
+            .extra
+            .insert("taskScopesHidden".into(), serde_json::json!(list));
+    }
+    store.save(&settings)
+}
+
 /// The folder a Connect card asks for (the Task App's), picked in the native dialog.
 #[tauri::command]
 async fn pick_connection_folder(
@@ -2381,6 +2410,7 @@ pub fn run() {
             request_calendar_access,
             open_calendar_privacy_settings,
             stop_connection_suggestion,
+            save_task_view,
             device_sign_in_start,
             device_sign_in_finish,
             device_sign_in_cancel,

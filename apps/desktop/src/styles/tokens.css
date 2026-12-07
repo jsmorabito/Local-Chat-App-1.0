@@ -211,6 +211,8 @@
   /* The floating window's ⌘K action panel. */
   --size-action-panel: 22rem;
   --size-menu-min: 12rem;
+  /* The tallest a menu grows before it scrolls. */
+  --size-menu-max-height: 24rem;
   --z-menu: 50;
   /* Dialogs that block the whole window, above menus and the title bar. */
   --z-modal: 60;

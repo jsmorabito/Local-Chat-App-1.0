@@ -3,7 +3,6 @@
   import {
     CALENDAR_TOOLS,
     addDays,
-    collect,
     dayLabel,
     eventArgs,
     eventsFrom,
@@ -14,7 +13,9 @@
     timeText,
     type AgendaItem,
   } from "../lib/agenda";
-  import { openLink } from "../lib/backend";
+  import { openInMainWindow, openLink } from "../lib/backend";
+  import { checklistKey, parseChecklist, readChecklist } from "../lib/checklist";
+  import { isGitHub, loadTasks, readers } from "../lib/taskList";
   import { MAX_AT_ONCE, callTool, mapLimit, sourcesOf } from "../lib/connectorData";
   import { openRouteInMainWindow, type WidgetTool } from "../lib/backend";
 
@@ -97,26 +98,62 @@
       const to = addDays(from, DAYS);
       const found: AgendaItem[] = [];
       const failed: string[] = [];
-      const wanted = sources.filter(
-        (t) =>
-          // Task due dates join the events, but only when there is a calendar to show them on.
-          sources!.some((c) => CALENDAR_TOOLS.includes(c.tool)) &&
-          (CALENDAR_TOOLS.includes(t.tool) || t.tool === "list_issues"),
-      );
-      await mapLimit(wanted, MAX_AT_ONCE, async (t) => {
-        try {
-          if (CALENDAR_TOOLS.includes(t.tool)) {
+      await mapLimit(
+        sources.filter((t) => CALENDAR_TOOLS.includes(t.tool)),
+        MAX_AT_ONCE,
+        async (t) => {
+          try {
             const result = await callTool(t.connection, t.tool, eventArgs(t.tool, from, to));
             found.push(...eventsFrom(result, t.connection, t.tool));
-          } else {
-            const result = await callTool(t.connection, t.tool, { assignee: "me", limit: 250 });
-            found.push(...collect(result, t.connection, { tasks: true }));
+          } catch (e) {
+            failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
           }
-        } catch (e) {
-          failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
+        },
+      );
+      // Everything with a due date joins the events: your task apps' issues, read the way the
+      // Tasks view reads them, and the items of your own checklist.
+      // GitHub is left out: its issues have no due date, so asking it would only spend calls.
+      const taskApps = readers(sources).filter((t) => !isGitHub(t.connection));
+      if (taskApps.length > 0) {
+        const loaded = await loadTasks(taskApps);
+        failed.push(...loaded.errors);
+        for (const task of loaded.tasks) {
+          if (!task.due) continue;
+          found.push({
+            id: `${task.key}|${task.due.getTime()}`,
+            title: task.title,
+            start: task.due,
+            end: null,
+            allDay: true,
+            kind: "due",
+            source: task.connection,
+            url: task.url,
+            detail: task.identifier,
+          });
         }
-      });
-      items = found;
+      }
+      try {
+        for (const item of parseChecklist(await readChecklist())) {
+          if (!item.due || item.done) continue;
+          found.push({
+            id: `checklist/${item.line}|${item.due.getTime()}`,
+            title: item.text,
+            start: item.due,
+            end: null,
+            allDay: true,
+            kind: "due",
+            source: "Local Chat",
+            url: "",
+            detail: "Checklist",
+            checklist: true,
+          });
+        }
+      } catch {
+        // No chat folder yet, so there is no checklist to show.
+      }
+      // Events are kept as the calendars gave them (one that began before today may still be on);
+      // due items are only for the days shown.
+      items = found.filter((i) => i.kind === "event" || (i.start >= from && i.start < to));
       errors = failed;
     } catch (e) {
       errors = [`Couldn't load your calendar: ${String(e)}`];
@@ -190,9 +227,10 @@
           <button
             type="button"
             class="what"
-            disabled={!item.url}
-            title={item.url ? "Open" : item.title}
-            onclick={() => openLink(item.url)}
+            disabled={!item.url && !item.checklist}
+            title={item.url || item.checklist ? "Open" : item.title}
+            onclick={() =>
+              item.checklist ? void checklistKey().then(openInMainWindow) : openLink(item.url)}
           >
             {item.title}
           </button>

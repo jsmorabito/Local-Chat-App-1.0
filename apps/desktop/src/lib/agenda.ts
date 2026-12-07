@@ -13,6 +13,8 @@ export interface AgendaItem {
   source: string;
   url: string;
   detail: string;
+  /** An item of your own checklist, opened in the app rather than at an address. */
+  checklist?: boolean;
 }
 
 export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());

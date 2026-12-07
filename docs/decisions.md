@@ -462,13 +462,18 @@ be installed or approved first, unlike a widget (D18).
 - **Which connectors.** Calendar tools (`list_events`, `list-events`, `calendar_events`) are specific
   enough to take from any connector. The issue tools (`list_issues`, `create_issue`, `update_issue`,
   `save_issue`, `list_teams`) share names with other servers (GitHub has `update_issue`), so they
-  run only on a connector named like a task app: Task App or Linear. The same check is applied to
+  run only on a connector named like a task app: Task App or Linear. GitHub is allowed one read, `search_issues`
+  (the issues assigned to you), and no write. The same check is applied to
   the list shown to the view and to every call.
 - **No prompt, on purpose.** The writes run without asking, but only from a button or Enter in the
   view, never from the model. A page in a webview can call the command, so the fixed list and the
   name check are the limit. The gate's hard limits still apply, and four calls at a time are allowed,
   so the views run at most three together.
-- **Without a task app,** Tasks is a checklist in `Notes/Checklist.md` in the first chat folder.
+- **The checklist is always there.** Tasks shows a checklist kept in `Notes/Checklist.md` in the first
+  chat folder next to the task apps' issues, and "Add a task" saves to it unless Settings › Floating
+  window › New tasks names a task app. An item can have a due day (`📅 2026-12-08` at the end of the
+  line, as Obsidian's Tasks plugin writes it) and details (plain indented lines under it). Calendar
+  shows every item with a due day, from the checklist and the task apps.
 
 ## D21 — Web search and browser tools reach the internet only when turned on, and ask on first use (2026-12-03)
 
