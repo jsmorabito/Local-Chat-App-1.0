@@ -36,10 +36,12 @@ pub mod secrets;
 pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
+pub mod tray;
 pub mod updates;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
+pub mod web;
 pub mod web_search;
 pub mod webkit_browser;
 pub mod widgets;
@@ -184,6 +186,7 @@ fn save_settings(
     obsidian::sync(&merged.obsidian, &mut *lock(&state.guard)?);
     // Turn hold-to-talk and the panel shortcut on or off to match.
     voice::apply(&app, &merged.voice);
+    tray::sync(&app, merged.menu_bar_icon);
     Ok(merged)
 }
 
@@ -1807,6 +1810,76 @@ async fn open_app(path: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open the app: {e}"))?
 }
 
+/// What the launcher's web search settings can choose from.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebOptions {
+    engines: Vec<web::Engine>,
+    /// Installed web browsers; the system's own is always the first choice on the page.
+    browsers: Vec<apps::AppEntry>,
+}
+
+#[tauri::command]
+async fn web_options() -> Result<WebOptions, String> {
+    tauri::async_runtime::spawn_blocking(|| WebOptions {
+        engines: web::engines(),
+        browsers: web::installed_browsers(),
+    })
+    .await
+    .map_err(|e| format!("Couldn't list browsers: {e}"))
+}
+
+/// Chooses the browser that opens web search results: none for the system's, or an installed app.
+/// It is its own command because it names an app the app starts.
+#[tauri::command]
+async fn set_web_browser(
+    state: tauri::State<'_, AppState>,
+    browser: Option<String>,
+) -> Result<Settings, String> {
+    let to_check = browser.clone();
+    tauri::async_runtime::spawn_blocking(move || web::check_browser(to_check.as_deref()))
+        .await
+        .map_err(|e| format!("Couldn't check the browser: {e}"))??;
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.web.browser = browser;
+    store.save(&settings)?;
+    Ok(settings)
+}
+
+/// Searches the web for what you typed in the launcher, with the engine and browser you chose.
+#[tauri::command]
+async fn web_search(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<(), String> {
+    let web = {
+        let store = lock(&state.settings)?;
+        store
+            .load()
+            .map_err(|e| format!("Couldn't read settings: {e}"))?
+            .settings
+            .web
+    };
+    let url = web::search_url(&web, &query)?;
+    // A chosen browser that has since been uninstalled falls back to the system's.
+    let browser = tauri::async_runtime::spawn_blocking(move || {
+        web.browser.filter(|path| web::is_installed(path))
+    })
+    .await
+    .map_err(|e| format!("Couldn't open the browser: {e}"))?;
+    match browser {
+        Some(browser) => tauri::async_runtime::spawn_blocking(move || web::open_in(&browser, &url))
+            .await
+            .map_err(|e| format!("Couldn't open the browser: {e}"))?,
+        None => app
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| format!("Couldn't open the browser: {e}")),
+    }
+}
+
 /// A widget as the Widgets page shows it: what it declares and what you've allowed.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2180,6 +2253,14 @@ pub fn run() {
             if let Err(e) = launcher::create(app.handle()) {
                 eprintln!("{e}");
             }
+            let show_icon = {
+                let state = app.state::<AppState>();
+                lock(&state.settings)
+                    .ok()
+                    .and_then(|s| s.load().ok())
+                    .is_none_or(|l| l.settings.menu_bar_icon)
+            };
+            tray::sync(app.handle(), show_icon);
             // Start the MCP servers in the background; their status shows in Settings.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -2258,6 +2339,9 @@ pub fn run() {
             launcher_set_height,
             search_apps,
             open_app,
+            web_options,
+            web_search,
+            set_web_browser,
             app_icon,
             list_widgets,
             get_dashboard_layout,

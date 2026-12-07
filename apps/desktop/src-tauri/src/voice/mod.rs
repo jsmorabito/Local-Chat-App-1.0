@@ -1293,12 +1293,28 @@ fn percent_encode(text: &str) -> String {
 /// running without it), and optionally on one chat. Used by the floating windows' "open in app"
 /// buttons and by clicking the Dock icon.
 pub fn show_main(app: &AppHandle, chat_key: Option<&str>) -> Result<(), String> {
+    open_main(app, chat_key, None)
+}
+
+/// Shows the main window on a page of the app (`route` is the page's hash, like `#/settings`).
+/// A window that has to be opened again starts on that page; one already open is sent there.
+pub fn show_main_at(app: &AppHandle, route: &str) -> Result<(), String> {
+    if !route.starts_with("#/") {
+        return Err("That isn't a page of the app.".into());
+    }
+    open_main(app, None, Some(route))
+}
+
+fn open_main(app: &AppHandle, chat_key: Option<&str>, route: Option<&str>) -> Result<(), String> {
     if let Some(main) = app.get_webview_window("main") {
         main.show().map_err(|e| e.to_string())?;
         main.unminimize().map_err(|e| e.to_string())?;
         main.set_focus().map_err(|e| e.to_string())?;
         if let Some(key) = chat_key {
             let _ = app.emit_to("main", "open-chat", key);
+        }
+        if let Some(route) = route {
+            let _ = app.emit_to("main", "open-route", route);
         }
         return Ok(());
     }
@@ -1318,6 +1334,11 @@ pub fn show_main(app: &AppHandle, chat_key: Option<&str>) -> Result<(), String> 
             "if (!window.location.hash || window.location.hash === '#/') {{ window.location.hash = '#/chat/{}'; }}",
             percent_encode(key)
         ));
+    }
+    if let Some(route) = route {
+        // The route is written into the script as a JSON string, so it can't break out of it.
+        let literal = serde_json::to_string(route).map_err(|e| e.to_string())?;
+        builder = builder.initialization_script(format!("window.location.hash = {literal};"));
     }
     let main = builder
         .build()

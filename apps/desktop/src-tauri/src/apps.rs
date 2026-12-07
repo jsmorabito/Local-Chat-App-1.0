@@ -175,8 +175,13 @@ pub fn search(query: &str) -> Vec<AppEntry> {
     rank(&installed(false), query)
 }
 
+/// Every installed app, from the kept list.
+pub fn all() -> Vec<AppEntry> {
+    installed(false)
+}
+
 /// Refuses a path that isn't one of the installed apps.
-fn ensure_installed(path: &str) -> Result<(), String> {
+pub(crate) fn ensure_installed(path: &str) -> Result<(), String> {
     // Only an app folder counts; anything else is refused without reading the disk.
     if !path.ends_with(".app") {
         return Err("That app isn't installed".into());

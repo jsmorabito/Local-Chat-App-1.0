@@ -1,11 +1,13 @@
 <script lang="ts">
   import { DEFAULT_LAUNCHER_SHORTCUT } from "../lib/backend";
   import ShortcutSetting from "./ShortcutSetting.svelte";
+  import WebSearchSettings from "./WebSearchSettings.svelte";
 </script>
 
 <h1>Launcher</h1>
 <p class="lede">
-  A small search window you can open from any app. Type to find an app, then press Enter to open it.
+  A small search window you can open from any app. Type to find an app or search the web, then press
+  Enter.
 </p>
 
 <fieldset>
@@ -17,6 +19,11 @@
     fallback={DEFAULT_LAUNCHER_SHORTCUT}
     named="launcher"
   />
+</fieldset>
+
+<fieldset>
+  <legend>Web search</legend>
+  <WebSearchSettings />
 </fieldset>
 
 <fieldset>
