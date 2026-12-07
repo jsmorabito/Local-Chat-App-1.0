@@ -21,7 +21,7 @@ import { messageText } from "./messageParts";
 import { hasTextToolCall, TEXT_TOOL_CALL_ERROR } from "./textToolCall";
 import { combineSystem } from "./projectContext";
 import { QUICK_LIMITS, windowConversation } from "./contextWindow";
-import { isQuickChat } from "./quickThread";
+import { isLongRunning } from "./quickThread";
 import {
   withToolNote,
   DEFAULT_MAX_TOOL_STEPS,
@@ -105,9 +105,10 @@ export async function streamReply(
       options.loadAttachment ??
       ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
   });
-  // The quick chat's long-running threads keep every message in the file but send only the
-  // newest ones; the model is told, and where the rest is, so it can look things up.
-  if (isQuickChat(fields.tags)) {
+  // Long-running threads (the quick chat's and sidebar channels) keep every message in the file
+  // but send only the newest ones; the model is told, and where the rest is, so it can look
+  // things up.
+  if (isLongRunning(fields.tags)) {
     const windowed = windowConversation(built.messages, QUICK_LIMITS);
     if (windowed.dropped > 0) {
       built.messages = windowed.messages;

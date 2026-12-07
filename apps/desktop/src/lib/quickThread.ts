@@ -22,6 +22,13 @@ const INSTRUCTIONS_LIMIT = 4000;
 export const isQuickChat = (tags: readonly string[] | undefined): boolean =>
   !!tags && [ACTION_TAG, MAIN_TAG, CHANNEL_TAG].some((t) => tags.includes(t));
 
+/**
+ * Chats that run for months: the quick chat's threads and channels made in the sidebar. They keep
+ * every message in the file but send only the newest ones to the model.
+ */
+export const isLongRunning = (tags: readonly string[] | undefined): boolean =>
+  isQuickChat(tags) || isTopicChannel(tags);
+
 export const isActionChat = (tags: readonly string[] | undefined): boolean =>
   !!tags && tags.includes(ACTION_TAG);
 

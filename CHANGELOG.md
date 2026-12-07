@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **Channels can run for months.** A channel you make in the sidebar now sends the model only its newest messages (up to 60, or about 80,000 characters), as Everything does. Every message stays in the chat file, and the assistant is told how many were left out and where to find them.
+
 - **A suggested task in Everything (experimental).** Settings › General › Experimental › Suggest a task in Everything puts a card in the empty Everything thread. It picks your overdue issues, or today's, from a connected task app (Linear or the Task App), with Hide to dismiss it and Start to hand it to the assistant. It is off until you turn it on.
 
 - **Everything looks like a channel.** The main thread now starts with the assistant's orb at the top, a welcome message with Yes, No and Not now, and a message box that reads "Message Everything".

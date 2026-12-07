@@ -5,11 +5,21 @@ import {
   channelMemory,
   foldersBlock,
   isActionChat,
+  isLongRunning,
   isQuickChat,
   isTopicChannel,
   quickContext,
   quickSystem,
 } from "./quickThread";
+
+describe("long-running chats", () => {
+  it("covers quick chats and sidebar channels, but not ordinary chats", () => {
+    expect(isLongRunning(["llm-chats", "quick-main"])).toBe(true);
+    expect(isLongRunning(["llm-chats", "channel"])).toBe(true);
+    expect(isLongRunning(["llm-chats"])).toBe(false);
+    expect(isLongRunning(undefined)).toBe(false);
+  });
+});
 
 describe("quick chats", () => {
   it("knows which tags mark a quick chat, old and new", () => {
