@@ -5,6 +5,16 @@ Changelog.
 
 ## Unreleased
 
+- **Long chats keep a summary of what they leave out.** In Everything and channels, the oldest messages that no longer fit are folded into a short summary, written by the chat's own model. It is kept in the chat file (the `summary` key in its frontmatter), so you can read it or change it, and it is sent with each reply. It is updated only after several more messages have dropped out, and if it can't be written the reply goes ahead with the earlier one.
+
+- **Long chats clear old tool results first.** In Everything and channels, when a conversation gets too big to send, the oldest tool results (file reads, searches, connector answers) are replaced by a short note before any of your messages are left out. The newest four stay whole, and the chat file keeps everything. The assistant is told how many were cleared.
+
+- **Channels can run for months.** A channel you make in the sidebar now sends the model only its newest messages (up to 60, or about 80,000 characters), as Everything does. Every message stays in the chat file, and the assistant is told how many were left out and where to find them.
+
+- **A suggested task in Everything (experimental).** Settings › General › Experimental › Suggest a task in Everything puts a card in the empty Everything thread. It picks your overdue issues, or today's, from a connected task app (Linear or the Task App), with Hide to dismiss it and Start to hand it to the assistant. It is off until you turn it on.
+
+- **Everything looks like a channel.** The main thread now starts with the assistant's orb at the top, a welcome message with Yes, No and Not now, and a message box that reads "Message Everything".
+
 - **A menu bar icon.** The app icon's hexagon shows in the menu bar while Local Chat is running, including when its windows are closed. Its menu opens the app, the launcher, the floating window or Settings, and quits Local Chat. Settings › General › Menu bar turns it off.
 
 - **Web search in the launcher.** Type anything and the last row reads "Search Google for …"; pick it, or press Enter when no app matches, to search the web. Settings › Launcher › Web search chooses the search engine (Google, DuckDuckGo, Bing, Brave Search, Ecosia, Startpage, Kagi, or an address of your own with {query} in it) and the browser that opens the results (the system's browser, or any installed browser).

@@ -278,6 +278,17 @@
     }
   }
 
+  async function setSuggestionCard(on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.experimental = { ...next.experimental, suggestionCard: on };
+    try {
+      settings = await saveSettings(next);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function setMenuBarIcon(on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -433,6 +444,23 @@
         <p class="hint">
           Its menu opens the app, the launcher, the floating window or Settings, and quits Local
           Chat. Without it, the Dock icon (and your shortcuts) are the only sign it is running.
+        </p>
+      </fieldset>
+      <fieldset>
+        <legend>Experimental</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.experimental?.suggestionCard ?? false}
+            disabled={!settings}
+            onchange={(e) => setSuggestionCard(e.currentTarget.checked)}
+          />
+          Suggest a task in Everything
+        </label>
+        <p class="hint">
+          When Everything is empty, a card suggests the next thing to do from your open issues, with
+          Hide and Start. It needs a task connector (Linear or the Task App) in Integrations. This
+          may change or go away.
         </p>
       </fieldset>
       <label class="prompt-field">

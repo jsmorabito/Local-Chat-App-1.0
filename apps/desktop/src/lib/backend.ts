@@ -111,6 +111,8 @@ export interface Settings {
   voice: VoiceSettings;
   /** The launcher's web search: the engine, and the browser that opens the results. */
   web: WebSettings;
+  /** Features still being tried out; each is off until turned on in Settings › General. */
+  experimental: { suggestionCard: boolean };
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
@@ -139,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkUpdates: true,
   menuBarIcon: true,
   web: { engine: "google", customUrl: "", browser: null },
+  experimental: { suggestionCard: false },
   tools: {
     shell: false,
     webSearch: false,

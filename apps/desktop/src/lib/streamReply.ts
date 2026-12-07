@@ -20,8 +20,9 @@ import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
 import { hasTextToolCall, TEXT_TOOL_CALL_ERROR } from "./textToolCall";
 import { combineSystem } from "./projectContext";
-import { QUICK_LIMITS, windowConversation } from "./contextWindow";
-import { isQuickChat } from "./quickThread";
+import { QUICK_LIMITS, clearOldToolResults, windowConversation } from "./contextWindow";
+import { isLongRunning } from "./quickThread";
+import { FOLD_AT_LEAST, foldSummary, summaryBlock } from "./rollingSummary";
 import {
   withToolNote,
   DEFAULT_MAX_TOOL_STEPS,
@@ -105,13 +106,60 @@ export async function streamReply(
       options.loadAttachment ??
       ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
   });
-  // The quick chat's long-running threads keep every message in the file but send only the
-  // newest ones; the model is told, and where the rest is, so it can look things up.
-  if (isQuickChat(fields.tags)) {
-    const windowed = windowConversation(built.messages, QUICK_LIMITS);
+  // Long-running threads (the quick chat's and sidebar channels) keep every message in the file
+  // but send only the newest ones; the model is told, and where the rest is, so it can look
+  // things up.
+  if (isLongRunning(fields.tags)) {
+    // Old tool results go first, so fewer messages have to be dropped.
+    const trimmed = clearOldToolResults(built.messages, QUICK_LIMITS);
+    const windowed = windowConversation(trimmed.messages, QUICK_LIMITS);
+    const notes: string[] = [];
+    if (trimmed.cleared > 0) {
+      notes.push(
+        `${trimmed.cleared} older tool results were cleared to save space and show a short note instead. If you need one again, run the tool again or look in the chat file.`,
+      );
+    }
     if (windowed.dropped > 0) {
+      // The messages that fell out since the summary was last written are folded into it, once
+      // enough have; until then the earlier summary stands. The next save writes it to the file.
+      const chat = open.chat.body.messages;
+      const firstKept = built.owners[windowed.dropped];
+      const lastDropped = firstKept === undefined ? undefined : chat[firstKept - 1]?.meta?.id;
+      const through = fields.summaryThrough
+        ? chat.findIndex((m) => m.meta?.id === fields.summaryThrough) + 1
+        : 0;
+      const toFold = trimmed.messages.filter(
+        (_, i) => built.owners[i]! >= through && built.owners[i]! < (firstKept ?? 0),
+      );
+      if (
+        lastDropped &&
+        toFold.length >= (fields.summary ? FOLD_AT_LEAST : 1) &&
+        (firstKept ?? 0) > through
+      ) {
+        const { request: folded } = redactRequest(
+          { model: target.model, messages: toFold },
+          options.redaction,
+        );
+        const next = await foldSummary(
+          target.provider,
+          target.model,
+          fields.summary ?? "",
+          folded.messages,
+          options.signal,
+        );
+        if (next) {
+          fields.summary = next;
+          fields.summaryThrough = lastDropped;
+        }
+      }
+      if (fields.summary) notes.push(summaryBlock(fields.summary));
+      notes.push(
+        `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_notes or open with read_note.`,
+      );
+    }
+    if (trimmed.cleared > 0 || windowed.dropped > 0) {
       built.messages = windowed.messages;
-      const note = `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_notes or open with read_note.`;
+      const note = notes.join("\n\n");
       system = system ? `${system}\n\n${note}` : note;
     }
   }

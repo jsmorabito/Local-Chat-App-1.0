@@ -39,6 +39,10 @@ export interface ChatFields {
   systemPrompt?: string;
   /** Ids of the app's folders this chat's tools may use; absent means every folder. */
   folders?: string[];
+  /** A long chat's rolling summary of its oldest messages (docs/chat-format.md §2.7). */
+  summary?: string;
+  /** The id of the last message the summary covers. */
+  summaryThrough?: string;
   branch?: BranchRef;
 }
 
@@ -203,6 +207,13 @@ const FIELDS: FieldSpec[] = [
     read: (v) => (isString(v) ? v : undefined),
     write: writeBlockScalar,
   },
+  {
+    key: "summary",
+    field: "summary",
+    read: (v) => (isString(v) ? v : undefined),
+    write: writeBlockScalar,
+  },
+  { key: "summary-through", field: "summaryThrough", read: readString, write: writeQuoted },
   {
     key: "branch",
     field: "branch",

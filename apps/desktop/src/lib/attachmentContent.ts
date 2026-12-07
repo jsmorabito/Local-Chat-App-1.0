@@ -27,6 +27,8 @@ export type AttachmentLoader = (link: string, folderId: string) => Promise<Attac
 
 export interface BuildResult {
   messages: ChatMessage[];
+  /** For each message, the index of the chat message (in `chat.body.messages`) it came from. */
+  owners: number[];
   /** One line per attachment the model didn't get, and why. */
   notices: string[];
 }
@@ -43,13 +45,16 @@ export async function buildProviderMessages(
   options: { images: boolean; model: string; load: AttachmentLoader },
 ): Promise<BuildResult> {
   const messages: ChatMessage[] = [];
+  const owners: number[] = [];
   const notices: string[] = [];
   const folderId = attachmentsFolderId(chat);
-  for (const m of chat.body.messages) {
+  for (const [index, m] of chat.body.messages.entries()) {
     const status = m.meta?.status ?? "complete";
     if (m.role === "assistant" && status !== "complete") continue;
     if (m.role === "assistant" && m.parts?.some((p) => p.type === "tool")) {
-      messages.push(...expandToolTurn(m.parts));
+      const turn = expandToolTurn(m.parts);
+      messages.push(...turn);
+      owners.push(...turn.map(() => index));
       continue;
     }
     const content: ContentBlock[] = [];
@@ -98,9 +103,12 @@ export async function buildProviderMessages(
         }
       }
     }
-    if (content.length > 0) messages.push({ role: m.role, content });
+    if (content.length > 0) {
+      messages.push({ role: m.role, content });
+      owners.push(index);
+    }
   }
-  return { messages, notices: [...new Set(notices)] };
+  return { messages, owners, notices: [...new Set(notices)] };
 }
 
 /**
