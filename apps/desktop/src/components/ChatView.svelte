@@ -84,6 +84,7 @@
     foldersBlock,
     isQuickChat,
     isTopicChannel,
+    MAIN_TAG,
     quickContext,
   } from "../lib/quickThread";
   import ToolGroup from "./ToolGroup.svelte";
@@ -423,7 +424,10 @@
   const readOnly = $derived(open?.chat.readOnly ?? false);
 
   // A channel with nothing in it yet greets you and offers to suggest what it can do there.
-  const channel = $derived(!quick && !!open && isTopicChannel(open.chat.frontmatter.fields.tags));
+  // "Everything", the main thread, looks the same, with its own welcome words.
+  const topic = $derived(!!open && isTopicChannel(open.chat.frontmatter.fields.tags));
+  const everything = $derived(!!open && !!open.chat.frontmatter.fields.tags?.includes(MAIN_TAG));
+  const channel = $derived(!quick && (topic || everything));
   /** "No" hides the greeting for this channel for good; "Not now" until you open it again. */
   const INTRO_OFF = "channel-intro-off:";
   /** Remembered by the chat's own id, so renaming or moving the channel keeps the answer. */
@@ -1470,7 +1474,7 @@
                     </div>
                   {/if}
                 {/if}
-                {#if channel}
+                {#if topic}
                   <button
                     type="button"
                     role="menuitem"
@@ -1543,15 +1547,25 @@
           <div class="channel-intro">
             {#if introTime}<p class="intro-time">{introTime}</p>{/if}
             <p class="intro-bubble">
-              Hello, here in channels we can focus on specific topics or work streams. Want me to
-              suggest tasks I can do here?
+              {#if everything}
+                Hi, welcome! This is Everything, our main thread. Use me as your everyday assistant:
+                ask questions, hand me tasks, and tell me what to remember. Want me to suggest tasks
+                I can do for you?
+              {:else}
+                Hello, here in channels we can focus on specific topics or work streams. Want me to
+                suggest tasks I can do here?
+              {/if}
             </p>
             <div class="suggested" role="group" aria-label="Answers">
               <button
                 type="button"
                 onclick={() =>
-                  void sendText("Suggest a few tasks you can do for me in this channel.", true)}
-                >Yes</button
+                  void sendText(
+                    everything
+                      ? "Suggest a few tasks you can do for me."
+                      : "Suggest a few tasks you can do for me in this channel.",
+                    true,
+                  )}>Yes</button
               >
               <button type="button" onclick={() => hideIntro(true)}>No</button>
               <button type="button" onclick={() => hideIntro(false)}>Not now</button>
@@ -1813,11 +1827,13 @@
       onFocusChange={quick || action ? undefined : (f) => void voiceMainInputFocus(f)}
       placeholder={quick
         ? "Message"
-        : channel
-          ? `Message #${title}`
-          : messages.length === 0
-            ? "How can I help today?"
-            : "Reply…"}
+        : everything
+          ? "Message Everything"
+          : channel
+            ? `Message #${title}`
+            : messages.length === 0
+              ? "How can I help today?"
+              : "Reply…"}
     />
     {#if !quick}{@render modelBar()}{/if}
     {#if !quick && !action && !chatId && !loading && messages.length === 0}

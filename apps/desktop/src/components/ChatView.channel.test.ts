@@ -139,4 +139,18 @@ describe("an empty channel", () => {
       expect(fs.files.get(KEY)).toContain('folders:\n  - "v1"\n  - "other-mac"\n'),
     );
   });
+
+  it("gives Everything, the main thread, the same start with its own welcome", async () => {
+    const main = CHANNEL.replace('title: "research"', 'title: "Main"').replace(
+      "  - channel\n",
+      "  - quick-main\n",
+    );
+    fs.files.set("lib-1/main.md", main);
+    render(ChatView, { chatId: "lib-1/main.md" });
+    expect(await screen.findByText(/This is Everything, our main thread/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("placeholder")).toBe(
+      "Message Everything",
+    );
+    expect(screen.getByRole("img", { name: "Idle" })).toBeTruthy();
+  });
 });
