@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **A menu bar icon.** The app icon's hexagon shows in the menu bar while Local Chat is running, including when its windows are closed. Its menu opens the app, the launcher, the floating window or Settings, and quits Local Chat. Settings › General › Menu bar turns it off.
+
+- **Web search in the launcher.** Type anything and the last row reads "Search Google for …"; pick it, or press Enter when no app matches, to search the web. Settings › Launcher › Web search chooses the search engine (Google, DuckDuckGo, Bing, Brave Search, Ecosia, Startpage, Kagi, or an address of your own with {query} in it) and the browser that opens the results (the system's browser, or any installed browser).
+
 - **App icons in the launcher.** Each app in the results shows its own icon, in the launcher and in the floating window's ⌘K box. An app whose icon can't be read shows a plain square. Icons are made once and kept in the app's cache folder.
 
 - **A launcher: a search window for opening apps.** Press Alt+Space from any app, type a name, and press Enter to open the app; Esc, or clicking away, closes it. Typing the first letters of each word works too ("vsc" finds Visual Studio Code). It lists apps from /Applications, /System/Applications and ~/Applications, and an app you've just installed shows up within a minute.

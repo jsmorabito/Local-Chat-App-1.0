@@ -49,6 +49,9 @@ fn fit(height: f64) -> f64 {
     }
 }
 
+/// The corner radius of the glass, the same as `--radius-card` for quick windows (tokens.css).
+const CORNER_RADIUS: f64 = 14.0;
+
 /// Creates the (hidden) window.
 pub fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(existing) = app.get_webview_window(LABEL) {
@@ -75,6 +78,9 @@ pub fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
             EffectsBuilder::new()
                 .effect(Effect::Popover)
                 .state(EffectState::Active)
+                // The window has no frame, so the glass is square unless it is told to match the
+                // page's rounded card (`--radius-card` in the quick window theme).
+                .radius(CORNER_RADIUS)
                 .build(),
         )
     } else {
@@ -157,6 +163,19 @@ fn place(window: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_glass_matches_the_page_card_radius() {
+        // The page rounds its card with `--radius-card` in the quick window theme; the window's
+        // glass must use the same radius or square corners show behind the card.
+        let css = include_str!("../../src/styles/tokens.css");
+        let block = css
+            .split(":root.quick-window {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .expect("the quick window theme block");
+        assert!(block.contains(&format!("--radius-card: {CORNER_RADIUS}px;")));
+    }
 
     #[test]
     fn opens_centred_a_fifth_of_the_way_down() {

@@ -63,6 +63,15 @@ export interface VoiceSettings {
   typeIntoFields: boolean;
 }
 
+export interface WebSettings {
+  /** An engine's id from `webOptions`, or "custom". */
+  engine: string;
+  /** The address used for "custom", with {query} where the words go. */
+  customUrl: string;
+  /** A browser app's path from `webOptions`; null opens links in the system's browser. */
+  browser: string | null;
+}
+
 export interface Settings {
   version: number;
   theme: Theme;
@@ -96,8 +105,12 @@ export interface Settings {
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
   /** Look for a newer version when the app starts. */
   checkUpdates: boolean;
+  /** Show an icon in the menu bar while the app is running. */
+  menuBarIcon: boolean;
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
+  /** The launcher's web search: the engine, and the browser that opens the results. */
+  web: WebSettings;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
@@ -124,6 +137,8 @@ export const DEFAULT_SETTINGS: Settings = {
   rendering: { math: false, diagrams: false },
   obsidian: { enabled: false },
   checkUpdates: true,
+  menuBarIcon: true,
+  web: { engine: "google", customUrl: "", browser: null },
   tools: {
     shell: false,
     webSearch: false,
@@ -603,6 +618,36 @@ export interface AppEntry {
 export async function searchApps(query: string): Promise<AppEntry[]> {
   if (!inTauri() || !query.trim()) return [];
   return (await invoke<AppEntry[] | null>("search_apps", { query })) ?? [];
+}
+
+/** The search engines and installed browsers the web search settings choose from. */
+export interface WebOptions {
+  engines: { id: string; name: string }[];
+  browsers: AppEntry[];
+}
+
+/** What can be chosen for web search (nothing outside the app). */
+export async function webOptions(): Promise<WebOptions> {
+  if (!inTauri()) return { engines: [], browsers: [] };
+  return (await invoke<WebOptions | null>("web_options")) ?? { engines: [], browsers: [] };
+}
+
+/**
+ * Choose the browser for web search results: an installed browser's path from `webOptions`, or
+ * null for the system's. It has its own command because it names an app the app starts.
+ */
+export async function setWebBrowser(browser: string | null): Promise<Settings> {
+  if (!inTauri()) {
+    memorySettings = { ...memorySettings, web: { ...memorySettings.web, browser } };
+    return structuredClone(memorySettings);
+  }
+  return invoke("set_web_browser", { browser });
+}
+
+/** Search the web for `query` with the chosen engine, in the chosen browser. */
+export async function webSearch(query: string): Promise<void> {
+  if (!inTauri()) throw new Error("Web search only works in the desktop app");
+  await invoke("web_search", { query });
 }
 
 /** Icons already asked for, so each app's is fetched once per session. */

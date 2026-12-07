@@ -18,6 +18,9 @@ describe("launcher", () => {
   let hidden: number;
   let heights: number[];
   let failLaunch: boolean;
+  let searched: string[];
+  let failSearch: boolean;
+  let engine: string;
   /** Holds back the answer to a search for this text until `release` is called. */
   let holdFor: string | null;
   let release: () => void;
@@ -41,9 +44,13 @@ describe("launcher", () => {
     hidden = 0;
     heights = [];
     failLaunch = false;
+    searched = [];
+    failSearch = false;
+    engine = "duckduckgo";
     holdFor = null;
     release = () => {};
     fs = fakeFs(undefined, {
+      settings: { web: { engine, customUrl: "", browser: null } },
       extra: async (cmd, args) => {
         if (cmd === "search_apps") {
           queries.push(args.query as string);
@@ -54,6 +61,19 @@ describe("launcher", () => {
         if (cmd === "open_app") {
           if (failLaunch) throw "That app isn't installed";
           launched.push(args.path as string);
+        }
+        if (cmd === "web_options") {
+          return {
+            engines: [
+              { id: "google", name: "Google" },
+              { id: "duckduckgo", name: "DuckDuckGo" },
+            ],
+            browsers: [],
+          };
+        }
+        if (cmd === "web_search") {
+          if (failSearch) throw "No browser";
+          searched.push(args.query as string);
         }
         if (cmd === "app_icon") return args.path === "/Applications/Safari.app" ? ICON : null;
         if (cmd === "launcher_hide") hidden++;
@@ -80,7 +100,8 @@ describe("launcher", () => {
     const user = userEvent.setup();
     render(Launcher);
     await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "s");
-    expect(await screen.findAllByRole("option")).toHaveLength(3);
+    // Three apps, then the web search row.
+    expect(await screen.findAllByRole("option")).toHaveLength(4);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(launched).toEqual(["/Applications/Safari.app"]));
     await waitFor(() => expect(hidden).toBe(1));
@@ -94,8 +115,9 @@ describe("launcher", () => {
     await user.keyboard("{ArrowDown}");
     expect(screen.getAllByRole("option")[1]?.getAttribute("aria-selected")).toBe("true");
     await user.keyboard("{ArrowUp}{ArrowUp}");
+    // Past the first row it wraps to the last one, the web search.
     expect(screen.getAllByRole("option").at(-1)?.getAttribute("aria-selected")).toBe("true");
-    await user.keyboard("{Enter}");
+    await user.keyboard("{ArrowUp}{Enter}");
     await waitFor(() => expect(launched).toEqual(["/System/Applications/Notes.app"]));
   });
 
@@ -116,14 +138,61 @@ describe("launcher", () => {
     await waitFor(() => expect(launched).toEqual(["/Applications/Slack.app"]));
   });
 
-  it("says when no app matches, once the answer is in", async () => {
+  it("has no web search row until something is typed", async () => {
     const user = userEvent.setup();
     render(Launcher);
-    expect(screen.queryByText("No apps match.")).toBeNull();
+    const box = await screen.findByRole("textbox", { name: "Search apps" });
+    expect(screen.queryByRole("option")).toBeNull();
+    await user.type(box, "zzz");
+    expect(await screen.findByRole("option", { name: /Search/ })).toBeTruthy();
+    await user.clear(box);
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+  });
+
+  it("names the chosen search engine on the last row", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
     await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "zzz");
-    expect(await screen.findByText("No apps match.")).toBeTruthy();
-    await user.clear(screen.getByRole("textbox", { name: "Search apps" }));
-    await waitFor(() => expect(screen.queryByText("No apps match.")).toBeNull());
+    expect(await screen.findByRole("option", { name: "Search DuckDuckGo for “zzz”" })).toBeTruthy();
+  });
+
+  it("Enter searches the web when no app matches, then closes the window", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    await user.type(
+      await screen.findByRole("textbox", { name: "Search apps" }),
+      "best pizza{Enter}",
+    );
+    await waitFor(() => expect(searched).toEqual(["best pizza"]));
+    await waitFor(() => expect(hidden).toBe(1));
+    expect(launched).toEqual([]);
+  });
+
+  it("an app still comes first: Enter opens it, and the web row is one arrow away", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "saf");
+    await screen.findByRole("option", { name: /Safari/ });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(searched).toEqual(["saf"]));
+    expect(launched).toEqual([]);
+  });
+
+  it("clicking the web row searches", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "weather");
+    await user.click(await screen.findByRole("option", { name: /Search DuckDuckGo/ }));
+    await waitFor(() => expect(searched).toEqual(["weather"]));
+  });
+
+  it("keeps the window open and says so when the web search can't start", async () => {
+    const user = userEvent.setup();
+    failSearch = true;
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "weather{Enter}");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(hidden).toBe(0);
   });
 
   it("Enter waits for the search for what is typed, not the list of an earlier letter", async () => {

@@ -106,6 +106,18 @@ describe.each(PAGES)(
       expect(saved.at(-1)?.voice[other]).toBe(DEFAULT_SETTINGS.voice[other]);
     });
 
+    it("keeps a change made elsewhere on the page since it loaded", async () => {
+      const user = userEvent.setup();
+      render(Page);
+      await field();
+      // The web search settings on the same page saved a new engine after this field loaded.
+      settings = { ...settings, web: { ...settings.web, engine: "duckduckgo" } };
+      await user.click(screen.getByRole("button", { name: "Record" }));
+      await user.keyboard("{Alt>}{Shift>}k{/Shift}{/Alt}");
+      await waitFor(() => expect(saved.at(-1)?.voice[key]).toBe("Alt+Shift+K"));
+      expect(saved.at(-1)?.web.engine).toBe("duckduckgo");
+    });
+
     it("shows a refused shortcut and keeps the old one", async () => {
       const user = userEvent.setup();
       render(Page);

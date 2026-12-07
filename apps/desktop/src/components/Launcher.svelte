@@ -1,13 +1,17 @@
 <script lang="ts">
-  // The launcher window: type, and the installed apps that match are listed under the box.
-  // Arrow keys move, Enter opens the highlighted app, Esc closes the window.
+  // The launcher window: type, and the installed apps that match are listed under the box, with
+  // a last row that searches the web for what you typed. Arrow keys move, Enter opens the
+  // highlighted row, Esc closes the window.
   import { onMount } from "svelte";
   import {
+    getSettings,
     launcherHide,
     launcherSetHeight,
     onLauncherShown,
     openApp,
     searchApps,
+    webOptions,
+    webSearch,
     type AppEntry,
   } from "../lib/backend";
   import { createScope } from "../lib/scope";
@@ -20,6 +24,8 @@
   let answered = $state("");
   let active = $state(0);
   let problem = $state<string | null>(null);
+  /** The search engine's name for the last row ("the web" until it is known or if it's custom). */
+  let engine = $state("the web");
   let input: HTMLInputElement | undefined = $state(undefined);
   let list: HTMLUListElement | undefined = $state(undefined);
   let root: HTMLElement | undefined = $state(undefined);
@@ -29,7 +35,9 @@
   let pending: Promise<void> = Promise.resolve();
 
   const text = $derived(query.trim());
-  const current = $derived(Math.min(active, Math.max(apps.length - 1, 0)));
+  /** The rows: the apps, then the web search once there is something to search for. */
+  const rows = $derived(apps.length + (text ? 1 : 0));
+  const current = $derived(Math.min(active, Math.max(rows - 1, 0)));
 
   async function search(value: string) {
     const turn = ++asked;
@@ -68,12 +76,34 @@
     }
   }
 
-  /** Opens the highlighted app once the list is for what is in the box. */
+  async function searchWeb() {
+    problem = null;
+    try {
+      await webSearch(text);
+      void launcherHide();
+    } catch (e) {
+      problem = `Couldn't search the web: ${String(e)}`;
+    }
+  }
+
+  /** Opens the highlighted row once the list is for what is in the box. */
   async function openFirstAnswer() {
     await pending;
     // Typing again meanwhile started another search; that one's answer is for another Enter.
     if (answered !== text) return;
-    void launch(apps[current]);
+    const app = apps[current];
+    if (app) void launch(app);
+    else if (text) void searchWeb();
+  }
+
+  /** Reads which engine is chosen, so the last row can name it. */
+  async function loadEngine() {
+    try {
+      const [{ settings }, options] = await Promise.all([getSettings(), webOptions()]);
+      engine = options.engines.find((e) => e.id === settings.web?.engine)?.name ?? "the web";
+    } catch {
+      engine = "the web";
+    }
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -82,9 +112,9 @@
       void launcherHide();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (apps.length === 0) return;
+      if (rows === 0) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      active = (current + step + apps.length) % apps.length;
+      active = (current + step + rows) % rows;
       queueMicrotask(() =>
         list?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }),
       );
@@ -104,10 +134,12 @@
     active = 0;
     problem = null;
     input?.focus();
+    void loadEngine();
   }
 
   onMount(() => {
     input?.focus();
+    void loadEngine();
     const scope = createScope();
     scope.keep(onLauncherShown(reset));
     return scope.dispose;
@@ -126,7 +158,7 @@
 
   const ICON =
     "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 6h4v4H6z";
-  const noMatch = $derived(text !== "" && answered === text && apps.length === 0);
+  const SEARCH = "M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5";
 </script>
 
 <svelte:window {onkeydown} />
@@ -153,8 +185,8 @@
     autocomplete="off"
     spellcheck="false"
   />
-  {#if apps.length > 0}
-    <ul bind:this={list} role="listbox" aria-label="Apps">
+  {#if rows > 0}
+    <ul bind:this={list} role="listbox" aria-label="Results">
       {#each apps as app, n (app.path)}
         <li role="presentation">
           <button
@@ -171,10 +203,23 @@
           </button>
         </li>
       {/each}
+      {#if text}
+        <li role="presentation">
+          <button
+            type="button"
+            role="option"
+            aria-selected={apps.length === current}
+            class:active={apps.length === current}
+            tabindex="-1"
+            onpointermove={() => (active = apps.length)}
+            onclick={() => void searchWeb()}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d={SEARCH} /></svg>
+            <span class="label">Search {engine} for “{text}”</span>
+          </button>
+        </li>
+      {/if}
     </ul>
-  {/if}
-  {#if noMatch}
-    <p class="note">No apps match.</p>
   {/if}
   {#if problem}
     <p class="note problem" role="alert">{problem}</p>
@@ -224,6 +269,16 @@
   }
   button.active {
     background: var(--color-bg-subtle);
+  }
+  button svg {
+    flex: none;
+    width: var(--size-icon-md);
+    height: var(--size-icon-md);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .label {
     flex: 1;

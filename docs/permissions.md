@@ -140,6 +140,19 @@ Enter, not the assistant, so it doesn't go through the gate and the assistant ha
 Rust opens only a path that is in its own list of installed apps (`apps.rs`), so the page can't
 ask for any other program or file. App icons are made the same way, only for an installed app, and kept as small PNGs in the app's cache folder.
 
+## Web search from the launcher
+
+The launcher's last row searches the web for what you typed. Like opening an app, this is you
+pressing Enter, not the assistant, so it doesn't go through the gate and the assistant has no tool
+for it. The search address comes from the engine you chose in Settings › Launcher: a built-in
+engine, or an address of your own that must be `http` or `https` with `{query}` in it, and no user
+name or password. What you typed is percent-encoded into that one place and is limited to 500
+characters. The results open in the system's browser, or in a browser you chose. Rust starts a
+chosen browser only if it is in the installed-apps list (`apps.rs`) and passes it just the address
+(`web.rs`). Because it names an app the app starts, the browser changes only through its own
+command (`set_web_browser`), never through a plain settings update. If it is uninstalled later,
+searches use the system's browser.
+
 ## Connectors (MCP servers)
 
 Connectors are MCP servers: programs or web services you add in Settings › Integrations. Their tools count as

@@ -45,9 +45,10 @@
   /** Saves the shortcut; the old one stays (with the error shown) if it isn't accepted. */
   async function save(accelerator: string) {
     if (!settings) return;
-    const next = $state.snapshot(settings) as Settings;
-    next.voice = { ...next.voice, [setting]: accelerator };
     try {
+      // Read again first, so a change made elsewhere on the page (web search) isn't overwritten.
+      const next = $state.snapshot((await getSettings()).settings) as Settings;
+      next.voice = { ...next.voice, [setting]: accelerator };
       settings = await saveSettings(next);
       error = null;
       await refresh();

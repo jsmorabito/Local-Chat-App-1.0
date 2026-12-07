@@ -315,6 +315,12 @@ pub struct Settings {
     /// nothing else, and installs only when the user says so.
     #[serde(default = "enabled_by_default")]
     pub check_updates: bool,
+    /// Show the menu bar icon while the app is running.
+    #[serde(default = "enabled_by_default")]
+    pub menu_bar_icon: bool,
+    /// The launcher's web search: the engine and the browser that opens the results.
+    #[serde(default)]
+    pub web: crate::web::WebSettings,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -337,12 +343,14 @@ impl Default for Settings {
             connection_suggestions_off: Vec::new(),
             obsidian: crate::obsidian::ObsidianSettings::default(),
             check_updates: true,
+            menu_bar_icon: true,
+            web: crate::web::WebSettings::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 14] = [
+const KNOWN_KEYS: [&str; 16] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -357,6 +365,8 @@ const KNOWN_KEYS: [&str; 14] = [
     "connectionSuggestionsOff",
     "obsidian",
     "checkUpdates",
+    "menuBarIcon",
+    "web",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -428,6 +438,16 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     if let Some(v) = take(&mut map, "checkUpdates", &mut warnings) {
         settings.check_updates = v;
     }
+    if let Some(v) = take(&mut map, "menuBarIcon", &mut warnings) {
+        settings.menu_bar_icon = v;
+    }
+    if let Some(v) = take::<crate::web::WebSettings>(&mut map, "web", &mut warnings) {
+        // One that wouldn't pass the check would make every later save fail, so start over.
+        match crate::web::validate(&v) {
+            Ok(()) => settings.web = v,
+            Err(e) => warnings.push(format!("Ignored the web search settings: {e}")),
+        }
+    }
     for key in KNOWN_KEYS {
         map.remove(key);
     }
@@ -444,6 +464,7 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
             );
         }
     }
+    crate::web::validate(&settings.web)?;
     let mut ids = std::collections::HashSet::new();
     for lib in &settings.libraries {
         if lib.id.trim().is_empty() || !ids.insert(lib.id.as_str()) {
@@ -476,6 +497,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.tools.browser_path = stored.tools.browser_path.clone();
     // Approving a vault opens a folder to the app: only its own command does that.
     incoming.obsidian.vaults = stored.obsidian.vaults.clone();
+    // The browser for web search is an app the app starts: only its own command changes it.
+    incoming.web.browser = stored.web.browser.clone();
     incoming.obsidian.saved_folders = stored.obsidian.saved_folders.clone();
     incoming
 }
@@ -655,6 +678,50 @@ mod tests {
         let merged = merge_ui_update(&stored, incoming);
         assert!(merged.tools.browser);
         assert_eq!(merged.tools.browser_path, stored.tools.browser_path);
+    }
+
+    #[test]
+    fn web_search_settings_load_and_a_bad_value_is_replaced_by_the_default() {
+        let (s, w) = from_value_lenient(serde_json::json!({
+            "web": { "engine": "duckduckgo", "browser": "/Applications/Safari.app" }
+        }));
+        assert!(w.is_empty());
+        assert_eq!(s.web.engine, "duckduckgo");
+        assert_eq!(s.web.browser.as_deref(), Some("/Applications/Safari.app"));
+        assert!(s.extra.get("web").is_none());
+
+        let (s, w) = from_value_lenient(serde_json::json!({
+            "web": { "engine": "custom", "customUrl": "ftp://x/{query}" }
+        }));
+        assert_eq!(s.web, crate::web::WebSettings::default());
+        assert_eq!(w.len(), 1);
+        // Settings with the default can be saved again.
+        assert!(validate(&s).is_ok());
+    }
+
+    #[test]
+    fn the_menu_bar_icon_is_on_unless_turned_off() {
+        assert!(Settings::default().menu_bar_icon);
+        let (s, w) = from_value_lenient(serde_json::json!({}));
+        assert!(s.menu_bar_icon && w.is_empty());
+        let (s, w) = from_value_lenient(serde_json::json!({ "menuBarIcon": false }));
+        assert!(!s.menu_bar_icon && w.is_empty());
+        assert!(s.extra.get("menuBarIcon").is_none());
+        let (s, w) = from_value_lenient(serde_json::json!({ "menuBarIcon": "no" }));
+        assert!(s.menu_bar_icon);
+        assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn the_web_search_browser_changes_only_by_command() {
+        let mut stored = Settings::default();
+        stored.web.browser = Some("/Applications/Safari.app".into());
+        let mut incoming = stored.clone();
+        incoming.web.engine = "bing".into();
+        incoming.web.browser = Some("/Applications/Terminal.app".into());
+        let merged = merge_ui_update(&stored, incoming);
+        assert_eq!(merged.web.engine, "bing");
+        assert_eq!(merged.web.browser, stored.web.browser);
     }
 
     #[test]

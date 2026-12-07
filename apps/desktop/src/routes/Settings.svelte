@@ -278,6 +278,17 @@
     }
   }
 
+  async function setMenuBarIcon(on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.menuBarIcon = on;
+    try {
+      settings = await saveSettings(next);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function setRendering(key: "math" | "diagrams", on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -406,6 +417,22 @@
         <p class="hint">
           It asks this app's releases on GitHub and nothing else, and installs only when you say so.
           Help › Check for updates does it any time.
+        </p>
+      </fieldset>
+      <fieldset>
+        <legend>Menu bar</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={settings?.menuBarIcon ?? true}
+            disabled={!settings}
+            onchange={(e) => setMenuBarIcon(e.currentTarget.checked)}
+          />
+          Show an icon in the menu bar while Local Chat is running
+        </label>
+        <p class="hint">
+          Its menu opens the app, the launcher, the floating window or Settings, and quits Local
+          Chat. Without it, the Dock icon (and your shortcuts) are the only sign it is running.
         </p>
       </fieldset>
       <label class="prompt-field">

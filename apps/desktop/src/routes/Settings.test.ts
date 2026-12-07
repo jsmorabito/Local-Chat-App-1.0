@@ -97,6 +97,18 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(saved.at(-1)?.rendering).toEqual({ math: true, diagrams: true });
   });
 
+  it("shows the menu bar icon by default, and turning it off is saved", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    const icon = screen.getByRole("checkbox", { name: /icon in the menu bar/ }) as HTMLInputElement;
+    expect(icon.checked).toBe(true);
+    await user.click(icon);
+    expect(saved.at(-1)?.menuBarIcon).toBe(false);
+    await user.click(icon);
+    expect(saved.at(-1)?.menuBarIcon).toBe(true);
+  });
+
   it("saves the default system prompt, and clearing it removes it", async () => {
     const user = userEvent.setup();
     render(SettingsPage);
