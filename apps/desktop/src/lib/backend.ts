@@ -1063,6 +1063,8 @@ export interface Vault {
   approved: boolean;
   /** The folder id its notes are read and written under (with `readChat` and `writeChat`). */
   rootId: string;
+  /** Where new notes are created in it: a folder in the vault, or "" for its root. */
+  newNoteFolder: string;
 }
 
 /** The vaults Obsidian lists (none while the Obsidian setting is off, or outside the app). */
@@ -1079,6 +1081,18 @@ export async function obsidianVaults(): Promise<Vault[]> {
 export async function obsidianSetApproved(id: string, approved: boolean): Promise<Vault[]> {
   if (!inTauri()) return [];
   return invoke("obsidian_set_approved", { id, approved });
+}
+
+/** Set the folder new notes are created in for an approved vault; the vaults after the change. */
+export async function obsidianSetNewNoteFolder(id: string, folder: string): Promise<Vault[]> {
+  if (!inTauri()) return [];
+  return invoke("obsidian_set_new_note_folder", { id, folder });
+}
+
+/** Create an empty note in an approved vault, in its new-note folder; its path in the vault. */
+export async function obsidianCreateNote(vault: string, name: string): Promise<string> {
+  if (!inTauri()) throw new Error("Notes can only be created in the app.");
+  return invoke("obsidian_create_note", { vault, name });
 }
 
 /** The Markdown notes in an approved vault. */

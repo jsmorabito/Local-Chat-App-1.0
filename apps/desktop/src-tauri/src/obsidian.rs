@@ -23,6 +23,10 @@ pub struct ObsidianSettings {
 pub struct ApprovedVault {
     pub id: String,
     pub path: String,
+    /// The folder in the vault (relative, "" for its root) where new notes from the floating note
+    /// are created.
+    #[serde(default)]
+    pub new_note_folder: String,
 }
 
 /// A vault Obsidian knows about, as Settings and the note chooser show it.
@@ -35,6 +39,8 @@ pub struct VaultInfo {
     pub approved: bool,
     /// The guard folder id its notes are read and written under.
     pub root_id: String,
+    /// Where new notes go in this vault ("" for its root).
+    pub new_note_folder: String,
 }
 
 pub fn root_id(vault: &str) -> String {
@@ -94,6 +100,12 @@ pub fn detect(home: &Path, settings: &ObsidianSettings) -> Vec<VaultInfo> {
                 .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
             seen.push(VaultInfo {
                 approved: settings.vaults.iter().any(|a| a.id == id && a.path == path),
+                new_note_folder: settings
+                    .vaults
+                    .iter()
+                    .find(|a| a.id == id && a.path == path)
+                    .map(|a| a.new_note_folder.clone())
+                    .unwrap_or_default(),
                 root_id: root_id(&id),
                 id,
                 name,
@@ -132,6 +144,57 @@ pub fn notes(guard: &PathGuard, vault: &str) -> Vec<String> {
         .into_iter()
         .filter(|p| p.to_ascii_lowercase().ends_with(".md"))
         .collect()
+}
+
+/// A folder setting as a clean relative path: "/" separators, no empty, `.`, `..` or hidden
+/// parts (so never `.obsidian`). Errors say what is wrong.
+pub fn clean_folder(input: &str) -> Result<String, String> {
+    let mut parts = Vec::new();
+    for part in input.trim().split(['/', '\\']).map(str::trim) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." || part.starts_with('.') || part.contains('\0') {
+            return Err("A folder can't contain .. or hidden folders.".into());
+        }
+        parts.push(part);
+    }
+    Ok(parts.join("/"))
+}
+
+/// A note name as a file-name stem: no extension, no characters a file name can't hold.
+pub fn note_slug(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    let name = match name.get(name.len().saturating_sub(3)..) {
+        Some(tail) if tail.eq_ignore_ascii_case(".md") => &name[..name.len() - 3],
+        _ => name,
+    };
+    let slug: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '#' | '^' | '[' | ']' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    let slug = slug.trim().trim_start_matches('.').trim().to_string();
+    if slug.is_empty() {
+        return Err("Give the note a name.".into());
+    }
+    Ok(slug.chars().take(100).collect())
+}
+
+/// Create an empty note called `name` in the vault's folder `folder`; its path in the vault.
+/// A name already taken gets a number, so an existing note is never replaced.
+pub fn create_note(
+    guard: &PathGuard,
+    vault: &str,
+    folder: &str,
+    name: &str,
+) -> Result<String, String> {
+    let slug = note_slug(name)?;
+    let folder = clean_folder(folder)?;
+    crate::chats::create_chat(guard, &root_id(vault), &folder, &slug, "")
 }
 
 #[cfg(test)]
@@ -178,6 +241,7 @@ mod tests {
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: vault.path().display().to_string(),
+                new_note_folder: String::new(),
             }],
         };
         assert!(detect(home.path(), &approved)[0].approved);
@@ -187,6 +251,7 @@ mod tests {
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: "/elsewhere".into(),
+                new_note_folder: String::new(),
             }],
         };
         assert!(!detect(home.path(), &moved)[0].approved);
@@ -206,6 +271,7 @@ mod tests {
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: vault.path().display().to_string(),
+                new_note_folder: String::new(),
             }],
         };
         assert!(sync(&settings, &mut guard).is_empty());
@@ -216,5 +282,51 @@ mod tests {
         settings.enabled = false;
         sync(&settings, &mut guard);
         assert!(crate::chats::read_chat(&guard, "obsidian:abc123", "Idea.md").is_err());
+    }
+
+    #[test]
+    fn folders_are_kept_inside_the_vault_and_out_of_hidden_places() {
+        assert_eq!(clean_folder(" Inbox / Ideas/ ").unwrap(), "Inbox/Ideas");
+        assert_eq!(clean_folder("").unwrap(), "");
+        assert_eq!(clean_folder("/").unwrap(), "");
+        assert!(clean_folder("../out").is_err());
+        assert!(clean_folder("a/.obsidian").is_err());
+    }
+
+    #[test]
+    fn note_names_become_safe_file_names() {
+        assert_eq!(note_slug("Context library").unwrap(), "Context library");
+        assert_eq!(note_slug("Plan.md").unwrap(), "Plan");
+        assert_eq!(note_slug("a/b: c").unwrap(), "a-b- c");
+        assert_eq!(note_slug(".hidden").unwrap(), "hidden");
+        assert!(note_slug("  ").is_err());
+        assert!(note_slug("...").is_err());
+    }
+
+    #[test]
+    fn a_new_note_is_made_in_the_folder_and_never_replaces_one() {
+        let config = tempfile::tempdir().unwrap();
+        let vault = tempfile::tempdir().unwrap();
+        let mut guard = PathGuard::new(vec![config.path().to_path_buf()]);
+        let settings = ObsidianSettings {
+            enabled: true,
+            vaults: vec![ApprovedVault {
+                id: "abc123".into(),
+                path: vault.path().display().to_string(),
+                new_note_folder: String::new(),
+            }],
+        };
+        assert!(sync(&settings, &mut guard).is_empty());
+        let first = create_note(&guard, "abc123", "Inbox", "Idea").unwrap();
+        assert_eq!(first, "Inbox/Idea.md");
+        assert!(vault.path().join("Inbox/Idea.md").is_file());
+        let second = create_note(&guard, "abc123", "Inbox", "Idea").unwrap();
+        assert_eq!(second, "Inbox/Idea-2.md");
+        assert_eq!(
+            create_note(&guard, "abc123", "", "Root").unwrap(),
+            "Root.md"
+        );
+        assert!(create_note(&guard, "abc123", "../x", "Idea").is_err());
+        assert!(create_note(&guard, "abc123", ".obsidian", "Idea").is_err());
     }
 }

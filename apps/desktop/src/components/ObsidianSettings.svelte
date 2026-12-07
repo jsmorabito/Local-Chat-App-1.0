@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import {
     obsidianSetApproved,
+    obsidianSetNewNoteFolder,
     obsidianVaults,
     saveSettings,
     type Settings,
@@ -45,6 +46,16 @@
     }
   }
 
+  async function setFolder(vault: Vault, folder: string) {
+    error = null;
+    if (folder.trim() === vault.newNoteFolder) return;
+    try {
+      vaults = await obsidianSetNewNoteFolder(vault.id, folder);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   onMount(() => void refresh());
 </script>
 
@@ -73,6 +84,20 @@
           />
           {vault.name}
         </label>
+        {#if vault.approved}
+          <label class="folder">
+            New notes in
+            <input
+              type="text"
+              value={vault.newNoteFolder}
+              placeholder="Vault root"
+              aria-label={`Folder for new notes in ${vault.name}`}
+              autocomplete="off"
+              spellcheck="false"
+              onchange={(e) => void setFolder(vault, e.currentTarget.value)}
+            />
+          </label>
+        {/if}
       {/each}
     {/if}
   {/if}
@@ -80,7 +105,9 @@
   <p class="hint">
     Only the vaults you tick can be opened, and only from the floating note: you pick a note and
     edit it there. The assistant can't read them unless you also add the vault as a chat folder.
-    Obsidian's own settings folder is never touched.
+    Obsidian's own settings folder is never touched. When a search finds no note, the floating note
+    can create one in a vault you ticked, in the folder set above (a path inside the vault, such as
+    Inbox/Ideas; it is made if it doesn't exist).
   </p>
 </fieldset>
 
@@ -97,6 +124,24 @@
     padding: var(--space-0) var(--space-1);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
+  }
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-6);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .folder input {
+    flex: 1;
+    min-width: var(--space-0);
+    padding: var(--space-1) var(--space-2);
+    font: inherit;
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
   }
   .hint {
     margin: var(--space-0);

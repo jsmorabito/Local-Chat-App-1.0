@@ -92,6 +92,7 @@ describe("floating chat", () => {
   let failOpen: boolean;
   let readError: ((path: string) => string | undefined) | undefined;
   let vaults: unknown[];
+  let created: { vault: unknown; name: unknown }[];
   let noteFocus: boolean[];
   let noteOpen: boolean[];
 
@@ -116,6 +117,7 @@ describe("floating chat", () => {
     failOpen = false;
     readError = undefined;
     vaults = [];
+    created = [];
     noteFocus = [];
     noteOpen = [];
     localStorage.clear();
@@ -130,7 +132,12 @@ describe("floating chat", () => {
         else if (cmd === "obsidian_vaults") return vaults;
         else if (cmd === "obsidian_notes")
           return args.vault === "v1" ? ["Ideas/Rocket.md", "Todo.md"] : [];
-        else if (cmd === "open_in_main_window") {
+        else if (cmd === "obsidian_create_note") {
+          created.push({ vault: args.vault, name: args.name });
+          const path = `Inbox/${String(args.name)}.md`;
+          fs.files.set(`obsidian:${String(args.vault)}/${path}`, "");
+          return path;
+        } else if (cmd === "open_in_main_window") {
           opened.push(args.chatKey);
           if (failOpen) throw "The main window isn't set up.";
         }
@@ -412,11 +419,103 @@ describe("floating chat", () => {
     await waitFor(() => expect(noteOpen.at(-1)).toBe(false));
   });
 
+  it("offers to create a note in each approved vault when the search finds none, and opens it", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "Inbox",
+      },
+      {
+        id: "v3",
+        name: "Home",
+        path: "/v/home",
+        approved: true,
+        rootId: "obsidian:v3",
+        newNoteFolder: "",
+      },
+      {
+        id: "v2",
+        name: "Old",
+        path: "/v/old",
+        approved: false,
+        rootId: "obsidian:v2",
+        newNoteFolder: "",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Choose a note" }));
+    const list = await screen.findByRole("listbox", { name: "Notes" });
+    // Nothing to create until you type a name.
+    expect(screen.queryByRole("button", { name: /Create/ })).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "Search notes" }), "Context library");
+    const inWork = await screen.findByRole("button", {
+      name: /Create “Context library”\s*Work \/ Inbox/,
+    });
+    expect(list.textContent).toContain("Home");
+    expect(list.textContent).not.toContain("Old");
+    await user.click(inWork);
+    expect(created).toEqual([{ vault: "v1", name: "Context library" }]);
+    await waitFor(() =>
+      expect(localStorage.getItem("floating-note-target")).toContain("Inbox/Context library.md"),
+    );
+    expect(await screen.findByRole("textbox", { name: "Note" })).toBeTruthy();
+  });
+
+  it("walks the note list with the arrow keys", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Choose a note" }));
+    await screen.findByRole("option", { name: /Rocket/ });
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
+    search.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("option", { name: /Floating note/ }));
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("option", { name: /Rocket/ }));
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(document.activeElement).toBe(search);
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await waitFor(() =>
+      expect(localStorage.getItem("floating-note-target")).toContain("Ideas/Rocket.md"),
+    );
+  });
+
   it("opens and edits a note from an approved Obsidian vault, and goes back to the floating note", async () => {
     const user = userEvent.setup();
     vaults = [
-      { id: "v1", name: "Work", path: "/v/work", approved: true, rootId: "obsidian:v1" },
-      { id: "v2", name: "Old", path: "/v/old", approved: false, rootId: "obsidian:v2" },
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "Inbox",
+      },
+      {
+        id: "v2",
+        name: "Old",
+        path: "/v/old",
+        approved: false,
+        rootId: "obsidian:v2",
+        newNoteFolder: "",
+      },
     ];
     fs.files.set("obsidian:v1/Ideas/Rocket.md", "# Rocket\n\nlaunch");
     localStorage.setItem("floating-chat-mode", "notes");

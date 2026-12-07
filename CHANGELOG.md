@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- **Create a note from the note list.** When your search finds no note, the floating note offers "Create “name”" in each Obsidian vault you allowed, and opens the new note. A note never replaces one with the same name.
+- **Choose where new notes go in each vault.** Settings › Obsidian has a "New notes in" folder for every allowed vault (the vault root if left empty).
+- **Arrow keys work in the chat and note lists.** Down from the search box walks the rows, up from the first row returns to it, and Enter opens the row.
+
 - **No more stray white dot in the floating note.** An empty button group was left in the title bar when the window showed a note. It is now hidden there.
 
 ## 0.7.0 — 2026-12-06

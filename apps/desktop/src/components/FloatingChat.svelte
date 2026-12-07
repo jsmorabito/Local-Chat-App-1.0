@@ -10,11 +10,13 @@
     onChatFileChanged,
     onFloatingOpenChat,
     onQuickClose,
+    obsidianCreateNote,
     obsidianNotes,
     obsidianVaults,
     onQuickPointer,
     openInMainWindow,
     quickHide,
+    type Vault,
   } from "../lib/backend";
   import { isArchived } from "../lib/chatActions";
   import { sidebarItems, type SidebarItem } from "../lib/chatList";
@@ -64,6 +66,10 @@
   let vaultNotes = $state<NoteRef[]>([]);
   /** Whether any vault is approved; without one the note header stays a plain heading. */
   let hasVaults = $state(false);
+  /** The approved vaults, where a note you searched for but didn't find can be created. */
+  let approvedVaults = $state<Vault[]>([]);
+  /** Why creating a note failed, shown in the note list. */
+  let createError = $state<string | null>(null);
 
   function readNote(): NoteRef | null {
     try {
@@ -96,6 +102,7 @@
   async function loadVaultNotes() {
     const approved = (await obsidianVaults()).filter((v) => v.approved);
     hasVaults = approved.length > 0;
+    approvedVaults = approved;
     const lists = await Promise.all(
       approved.map(async (v) =>
         (await obsidianNotes(v.id)).map((path) => ({ rootId: v.rootId, path, vault: v.name })),
@@ -134,6 +141,46 @@
     items.filter((i) => i.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40),
   );
 
+  /** The name to create a note under: what you searched for. */
+  const newName = $derived(query.trim());
+  /** The vaults that don't already have a note with that name. */
+  const createIn = $derived(
+    newName
+      ? approvedVaults.filter(
+          (v) =>
+            !vaultNotes.some(
+              (n) =>
+                n.rootId === v.rootId &&
+                noteName(n.path).toLowerCase() === newName.replace(/\.md$/i, "").toLowerCase(),
+            ),
+        )
+      : [],
+  );
+
+  async function createNote(vault: Vault) {
+    createError = null;
+    try {
+      const path = await obsidianCreateNote(vault.id, newName);
+      const note = { rootId: vault.rootId, path, vault: vault.name };
+      vaultNotes = [...vaultNotes, note];
+      chooseNote(note);
+    } catch (e) {
+      createError = String(e);
+    }
+  }
+
+  /** Up and down arrows walk the list from the search box; up from the first row goes back. */
+  function walkList(event: KeyboardEvent) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const picker = (event.currentTarget as Element).closest(".picker");
+    const rows = [...(picker?.querySelectorAll<HTMLElement>("li button") ?? [])];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const next = at + (event.key === "ArrowDown" ? 1 : -1);
+    event.preventDefault();
+    if (next < 0) picker?.querySelector("input")?.focus();
+    else rows[Math.min(next, rows.length - 1)]?.focus();
+  }
+
   async function refresh() {
     try {
       all = sidebarItems(await listChats());
@@ -153,6 +200,7 @@
 
   function toggleList() {
     listOpen = !listOpen;
+    createError = null;
     if (listOpen) {
       void (mode === "notes" ? loadVaultNotes() : refresh());
       queueMicrotask(() => search?.focus());
@@ -347,8 +395,9 @@
           aria-label="Search notes"
           autocomplete="off"
           spellcheck="false"
+          onkeydown={walkList}
         />
-        <ul role="listbox" aria-label="Notes">
+        <ul role="listbox" aria-label="Notes" tabindex="-1" onkeydown={walkList}>
           <li>
             <button
               type="button"
@@ -377,7 +426,21 @@
           {:else}
             <li class="none">No notes match.</li>
           {/each}
+          {#each createIn as vault (vault.id)}
+            <li>
+              <button type="button" class="create" onclick={() => void createNote(vault)}>
+                <span class="t">Create “{newName}”</span>
+                <span class="when">
+                  {vault.name}{vault.newNoteFolder ? ` / ${vault.newNoteFolder}` : ""}
+                </span>
+              </button>
+            </li>
+          {/each}
+          {#if newName && !hasVaults}
+            <li class="none">Allow a vault in Settings › Obsidian to create notes.</li>
+          {/if}
         </ul>
+        {#if createError}<p class="problem" role="alert">{createError}</p>{/if}
       </div>
     </div>
   {/if}
@@ -399,8 +462,9 @@
             aria-label="Search chats"
             autocomplete="off"
             spellcheck="false"
+            onkeydown={walkList}
           />
-          <ul role="listbox" aria-label="Chats">
+          <ul role="listbox" aria-label="Chats" tabindex="-1" onkeydown={walkList}>
             <li>
               <button
                 type="button"
@@ -766,8 +830,13 @@
     cursor: pointer;
   }
   .picker li button:hover,
+  .picker li button:focus-visible,
   .picker li button.current {
     background: var(--color-bg-subtle);
+  }
+  .picker li button:focus-visible {
+    outline: var(--border-width) solid var(--color-accent);
+    outline-offset: calc(var(--border-width) * -1);
   }
   .picker .t {
     overflow: hidden;
