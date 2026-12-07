@@ -313,8 +313,8 @@
         </div>
       {/if}
     </div>
-    <div class="pill" role="toolbar" aria-label="Window actions">
-      {#if mode === "chat"}
+    {#if mode === "chat"}
+      <div class="pill" role="toolbar" aria-label="Window actions">
         <button
           type="button"
           class="icon"
@@ -324,8 +324,6 @@
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
-      {/if}
-      {#if mode === "chat"}
         <button
           type="button"
           class="icon"
@@ -335,8 +333,8 @@
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
         </button>
-      {/if}
-    </div>
+      </div>
+    {/if}
   </div>
   {#if mode === "notes" && listOpen}
     <div class="drop">

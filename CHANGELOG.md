@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **No more stray white dot in the floating note.** An empty button group was left in the title bar when the window showed a note. It is now hidden there.
+
 ## 0.7.0 — 2026-12-06
 
 - **The talk key now dictates into the floating note.** Hold it while the note has the cursor and what you say is typed at the cursor, as it is in the main window's message box. A small bar over the note shows what is being heard. It used to open the quick action chat instead.
