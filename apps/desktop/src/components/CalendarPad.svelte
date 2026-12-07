@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     CALENDAR_TOOLS,
     addDays,
@@ -23,7 +23,9 @@
     addRequest?: number;
   }
   let { addRequest = 0 }: Props = $props();
-  let seenRequest = 0;
+  // A request made before this view was shown (it is made again each time you switch to it)
+  // is not for it.
+  let seenRequest = untrack(() => addRequest);
   /** Why an event couldn't be started, shown above the list. */
   let notice = $state<string | null>(null);
 

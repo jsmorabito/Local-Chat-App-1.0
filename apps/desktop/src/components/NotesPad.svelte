@@ -10,7 +10,6 @@
     onChatFileChanged,
     onVoiceMainKey,
     onVoiceMainTranscript,
-    onQuickPointer,
     onQuickPointerAt,
     onVoicePartial,
     onVoiceState,
@@ -203,12 +202,7 @@
     scope.keep(onAppWillRestart(() => void flush()));
     // An inactive window gets no mouse events, so where the pointer is comes from the app:
     // it shows the grip on the bullet under the pointer.
-    scope.keep(onQuickPointerAt((_x, y) => editor?.pointerAt(y)));
-    scope.keep(
-      onQuickPointer((over) => {
-        if (!over) editor?.pointerAt(null);
-      }),
-    );
+    scope.keep(onQuickPointerAt((point) => editor?.pointerAt(point ? point.y : null)));
     // Only the dictation for this note: the talk key's while the note has the keyboard.
     scope.keep(
       onVoiceMainKey(() => {

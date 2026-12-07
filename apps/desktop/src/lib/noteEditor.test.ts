@@ -81,4 +81,22 @@ describe("note editor", () => {
       onChange: () => {},
     });
   });
+
+  it("doesn't offer a grip on a bullet-looking line inside a code block", () => {
+    editor.destroy();
+    editor = createNoteEditor(parent, {
+      text: "- real\n\n```\n- code\n```",
+      label: "Note",
+      editable: true,
+      onChange: () => {},
+    });
+    const handle = parent.querySelector<HTMLElement>(".note-drag-handle");
+    editor.view.focus();
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    return Promise.resolve().then(() => {
+      expect(handle?.hidden).toBe(false);
+      editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(4).from } });
+      return Promise.resolve().then(() => expect(handle?.hidden).toBe(true));
+    });
+  });
 });

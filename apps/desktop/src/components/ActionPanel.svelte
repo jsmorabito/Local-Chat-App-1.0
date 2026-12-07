@@ -54,9 +54,10 @@
   onMount(() => input?.focus());
 </script>
 
-<!-- The backdrop closes the panel; Escape does too (the window handles that key). -->
+<!-- A popover, not a dialog: the backdrop closes it, and so does Escape (the window handles
+     that key). -->
 <div class="backdrop" role="presentation" onpointerdown={onclose}></div>
-<div class="panel" role="dialog" aria-label="Actions">
+<div class="panel" role="group" aria-label="Actions">
   <input
     bind:this={input}
     bind:value={query}

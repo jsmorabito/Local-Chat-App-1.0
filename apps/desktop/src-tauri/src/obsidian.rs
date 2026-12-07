@@ -17,6 +17,10 @@ pub struct ObsidianSettings {
     pub enabled: bool,
     /// Vaults the user approved, by Obsidian's own id for each.
     pub vaults: Vec<ApprovedVault>,
+    /// The new-note folder of vaults that were approved and then unticked, kept so ticking one
+    /// again brings its folder back. Like the approvals, only the backend changes it.
+    #[serde(default)]
+    pub saved_folders: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +150,26 @@ pub fn notes(guard: &PathGuard, vault: &str) -> Vec<String> {
         .collect()
 }
 
+/// Approve or stop approving `vault`. Unticking keeps its new-note folder aside, and ticking it
+/// again restores it.
+pub fn apply_approval(settings: &mut ObsidianSettings, vault: &VaultInfo, approved: bool) {
+    let before = settings.vaults.iter().find(|v| v.id == vault.id).cloned();
+    settings.vaults.retain(|v| v.id != vault.id);
+    if approved {
+        let folder = before
+            .map(|v| v.new_note_folder)
+            .or_else(|| settings.saved_folders.remove(&vault.id))
+            .unwrap_or_default();
+        settings.vaults.push(ApprovedVault {
+            id: vault.id.clone(),
+            path: vault.path.clone(),
+            new_note_folder: folder,
+        });
+    } else if let Some(old) = before.filter(|v| !v.new_note_folder.is_empty()) {
+        settings.saved_folders.insert(old.id, old.new_note_folder);
+    }
+}
+
 /// A folder setting as a clean relative path: "/" separators, no empty, `.`, `..` or hidden
 /// parts (so never `.obsidian`). Errors say what is wrong.
 pub fn clean_folder(input: &str) -> Result<String, String> {
@@ -238,6 +262,7 @@ mod tests {
         assert_eq!(none[0].root_id, "obsidian:abc123");
         let approved = ObsidianSettings {
             enabled: true,
+            saved_folders: Default::default(),
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: vault.path().display().to_string(),
@@ -248,6 +273,7 @@ mod tests {
         // The same id pointing somewhere else isn't the vault that was approved.
         let moved = ObsidianSettings {
             enabled: true,
+            saved_folders: Default::default(),
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: "/elsewhere".into(),
@@ -268,6 +294,7 @@ mod tests {
         let mut guard = PathGuard::new(vec![config.path().to_path_buf()]);
         let mut settings = ObsidianSettings {
             enabled: true,
+            saved_folders: Default::default(),
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: vault.path().display().to_string(),
@@ -310,6 +337,7 @@ mod tests {
         let mut guard = PathGuard::new(vec![config.path().to_path_buf()]);
         let settings = ObsidianSettings {
             enabled: true,
+            saved_folders: Default::default(),
             vaults: vec![ApprovedVault {
                 id: "abc123".into(),
                 path: vault.path().display().to_string(),
@@ -328,5 +356,29 @@ mod tests {
         );
         assert!(create_note(&guard, "abc123", "../x", "Idea").is_err());
         assert!(create_note(&guard, "abc123", ".obsidian", "Idea").is_err());
+    }
+
+    #[test]
+    fn unticking_a_vault_keeps_its_folder_for_when_it_is_ticked_again() {
+        let info = VaultInfo {
+            id: "abc123".into(),
+            name: "Work".into(),
+            path: "/v".into(),
+            approved: false,
+            root_id: root_id("abc123"),
+            new_note_folder: String::new(),
+        };
+        let mut settings = ObsidianSettings::default();
+        apply_approval(&mut settings, &info, true);
+        settings.vaults[0].new_note_folder = "Inbox".into();
+        apply_approval(&mut settings, &info, false);
+        assert!(settings.vaults.is_empty());
+        assert_eq!(
+            settings.saved_folders.get("abc123").map(String::as_str),
+            Some("Inbox")
+        );
+        apply_approval(&mut settings, &info, true);
+        assert_eq!(settings.vaults[0].new_note_folder, "Inbox");
+        assert!(settings.saved_folders.is_empty());
     }
 }

@@ -512,7 +512,7 @@ describe("floating chat", () => {
     await user.type(search, "tasks");
     expect(screen.getAllByRole("option")).toHaveLength(1);
     await user.keyboard("{Enter}");
-    expect(screen.queryByRole("dialog", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
     expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
   });
 
@@ -528,7 +528,7 @@ describe("floating chat", () => {
     await user.keyboard("{ArrowUp}{ArrowUp}");
     expect(screen.getAllByRole("option").at(-1)?.getAttribute("aria-selected")).toBe("true");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
     expect(search.isConnected).toBe(false);
     expect(hidden).toBe(0);
   });
@@ -600,7 +600,7 @@ describe("floating chat", () => {
     await screen.findByRole("searchbox", { name: "Search notes" });
     // The panel replaces the list ...
     await user.keyboard("{Meta>}k{/Meta}");
-    await screen.findByRole("dialog", { name: "Actions" });
+    await screen.findByRole("group", { name: "Actions" });
     expect(screen.queryByRole("searchbox", { name: "Search notes" })).toBeNull();
     // ... and the view menu replaces the panel.
     await user.keyboard("{Escape}");
@@ -610,7 +610,7 @@ describe("floating chat", () => {
     await screen.findByRole("menu", { name: "View" });
     expect(screen.queryByRole("searchbox", { name: "Search notes" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Actions" }));
-    await screen.findByRole("dialog", { name: "Actions" });
+    await screen.findByRole("group", { name: "Actions" });
     expect(screen.queryByRole("menu", { name: "View" })).toBeNull();
   });
 
@@ -642,10 +642,66 @@ describe("floating chat", () => {
     expect(screen.queryByRole("menu", { name: "View" })).toBeNull();
     // The action panel's backdrop closes it the same way.
     await user.keyboard("{Meta>}k{/Meta}");
-    await screen.findByRole("dialog", { name: "Actions" });
+    await screen.findByRole("group", { name: "Actions" });
     // It covers the window, so a click lands on it (jsdom has no hit testing to do that for us).
     await user.click(document.querySelector(".backdrop") as Element);
-    expect(screen.queryByRole("dialog", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
+  });
+
+  it("doesn't repeat a + click when you switch back to Tasks or Calendar", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await view(user, "Calendar");
+    await user.click(await screen.findByRole("button", { name: "New event" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Google Calendar");
+    await view(user, "Chat");
+    await view(user, "Calendar");
+    // A new Calendar view starts clean: the old request isn't made again.
+    await screen.findByRole("button", { name: "New event" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await view(user, "Tasks");
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    const add = await screen.findByRole("textbox", { name: "Add a task" });
+    await waitFor(() => expect(document.activeElement).toBe(add));
+    await view(user, "Chat");
+    await view(user, "Tasks");
+    const again = await screen.findByRole("textbox", { name: "Add a task" });
+    expect(document.activeElement).not.toBe(again);
+  });
+
+  it("creates a note once however many times Enter is pressed", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "Inbox",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "New note" }));
+    const box = await screen.findByRole("searchbox", { name: "Search notes" });
+    await user.type(box, "Once");
+    await user.keyboard("{Enter}{Enter}{Enter}");
+    await waitFor(() =>
+      expect(localStorage.getItem("floating-note-target")).toContain("Inbox/Once.md"),
+    );
+    expect(created).toHaveLength(1);
+  });
+
+  it("keeps the error banner out from under the chat list", async () => {
+    const user = userEvent.setup();
+    failOpen = true;
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Open in app" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Choose a chat" }));
+    await screen.findByRole("listbox", { name: "Chats" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("walks the note list with the arrow keys and opens the highlighted row with Enter", async () => {

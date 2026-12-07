@@ -109,4 +109,28 @@ describe("Obsidian settings", () => {
       }),
     );
   });
+
+  it("shows the folder the app kept, not what was typed", async () => {
+    const user = userEvent.setup();
+    stored.obsidian = { enabled: true };
+    vaults[0] = { ...vaults[0]!, approved: true };
+    // The app tidies "Inbox/ " to "Inbox".
+    const original = vaults;
+    mockIPC((cmd, raw) => {
+      const args = (raw ?? {}) as Record<string, unknown>;
+      if (cmd === "obsidian_vaults") return original;
+      if (cmd === "obsidian_set_new_note_folder") {
+        original[0] = { ...original[0]!, newNoteFolder: "Inbox" };
+        return original;
+      }
+      throw new Error(`unexpected ${cmd} ${JSON.stringify(args)}`);
+    });
+    render(ObsidianSettings, { settings: stored, onsettings: () => {} });
+    const folder = (await screen.findByRole("textbox", {
+      name: "Folder for new notes in Work",
+    })) as HTMLInputElement;
+    await user.type(folder, "Inbox/ ");
+    await user.tab();
+    await waitFor(() => expect(folder.value).toBe("Inbox"));
+  });
 });

@@ -1,6 +1,7 @@
 // Drag handles for the bullets in the floating note: a grip appears in the margin beside the
 // bullet under the pointer; dragging it moves the bullet and what is nested under it.
-import { type Extension } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
+import { type EditorState, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { isItem, moveItem, type Move } from "./listDrag";
 
@@ -20,6 +21,17 @@ export function applyMove(view: EditorView, move: Move): void {
 
 /** How far below the middle of its line the bullet's dot is drawn, by font. */
 const dotOffsets = new Map<string, number>();
+/** Whether a position is inside a code block, where a "- " line is code, not a bullet. */
+function inCode(state: EditorState, pos: number): boolean {
+  let node = syntaxTree(state).resolveInner(pos, 1);
+  for (;;) {
+    if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
+    const parent = node.parent;
+    if (!parent) return false;
+    node = parent;
+  }
+}
+
 const GRIP =
   '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.1"/><circle cx="10.5" cy="3.5" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12.5" r="1.1"/><circle cx="10.5" cy="12.5" r="1.1"/></svg>';
 /** How close to the top or bottom edge the pointer scrolls the note, and by how much. */
@@ -35,6 +47,8 @@ export const handlesPlugin = ViewPlugin.fromClass(
     /** The pointer is over the note. An inactive window gets no pointer events, so the grip
      *  also follows the cursor's line. */
     hovering = false;
+    /** The last height the pointer was reported at, to put the grip back after a scroll. */
+    lastY: number | null = null;
     gone = false;
     move: Move | null = null;
     dragging = false;
@@ -49,7 +63,7 @@ export const handlesPlugin = ViewPlugin.fromClass(
       view.dom.append(this.handle, this.drop);
       view.dom.addEventListener("mousemove", this.hover);
       view.dom.addEventListener("mouseleave", this.leave);
-      view.scrollDOM.addEventListener("scroll", this.hide);
+      view.scrollDOM.addEventListener("scroll", this.reposition);
       this.handle.addEventListener("pointerdown", this.start);
       this.handle.addEventListener("pointermove", this.track);
       this.handle.addEventListener("pointerup", this.finish);
@@ -57,18 +71,26 @@ export const handlesPlugin = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate) {
-      if (this.dragging || this.hovering) {
-        // The line the grip was beside may be a different one now.
-        if (update.docChanged) this.hide();
-        return;
-      }
-      if (update.docChanged || update.selectionSet || update.focusChanged) {
+      if (this.dragging) return;
+      if (
+        update.docChanged ||
+        update.selectionSet ||
+        update.focusChanged ||
+        update.geometryChanged
+      ) {
         // The editor is mid-update: place the grip once it has settled.
-        queueMicrotask(() => {
-          if (!this.gone && !this.dragging && !this.hovering) this.followCursor();
-        });
+        queueMicrotask(this.reposition);
       }
     }
+
+    /** Puts the grip back beside the line under the pointer, or the cursor's line: the text
+     *  moved (typing, scrolling), so where it was drawn is out of date. */
+    reposition = () => {
+      if (this.gone || this.dragging) return;
+      this.line = -1;
+      if (this.hovering && this.lastY !== null) this.pointer(this.lastY);
+      else this.followCursor();
+    };
 
     followCursor() {
       const { state } = this.view;
@@ -100,7 +122,9 @@ export const handlesPlugin = ViewPlugin.fromClass(
     place(line: number) {
       const { view } = this;
       const doc = view.state.doc;
-      if (line < 0 || line >= doc.lines || !isItem(doc.line(line + 1).text)) return this.hide();
+      if (line < 0 || line >= doc.lines) return this.hide();
+      const text = doc.line(line + 1);
+      if (!isItem(text.text) || inCode(view.state, text.from)) return this.hide();
       if (line === this.line && !this.handle.hidden) return;
       const block = view.lineBlockAt(doc.line(line + 1).from);
       this.line = line;
@@ -114,7 +138,7 @@ export const handlesPlugin = ViewPlugin.fromClass(
       this.gone = true;
       this.view.dom.removeEventListener("mousemove", this.hover);
       this.view.dom.removeEventListener("mouseleave", this.leave);
-      this.view.scrollDOM.removeEventListener("scroll", this.hide);
+      this.view.scrollDOM.removeEventListener("scroll", this.reposition);
       this.handle.remove();
       this.drop.remove();
     }
@@ -150,6 +174,7 @@ export const handlesPlugin = ViewPlugin.fromClass(
     pointer(clientY: number | null) {
       if (this.dragging) return;
       const { view } = this;
+      this.lastY = clientY;
       const height = clientY === null ? -1 : clientY - view.documentTop;
       if (height < 0 || height > view.contentHeight) {
         // Not over the text: the grip goes back to the cursor's line.

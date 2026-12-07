@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { openLink } from "../lib/backend";
   import { sourcesOf } from "../lib/connectorData";
   import {
@@ -30,7 +30,9 @@
   }
   let { addRequest = 0 }: Props = $props();
   let addBox: HTMLInputElement | undefined = $state(undefined);
-  let seenRequest = 0;
+  // A request made before this view was shown (it is made again each time you switch to it)
+  // is not for it.
+  let seenRequest = untrack(() => addRequest);
   $effect(() => {
     if (addRequest === seenRequest) return;
     seenRequest = addRequest;

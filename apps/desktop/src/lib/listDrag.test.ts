@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockEnd, moveItem, type Move } from "./listDrag";
+import { blockEnd, isItem, moveItem, type Move } from "./listDrag";
 
 const text = (lines: string[], move: Move | null) => {
   if (!move) return null;
@@ -71,5 +71,30 @@ describe("moving a bullet", () => {
     const move = moveItem(LINES, 1, 4, true);
     expect(move?.gap).toBe(5);
     expect(move && move.lines[move.moved]).toBe("- a");
+  });
+
+  it("nests with the note's own indent, so tab-indented notes (Obsidian's) stay nested", () => {
+    const lines = ["- a", "\t- a1", "\t\t- a2", "- b", "- c"];
+    // c dropped beside a1 takes a1's tab, and b with nothing under it stays flat.
+    expect(text(lines, moveItem(lines, 4, 1, true))).toBe(
+      ["- a", "\t- a1", "\t\t- a2", "\t- c", "- b"].join("\n"),
+    );
+    // A block keeps its own extra tabs when it moves to another level.
+    expect(text(lines, moveItem(lines, 1, 3, true))).toBe(
+      ["- a", "- b", "- a1", "\t- a2", "- c"].join("\n"),
+    );
+    // And nested by tabs under a space-indented neighbour keeps that neighbour's spaces.
+    const mixed = ["- a", "  - a1", "- b", "\t- b1"];
+    expect(text(mixed, moveItem(mixed, 3, 1, true))).toBe(
+      ["- a", "  - a1", "  - b1", "- b"].join("\n"),
+    );
+  });
+
+  it("doesn't take rules for bullets", () => {
+    expect(isItem("- item")).toBe(true);
+    expect(isItem("- - -")).toBe(false);
+    expect(isItem("***")).toBe(false);
+    expect(isItem("  * * *  ")).toBe(false);
+    expect(isItem("-- not a bullet")).toBe(false);
   });
 });

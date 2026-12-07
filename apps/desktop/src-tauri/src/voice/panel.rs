@@ -210,15 +210,26 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
                 let _ = window.emit("quick-pointer", over);
                 show_lights(&app, label, over);
             }
-            if let Some((x, y)) = at {
-                // Whole pixels are enough, and an unmoved pointer sends nothing.
-                let rounded = (x.round() as i64, y.round() as i64);
-                if last_at != Some(rounded) {
-                    last_at = Some(rounded);
-                    let _ = window.emit("quick-pointer-at", [x, y]);
+            // Every panel's watcher emits to the whole app, so each position says whose it is.
+            match at {
+                Some((x, y)) => {
+                    // Whole pixels are enough, and an unmoved pointer sends nothing.
+                    let rounded = (x.round() as i64, y.round() as i64);
+                    if last_at != Some(rounded) {
+                        last_at = Some(rounded);
+                        let _ = window.emit(
+                            "quick-pointer-at",
+                            serde_json::json!({ "label": label, "x": x, "y": y }),
+                        );
+                    }
                 }
-            } else {
-                last_at = None;
+                None if last_at.take().is_some() => {
+                    let _ = window.emit(
+                        "quick-pointer-at",
+                        serde_json::json!({ "label": label, "x": null, "y": null }),
+                    );
+                }
+                None => {}
             }
         }
     });

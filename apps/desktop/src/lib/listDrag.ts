@@ -3,8 +3,13 @@
 
 const ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s/;
 
-export const isItem = (line: string): boolean => ITEM.test(line);
-export const indentOf = (line: string): number => (/^\s*/.exec(line)?.[0] ?? "").length;
+/** A line of three or more "-", "*" or "_" is a rule, not a bullet. */
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+
+export const isItem = (line: string): boolean => ITEM.test(line) && !RULE.test(line);
+/** The spaces and tabs a line starts with. */
+export const whitespaceOf = (line: string): string => /^\s*/.exec(line)?.[0] ?? "";
+export const indentOf = (line: string): number => whitespaceOf(line).length;
 
 /** The last line of the item at `at`: it takes in the lines under it that are indented more. */
 export function blockEnd(lines: string[], at: number): number {
@@ -45,12 +50,13 @@ export function moveItem(
   const gap = after ? (isItem(lines[target] ?? "") ? blockEnd(lines, target) : target) + 1 : target;
   if (gap >= from && gap <= end + 1) return null;
 
-  const indent = isItem(lines[target] ?? "") ? indentOf(lines[target] ?? "") : 0;
-  const delta = indent - indentOf(lines[from] ?? "");
+  // The block takes the exact indent (tabs or spaces) of the line it lands beside, and what is
+  // nested under it keeps its own extra indent, in whatever the note uses.
+  const indent = isItem(lines[target] ?? "") ? whitespaceOf(lines[target] ?? "") : "";
+  const own = indentOf(lines[from] ?? "");
   const block = lines.slice(from, end + 1).map((line) => {
     if (line.trim() === "") return line;
-    if (delta >= 0) return " ".repeat(delta) + line;
-    return line.slice(Math.min(-delta, indentOf(line)));
+    return indent + line.slice(Math.min(own, indentOf(line)));
   });
 
   const rest = [...lines.slice(0, from), ...lines.slice(end + 1)];

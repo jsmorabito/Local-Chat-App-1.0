@@ -739,14 +739,7 @@ fn obsidian_set_approved(
         .iter()
         .find(|v| v.id == id)
         .ok_or("Obsidian doesn't list that vault.")?;
-    settings.obsidian.vaults.retain(|v| v.id != id);
-    if approved {
-        settings.obsidian.vaults.push(obsidian::ApprovedVault {
-            id: vault.id.clone(),
-            path: vault.path.clone(),
-            new_note_folder: vault.new_note_folder.clone(),
-        });
-    }
+    obsidian::apply_approval(&mut settings.obsidian, vault, approved);
     store.save(&settings)?;
     drop(store);
     let failed = obsidian::sync(&settings.obsidian, &mut *lock(&state.guard)?);

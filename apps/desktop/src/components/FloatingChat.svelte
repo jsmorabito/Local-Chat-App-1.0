@@ -249,7 +249,12 @@
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
   const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Floating note");
 
+  /** A note is being created, so a second Enter or click doesn't make another. */
+  let creating = false;
+
   async function createNote(vault: Vault, name: string) {
+    if (creating) return;
+    creating = true;
     createError = null;
     try {
       const path = await obsidianCreateNote(vault.id, name);
@@ -258,6 +263,8 @@
       chooseNote(note);
     } catch (e) {
       createError = String(e);
+    } finally {
+      creating = false;
     }
   }
 
@@ -509,7 +516,7 @@
       oncreate={(vault, name) => void createNote(vault, name)}
     />
   {/if}
-  {#if mode === "chat" && problem}
+  {#if mode === "chat" && problem && !listOpen}
     <div class="drop">
       {#if problem}
         <p class="problem" role="alert">

@@ -46,11 +46,14 @@
     }
   }
 
-  async function setFolder(vault: Vault, folder: string) {
+  async function setFolder(vault: Vault, input: HTMLInputElement) {
     error = null;
-    if (folder.trim() === vault.newNoteFolder) return;
+    if (input.value.trim() === vault.newNoteFolder) return;
     try {
-      vaults = await obsidianSetNewNoteFolder(vault.id, folder);
+      vaults = await obsidianSetNewNoteFolder(vault.id, input.value);
+      // The app tidies the path ("Inbox/" becomes "Inbox"), so show what it kept.
+      const kept = vaults.find((v) => v.id === vault.id)?.newNoteFolder;
+      if (kept !== undefined) input.value = kept;
     } catch (e) {
       error = String(e);
     }
@@ -94,7 +97,7 @@
               aria-label={`Folder for new notes in ${vault.name}`}
               autocomplete="off"
               spellcheck="false"
-              onchange={(e) => void setFolder(vault, e.currentTarget.value)}
+              onchange={(e) => void setFolder(vault, e.currentTarget)}
             />
           </label>
         {/if}

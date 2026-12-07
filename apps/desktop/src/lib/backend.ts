@@ -2,6 +2,7 @@
 // small in-memory stand-in keeps the UI usable; it never stores API keys anywhere.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { ChatList } from "./chatList";
 import type { Theme } from "./theme";
 
@@ -1317,13 +1318,28 @@ export async function onQuickPointer(handler: (over: boolean) => void): Promise<
   return listen<boolean>("quick-pointer", (e) => handler(e.payload));
 }
 
-/** Where the pointer is in the floating window, in page pixels, as it moves (the page gets no
- *  mouse events while the window isn't the active one). */
+/** This window's label, or null when it can't be told (a test, say). */
+function ownLabel(): string | null {
+  try {
+    return getCurrentWebviewWindow().label;
+  } catch {
+    return null;
+  }
+}
+
+/** Where the pointer is in this window, in page pixels, as it moves, or null once it has left
+ *  (the page gets no mouse events while the window isn't the active one). The app tells every
+ *  window about every panel's pointer, so positions that belong to another window are ignored. */
 export async function onQuickPointerAt(
-  handler: (x: number, y: number) => void,
+  handler: (point: { x: number; y: number } | null) => void,
 ): Promise<() => void> {
   if (!inTauri()) return () => {};
-  return listen<[number, number]>("quick-pointer-at", (e) => handler(e.payload[0], e.payload[1]));
+  return listen<{ label: string; x: number | null; y: number | null }>("quick-pointer-at", (e) => {
+    const mine = ownLabel();
+    if (mine !== null && e.payload.label !== mine) return;
+    const { x, y } = e.payload;
+    handler(x === null || y === null ? null : { x, y });
+  });
 }
 
 /** The talk key started dictation for this window's own text box (the main window's message box,
