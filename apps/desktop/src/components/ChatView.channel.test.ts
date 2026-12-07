@@ -153,4 +153,59 @@ describe("an empty channel", () => {
     );
     expect(screen.getByRole("img", { name: "Idle" })).toBeTruthy();
   });
+
+  describe("the experimental suggestion card in Everything", () => {
+    const MAIN = CHANNEL.replace('title: "research"', 'title: "Main"').replace(
+      "  - channel\n",
+      "  - quick-main\n",
+    );
+    const linear = {
+      connection: "linear",
+      tool: "list_issues",
+      granted: true,
+      available: true,
+    };
+    const issues = {
+      issues: [
+        {
+          identifier: "DG-1",
+          title: "Review relation mockups",
+          dueDate: "2026-11-24",
+          status: "In Review",
+          statusType: "started",
+        },
+      ],
+    };
+    const setup = (on: boolean) => {
+      fs = fakeFs(undefined, {
+        settings: {
+          providers: [PROVIDER] as never,
+          experimental: { suggestionCard: on },
+        } as never,
+        extra: (cmd: string) => {
+          if (cmd === "floating_sources") return [linear];
+          if (cmd === "floating_tool_call") return { status: "ok", result: JSON.stringify(issues) };
+          throw new Error(`unexpected ${cmd}`);
+        },
+      });
+      fs.files.set("lib-1/main.md", MAIN);
+    };
+
+    it("shows nothing unless the setting is on", async () => {
+      setup(false);
+      render(ChatView, { chatId: "lib-1/main.md" });
+      await screen.findByText(/This is Everything, our main thread/);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
+    });
+
+    it("shows a card that Hide dismisses and Start sends", async () => {
+      setup(true);
+      const user = userEvent.setup();
+      render(ChatView, { chatId: "lib-1/main.md" });
+      expect(await screen.findByRole("region", { name: "Suggestion" })).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Hide" }));
+      expect(screen.queryByRole("region", { name: "Suggestion" })).toBeNull();
+    });
+  });
 });

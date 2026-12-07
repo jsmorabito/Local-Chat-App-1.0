@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
   import HorseOrb from "./HorseOrb.svelte";
+  import { loadSuggestion, type Suggestion } from "../lib/suggestion";
   import SpinningSolid from "./SpinningSolid.svelte";
   import RecentChats from "./RecentChats.svelte";
   import { greeting } from "../lib/greeting";
@@ -447,6 +448,46 @@
   const channelIntro = $derived(
     channel && !loading && !readOnly && messages.length === 0 && !introOff && !introNotNow,
   );
+  // The experimental suggestion card (Settings › General › Experimental): one suggested task in
+  // Everything while it is empty. Hide remembers which suggestion, so a different one still shows.
+  const CARD_HIDDEN = "suggestion-hidden:";
+  let suggestion = $state<Suggestion | null>(null);
+  let cardHidden = $state(0);
+  const cardOn = $derived(!!settings?.experimental?.suggestionCard);
+  $effect(() => {
+    suggestion = null;
+    if (!everything || !cardOn || loading || messages.length > 0) return;
+    let stale = false;
+    loadSuggestion()
+      .then((found) => {
+        if (!stale) suggestion = found;
+      })
+      .catch(() => {
+        // No card when the task app can't be read.
+      });
+    return () => (stale = true);
+  });
+  const card = $derived.by(() => {
+    void cardHidden;
+    if (!suggestion || !introKey) return null;
+    try {
+      return localStorage.getItem(CARD_HIDDEN + introKey) === suggestion.title ? null : suggestion;
+    } catch {
+      return suggestion;
+    }
+  });
+  function hideCard() {
+    if (!suggestion || !introKey) return;
+    try {
+      localStorage.setItem(CARD_HIDDEN + introKey, suggestion.title);
+    } catch {
+      // Not remembered; it shows again next time.
+    }
+    cardHidden++;
+  }
+  function startCard() {
+    if (card) void sendText(card.prompt, true);
+  }
   function hideIntro(forGood: boolean) {
     introNotNow = true;
     if (!forGood || !introKey) return;
@@ -1542,34 +1583,51 @@
       {#if quick}
         <p class="empty-hint">Type or hold your talk key to start.</p>
       {:else}
-        {#if channelIntro}
+        {#if channelIntro || card}
           <!-- At the bottom, by the message box, like a first message in the channel. -->
           <div class="channel-intro">
-            {#if introTime}<p class="intro-time">{introTime}</p>{/if}
-            <p class="intro-bubble">
-              {#if everything}
-                Hi, welcome! This is Everything, our main thread. Use me as your everyday assistant:
-                ask questions, hand me tasks, and tell me what to remember. Want me to suggest tasks
-                I can do for you?
-              {:else}
-                Hello, here in channels we can focus on specific topics or work streams. Want me to
-                suggest tasks I can do here?
-              {/if}
-            </p>
-            <div class="suggested" role="group" aria-label="Answers">
-              <button
-                type="button"
-                onclick={() =>
-                  void sendText(
-                    everything
-                      ? "Suggest a few tasks you can do for me."
-                      : "Suggest a few tasks you can do for me in this channel.",
-                    true,
-                  )}>Yes</button
-              >
-              <button type="button" onclick={() => hideIntro(true)}>No</button>
-              <button type="button" onclick={() => hideIntro(false)}>Not now</button>
-            </div>
+            {#if channelIntro}
+              {#if introTime}<p class="intro-time">{introTime}</p>{/if}
+              <p class="intro-bubble">
+                {#if everything}
+                  Hi, welcome! This is Everything, our main thread. Use me as your everyday
+                  assistant: ask questions, hand me tasks, and tell me what to remember. Want me to
+                  suggest tasks I can do for you?
+                {:else}
+                  Hello, here in channels we can focus on specific topics or work streams. Want me
+                  to suggest tasks I can do here?
+                {/if}
+              </p>
+              <div class="suggested" role="group" aria-label="Answers">
+                <button
+                  type="button"
+                  onclick={() =>
+                    void sendText(
+                      everything
+                        ? "Suggest a few tasks you can do for me."
+                        : "Suggest a few tasks you can do for me in this channel.",
+                      true,
+                    )}>Yes</button
+                >
+                <button type="button" onclick={() => hideIntro(true)}>No</button>
+                <button type="button" onclick={() => hideIntro(false)}>Not now</button>
+              </div>
+            {/if}
+            {#if card}
+              <section class="suggestion" aria-label="Suggestion">
+                <svg class="bulb" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"
+                  />
+                </svg>
+                <h2>{card.title}</h2>
+                <p>{card.detail}</p>
+                <div class="card-actions">
+                  <button type="button" class="hide" onclick={hideCard}>Hide</button>
+                  <button type="button" class="start" onclick={startCard}>Start</button>
+                </div>
+              </section>
+            {/if}
           </div>
         {:else if channel}
           <!-- Nothing here yet, and the greeting was turned down. -->
@@ -2243,6 +2301,57 @@
     padding: var(--space-2) var(--space-4);
     background: var(--color-surface);
     border-radius: var(--radius-lg);
+  }
+  /* The experimental suggestion card, under the greeting. */
+  .suggestion {
+    max-width: var(--size-message-max);
+    padding: var(--space-4);
+    margin: var(--space-3) var(--space-0) var(--space-0);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+  }
+  .suggestion .bulb {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: var(--color-text-muted);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .suggestion h2 {
+    margin: var(--space-3) var(--space-0) var(--space-1);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+  }
+  .suggestion p {
+    margin: var(--space-0);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .card-actions {
+    display: flex;
+    justify-content: space-between;
+    margin-top: var(--space-4);
+  }
+  .card-actions button {
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .card-actions .hide {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+    border: none;
+  }
+  .card-actions .start {
+    color: var(--color-bg);
+    background: var(--color-text);
+    border: none;
   }
   .channel-intro .suggested {
     width: 100%;

@@ -109,6 +109,16 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(saved.at(-1)?.menuBarIcon).toBe(true);
   });
 
+  it("keeps the experimental suggestion card off until it is turned on", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    const card = screen.getByRole("checkbox", { name: /Suggest a task in Everything/ });
+    expect((card as HTMLInputElement).checked).toBe(false);
+    await user.click(card);
+    expect(saved.at(-1)?.experimental).toEqual({ suggestionCard: true });
+  });
+
   it("saves the default system prompt, and clearing it removes it", async () => {
     const user = userEvent.setup();
     render(SettingsPage);

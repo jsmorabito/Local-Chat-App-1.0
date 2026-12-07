@@ -105,6 +105,14 @@ pub struct Rendering {
     pub diagrams: bool,
 }
 
+/// Features still being tried out; each is off until turned on in Settings › General.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Experimental {
+    /// A suggested task, with Hide and Start, at the bottom of the Everything thread.
+    pub suggestion_card: bool,
+}
+
 /// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken
 /// for typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -321,6 +329,9 @@ pub struct Settings {
     /// The launcher's web search: the engine and the browser that opens the results.
     #[serde(default)]
     pub web: crate::web::WebSettings,
+    /// Features still being tried out (off by default).
+    #[serde(default)]
+    pub experimental: Experimental,
     /// Keys this version doesn't know, kept so newer versions' settings survive.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -345,12 +356,13 @@ impl Default for Settings {
             check_updates: true,
             menu_bar_icon: true,
             web: crate::web::WebSettings::default(),
+            experimental: Experimental::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 16] = [
+const KNOWN_KEYS: [&str; 17] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -367,6 +379,7 @@ const KNOWN_KEYS: [&str; 16] = [
     "checkUpdates",
     "menuBarIcon",
     "web",
+    "experimental",
 ];
 
 /// Build settings from parsed JSON, field by field, collecting a warning for each bad value.
@@ -440,6 +453,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "menuBarIcon", &mut warnings) {
         settings.menu_bar_icon = v;
+    }
+    if let Some(v) = take(&mut map, "experimental", &mut warnings) {
+        settings.experimental = v;
     }
     if let Some(v) = take::<crate::web::WebSettings>(&mut map, "web", &mut warnings) {
         // One that wouldn't pass the check would make every later save fail, so start over.
@@ -697,6 +713,17 @@ mod tests {
         assert_eq!(w.len(), 1);
         // Settings with the default can be saved again.
         assert!(validate(&s).is_ok());
+    }
+
+    #[test]
+    fn experimental_features_are_off_until_turned_on() {
+        assert!(!Settings::default().experimental.suggestion_card);
+        let (s, w) = from_value_lenient(serde_json::json!({}));
+        assert!(!s.experimental.suggestion_card && w.is_empty());
+        let (s, w) =
+            from_value_lenient(serde_json::json!({ "experimental": { "suggestionCard": true } }));
+        assert!(s.experimental.suggestion_card && w.is_empty());
+        assert!(s.extra.get("experimental").is_none());
     }
 
     #[test]

@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **A suggested task in Everything (experimental).** Settings › General › Experimental › Suggest a task in Everything puts a card in the empty Everything thread. It picks your overdue issues, or today's, from a connected task app (Linear or the Task App), with Hide to dismiss it and Start to hand it to the assistant. It is off until you turn it on.
+
 - **Everything looks like a channel.** The main thread now starts with the assistant's orb at the top, a welcome message with Yes, No and Not now, and a message box that reads "Message Everything".
 
 - **A menu bar icon.** The app icon's hexagon shows in the menu bar while Local Chat is running, including when its windows are closed. Its menu opens the app, the launcher, the floating window or Settings, and quits Local Chat. Settings › General › Menu bar turns it off.
