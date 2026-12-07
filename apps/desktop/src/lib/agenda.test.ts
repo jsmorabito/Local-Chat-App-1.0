@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { collect, dayLabel, eventArgs, eventsFrom, onDay, sortItems, timeText } from "./agenda";
+import {
+  collect,
+  dayLabel,
+  eventArgs,
+  eventsFrom,
+  newEventUrl,
+  onDay,
+  sortItems,
+  timeText,
+} from "./agenda";
 
 describe("events", () => {
   it("reads Google-style and Apple-style events and drops cancelled ones", () => {
@@ -75,5 +84,13 @@ describe("target periods", () => {
       { tasks: true },
     );
     expect(items).toEqual([]);
+  });
+});
+
+describe("a new event", () => {
+  it("opens Google Calendar's new-event page for the day, ending the day after", () => {
+    expect(newEventUrl(new Date(2026, 11, 31))).toBe(
+      "https://calendar.google.com/calendar/render?action=TEMPLATE&dates=20261231/20270101",
+    );
   });
 });

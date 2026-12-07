@@ -1317,6 +1317,15 @@ export async function onQuickPointer(handler: (over: boolean) => void): Promise<
   return listen<boolean>("quick-pointer", (e) => handler(e.payload));
 }
 
+/** Where the pointer is in the floating window, in page pixels, as it moves (the page gets no
+ *  mouse events while the window isn't the active one). */
+export async function onQuickPointerAt(
+  handler: (x: number, y: number) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<[number, number]>("quick-pointer-at", (e) => handler(e.payload[0], e.payload[1]));
+}
+
 /** The talk key started dictation for this window's own text box (the main window's message box,
  *  or the floating note, when it had the keyboard), as the main window's mic button does. */
 export async function onVoiceMainKey(handler: () => void): Promise<() => void> {

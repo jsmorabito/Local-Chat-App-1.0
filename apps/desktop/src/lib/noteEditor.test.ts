@@ -2,6 +2,8 @@
 // The note editor draws Markdown styled while the text stays plain.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNoteEditor, type NoteEditor } from "./noteEditor";
+import { applyMove } from "./noteDrag";
+import { moveItem } from "./listDrag";
 
 describe("note editor", () => {
   let parent: HTMLElement;
@@ -54,5 +56,29 @@ describe("note editor", () => {
     editor.setText("replaced");
     expect(changes).toHaveLength(1);
     expect(editor.view.state.doc.toString()).toBe("replaced");
+  });
+
+  it("has a grip for moving bullets, and a dropped bullet is one edit that is saved", () => {
+    expect(parent.querySelector(".note-drag-handle")).not.toBeNull();
+    const lines = editor.view.state.doc.toString().split("\n");
+    // "- first" (line 2) dropped after "- see ..." (line 3).
+    const move = moveItem(lines, 2, 3, true);
+    expect(move).not.toBeNull();
+    if (move) applyMove(editor.view, move);
+    expect(editor.view.state.doc.toString()).toBe(
+      "# Title\n\n- see https://example.com/a.\n- first\n\nplain **bold**",
+    );
+    expect(changes.at(-1)).toBe(editor.view.state.doc.toString());
+    // The cursor is at the end of the moved bullet.
+    expect(editor.view.state.selection.main.head).toBe(editor.view.state.doc.line(4).to);
+    editor.destroy();
+    expect(parent.querySelector(".note-drag-handle")).toBeNull();
+    // afterEach destroys again; make a fresh one for it.
+    editor = createNoteEditor(parent, {
+      text: "",
+      label: "Note",
+      editable: true,
+      onChange: () => {},
+    });
   });
 });

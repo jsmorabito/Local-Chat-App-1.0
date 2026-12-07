@@ -181,6 +181,26 @@ describe("floating chat", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("walks the chat list with the arrow keys and opens the highlighted chat with Enter", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Choose a chat" }));
+    await screen.findByRole("option", { name: /Saturn V stages/ });
+    const search = screen.getByRole("searchbox", { name: "Search chats" });
+    expect(document.activeElement).toBe(search);
+    const selected = () =>
+      screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true");
+    // A new chat comes first.
+    expect(selected()?.textContent).toContain("New chat");
+    await user.type(search, "saturn");
+    // Typing puts the highlight back on the first row; down moves to the match.
+    await user.keyboard("{ArrowDown}");
+    expect(selected()?.textContent).toContain("Saturn V stages");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("Three.")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("has no pin: the window always floats, and tells the app nothing about it", async () => {
     render(FloatingChat);
     await screen.findByRole("button", { name: "View" });
@@ -454,8 +474,8 @@ describe("floating chat", () => {
     // Nothing to create until you type a name.
     expect(screen.queryByRole("button", { name: /Create/ })).toBeNull();
     await user.type(screen.getByRole("searchbox", { name: "Search notes" }), "Context library");
-    const inWork = await screen.findByRole("button", {
-      name: /Create “Context library”\s*Work \/ Inbox/,
+    const inWork = await screen.findByRole("option", {
+      name: /Create “Context library”\s*Work · Inbox/,
     });
     expect(list.textContent).toContain("Home");
     expect(list.textContent).not.toContain("Old");
@@ -467,7 +487,168 @@ describe("floating chat", () => {
     expect(await screen.findByRole("textbox", { name: "Note" })).toBeTruthy();
   });
 
-  it("walks the note list with the arrow keys", async () => {
+  it("opens the action panel with ⌘K, filters it, and runs an action with Enter", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await screen.findByRole("button", { name: "Choose a note" });
+    await user.keyboard("{Meta>}k{/Meta}");
+    const search = await screen.findByRole("textbox", { name: "Search for actions" });
+    expect(document.activeElement).toBe(search);
+    // The actions of the open view, and a way to each of the other views.
+    expect(screen.getByRole("option", { name: /New note/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Go to Chat/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Go to Notes/ })).toBeNull();
+    await user.type(search, "tasks");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog", { name: "Actions" })).toBeNull();
+    expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
+  });
+
+  it("closes the action panel with Escape before the window, and arrows move the highlight", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "Actions" }));
+    const search = await screen.findByRole("textbox", { name: "Search for actions" });
+    const first = screen.getAllByRole("option")[0];
+    expect(first?.getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getAllByRole("option")[1]?.getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(screen.getAllByRole("option").at(-1)?.getAttribute("aria-selected")).toBe("true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Actions" })).toBeNull();
+    expect(search.isConnected).toBe(false);
+    expect(hidden).toBe(0);
+  });
+
+  it("the New note action opens the note list ready to type a name", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await screen.findByRole("button", { name: "Choose a note" });
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.click(await screen.findByRole("option", { name: /New note/ }));
+    const box = await screen.findByRole("searchbox", { name: "Search notes" });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it("has a + button that makes a new chat, note, task or event for the open view", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "",
+      },
+    ];
+    render(FloatingChat);
+    expect(await screen.findByRole("button", { name: "New chat" })).toBeTruthy();
+    await view(user, "Notes");
+    await user.click(await screen.findByRole("button", { name: "New note" }));
+    const box = await screen.findByRole("searchbox", { name: "Search notes" });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    await view(user, "Tasks");
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    const add = await screen.findByRole("textbox", { name: "Add a task" });
+    await waitFor(() => expect(document.activeElement).toBe(add));
+    await view(user, "Calendar");
+    // No calendar is connected here, so it says where events can be added instead.
+    await user.click(await screen.findByRole("button", { name: "New event" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Google Calendar");
+  });
+
+  it("shows one of the note list, the action panel and the view menu at a time", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    await user.click(await screen.findByRole("button", { name: "New note" }));
+    await screen.findByRole("searchbox", { name: "Search notes" });
+    // The panel replaces the list ...
+    await user.keyboard("{Meta>}k{/Meta}");
+    await screen.findByRole("dialog", { name: "Actions" });
+    expect(screen.queryByRole("searchbox", { name: "Search notes" })).toBeNull();
+    // ... and the view menu replaces the panel.
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "New note" }));
+    await screen.findByRole("searchbox", { name: "Search notes" });
+    await user.click(screen.getByRole("button", { name: "View" }));
+    await screen.findByRole("menu", { name: "View" });
+    expect(screen.queryByRole("searchbox", { name: "Search notes" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    await screen.findByRole("dialog", { name: "Actions" });
+    expect(screen.queryByRole("menu", { name: "View" })).toBeNull();
+  });
+
+  it("closes the note list and the view menu when you click outside them", async () => {
+    const user = userEvent.setup();
+    vaults = [
+      {
+        id: "v1",
+        name: "Work",
+        path: "/v/work",
+        approved: true,
+        rootId: "obsidian:v1",
+        newNoteFolder: "",
+      },
+    ];
+    localStorage.setItem("floating-chat-mode", "notes");
+    render(FloatingChat);
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await user.click(await screen.findByRole("button", { name: "Choose a note" }));
+    await screen.findByRole("searchbox", { name: "Search notes" });
+    // Clicks inside the list keep it open.
+    await user.click(screen.getByRole("searchbox", { name: "Search notes" }));
+    expect(screen.queryByRole("searchbox", { name: "Search notes" })).not.toBeNull();
+    await user.click(note);
+    expect(screen.queryByRole("searchbox", { name: "Search notes" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "View" }));
+    await screen.findByRole("menu", { name: "View" });
+    await user.click(note);
+    expect(screen.queryByRole("menu", { name: "View" })).toBeNull();
+    // The action panel's backdrop closes it the same way.
+    await user.keyboard("{Meta>}k{/Meta}");
+    await screen.findByRole("dialog", { name: "Actions" });
+    // It covers the window, so a click lands on it (jsdom has no hit testing to do that for us).
+    await user.click(document.querySelector(".backdrop") as Element);
+    expect(screen.queryByRole("dialog", { name: "Actions" })).toBeNull();
+  });
+
+  it("walks the note list with the arrow keys and opens the highlighted row with Enter", async () => {
     const user = userEvent.setup();
     vaults = [
       {
@@ -484,13 +665,16 @@ describe("floating chat", () => {
     await user.click(await screen.findByRole("button", { name: "Choose a note" }));
     await screen.findByRole("option", { name: /Rocket/ });
     const search = screen.getByRole("searchbox", { name: "Search notes" });
-    search.focus();
-    await user.keyboard("{ArrowDown}");
-    expect(document.activeElement).toBe(screen.getByRole("option", { name: /Floating note/ }));
-    await user.keyboard("{ArrowDown}");
-    expect(document.activeElement).toBe(screen.getByRole("option", { name: /Rocket/ }));
-    await user.keyboard("{ArrowUp}{ArrowUp}");
+    // The cursor stays in the search box; the highlight moves.
     expect(document.activeElement).toBe(search);
+    const selected = () =>
+      screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true");
+    expect(selected()?.textContent).toContain("Floating note");
+    await user.keyboard("{ArrowDown}");
+    expect(selected()?.textContent).toContain("Rocket");
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    // Up from the first row wraps to the last.
+    expect(selected()?.textContent).toContain("Todo");
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() =>
       expect(localStorage.getItem("floating-note-target")).toContain("Ideas/Rocket.md"),

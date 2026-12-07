@@ -24,6 +24,20 @@
 
   import type { WidgetTool } from "../lib/backend";
 
+  interface Props {
+    /** Counts the window's "new task" requests; each one puts the cursor in the add box. */
+    addRequest?: number;
+  }
+  let { addRequest = 0 }: Props = $props();
+  let addBox: HTMLInputElement | undefined = $state(undefined);
+  let seenRequest = 0;
+  $effect(() => {
+    if (addRequest === seenRequest) return;
+    seenRequest = addRequest;
+    if (addBox) addBox.focus();
+    else problem = "Allow adding tasks in your task app's connector.";
+  });
+
   let tools = $state<WidgetTool[]>([]);
   let tasks = $state<Task[]>([]);
   let errors = $state<string[]>([]);
@@ -150,6 +164,7 @@
   {#if !connected || chosen}
     <form class="add" onsubmit={add}>
       <input
+        bind:this={addBox}
         bind:value={draft}
         type="text"
         placeholder="Add a task"

@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { createScope } from "../lib/scope";
+  import ActionPanel, { type PanelAction } from "./ActionPanel.svelte";
   import ChatView from "./ChatView.svelte";
+  import ChatPicker from "./ChatPicker.svelte";
+  import NotePicker from "./NotePicker.svelte";
   import NotesPad from "./NotesPad.svelte";
   import TasksPad from "./TasksPad.svelte";
   import CalendarPad from "./CalendarPad.svelte";
@@ -30,7 +33,6 @@
   /** The chats to choose from: archived ones stay out, as in the sidebar. */
   const items = $derived(all.filter((i) => !isArchived(i)));
   let listOpen = $state(false);
-  let query = $state("");
   /** Where the mode choice is kept between launches. */
   const MODE_KEY = "floating-chat-mode";
   type Mode = "chat" | "notes" | "tasks" | "calendar";
@@ -89,7 +91,6 @@
   function chooseNote(next: NoteRef | null) {
     noteTarget = next;
     listOpen = false;
-    query = "";
     try {
       if (next) localStorage.setItem(NOTE_KEY, JSON.stringify(next));
       else localStorage.removeItem(NOTE_KEY);
@@ -112,12 +113,128 @@
     if (noteTarget && !approved.some((v) => v.rootId === noteTarget?.rootId)) chooseNote(null);
   }
 
+  /** Counts "new task" and "new event" requests, which the task and calendar views act on. */
+  let addTaskRequest = $state(0);
+  let addEventRequest = $state(0);
+
+  /** What the + button makes in the open view. */
+  const ADD: Record<Mode, { label: string; key?: string }> = {
+    chat: { label: "New chat", key: "⌘N" },
+    notes: { label: "New note", key: "⌘N" },
+    tasks: { label: "New task" },
+    calendar: { label: "New event" },
+  };
+
+  /** The + button: a new chat, note, task or event, whichever view is open. */
+  function addNew() {
+    closeOverlays();
+    if (mode === "chat") open(undefined);
+    else if (mode === "notes") newNote();
+    else if (mode === "tasks") addTaskRequest++;
+    else addEventRequest++;
+  }
+
+  function toggleActions() {
+    const opening = !actionsOpen;
+    closeOverlays();
+    actionsOpen = opening;
+  }
+
+  /** The ⌘K action panel is open. */
+  let actionsOpen = $state(false);
+
+  /** Opens the note list ready to type a name: a name nothing matches can be created. */
+  function newNote() {
+    setMode("notes");
+    closeOverlays();
+    listOpen = true;
+    createError = null;
+    void loadVaultNotes();
+  }
+
+  function browse() {
+    closeOverlays();
+    listOpen = true;
+    void (mode === "notes" ? loadVaultNotes() : refresh());
+  }
+
+  const ICONS = {
+    plus: "M8 3v10M3 8h10",
+    list: "M3 4.5h10M3 8h10M3 11.5h10",
+    out: "M5.5 3H13v7.5M13 3 3.5 12.5",
+    chat: "M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
+    notes: "M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4",
+    tasks: "M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4",
+    calendar:
+      "M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3",
+  } as const;
+
+  /** What the panel offers: the actions of the open view, then a way to each of the other views. */
+  const panelActions = $derived.by((): PanelAction[] => {
+    const own: PanelAction[] =
+      mode === "chat"
+        ? [
+            {
+              id: "new-chat",
+              label: "New chat",
+              icon: ICONS.plus,
+              shortcut: "⌘N",
+              run: () => open(undefined),
+            },
+            {
+              id: "browse-chats",
+              label: "Browse chats",
+              icon: ICONS.list,
+              shortcut: "⌘P",
+              run: browse,
+            },
+            {
+              id: "open-in-app",
+              label: "Open in app",
+              icon: ICONS.out,
+              run: () => void openInApp(),
+            },
+          ]
+        : mode === "notes"
+          ? [
+              {
+                id: "new-note",
+                label: "New note…",
+                icon: ICONS.plus,
+                shortcut: "⌘N",
+                run: newNote,
+              },
+              {
+                id: "browse-notes",
+                label: "Browse notes",
+                icon: ICONS.list,
+                shortcut: "⌘P",
+                run: browse,
+              },
+            ]
+          : mode === "tasks"
+            ? [{ id: "new-task", label: "New task", icon: ICONS.plus, run: addNew }]
+            : [{ id: "new-event", label: "New event", icon: ICONS.plus, run: addNew }];
+    const views = MODES.map((m, n) => ({
+      id: `view-${m}`,
+      label: `Go to ${LABELS[m]}`,
+      icon: ICONS[m === "notes" ? "notes" : m],
+      shortcut: `⌘${n + 1}`,
+      run: () => setMode(m),
+      m,
+    }))
+      .filter((v) => v.m !== mode)
+      .map(({ m: _m, ...action }) => action);
+    return [...own, ...views];
+  });
+
   /** The view menu is open. */
   let viewMenu = $state(false);
 
   function setMode(next: Mode) {
     mode = next;
     listOpen = false;
+    actionsOpen = false;
     viewMenu = false;
     if (next === "notes") void loadVaultNotes();
     try {
@@ -128,57 +245,20 @@
   }
   /** Something that went wrong (say, the main window couldn't be opened), shown under the bar. */
   let problem = $state<string | null>(null);
-  let search: HTMLInputElement | undefined = $state(undefined);
 
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
   const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Floating note");
-  const shownNotes = $derived(
-    vaultNotes
-      .filter((n) => `${n.vault} ${n.path}`.toLowerCase().includes(query.trim().toLowerCase()))
-      .slice(0, 60),
-  );
-  const shown = $derived(
-    items.filter((i) => i.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40),
-  );
 
-  /** The name to create a note under: what you searched for. */
-  const newName = $derived(query.trim());
-  /** The vaults that don't already have a note with that name. */
-  const createIn = $derived(
-    newName
-      ? approvedVaults.filter(
-          (v) =>
-            !vaultNotes.some(
-              (n) =>
-                n.rootId === v.rootId &&
-                noteName(n.path).toLowerCase() === newName.replace(/\.md$/i, "").toLowerCase(),
-            ),
-        )
-      : [],
-  );
-
-  async function createNote(vault: Vault) {
+  async function createNote(vault: Vault, name: string) {
     createError = null;
     try {
-      const path = await obsidianCreateNote(vault.id, newName);
+      const path = await obsidianCreateNote(vault.id, name);
       const note = { rootId: vault.rootId, path, vault: vault.name };
       vaultNotes = [...vaultNotes, note];
       chooseNote(note);
     } catch (e) {
       createError = String(e);
     }
-  }
-
-  /** Up and down arrows walk the list from the search box; up from the first row goes back. */
-  function walkList(event: KeyboardEvent) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const picker = (event.currentTarget as Element).closest(".picker");
-    const rows = [...(picker?.querySelectorAll<HTMLElement>("li button") ?? [])];
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    const next = at + (event.key === "ArrowDown" ? 1 : -1);
-    event.preventDefault();
-    if (next < 0) picker?.querySelector("input")?.focus();
-    else rows[Math.min(next, rows.length - 1)]?.focus();
   }
 
   async function refresh() {
@@ -195,15 +275,22 @@
     chatKey = key;
     generation++;
     listOpen = false;
-    query = "";
+  }
+
+  /** Only one of the chat or note list, the ⌘K panel and the view menu is open at a time. */
+  function closeOverlays() {
+    listOpen = false;
+    actionsOpen = false;
+    viewMenu = false;
   }
 
   function toggleList() {
-    listOpen = !listOpen;
+    const opening = !listOpen;
+    closeOverlays();
+    listOpen = opening;
     createError = null;
     if (listOpen) {
       void (mode === "notes" ? loadVaultNotes() : refresh());
-      queueMicrotask(() => search?.focus());
     }
   }
 
@@ -264,20 +351,32 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
-      // Esc closes the view menu, then the chat list, then the window.
-      if (viewMenu) viewMenu = false;
+      // Esc closes the action panel, then the view menu, then the chat list, then the window.
+      if (actionsOpen) actionsOpen = false;
+      else if (viewMenu) viewMenu = false;
       else if (listOpen) listOpen = false;
       else void quickHide();
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      toggleActions();
     } else if ((event.metaKey || event.ctrlKey) && /^[1-4]$/.test(event.key)) {
       event.preventDefault();
       setMode(MODES[Number(event.key) - 1] ?? "chat");
     } else if (
-      mode === "chat" &&
+      (mode === "chat" || mode === "notes") &&
       (event.metaKey || event.ctrlKey) &&
       event.key.toLowerCase() === "n"
     ) {
       event.preventDefault();
-      open(undefined);
+      if (mode === "chat") open(undefined);
+      else newNote();
+    } else if (
+      (mode === "chat" || mode === "notes") &&
+      (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === "p"
+    ) {
+      event.preventDefault();
+      browse();
     }
   }
 </script>
@@ -287,7 +386,10 @@
   onfocus={() => (focused = true)}
   onblur={() => (focused = false)}
   onpointerdowncapture={(e) => {
-    if (viewMenu && !(e.target as Element).closest?.(".views")) viewMenu = false;
+    const target = e.target as Element;
+    if (viewMenu && !target.closest?.(".views")) viewMenu = false;
+    // A click anywhere but the list or the button that opens it closes the list.
+    if (listOpen && !target.closest?.(".drop, .chooser")) listOpen = false;
   }}
 />
 
@@ -338,10 +440,13 @@
         aria-expanded={viewMenu}
         aria-label="View"
         title={`View: ${LABELS[mode]}`}
-        onclick={() => (viewMenu = !viewMenu)}
+        onclick={() => {
+          const opening = !viewMenu;
+          closeOverlays();
+          viewMenu = opening;
+        }}
       >
         {@render modeIcon(mode)}
-        <svg class="caret" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
       {#if viewMenu}
         <div class="view-menu" role="menu" aria-label="View">
@@ -361,17 +466,27 @@
         </div>
       {/if}
     </div>
-    {#if mode === "chat"}
-      <div class="pill" role="toolbar" aria-label="Window actions">
-        <button
-          type="button"
-          class="icon"
-          aria-label="New chat"
-          title="New chat (⌘N)"
-          onclick={() => open(undefined)}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-        </button>
+    <div class="pill" role="toolbar" aria-label="Window actions">
+      <button
+        type="button"
+        class="icon"
+        aria-label="Actions"
+        aria-expanded={actionsOpen}
+        title="Actions (⌘K)"
+        onclick={toggleActions}
+      >
+        <span class="cmd" aria-hidden="true">⌘</span>
+      </button>
+      <button
+        type="button"
+        class="icon"
+        aria-label={ADD[mode].label}
+        title={ADD[mode].key ? `${ADD[mode].label} (${ADD[mode].key})` : ADD[mode].label}
+        onclick={addNew}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+      </button>
+      {#if mode === "chat"}
         <button
           type="button"
           class="icon"
@@ -381,70 +496,20 @@
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
         </button>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </div>
   {#if mode === "notes" && listOpen}
-    <div class="drop">
-      <div class="picker">
-        <input
-          bind:this={search}
-          bind:value={query}
-          type="search"
-          placeholder="Search notes"
-          aria-label="Search notes"
-          autocomplete="off"
-          spellcheck="false"
-          onkeydown={walkList}
-        />
-        <ul role="listbox" aria-label="Notes" tabindex="-1" onkeydown={walkList}>
-          <li>
-            <button
-              type="button"
-              role="option"
-              aria-selected={noteTarget === null}
-              class:current={noteTarget === null}
-              onclick={() => chooseNote(null)}
-            >
-              <span class="t">Floating note</span>
-            </button>
-          </li>
-          {#each shownNotes as note (`${note.rootId}/${note.path}`)}
-            {@const current = noteTarget?.rootId === note.rootId && noteTarget.path === note.path}
-            <li>
-              <button
-                type="button"
-                role="option"
-                aria-selected={current}
-                class:current
-                onclick={() => chooseNote(note)}
-              >
-                <span class="t">{noteName(note.path)}</span>
-                <span class="when">{note.vault}</span>
-              </button>
-            </li>
-          {:else}
-            <li class="none">No notes match.</li>
-          {/each}
-          {#each createIn as vault (vault.id)}
-            <li>
-              <button type="button" class="create" onclick={() => void createNote(vault)}>
-                <span class="t">Create “{newName}”</span>
-                <span class="when">
-                  {vault.name}{vault.newNoteFolder ? ` / ${vault.newNoteFolder}` : ""}
-                </span>
-              </button>
-            </li>
-          {/each}
-          {#if newName && !hasVaults}
-            <li class="none">Allow a vault in Settings › Obsidian to create notes.</li>
-          {/if}
-        </ul>
-        {#if createError}<p class="problem" role="alert">{createError}</p>{/if}
-      </div>
-    </div>
+    <NotePicker
+      notes={vaultNotes}
+      current={noteTarget}
+      vaults={approvedVaults}
+      error={createError}
+      onchoose={chooseNote}
+      oncreate={(vault, name) => void createNote(vault, name)}
+    />
   {/if}
-  {#if mode === "chat" && (problem || listOpen)}
+  {#if mode === "chat" && problem}
     <div class="drop">
       {#if problem}
         <p class="problem" role="alert">
@@ -452,49 +517,16 @@
           <button type="button" onclick={() => (problem = null)}>Dismiss</button>
         </p>
       {/if}
-      {#if listOpen}
-        <div class="picker">
-          <input
-            bind:this={search}
-            bind:value={query}
-            type="search"
-            placeholder="Search chats"
-            aria-label="Search chats"
-            autocomplete="off"
-            spellcheck="false"
-            onkeydown={walkList}
-          />
-          <ul role="listbox" aria-label="Chats" tabindex="-1" onkeydown={walkList}>
-            <li>
-              <button
-                type="button"
-                role="option"
-                aria-selected={chatKey === undefined}
-                onclick={() => open(undefined)}
-              >
-                ＋ New chat
-              </button>
-            </li>
-            {#each shown as item (item.key)}
-              <li>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={item.key === chatKey}
-                  class:current={item.key === chatKey}
-                  onclick={() => open(item.key)}
-                >
-                  <span class="t">{item.title}</span>
-                  <span class="when">{new Date(item.updated).toLocaleDateString()}</span>
-                </button>
-              </li>
-            {:else}
-              <li class="none">No chats match.</li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
     </div>
+  {/if}
+  {#if mode === "chat" && listOpen}
+    <ChatPicker
+      {items}
+      current={chatKey}
+      onchoose={(key) => {
+        open(key);
+      }}
+    />
   {/if}
   <!-- The chat stays mounted while you write a note, so a reply in progress carries on. -->
   <div class="body" hidden={mode !== "chat"}>
@@ -511,9 +543,12 @@
       {/key}
     </div>
   {:else if mode === "tasks"}
-    <div class="body"><TasksPad /></div>
+    <div class="body"><TasksPad addRequest={addTaskRequest} /></div>
   {:else if mode === "calendar"}
-    <div class="body"><CalendarPad /></div>
+    <div class="body"><CalendarPad addRequest={addEventRequest} /></div>
+  {/if}
+  {#if actionsOpen}
+    <ActionPanel actions={panelActions} onclose={() => (actionsOpen = false)} />
   {/if}
 </div>
 
@@ -657,9 +692,6 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .view .caret {
-    color: var(--color-text-muted);
-  }
   .view-menu {
     position: absolute;
     top: 100%;
@@ -747,6 +779,10 @@
     border-radius: var(--radius-full);
     cursor: pointer;
   }
+  .cmd {
+    font-size: var(--font-size-md);
+    line-height: var(--line-height-tight);
+  }
   .icon:hover {
     color: var(--color-text);
     background: var(--color-bg-subtle);
@@ -780,7 +816,7 @@
     cursor: pointer;
     text-decoration: underline;
   }
-  /* The error banner and chat list drop down over the chat from under the floating header, so
+  /* The error banner drops down over the chat from under the floating header, so
      the message box stays put however short you make the window; they scroll within it. */
   .drop {
     position: absolute;
@@ -792,64 +828,5 @@
     overflow-y: auto;
     background: var(--color-surface);
     box-shadow: var(--shadow-md);
-  }
-  .picker {
-    padding: var(--space-2) var(--space-3);
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-  .picker input {
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .picker ul {
-    max-height: var(--size-picker-max);
-    margin: var(--space-2) var(--space-0) var(--space-0);
-    padding: var(--space-0);
-    overflow-y: auto;
-    list-style: none;
-  }
-  .picker li button {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-3);
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  .picker li button:hover,
-  .picker li button:focus-visible,
-  .picker li button.current {
-    background: var(--color-bg-subtle);
-  }
-  .picker li button:focus-visible {
-    outline: var(--border-width) solid var(--color-accent);
-    outline-offset: calc(var(--border-width) * -1);
-  }
-  .picker .t {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .picker .when {
-    flex: none;
-    color: var(--color-text-faint);
-  }
-  .picker .none {
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
   }
 </style>

@@ -22,6 +22,7 @@ import {
   keymap,
   placeholder,
 } from "@codemirror/view";
+import { dragHandles, handlesPlugin } from "./noteDrag";
 
 /** A bullet drawn in place of "-", "*" or "+". */
 class Bullet extends WidgetType {
@@ -154,6 +155,9 @@ export interface NoteEditor {
    *  run into the word before it. Reported as an edit. */
   insertAtCursor(text: string): void;
   focus(): void;
+  /** Where the pointer is in the window (a height, or null once it has left), for when the
+   *  window is inactive and the page gets no mouse events. */
+  pointerAt(clientY: number | null): void;
   destroy(): void;
 }
 
@@ -185,6 +189,7 @@ export function createNoteEditor(
         }),
         editable.of(EditorView.editable.of(options.editable)),
         styling,
+        dragHandles,
         placeholder(options.placeholder ?? ""),
         EditorView.updateListener.of((update) => {
           if (update.focusChanged) options.onFocusChange?.(update.view.hasFocus);
@@ -224,6 +229,9 @@ export function createNoteEditor(
     },
     focus() {
       view.focus();
+    },
+    pointerAt(clientY) {
+      view.plugin(handlesPlugin)?.pointer(clientY);
     },
     destroy() {
       view.destroy();
