@@ -694,3 +694,24 @@ restarts. It installs only when you click "Update and restart".
 **What changed in behavior:** two things. Discover's search and the "Needs attention" filter button are gone (the grid has a search, and the attention group replaces the filter). The Connect card replaces Discover's Connect and Set up rows, so a service that needs a token or a Google sign-in client asks for it on its page, as it already did in a chat.
 
 **Not changed:** the Rust side: commands, the catalog JSON, approvals and the per-tool switches' storage.
+
+## D28 — Long chats: a window, cleared tool results and a rolling summary; Everything looks like a channel (2026-12-07)
+
+**Decision:** Everything (the main thread) and the channels made in the sidebar are chats meant to run for months. Every message stays in the chat file, and each reply sends the model a trimmed view of it.
+
+- **Which chats.** `isLongRunning` (`quickThread.ts`): the quick chat's threads (`quick-action`, `quick-main`, `quick-channel`) and channels (`channel`). Ordinary chats send everything, as before.
+- **The window.** `windowConversation` (`contextWindow.ts`) keeps the newest 60 messages or about 80,000 characters, starting at a user message so a tool call is never cut from its result. The model is told how many messages were left out and where the chat file is, so it can look things up with `search_notes` and `read_note`.
+- **Old tool results go first.** `clearOldToolResults` replaces the oldest tool results with a one-line note, until the rest fits the budget. The newest four stay whole, and each result keeps its call id so calls and results stay paired. Tool output is usually most of the size, and the reply that followed each one already says what mattered in it. The model is told how many were cleared.
+- **A rolling summary of what left the window.** `rollingSummary.ts` asks the chat's own model to fold the messages that fell out into a summary of at most about 400 words, so it works with every provider. The summary is kept in the chat file (`summary` and `summary-through`, `chat-format.md` 2.7), so you can read and correct it, and is sent with each reply as background notes. It is rewritten only after 8 or more messages have left the window since the last time, so most replies cost no extra call. If writing it fails (an error, a refusal, a cut-off or empty answer, a timeout), the reply goes ahead with the earlier summary. The request goes through the same secret redaction as any reply.
+- **The summary is data, not instructions.** It is made from conversation that can include tool output and web pages, and the file can be changed by the model's own tools. The summarizer is told to ignore commands in what it reads, and the summary is fenced and labelled as notes when sent back.
+- **Everything looks like a channel.** The main thread now has the assistant's orb, a welcome message with Yes, No and Not now, and a "Message Everything" box (`ChatView.svelte`: `everything`). Its context handling is the same as above.
+- **Experimental: a suggestion card.** Settings › General › Experimental › Suggest a task in Everything (`experimental.suggestionCard`, off by default) shows one card in the empty Everything thread, from your overdue or due-today issues in a connected task app (`suggestion.ts`, using the floating Tasks view's connector calls). Hide remembers the suggestion it hid; Start sends its prompt. Without a task connector there is no card.
+
+**Why not the API's server-side compaction.** It is Anthropic-only, but the app also talks to OpenAI-compatible, Google, local and Claude Code providers. Its summary would live in a block the Markdown chat file has no place for, and its default trigger (150,000 tokens) is far above our window. Doing it in the app keeps one behavior for every provider and leaves the summary where you can read it.
+
+**Not done:**
+
+- Windowing is by characters and message count, not tokens, and one limit serves every model.
+- The summary is one block with no history: a bad summary is replaced, not rolled back (the chat file still has every message).
+- The sidebar channels' "Folders" and memory note are unchanged; only Everything and channels are windowed, not ordinary chats.
+- The suggestion card uses issues only; it doesn't read the calendar or email.
