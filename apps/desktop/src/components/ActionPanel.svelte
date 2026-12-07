@@ -2,6 +2,7 @@
   // A ⌘K palette: search the actions that apply right now, move with the arrow keys, run one
   // with Enter or a click. The window decides which actions it offers and what they do.
   import { onMount } from "svelte";
+  import AppIcon from "./AppIcon.svelte";
 
   export interface PanelAction {
     id: string;
@@ -10,23 +11,54 @@
     icon: string;
     /** The key combination to show, such as "⌘N"; the window handles the key itself. */
     shortcut?: string;
+    /** An installed app's path: the row then shows that app's own icon (`icon` until it loads). */
+    appPath?: string;
+    /** A heading to show above this row when the row before it has a different one. */
+    section?: string;
     run: () => void;
   }
 
   interface Props {
     actions: PanelAction[];
+    /** More rows for what is typed (installed apps, say), shown after the matching actions. */
+    more?: (query: string) => Promise<PanelAction[]>;
     onclose: () => void;
   }
-  let { actions, onclose }: Props = $props();
+  let { actions, more, onclose }: Props = $props();
 
   let query = $state("");
   let active = $state(0);
   let input: HTMLInputElement | undefined = $state(undefined);
   let list: HTMLUListElement | undefined = $state(undefined);
 
-  const shown = $derived(
-    actions.filter((a) => a.label.toLowerCase().includes(query.trim().toLowerCase())),
-  );
+  /** The rows `more` gave for the latest query; the last ones stay until the next arrive. */
+  let extra = $state<PanelAction[]>([]);
+  /** Counts the questions asked, so an answer to an earlier one is dropped. */
+  let asked = 0;
+  /** The latest question, so Enter can wait for it instead of picking from an older list. */
+  let pending: Promise<void> = Promise.resolve();
+  $effect(() => {
+    const text = query.trim();
+    const ask = more;
+    const turn = ++asked;
+    if (!ask || !text) {
+      extra = [];
+      pending = Promise.resolve();
+      return;
+    }
+    pending = ask(text)
+      .then((rows) => {
+        if (turn === asked) extra = rows;
+      })
+      .catch(() => {
+        if (turn === asked) extra = [];
+      });
+  });
+
+  const shown = $derived([
+    ...actions.filter((a) => a.label.toLowerCase().includes(query.trim().toLowerCase())),
+    ...extra,
+  ]);
   // Typing can shrink the list under the highlighted row.
   const current = $derived(Math.min(active, Math.max(shown.length - 1, 0)));
 
@@ -47,7 +79,8 @@
       );
     } else if (event.key === "Enter") {
       event.preventDefault();
-      run(shown[current]);
+      // The apps listed may be for an earlier letter; wait for the ones for what is typed.
+      void pending.then(() => run(shown[current]));
     }
   }
 
@@ -64,13 +97,16 @@
     oninput={() => (active = 0)}
     {onkeydown}
     type="text"
-    placeholder="Search for actions…"
+    placeholder={more ? "Search for actions or apps…" : "Search for actions…"}
     aria-label="Search for actions"
     autocomplete="off"
     spellcheck="false"
   />
   <ul bind:this={list} role="listbox" aria-label="Actions">
     {#each shown as action, n (action.id)}
+      {#if action.section && action.section !== shown[n - 1]?.section}
+        <li class="section" role="presentation">{action.section}</li>
+      {/if}
       <li role="presentation">
         <button
           type="button"
@@ -81,7 +117,11 @@
           onpointermove={() => (active = n)}
           onclick={() => run(action)}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d={action.icon} /></svg>
+          {#if action.appPath}
+            <AppIcon path={action.appPath} fallback={action.icon} />
+          {:else}
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d={action.icon} /></svg>
+          {/if}
           <span class="label">{action.label}</span>
           {#if action.shortcut}<kbd>{action.shortcut}</kbd>{/if}
         </button>
@@ -176,6 +216,11 @@
     color: var(--color-text-muted);
     background: var(--color-bg-subtle);
     border-radius: var(--radius-sm);
+  }
+  .section {
+    padding: var(--space-2) var(--space-3) var(--space-1);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
   .none {
     padding: var(--space-2) var(--space-3);

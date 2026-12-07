@@ -5,7 +5,6 @@
     saveSettings,
     voiceDeleteModel,
     voiceDownloadModel,
-    voicePauseShortcut,
     voiceRequestPermission,
     voiceRequestAccessibility,
     voiceRequestSpeechPermission,
@@ -18,8 +17,6 @@
     type TriggerKey,
     type VoiceStatus,
   } from "../lib/backend";
-  import { acceleratorFromEvent, clashesWithApp } from "../lib/accelerator";
-  import { MODES } from "../lib/modes";
   import { createProvider } from "../lib/providerFactory";
   import { LOCAL_PRESETS, quickActionBlocker } from "../lib/replyTarget";
   import { href } from "../lib/router";
@@ -29,7 +26,6 @@
   let status = $state<VoiceStatus | null>(null);
   let error = $state<string | null>(null);
   let progress = $state<Record<string, ModelProgress>>({});
-  let shortcut = $state("");
   let actionText = $state("");
 
   const KEYS: Array<{ id: TriggerKey; label: string }> = [
@@ -51,7 +47,6 @@
     getSettings()
       .then((r) => {
         settings = r.settings;
-        shortcut = r.settings.voice.panelShortcut;
         actionText = r.settings.voice.actionPrompt;
       })
       .catch((e: unknown) => (error = String(e)));
@@ -65,7 +60,6 @@
     );
     return () => {
       scope.dispose();
-      stopRecording();
     };
   });
 
@@ -76,76 +70,13 @@
     next.voice = { ...next.voice, ...change };
     try {
       settings = await saveSettings(next);
-      shortcut = settings.voice.panelShortcut;
       error = null;
       await refresh();
       return true;
     } catch (e) {
       error = String(e);
-      shortcut = settings.voice.panelShortcut;
       return false;
     }
-  }
-
-  /** Recording: the next shortcut you press becomes the floating window's. */
-  let recording = $state(false);
-  const DEFAULT_SHORTCUT = "Alt+Space";
-
-  let recordButton: HTMLButtonElement | undefined = $state(undefined);
-  /** Why the last key press wasn't taken while recording. */
-  let recordNote = $state<string | null>(null);
-
-  function stopRecording() {
-    if (!recording) return;
-    recording = false;
-    recordNote = null;
-    window.removeEventListener("keydown", onRecordKey, true);
-    window.removeEventListener("pointerdown", onAway, true);
-    window.removeEventListener("blur", stopRecording);
-    // Switch the current shortcut back on.
-    void voicePauseShortcut(false).catch(() => {});
-  }
-
-  function startRecording() {
-    recording = true;
-    recordNote = null;
-    window.addEventListener("keydown", onRecordKey, true);
-    window.addEventListener("pointerdown", onAway, true);
-    window.addEventListener("blur", stopRecording);
-    // The current shortcut would fire instead of reaching the page, so switch it off meanwhile.
-    void voicePauseShortcut(true).catch(() => {});
-  }
-
-  /** A click anywhere but the Record button gives up recording, so other fields work again. */
-  function onAway(event: PointerEvent) {
-    if (!recordButton?.contains(event.target as Node)) stopRecording();
-  }
-
-  function onRecordKey(event: KeyboardEvent) {
-    // Tab moves on, as it does anywhere else.
-    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      stopRecording();
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      stopRecording();
-      return;
-    }
-    const accelerator = acceleratorFromEvent(event);
-    if (!accelerator) return;
-    if (
-      clashesWithApp(
-        accelerator,
-        MODES.map((m) => m.key),
-      )
-    ) {
-      recordNote = "The app uses that one itself. Try another.";
-      return;
-    }
-    stopRecording();
-    void update({ panelShortcut: accelerator });
   }
 
   async function allowKeys() {
@@ -361,42 +292,9 @@
       like Option+E still work.
     </p>
 
-    <div class="field">
-      <label for="panel-shortcut">Show or hide the floating window</label>
-      <div class="record-row">
-        <input
-          id="panel-shortcut"
-          type="text"
-          bind:value={shortcut}
-          onchange={() => update({ panelShortcut: shortcut.trim() })}
-          spellcheck="false"
-          autocomplete="off"
-        />
-        <button
-          type="button"
-          bind:this={recordButton}
-          onclick={() => (recording ? stopRecording() : startRecording())}
-        >
-          {recording ? "Press the keys…" : "Record"}
-        </button>
-        {#if shortcut !== DEFAULT_SHORTCUT}
-          <button type="button" onclick={() => void update({ panelShortcut: DEFAULT_SHORTCUT })}>
-            Reset
-          </button>
-        {/if}
-      </div>
-    </div>
-    {#if recordNote}
-      <p class="notice warning" role="status">{recordNote}</p>
-    {/if}
-    <!-- Hold-to-talk's own status block is hidden while it's off, so a taken shortcut shows here. -->
-    {#if !voice.enabled && status.error}
-      <p class="notice warning" role="alert">{status.error}</p>
-    {/if}
     <p class="hint">
-      Works from any app, even with hold-to-talk off. Press Record, then the keys you want, with ⌘,
-      Ctrl or Alt held. Esc cancels. You can also type one, like Alt+Space or
-      CommandOrControl+Shift+K.
+      The shortcut that opens the floating window is in
+      <a href={href({ name: "settings", section: "floating" })}>Settings › Floating window</a>.
     </p>
 
     <label class="row">
@@ -657,18 +555,9 @@
     max-width: var(--size-field-max);
     margin-top: var(--space-4);
   }
-  .field span,
-  .field label {
+  .field span {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-  }
-  .record-row {
-    display: flex;
-    gap: var(--space-2);
-  }
-  .record-row input {
-    flex: 1;
-    min-width: var(--space-0);
   }
   .field.wide {
     max-width: none;

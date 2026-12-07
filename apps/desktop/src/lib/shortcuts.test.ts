@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_LAUNCHER_SHORTCUT, DEFAULT_PANEL_SHORTCUT } from "./backend";
 import { isShortcut, keycaps, shortcutGroups } from "./shortcuts";
 
 const voice = {
   enabled: false,
   triggerKey: "right-option",
-  panelShortcut: "Alt+Space",
+  panelShortcut: DEFAULT_PANEL_SHORTCUT,
+  launcherShortcut: DEFAULT_LAUNCHER_SHORTCUT,
   autoSend: false,
 } as const;
 
@@ -21,7 +23,14 @@ describe("keyboard shortcuts", () => {
       "App",
       "Message box",
       "Permission mode",
+      "Launcher",
       "Floating window",
+    ]);
+    expect(off.find((g) => g.title === "Launcher")!.shortcuts[0]!.keys).toEqual(["⌥", "Space"]);
+    expect(off.find((g) => g.title === "Floating window")!.shortcuts[0]!.keys).toEqual([
+      "⌥",
+      "⇧",
+      "Space",
     ]);
     expect(off[2]!.shortcuts[1]).toEqual({ keys: ["⌥", "2"], what: "Accept edits" });
 

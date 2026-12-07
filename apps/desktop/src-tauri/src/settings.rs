@@ -140,6 +140,10 @@ pub struct VoiceSettings {
     pub language: String,
     /// Global shortcut that shows or hides the floating panel (Tauri accelerator syntax).
     pub panel_shortcut: String,
+    /// Global shortcut that shows or hides the launcher. Empty only in a settings file written
+    /// before the launcher existed, which `migrate_shortcuts` fills in on load.
+    #[serde(default = "no_shortcut")]
+    pub launcher_shortcut: String,
     /// Send a quick action as soon as you stop talking. Off (the default) puts the text in the
     /// message box, focused, so you can read it and press Send.
     pub auto_send: bool,
@@ -158,6 +162,31 @@ pub struct VoiceSettings {
     pub type_into_fields: bool,
 }
 
+/// The launcher's shortcut until you change it.
+pub const DEFAULT_LAUNCHER_SHORTCUT: &str = "Alt+Space";
+/// The floating window's shortcut until you change it. It used to be Alt+Space, which the launcher
+/// now has.
+pub const DEFAULT_PANEL_SHORTCUT: &str = "Alt+Shift+Space";
+
+fn no_shortcut() -> String {
+    String::new()
+}
+
+impl VoiceSettings {
+    /// Settings saved before the launcher existed have no launcher shortcut, and their floating
+    /// window may be on Alt+Space. Give the launcher that key and move the floating window off
+    /// it, once; the next save writes both, so this doesn't run again.
+    pub fn migrate_shortcuts(&mut self) {
+        if !self.launcher_shortcut.is_empty() {
+            return;
+        }
+        self.launcher_shortcut = DEFAULT_LAUNCHER_SHORTCUT.into();
+        if self.panel_shortcut == DEFAULT_LAUNCHER_SHORTCUT {
+            self.panel_shortcut = DEFAULT_PANEL_SHORTCUT.into();
+        }
+    }
+}
+
 impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
@@ -166,7 +195,8 @@ impl Default for VoiceSettings {
             engine: SpeechEngine::default(),
             model: "base.en".into(),
             language: "en".into(),
-            panel_shortcut: "Alt+Space".into(),
+            panel_shortcut: DEFAULT_PANEL_SHORTCUT.into(),
+            launcher_shortcut: DEFAULT_LAUNCHER_SHORTCUT.into(),
             auto_send: false,
             action_prompt: String::new(),
             action_provider: None,
@@ -390,6 +420,7 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "voice", &mut warnings) {
         settings.voice = v;
+        settings.voice.migrate_shortcuts();
     }
     if let Some(v) = take(&mut map, "obsidian", &mut warnings) {
         settings.obsidian = v;
@@ -523,6 +554,43 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::new(&dir.path().join("config"));
         (dir, store)
+    }
+
+    fn load_voice(voice: serde_json::Value) -> VoiceSettings {
+        let (_d, s) = store();
+        std::fs::create_dir_all(s.path().parent().unwrap()).unwrap();
+        std::fs::write(s.path(), json!({ "voice": voice }).to_string()).unwrap();
+        s.load().unwrap().settings.voice
+    }
+
+    #[test]
+    fn an_old_file_gives_the_launcher_alt_space_and_moves_the_floating_window() {
+        let v = load_voice(json!({ "panelShortcut": "Alt+Space" }));
+        assert_eq!(v.launcher_shortcut, "Alt+Space");
+        assert_eq!(v.panel_shortcut, "Alt+Shift+Space");
+    }
+
+    #[test]
+    fn an_old_file_with_its_own_floating_shortcut_keeps_it() {
+        let v = load_voice(json!({ "panelShortcut": "Control+Alt+K" }));
+        assert_eq!(v.launcher_shortcut, "Alt+Space");
+        assert_eq!(v.panel_shortcut, "Control+Alt+K");
+    }
+
+    #[test]
+    fn a_file_with_both_shortcuts_is_left_alone() {
+        let v = load_voice(
+            json!({ "panelShortcut": "Alt+Space", "launcherShortcut": "Control+Space" }),
+        );
+        assert_eq!(v.launcher_shortcut, "Control+Space");
+        assert_eq!(v.panel_shortcut, "Alt+Space");
+    }
+
+    #[test]
+    fn new_settings_start_with_different_shortcuts() {
+        let v = VoiceSettings::default();
+        assert_eq!(v.launcher_shortcut, "Alt+Space");
+        assert_ne!(v.launcher_shortcut, v.panel_shortcut);
     }
 
     #[test]

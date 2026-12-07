@@ -132,6 +132,14 @@ vaults you tick there, taken from Obsidian's own list; the page can't name a fol
 is a guarded folder, so the hard limits above apply (never `.obsidian`, nothing outside the vault). It
 isn't a chat folder, so the assistant's tools don't reach it. Details in D23.
 
+## Opening apps from the launcher
+
+The launcher window (its own shortcut, Alt+Space by default) and the ⌘K panel in the floating window list the apps in `/Applications`, `/System/Applications` and
+`~/Applications` as you type, and opens the one you pick. This is you acting from a button or
+Enter, not the assistant, so it doesn't go through the gate and the assistant has no tool for it.
+Rust opens only a path that is in its own list of installed apps (`apps.rs`), so the page can't
+ask for any other program or file. App icons are made the same way, only for an installed app, and kept as small PNGs in the app's cache folder.
+
 ## Connectors (MCP servers)
 
 Connectors are MCP servers: programs or web services you add in Settings › Integrations. Their tools count as

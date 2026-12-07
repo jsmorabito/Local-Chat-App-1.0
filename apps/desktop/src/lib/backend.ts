@@ -47,6 +47,8 @@ export interface VoiceSettings {
   language: string;
   /** Global shortcut that shows or hides the floating panel (Tauri accelerator syntax). */
   panelShortcut: string;
+  /** Global shortcut that shows or hides the launcher (Tauri accelerator syntax). */
+  launcherShortcut: string;
   /** Send what you said as soon as you stop talking; off shows the text first, to edit. */
   autoSend: boolean;
   /** What the quick action assistant should know about you and your tools. */
@@ -106,6 +108,11 @@ export interface StorageStatus {
   warning: string | null;
 }
 
+/** The launcher's shortcut until you change it (the same as the app's, in settings.rs). */
+export const DEFAULT_LAUNCHER_SHORTCUT = "Alt+Space";
+/** The floating window's shortcut until you change it (the same as the app's, in settings.rs). */
+export const DEFAULT_PANEL_SHORTCUT = "Alt+Shift+Space";
+
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   theme: "system",
@@ -132,7 +139,8 @@ export const DEFAULT_SETTINGS: Settings = {
     engine: "whisper",
     model: "base.en",
     language: "en",
-    panelShortcut: "Alt+Space",
+    panelShortcut: DEFAULT_PANEL_SHORTCUT,
+    launcherShortcut: DEFAULT_LAUNCHER_SHORTCUT,
     autoSend: false,
     actionPrompt: "",
     actionProvider: null,
@@ -567,6 +575,56 @@ export async function onChatFileChanged(
 ): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<ChatFileChange>("chat-file-changed", (event) => handler(event.payload));
+}
+
+/** Hide the launcher window (it hides itself when it loses the keyboard, too). */
+export async function launcherHide(): Promise<void> {
+  if (inTauri()) await invoke("launcher_hide");
+}
+
+/** Fit the launcher window's height to its search box and results (logical pixels). */
+export async function launcherSetHeight(height: number): Promise<void> {
+  if (inTauri()) await invoke("launcher_set_height", { height });
+}
+
+/** The launcher was just opened (by its shortcut), so it should start with an empty search. */
+export async function onLauncherShown(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("launcher-shown", () => handler());
+}
+
+/** An installed app found by the floating window's search. */
+export interface AppEntry {
+  name: string;
+  path: string;
+}
+
+/** The installed apps that match `query`, best first (none outside the app, or for a blank query). */
+export async function searchApps(query: string): Promise<AppEntry[]> {
+  if (!inTauri() || !query.trim()) return [];
+  return (await invoke<AppEntry[] | null>("search_apps", { query })) ?? [];
+}
+
+/** Icons already asked for, so each app's is fetched once per session. */
+const appIcons = new Map<string, Promise<string | null>>();
+
+/** An installed app's icon as an image address, or null if it has none (or outside the app). */
+export function appIcon(path: string): Promise<string | null> {
+  if (!inTauri()) return Promise.resolve(null);
+  let icon = appIcons.get(path);
+  if (!icon) {
+    icon = invoke<string | null>("app_icon", { path })
+      .then((url) => url ?? null)
+      .catch(() => null);
+    appIcons.set(path, icon);
+  }
+  return icon;
+}
+
+/** Open an app from `searchApps`; Rust refuses any path that isn't an installed app. */
+export async function openApp(path: string): Promise<void> {
+  if (!inTauri()) throw new Error("Apps can only be opened in the desktop app");
+  await invoke("open_app", { path });
 }
 
 /** Open a link from a message in the system browser (Rust checks it first). */

@@ -128,6 +128,10 @@ export function fakeFs(
         case "voice_main_input_focus":
           // Every main window message box reports its focus; nothing comes back.
           return null;
+        case "app_icon":
+          return options.extra?.(cmd, a) ?? null;
+        case "search_apps":
+          return options.extra?.(cmd, a) ?? [];
         default:
           if (options.extra) return options.extra(cmd, a);
           throw new Error(`unexpected ${cmd}`);

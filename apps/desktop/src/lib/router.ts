@@ -13,6 +13,8 @@ export type Route =
   | { name: "quick" }
   /** The quick action window the talk key opens. */
   | { name: "action" }
+  /** The launcher window a shortcut opens. */
+  | { name: "launcher" }
   | { name: "not-found"; hash: string };
 
 export function parseRoute(hash: string): Route {
@@ -32,6 +34,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
   if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
   if (parts[0] === "action" && parts.length === 1) return { name: "action" };
+  if (parts[0] === "launcher" && parts.length === 1) return { name: "launcher" };
   if (parts[0] === "projects" && parts.length <= 2)
     return parts[1] ? { name: "projects", project: parts[1] } : { name: "projects" };
   return { name: "not-found", hash };
@@ -54,6 +57,8 @@ export function href(route: Route): string {
       return "#/quick";
     case "action":
       return "#/action";
+    case "launcher":
+      return "#/launcher";
     case "projects":
       return route.project ? `#/projects/${encodeURIComponent(route.project)}` : "#/projects";
     case "not-found":
