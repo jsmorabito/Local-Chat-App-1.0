@@ -121,4 +121,22 @@ describe("attachments in requests", () => {
     expect(chat.frontmatter.fields.branch?.root).toBe("chat-1");
     expect(l.calls[0]?.folder).toBe("chat-1");
   });
+
+  it("says which chat message each sent message came from", async () => {
+    const chat = chatWith([], "first");
+    chat.body.messages.push({ role: "assistant", meta: { id: "m_00000002" }, text: "reply" });
+    chat.body.messages.push({
+      role: "assistant",
+      meta: { id: "m_00000003", status: "error" },
+      text: "broken",
+    });
+    chat.body.messages.push({ role: "user", meta: { id: "m_00000004" }, text: "again" });
+    const out = await buildProviderMessages(chat, {
+      images: true,
+      model: "m",
+      load: loader({}).load,
+    });
+    expect(out.messages).toHaveLength(3);
+    expect(out.owners).toEqual([0, 1, 3]);
+  });
 });

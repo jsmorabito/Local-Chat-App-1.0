@@ -259,3 +259,21 @@ describe("system prompt block scalars", () => {
     expect(parseFrontmatter("type: Chat\n").frontmatter.fields.folders).toBeUndefined();
   });
 });
+
+describe("rolling summary keys", () => {
+  it("reads and writes the summary and the id of the last message it covers", () => {
+    const text =
+      'id: "c1"\nsummary: |\n  The user is planning a launch.\n  Decided: ship Friday.\nsummary-through: "m_00000042"\n';
+    const { frontmatter, warnings } = parseFrontmatter(text);
+    expect(warnings).toEqual([]);
+    expect(frontmatter.fields.summary).toBe(
+      "The user is planning a launch.\nDecided: ship Friday.\n",
+    );
+    expect(frontmatter.fields.summaryThrough).toBe("m_00000042");
+    expect(serializeFrontmatter(frontmatter)).toBe(text);
+    frontmatter.fields.summary = "Changed: now Monday.";
+    const again = parseFrontmatter(serializeFrontmatter(frontmatter)).frontmatter;
+    expect(again.fields.summary).toBe("Changed: now Monday.");
+    expect(again.fields.summaryThrough).toBe("m_00000042");
+  });
+});

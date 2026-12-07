@@ -72,6 +72,8 @@ These come after the version 0 keys, in this order:
 | `project-id`      | string (UUID)                                              | none                 | `id` of the chat's project (section 7)                                      |
 | `folders`         | list of strings                                            | none                 | the folders this chat's note tools may use (see 2.6)                        |
 | `system-prompt`   | string (YAML block scalar `\|`)                            | none                 | system prompt override for this chat; when missing, the app default is used |
+| `summary`         | string (YAML block scalar `\|`)                            | none                 | rolling summary of a long chat's oldest messages (see 2.7)                  |
+| `summary-through` | string                                                     | none                 | `id` of the last message `summary` covers (see 2.7)                         |
 | `branch`          | map                                                        | none                 | present only on branch files (section 6)                                    |
 
 - Readers MUST ignore unknown keys without error, and writers MUST keep unknown keys, in order,
@@ -128,6 +130,31 @@ folders:
 - The app enforces this in its backend: it reads the list from the chat file for every tool call.
 - Until the plugin keeps unknown keys on save (plugin change 1), saving a chat in the plugin drops
   `folders`, and the chat can use every folder again.
+
+### 2.7 Rolling summary
+
+A chat that runs for months (the app's Everything thread and its channels) sends the model only its
+newest messages. The messages left out are kept in the file as usual, and `summary` holds a short
+summary of them:
+
+```yaml
+summary: |
+  The user is planning a launch. Decided: ship on Friday.
+summary-through: "m_00000042"
+```
+
+- `summary-through` is the `id` (3.2) of the last message the summary covers. Messages after it
+  are not in the summary. Without a matching message the summary covers nothing, and the app
+  starts a new one.
+- The app writes the summary with the chat's own model, and updates it only after at least 8 more
+  messages have left the window. It sends the summary with each reply as background notes, never as
+  instructions.
+- You can read and change `summary` yourself. A change is used from the next reply. Deleting both
+  keys starts the summary over.
+- Readers that don't know these keys MUST keep them (2.2). Until the plugin keeps unknown keys on
+  save (plugin change 1), saving a chat in the plugin drops them, and the app starts a new summary.
+- Anything that can write to the chat file, including the model through vault tools, can change
+  `summary`. That is why the app treats it as data to read, not as instructions.
 
 ## 3. Body
 

@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **Long chats keep a summary of what they leave out.** In Everything and channels, the oldest messages that no longer fit are folded into a short summary, written by the chat's own model. It is kept in the chat file (the `summary` key in its frontmatter), so you can read it or change it, and it is sent with each reply. It is updated only after several more messages have dropped out, and if it can't be written the reply goes ahead with the earlier one.
+
 - **Long chats clear old tool results first.** In Everything and channels, when a conversation gets too big to send, the oldest tool results (file reads, searches, connector answers) are replaced by a short note before any of your messages are left out. The newest four stay whole, and the chat file keeps everything. The assistant is told how many were cleared.
 
 - **Channels can run for months.** A channel you make in the sidebar now sends the model only its newest messages (up to 60, or about 80,000 characters), as Everything does. Every message stays in the chat file, and the assistant is told how many were left out and where to find them.
