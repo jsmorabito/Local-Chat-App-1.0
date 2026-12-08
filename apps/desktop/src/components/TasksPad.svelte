@@ -1018,9 +1018,15 @@
     font: inherit;
     font-size: var(--font-size-sm);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+    /* Frosted glass, like the buttons in the header. */
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
+    border-radius: var(--radius-full);
+    box-shadow: var(--shadow-glass);
+  }
+  .add input[type="text"]::placeholder {
+    color: var(--color-text-muted);
   }
   .today {
     display: flex;
@@ -1037,10 +1043,12 @@
     width: var(--space-6);
     height: var(--space-6);
     padding: var(--space-0);
-    color: var(--color-on-accent);
-    background: var(--color-accent);
-    border: none;
+    color: var(--color-accent);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-full);
+    box-shadow: var(--shadow-glass);
     cursor: pointer;
   }
   .go:disabled {
@@ -1150,7 +1158,7 @@
   li:hover,
   li:focus-within,
   li:has(.more[aria-expanded="true"]) {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .tick {
     flex: none;
@@ -1245,7 +1253,7 @@
     cursor: pointer;
   }
   .item-link:hover {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .due.overdue {
     color: var(--color-danger);
@@ -1273,21 +1281,11 @@
     margin-block: auto;
     padding: var(--space-0);
     color: var(--color-text-muted);
-    background: var(--color-bg-subtle);
+    background: none;
     border: none;
     border-radius: var(--radius-sm);
     opacity: 0;
     cursor: pointer;
-  }
-  /* The text fades out into the row's highlight instead of being cut off by the button. */
-  .more::before {
-    position: absolute;
-    inset-block: 0;
-    right: 100%;
-    width: var(--space-8);
-    pointer-events: none;
-    content: "";
-    background: linear-gradient(to right, transparent, var(--color-bg-subtle));
   }
   .more svg {
     width: var(--size-icon);
@@ -1299,18 +1297,43 @@
   .more[aria-expanded="true"] {
     opacity: 1;
   }
+  /* Like Claude: the button blends into the row. Under it, the row's text fades out and its
+     figures (id, due date) step aside, so nothing is cut off by a box. */
+  li:hover .id,
+  li:hover .due,
+  li:hover .priority,
+  li:focus-within .id,
+  li:focus-within .due,
+  li:focus-within .priority,
+  li:has(.more[aria-expanded="true"]) .id,
+  li:has(.more[aria-expanded="true"]) .due,
+  li:has(.more[aria-expanded="true"]) .priority {
+    display: none;
+  }
+  li:hover .title,
+  li:focus-within .title,
+  li:has(.more[aria-expanded="true"]) .title {
+    text-overflow: clip;
+    mask-image: linear-gradient(
+      to right,
+      var(--color-text) calc(100% - var(--space-12) - var(--space-6)),
+      transparent calc(100% - var(--space-2))
+    );
+  }
   .more:hover,
   .more[aria-expanded="true"] {
     color: var(--color-text);
-    background: var(--color-border);
+    background: var(--color-glass-hover);
   }
   .menu {
     position: fixed;
     z-index: var(--z-menu);
     min-width: var(--size-menu-min);
     padding: var(--space-1);
-    background: var(--color-surface-raised);
-    border: var(--border-width) solid var(--color-border);
+    /* Frosted glass, so what is behind the menu is blurred rather than showing through. */
+    background: var(--color-glass-menu);
+    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
   }
@@ -1333,7 +1356,7 @@
   }
   .menu button:hover:not(:disabled),
   .menu button:focus-visible {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .menu button:disabled {
     color: var(--color-text-faint);
@@ -1370,9 +1393,11 @@
     height: var(--space-6);
     padding: var(--space-0);
     color: var(--color-text-muted);
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
+    border-radius: var(--radius-full);
+    box-shadow: var(--shadow-glass);
     cursor: pointer;
   }
   .filter-button svg {
@@ -1386,7 +1411,7 @@
   .filter-button:hover,
   .filter-button[aria-expanded="true"] {
     color: var(--color-text);
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   /* Something is hidden, so the button says so. */
   .filter-button.active {

@@ -24,19 +24,33 @@ import {
 } from "@codemirror/view";
 import { dragHandles, handlesPlugin } from "./noteDrag";
 
-/** A bullet drawn in place of "-", "*" or "+". */
+/** How many levels deep a bullet is, from the blank space before its marker (a tab is two). */
+function depthOf(blank: string): number {
+  let n = 0;
+  for (const c of blank) n += c === "\t" ? 2 : 1;
+  return n;
+}
+
+/** A bullet drawn in place of the blank space, the "-", "*" or "+" and the space after it. It
+ *  has a fixed width, so a line that wraps can start under its text rather than under the dot. */
 class Bullet extends WidgetType {
-  toDOM(): HTMLElement {
-    const el = document.createElement("span");
-    el.className = "note-bullet";
-    el.textContent = "•";
-    return el;
+  constructor(readonly depth: number) {
+    super();
   }
-  eq(): boolean {
-    return true;
+  toDOM(): HTMLElement {
+    const gutter = document.createElement("span");
+    gutter.className = "note-bullet-gutter";
+    gutter.style.setProperty("--note-depth", String(this.depth));
+    const dot = document.createElement("span");
+    dot.className = "note-bullet";
+    dot.textContent = "•";
+    gutter.append(dot);
+    return gutter;
+  }
+  eq(other: Bullet): boolean {
+    return other.depth === this.depth;
   }
 }
-const BULLET = Decoration.replace({ widget: new Bullet() });
 const HIDDEN = Decoration.replace({});
 
 const LINE_CLASSES: Record<string, string> = {
@@ -93,7 +107,16 @@ function decorate(view: EditorView): DecorationSet {
         if (node.name === "ListMark") {
           const text = state.doc.sliceString(node.from, node.to);
           if (/^[-*+]$/.test(text)) {
-            found.push(BULLET.range(node.from, node.to));
+            const depth = depthOf(state.doc.sliceString(line.from, node.from));
+            // Takes the space after the marker too, when there is one.
+            const end = state.doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
+            found.push(
+              Decoration.line({
+                class: "note-li",
+                attributes: { style: `--note-depth: ${depth}` },
+              }).range(line.from),
+              Decoration.replace({ widget: new Bullet(depth) }).range(line.from, end),
+            );
           } else {
             found.push(Decoration.mark({ class: "note-number" }).range(node.from, node.to));
           }

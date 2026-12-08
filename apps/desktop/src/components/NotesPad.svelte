@@ -357,7 +357,7 @@
   }
   .editor :global(.note-drag-handle:hover) {
     color: var(--color-text);
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .editor :global(.note-drag-handle svg) {
     width: var(--size-icon);
@@ -399,6 +399,26 @@
   .editor :global(.note-bullet),
   .editor :global(.note-number) {
     color: var(--color-accent);
+  }
+  /* A larger dot, like Raycast's, without making the line taller. The dot's middle stays where
+     a text-size dot's would be (0.35em above the baseline), which is where the drag grip is put. */
+  /* The blank space and marker take a fixed width. A line that wraps is pulled back by that
+     width and padded by it, so it starts under the text rather than under the dot. */
+  .editor :global(.note-li) {
+    padding-left: calc(var(--note-depth) * var(--size-bullet-indent) + var(--size-bullet-gutter));
+    text-indent: calc(
+      -1 * (var(--note-depth) * var(--size-bullet-indent) + var(--size-bullet-gutter))
+    );
+  }
+  .editor :global(.note-bullet-gutter) {
+    display: inline-block;
+    width: calc(var(--note-depth) * var(--size-bullet-indent) + var(--size-bullet-gutter));
+    text-indent: 0;
+  }
+  .editor :global(.note-bullet) {
+    font-size: calc(var(--font-scale-bullet) * 1em);
+    line-height: 0;
+    vertical-align: calc(0.35em * (1 - var(--font-scale-bullet)) / var(--font-scale-bullet));
   }
   .editor :global(.note-link) {
     color: var(--color-accent);

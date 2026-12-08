@@ -13,7 +13,13 @@
     timeText,
     type AgendaItem,
   } from "../lib/agenda";
-  import { openInMainWindow, openLink } from "../lib/backend";
+  import {
+    calendarAccessStatus,
+    openCalendarPrivacySettings,
+    openInMainWindow,
+    openLink,
+    requestCalendarAccess,
+  } from "../lib/backend";
   import { checklistKey, parseChecklist, readChecklist } from "../lib/checklist";
   import { isGitHub, loadTasks, readers } from "../lib/taskList";
   import { MAX_AT_ONCE, callTool, mapLimit, sourcesOf } from "../lib/connectorData";
@@ -37,6 +43,15 @@
   let items = $state<AgendaItem[]>([]);
   let errors = $state<string[]>([]);
   let loading = $state(true);
+  /** Calendars macOS won't let Local Chat read, by connector name. */
+  let blocked = $state<string[]>([]);
+  /** Whether macOS has yet to ask you (a button asks it) or has been told no (Settings changes it). */
+  let canAsk = $state(false);
+  /** Set once macOS has been asked from here, so a second look doesn't offer the same button again. */
+  let asked = false;
+  /** A permission refusal, as connectors word it. */
+  const REFUSED =
+    /permission denied|access was denied|not authorized|access.*(denied|not granted)/i;
   /** The day you picked, as its start; today until you pick another. */
   let picked = $state<number | undefined>(undefined);
   /** The day the events were loaded for, to load again when midnight passes. */
@@ -98,6 +113,7 @@
       const to = addDays(from, DAYS);
       const found: AgendaItem[] = [];
       const failed: string[] = [];
+      const refused: string[] = [];
       await mapLimit(
         sources.filter((t) => CALENDAR_TOOLS.includes(t.tool)),
         MAX_AT_ONCE,
@@ -106,10 +122,17 @@
             const result = await callTool(t.connection, t.tool, eventArgs(t.tool, from, to));
             found.push(...eventsFrom(result, t.connection, t.tool));
           } catch (e) {
-            failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
+            const message = e instanceof Error ? e.message : String(e);
+            if (REFUSED.test(message)) refused.push(t.connection);
+            else failed.push(`${t.connection}: ${message}`);
           }
         },
       );
+      blocked = refused;
+      canAsk =
+        refused.length > 0 &&
+        !asked &&
+        (await calendarAccessStatus().catch(() => "")) === "not-determined";
       // Everything with a due date joins the events: your task apps' issues, read the way the
       // Tasks view reads them, and the items of your own checklist.
       // GitHub is left out: its issues have no due date, so asking it would only spend calls.
@@ -160,6 +183,19 @@
     } finally {
       loading = false;
     }
+  }
+
+  /** Asks macOS for access, or opens its settings if it has already been told no; then looks again. */
+  async function allow() {
+    if (canAsk) {
+      asked = true;
+      const answer = await requestCalendarAccess().catch(() => "");
+      // macOS gave no dialog (or you said no): the only way left is System Settings.
+      if (answer !== "full-access") canAsk = false;
+    } else {
+      await openCalendarPrivacySettings().catch(() => {});
+    }
+    void load();
   }
 
   onMount(() => {
@@ -217,7 +253,7 @@
       </button>
     {:else if loading && items.length === 0}
       <p class="empty">Loading…</p>
-    {:else if !hasEvents && !(errors.length > 0 && items.length === 0)}
+    {:else if !hasEvents && blocked.length === 0 && !(errors.length > 0 && items.length === 0)}
       <p class="empty">Nothing on this day.</p>
     {/if}
     <ul>
@@ -238,8 +274,24 @@
         </li>
       {/each}
     </ul>
+    {#if blocked.length > 0}
+      <div class="blocked" role="alert">
+        <p class="blocked-title">{blocked.join(" and ")} can't be read yet</p>
+        <p class="blocked-text">
+          {canAsk
+            ? "macOS hasn't asked you yet. Allow Local Chat to read your calendar to see your events here."
+            : "Local Chat needs your OK in System Settings › Privacy & Security › Calendars. Turn it on, then come back; this reloads by itself."}
+        </p>
+        <button type="button" class="connect" onclick={() => void allow()}>
+          {canAsk ? "Allow access" : "Open System Settings"}
+        </button>
+      </div>
+    {/if}
     {#each errors as line (line)}
-      <p class="error">{line}</p>
+      <p class="error">
+        {line}
+        <button type="button" class="retry" onclick={() => void load()}>Try again</button>
+      </p>
     {/each}
   </div>
 </div>
@@ -275,7 +327,7 @@
     cursor: pointer;
   }
   .day:hover {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .day.on {
     color: var(--color-on-accent);
@@ -368,6 +420,41 @@
     background: var(--color-accent);
     border: none;
     border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .blocked {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: flex-start;
+    margin: var(--space-3) var(--space-0);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-md);
+  }
+  .blocked p {
+    margin: var(--space-0);
+  }
+  .blocked-title {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text);
+  }
+  .blocked-text {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .blocked .connect {
+    margin: var(--space-0);
+  }
+  .retry {
+    margin-left: var(--space-2);
+    padding: var(--space-0);
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
     cursor: pointer;
   }
   .error {

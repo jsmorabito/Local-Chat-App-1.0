@@ -324,14 +324,18 @@
     font-size: var(--font-size-lg);
     font-weight: var(--font-weight-semibold);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-glass);
   }
   h2.title {
     padding: var(--space-0);
     background: none;
+    backdrop-filter: none;
     border: none;
+    box-shadow: none;
   }
   .notes {
     padding: var(--space-2) var(--space-3);
@@ -339,9 +343,11 @@
     font-size: var(--font-size-sm);
     color: var(--color-text);
     resize: vertical;
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-glass);
   }
   .notes.read {
     margin: var(--space-0);
@@ -349,6 +355,8 @@
     white-space: pre-wrap;
     background: none;
     border: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
   .links {
     display: flex;
@@ -402,9 +410,11 @@
     font: inherit;
     font-size: var(--font-size-sm);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-glass);
   }
   .fields {
     display: flex;
@@ -429,9 +439,11 @@
     font: inherit;
     font-size: var(--font-size-sm);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-glass);
   }
   .clear {
     padding: var(--space-0);
@@ -470,8 +482,10 @@
     font-size: var(--font-size-sm);
     color: var(--color-text);
     cursor: pointer;
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-glass);
   }
 </style>

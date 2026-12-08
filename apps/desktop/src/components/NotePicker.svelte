@@ -184,8 +184,10 @@
     margin: var(--space-0) auto;
     overflow: hidden;
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    /* Frosted glass, so what is behind it is blurred rather than showing through. */
+    background: var(--color-glass-menu);
+    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
   }
@@ -227,7 +229,7 @@
     cursor: pointer;
   }
   button.active {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .t,
   .sub {

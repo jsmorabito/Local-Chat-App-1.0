@@ -5,6 +5,12 @@ Changelog.
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-08
+
+- **Notes look more like Raycast's floating note.** Bullets are larger, a bullet that wraps continues under its text instead of under the dot, the window is more see-through, and a task row's ⋯ button blends into the row, with the title fading out beneath it.
+
+- **Frosted-glass buttons in the floating window.** The buttons in the header, the Add a task field, its filter and add buttons, and the view switcher on hover now blur what is behind them, with a light fill and a bright top edge. The chat picker, the notes picker, the ⌘ actions panel, the view menu, the task menus and every field and button on a task's page are frosted glass too, and a hovered button gets a darker fill with no outline, like Raycast. Light and dark both have their own tints.
+- **A clearer message when Calendar can't read your calendar.** Instead of macOS's raw error, Calendar says which calendar is blocked and offers one button: Allow access if macOS hasn't asked you yet, or Open System Settings if it has been told no. Other errors get a Try again link.
 - **Tasks shows when your apps are loading.** A small moving figure, picked at random like the one while a chat is thinking, shows under the list while tasks from Linear, GitHub or your Task App are still being fetched. With reduced motion on, it stays still.
 - **Link a checklist item to a website or an issue.** On a checklist item's page, paste a web address, or pick a task from your apps, to link it, for example to a Linear or GitHub issue. Links show as small site icons on the row and open in your browser. They are saved as `🔗` lines under the item in the Markdown file.
 - **Click a task to open its page.** In Tasks, a task opens in place of the list, with a back button. You can change its title, details, priority and due date, as far as its app lets you (GitHub issues are read-only), and open it in its app. Edits save by themselves. Checklist items get details too, saved as indented lines under the item in the Markdown file.

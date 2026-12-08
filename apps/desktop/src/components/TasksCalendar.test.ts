@@ -11,7 +11,7 @@ import TasksPad from "./TasksPad.svelte";
 type Tool = { connection: string; tool: string; granted: boolean; available: boolean };
 let sources: Tool[];
 let fs: FakeFs;
-let failing: boolean;
+let failing: boolean | string;
 /** How many calls are told to slow down before one is answered. */
 let throttled: number;
 let calls: { tool: string; input: Record<string, unknown> }[];
@@ -41,7 +41,9 @@ const extra = (cmd: string, args: Record<string, unknown>) => {
       throttled--;
       return { status: "error", reason: "This widget is asking for data too fast. Wait a moment." };
     }
-    if (failing) return { status: "error", reason: "Sign in again" };
+    if (failing) {
+      return { status: "error", reason: typeof failing === "string" ? failing : "Sign in again" };
+    }
     return { status: "ok", result: JSON.stringify(answers[args.tool as string] ?? {}) };
   }
   return null;
@@ -681,6 +683,17 @@ describe("Calendar", () => {
     expect(await screen.findByText(/Connect Google Calendar or Apple Calendar/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open Integrations" })).toBeTruthy();
     expect(calls.every((c) => c.tool === "list_issues")).toBe(true);
+  });
+
+  it("explains a refused calendar permission and offers the way to fix it, not the raw error", async () => {
+    sources = [tool("Apple Calendar", "calendar_events")];
+    failing =
+      "Failed to read calendar events: Permission denied: Calendar access was denied. Please grant access in System Settings.";
+    render(CalendarPad);
+    expect(await screen.findByText("Apple Calendar can't be read yet")).toBeTruthy();
+    expect(screen.queryByText(/Failed to read calendar events/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Open System Settings" })).toBeTruthy();
+    expect(screen.queryByText("Nothing on this day.")).toBeNull();
   });
 
   it("shows everything with a due date, checklist items too, even with no calendar connected", async () => {

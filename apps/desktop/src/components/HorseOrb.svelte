@@ -95,7 +95,7 @@
     height: var(--size-orb);
     /* Frosted glass, so text scrolling underneath is blurred out. */
     background: var(--color-orb-glass);
-    backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
     border-radius: var(--radius-full);
   }
   .orb.working {
