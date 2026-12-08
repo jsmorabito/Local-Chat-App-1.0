@@ -743,10 +743,6 @@
   .surface:active {
     cursor: grabbing;
   }
-  .surface:focus-visible {
-    outline: var(--border-width-medium) solid var(--color-focus-ring);
-    outline-offset: calc(var(--border-width-medium) * -1);
-  }
   .surface.dropping {
     background-color: var(--color-accent-subtle);
   }
