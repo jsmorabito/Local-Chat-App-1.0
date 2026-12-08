@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.9.0 — 2026-12-08
+
 - **A Canvas view in the floating window (⌘5).** Paste or drop images, or double-click to add a note card, and they stay on the board like a clipboard you can see. Drag a card to move it, drag its corner to resize it, scroll to pan and pinch to zoom. Select an image and press Copy (or ⌘C) to put it back on the clipboard; Delete moves it to the library's `.trash`. The board is a [JSON Canvas](https://jsoncanvas.org) file, `Canvas/Clipboard.canvas` in your first chat folder, with the images beside it in `Canvas/attachments/`, so Obsidian opens the same canvas.
 
 ## 0.8.0 — 2026-12-08
