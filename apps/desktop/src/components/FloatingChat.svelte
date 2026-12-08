@@ -788,9 +788,12 @@
   /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
   /* The buttons are there only while the pointer is over the window (or a key put focus on
      one), so an idle window is just its text. The title stays. */
+  /* The browser's arrows go by the pointer the app tracks (`.over`) alone: an unfocused window
+     is never sent the pointer leaving, so `:hover` can stay set after it has gone. */
   .views,
   .pill,
-  .chooser svg {
+  .chooser svg,
+  .browser-slot :global(.steps) {
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--duration-normal);
@@ -801,9 +804,11 @@
   .panel.over .views,
   .panel.over .pill,
   .panel.over .chooser svg,
+  .panel.over .browser-slot :global(.steps),
   .bar:has(:focus-visible) .views,
   .bar:has(:focus-visible) .pill,
-  .bar:has(:focus-visible) .chooser svg {
+  .bar:has(:focus-visible) .chooser svg,
+  .bar:has(:focus-visible) .browser-slot :global(.steps) {
     opacity: 1;
     pointer-events: auto;
   }

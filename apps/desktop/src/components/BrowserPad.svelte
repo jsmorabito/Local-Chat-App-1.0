@@ -170,24 +170,27 @@
     style:--tint={shown}
   >
     <form class="nav" bind:this={navBar} onsubmit={go}>
-      <button
-        type="button"
-        aria-label="Back"
-        title="Back"
-        disabled={!hasPage}
-        onclick={() => void nav("back")}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
-      </button>
-      <button
-        type="button"
-        aria-label="Forward"
-        title="Forward"
-        disabled={!hasPage}
-        onclick={() => void nav("forward")}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
-      </button>
+      <!-- Shown only while the pointer is over the window, like its other buttons. -->
+      <span class="steps">
+        <button
+          type="button"
+          aria-label="Back"
+          title="Back"
+          disabled={!hasPage}
+          onclick={() => void nav("back")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+        <button
+          type="button"
+          aria-label="Forward"
+          title="Forward"
+          disabled={!hasPage}
+          onclick={() => void nav("forward")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+      </span>
       <div class="address">
         <input
           bind:this={field}
@@ -291,6 +294,11 @@
     stroke-width: var(--size-icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .steps {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
   }
   /* The reload button sits inside the right end of the address field, as in Safari. */
   .address {
