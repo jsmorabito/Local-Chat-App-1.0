@@ -116,10 +116,12 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
     // chat panel. The quick action window starts as a listening card that fits its
     // content, and becomes resizable the same way once a request is made (see `set_expanded`).
     let builder = match kind {
+        // The webview handles drops itself, so images can be dropped on the canvas.
         Kind::Chat => builder
             .resizable(true)
             .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
-            .max_inner_size(MAX_WIDTH, MAX_HEIGHT),
+            .max_inner_size(MAX_WIDTH, MAX_HEIGHT)
+            .disable_drag_drop_handler(),
         Kind::Action => builder.resizable(false),
     };
     // macOS only: the title bar sits over the page, with the traffic lights in their own spot.

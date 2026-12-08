@@ -108,6 +108,7 @@ describe("floating chat", () => {
       "ResizeObserver",
       class {
         observe() {}
+        unobserve() {}
         disconnect() {}
       },
     );
@@ -235,11 +236,11 @@ describe("floating chat", () => {
   });
 
   describe("the view menu", () => {
-    it("is one button instead of a button per view, and lists the four views", async () => {
+    it("is one button instead of a button per view, and lists the five views", async () => {
       const user = userEvent.setup();
       render(FloatingChat);
       const button = await screen.findByRole("button", { name: "View" });
-      for (const name of ["Chat", "Notes", "Tasks", "Calendar"]) {
+      for (const name of ["Chat", "Notes", "Tasks", "Calendar", "Canvas"]) {
         expect(screen.queryByRole("button", { name })).toBeNull();
       }
       expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -250,10 +251,12 @@ describe("floating chat", () => {
         "Notes ⌘2",
         "Tasks ⌘3",
         "Calendar ⌘4",
+        "Canvas ⌘5",
       ]);
       // The view you're in is the one checked.
       expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual([
         "true",
+        "false",
         "false",
         "false",
         "false",
@@ -285,12 +288,15 @@ describe("floating chat", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
-    it("still switches with ⌘1 to ⌘4", async () => {
+    it("still switches with ⌘1 to ⌘5", async () => {
       const user = userEvent.setup();
       render(FloatingChat);
       await screen.findByRole("button", { name: "View" });
       await user.keyboard("{Meta>}3{/Meta}");
       expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
+      await user.keyboard("{Meta>}5{/Meta}");
+      expect(localStorage.getItem("floating-chat-mode")).toBe("canvas");
+      expect(await screen.findByRole("application", { name: /Canvas/ })).toBeTruthy();
     });
   });
 

@@ -5,6 +5,7 @@ pub mod apps;
 pub mod attachments;
 pub mod browser;
 pub mod calendar_access;
+pub mod canvas;
 pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
@@ -898,6 +899,57 @@ fn remove_attachment(
     link: String,
 ) -> Result<String, String> {
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
+}
+
+/// The floating canvas (a JSON Canvas file), or nothing when no image has been put on it yet.
+#[tauri::command]
+fn canvas_read(
+    state: tauri::State<'_, AppState>,
+    library: String,
+) -> Result<Option<chats::ChatFile>, String> {
+    canvas::read(&*lock(&state.guard)?, &library)
+}
+
+/// Saves the canvas; with `expected`, only if it still has that version.
+#[tauri::command]
+fn canvas_write(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    text: String,
+    expected: Option<String>,
+) -> Result<chats::WriteOutcome, String> {
+    canvas::write(&*lock(&state.guard)?, &library, &text, expected.as_deref())
+}
+
+/// Stores an image put on the canvas (sent as base64).
+#[tauri::command]
+fn canvas_add_image(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+    base64: String,
+) -> Result<canvas::StoredImage, String> {
+    canvas::add_image(&*lock(&state.guard)?, &library, &name, &base64)
+}
+
+/// Reads a canvas image back, base64-encoded, to draw it.
+#[tauri::command]
+fn canvas_read_image(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<attachments::AttachmentData, String> {
+    canvas::read_image(&*lock(&state.guard)?, &library, &path)
+}
+
+/// Takes an image off the canvas: it moves to the library's `.trash`.
+#[tauri::command]
+fn canvas_remove_image(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<String, String> {
+    canvas::remove_image(&*lock(&state.guard)?, &library, &path)
 }
 
 /// Ladybird's `WebDriver` program, when the browser tools are on and it can be found: the one
@@ -2382,6 +2434,11 @@ pub fn run() {
             floating_tool_call,
             choose_attachments,
             add_pasted_attachment,
+            canvas_read,
+            canvas_write,
+            canvas_add_image,
+            canvas_read_image,
+            canvas_remove_image,
             read_attachment,
             remove_attachment,
             list_tools,
