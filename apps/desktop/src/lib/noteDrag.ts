@@ -103,7 +103,9 @@ export const handlesPlugin = ViewPlugin.fromClass(
     dotOffset(): number {
       const bullet = this.view.contentDOM.querySelector(".note-bullet");
       if (!bullet) return 0;
-      const style = getComputedStyle(bullet);
+      // Measured at the text's size: the dot is drawn larger, but centred where a text-sized
+      // dot would be, so the grip lines up with that.
+      const style = getComputedStyle(bullet.parentElement ?? bullet);
       const font = `${style.fontSize} ${style.fontFamily}`;
       const known = dotOffsets.get(font);
       if (known !== undefined) return known;

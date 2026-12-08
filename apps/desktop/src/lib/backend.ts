@@ -113,6 +113,12 @@ export interface Settings {
   web: WebSettings;
   /** Features still being tried out; each is off until turned on in Settings › General. */
   experimental: { suggestionCard: boolean };
+  /** Where the floating window's Add a task saves: "local" (the checklist) or a task app's name. */
+  taskAddTo?: string;
+  /** Sources hidden in the floating window's Tasks: a connection's name, or "local" for the checklist. */
+  taskSourcesHidden?: string[];
+  /** Repositories and teams hidden in Tasks, each as "<connection>::<repository or team>". */
+  taskScopesHidden?: string[];
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
@@ -1012,6 +1018,19 @@ export async function signInMcpServer(id: string, client?: OAuthClient): Promise
 export async function cancelMcpSignIn(id: string): Promise<void> {
   if (!inTauri()) return;
   await invoke("cancel_mcp_sign_in", { id });
+}
+
+/**
+ * Saves the Tasks view's choices: where new tasks go, and what is hidden. Only what is given
+ * changes. They have their own command so a window holding older settings can't undo them.
+ */
+export async function saveTaskView(choices: {
+  addTo?: string;
+  hiddenSources?: string[];
+  hiddenScopes?: string[];
+}): Promise<void> {
+  if (!inTauri()) return;
+  return invoke("save_task_view", choices);
 }
 
 /** "Don't suggest this" on a Connect card: the assistant stops offering this catalog service. */

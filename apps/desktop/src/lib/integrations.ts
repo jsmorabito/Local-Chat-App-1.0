@@ -5,7 +5,7 @@ import { cardState, isAppleCalendar, serverFor } from "./connect";
 import { catalogEntry, CONNECTOR_CATALOG, matchesEntry } from "./connectorCatalog";
 import { accessLabel, baseName, needsAttention } from "./connectorGroups";
 
-export type IntegrationIcon = "vault" | "search" | "globe" | "terminal" | "plug" | "plus";
+export type IntegrationIcon = "vault" | "search" | "globe" | "terminal" | "plug" | "plus" | "tasks";
 
 export interface Integration {
   id: string;
@@ -84,7 +84,7 @@ export const INTEGRATIONS: Integration[] = [
     summary: "Create, find and update issues in your own Task app",
     about:
       "The assistant can create, find and update issues in your Task app. You give its address once, and it asks before it changes anything.",
-    icon: "plug",
+    icon: "tasks",
     connector: "task-app",
     enabled: connected("task-app"),
   },

@@ -8,17 +8,29 @@ export async function sourcesOf(): Promise<WidgetTool[]> {
   return floatingSources();
 }
 
-/** Runs one tool. A refusal or failure throws with the reason. */
+/** The app's own answer when calls are coming faster than it allows (four at once, 20 a second). */
+const TOO_FAST = /too fast/i;
+const RETRIES = 4;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs one tool. A refusal or failure throws with the reason; asking too fast waits and asks again. */
 export async function callTool(connection: string, tool: string, args: unknown): Promise<unknown> {
-  const outcome = await floatingToolCall(connection, tool, args);
-  if (outcome.status !== "ok") {
-    throw new Error(outcome.reason ?? outcome.result ?? `The call ended: ${outcome.status}`);
-  }
-  const text = outcome.result ?? "";
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
+  for (let attempt = 0; ; attempt++) {
+    const outcome = await floatingToolCall(connection, tool, args);
+    if (outcome.status === "ok") {
+      const text = outcome.result ?? "";
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
+    }
+    const reason = outcome.reason ?? outcome.result ?? `The call ended: ${outcome.status}`;
+    if (attempt < RETRIES && TOO_FAST.test(reason)) {
+      await wait(300 * (attempt + 1));
+      continue;
+    }
+    throw new Error(reason);
   }
 }
 

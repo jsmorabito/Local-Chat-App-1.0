@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DEFAULT_PANEL_SHORTCUT } from "../lib/backend";
+  import NewTaskSetting from "./NewTaskSetting.svelte";
   import ShortcutSetting from "./ShortcutSetting.svelte";
 </script>
 
@@ -19,6 +20,8 @@
     named="floating window"
   />
 </fieldset>
+
+<NewTaskSetting />
 
 <style>
   .lede {

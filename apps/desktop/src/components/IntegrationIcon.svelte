@@ -13,7 +13,8 @@
     icon,
     site,
     large = false,
-  }: { icon: IntegrationIcon; site?: string; large?: boolean } = $props();
+    small = false,
+  }: { icon: IntegrationIcon; site?: string; large?: boolean; small?: boolean } = $props();
 
   // Until a favicon arrives (or if there is none) the drawn icon shows.
   let favicon = $state<string | null>(null);
@@ -38,7 +39,7 @@
   });
 </script>
 
-<span class="tile" class:large aria-hidden="true">
+<span class="tile" class:large class:small aria-hidden="true">
   {#if favicon}
     <img src={favicon} alt="" />
   {:else}
@@ -53,6 +54,8 @@
         <path d="M12 5v14M5 12h14" />
       {:else if icon === "plug"}
         <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
+      {:else if icon === "tasks"}
+        <path d="m4 7 2 2 3-3.5M4 16l2 2 3-3.5M13 8h7M13 17h7" />
       {:else}
         <rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m7 10 3 2-3 2M12 15h5" />
       {/if}
@@ -77,10 +80,22 @@
     height: var(--space-12);
     border-radius: var(--radius-lg);
   }
+  /* Beside a line of text, without the tile around it. */
+  .tile.small {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    background: none;
+    border: none;
+  }
   img {
     width: var(--size-icon-md);
     height: var(--size-icon-md);
     object-fit: contain;
+  }
+  .small img,
+  .small svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
   }
   svg {
     width: var(--size-icon-md);

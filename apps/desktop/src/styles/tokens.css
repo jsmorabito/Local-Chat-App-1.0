@@ -16,6 +16,20 @@
   --color-surface-raised: #ffffff;
   --color-overlay: rgb(15 15 25 / 0.45);
   --color-panel-glass: rgb(246 246 248 / 0.7);
+  /* Frosted glass for small controls over the floating window: a light fill, a bright top edge. */
+  /* Glass: controls use --color-glass (fill), --color-glass-outline (border) and
+     --color-glass-hover (hovered or selected fill); menus use --color-glass-menu. The blur
+     behind them is --size-blur-glass, or --size-blur-menu for menus. --color-glass-edge is the
+     bright top highlight inside --shadow-glass. */
+  --size-blur-glass: 16px;
+  --size-blur-menu: 20px;
+  --color-glass: rgb(255 255 255 / 0.55);
+  --color-glass-edge: rgb(255 255 255 / 0.75);
+  --color-glass-menu: rgb(255 255 255 / 0.55);
+  /* A hovered glass control: darker than the glass, with no outline, like Raycast. */
+  --color-glass-hover: rgb(15 15 25 / 0.12);
+  /* The thin outline of a glass button: a darker line, as on Raycast's buttons. */
+  --color-glass-outline: rgb(15 15 25 / 0.16);
 
   /* Colour: lines */
   --color-border: #dcdce2;
@@ -69,6 +83,11 @@
   --font-size-display: 2.25rem;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --font-size-xs: 0.75rem;
+  /* A note's bullet dot is drawn this many times the text size. */
+  --font-scale-bullet: 1.5;
+  /* A note's bullet takes this much width before its text, and each level of nesting this much more. */
+  --size-bullet-gutter: 1.2em;
+  --size-bullet-indent: 0.6em;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   /* Chat messages and the composer, a step under the 16px default, like Claude's own apps. */
@@ -110,6 +129,7 @@
 
   /* Shadows */
   --shadow-sm: 0 1px 2px rgb(15 15 25 / 0.06);
+  --shadow-glass: inset 0 1px 0 var(--color-glass-edge), 0 1px 3px rgb(15 15 25 / 0.1);
   --shadow-md: 0 2px 8px rgb(15 15 25 / 0.08), 0 1px 2px rgb(15 15 25 / 0.06);
   --shadow-lg: 0 12px 32px rgb(15 15 25 / 0.14), 0 2px 6px rgb(15 15 25 / 0.08);
 
@@ -211,6 +231,8 @@
   /* The floating window's ⌘K action panel. */
   --size-action-panel: 22rem;
   --size-menu-min: 12rem;
+  /* The tallest a menu grows before it scrolls. */
+  --size-menu-max-height: 24rem;
   --z-menu: 50;
   /* Dialogs that block the whole window, above menus and the title bar. */
   --z-modal: 60;
@@ -251,6 +273,11 @@
     --color-surface-raised: #272732;
     --color-overlay: rgb(0 0 0 / 0.6);
     --color-panel-glass: rgb(28 28 36 / 0.7);
+    --color-glass: rgb(255 255 255 / 0.1);
+    --color-glass-edge: rgb(255 255 255 / 0.16);
+    --color-glass-menu: rgb(34 34 44 / 0.55);
+    --color-glass-hover: rgb(0 0 0 / 0.28);
+    --color-glass-outline: rgb(255 255 255 / 0.2);
     --color-border: #33333f;
     --color-border-strong: #4a4a58;
     --color-text: #ececf1;
@@ -286,6 +313,7 @@
     --color-message-user: #262a44;
     --color-message-assistant: transparent;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-glass: inset 0 1px 0 var(--color-glass-edge), 0 1px 3px rgb(0 0 0 / 0.3);
     --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.35);
     --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
     --shadow-sidebar: 4px 0 24px rgb(0 0 0 / 0.5);
@@ -300,6 +328,11 @@
   --color-surface-raised: #272732;
   --color-overlay: rgb(0 0 0 / 0.6);
   --color-panel-glass: rgb(28 28 36 / 0.7);
+  --color-glass: rgb(255 255 255 / 0.1);
+  --color-glass-edge: rgb(255 255 255 / 0.16);
+  --color-glass-menu: rgb(34 34 44 / 0.55);
+  --color-glass-hover: rgb(0 0 0 / 0.28);
+  --color-glass-outline: rgb(255 255 255 / 0.2);
   --color-border: #33333f;
   --color-border-strong: #4a4a58;
   --color-text: #ececf1;
@@ -335,6 +368,7 @@
   --color-message-user: #262a44;
   --color-message-assistant: transparent;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-glass: inset 0 1px 0 var(--color-glass-edge), 0 1px 3px rgb(0 0 0 / 0.3);
   --shadow-md: 0 2px 8px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
   --shadow-sidebar: 4px 0 24px rgb(0 0 0 / 0.5);
@@ -349,21 +383,21 @@
    macOS blurs what is behind them, so their own background is only a light tint, and each
    message is a soft translucent bubble. Kept last so it wins over the dark themes. */
 :root.quick-window {
-  --color-panel-glass: rgb(246 246 248 / 0.4);
+  --color-panel-glass: rgb(246 246 248 / 0.25);
   --color-orb-glass: rgb(246 246 248 / 0.62);
   --color-message-assistant: rgb(120 120 128 / 0.16);
   --color-message-user: rgb(120 130 255 / 0.18);
   --radius-card: 14px;
 }
 :root.quick-window[data-theme="dark"] {
-  --color-panel-glass: rgb(28 28 36 / 0.45);
+  --color-panel-glass: rgb(28 28 36 / 0.3);
   --color-orb-glass: rgb(44 44 54 / 0.6);
   --color-message-assistant: rgb(255 255 255 / 0.08);
   --color-message-user: rgb(110 120 255 / 0.22);
 }
 @media (prefers-color-scheme: dark) {
   :root.quick-window:not([data-theme="light"]) {
-    --color-panel-glass: rgb(28 28 36 / 0.45);
+    --color-panel-glass: rgb(28 28 36 / 0.3);
     --color-orb-glass: rgb(44 44 54 / 0.6);
     --color-message-assistant: rgb(255 255 255 / 0.08);
     --color-message-user: rgb(110 120 255 / 0.22);

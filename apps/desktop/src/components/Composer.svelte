@@ -458,7 +458,7 @@
     padding: var(--composer-pad-y) var(--space-2);
     /* Frosted glass, so the messages scrolling underneath are blurred out. */
     background: var(--color-orb-glass);
-    backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
     border-color: transparent;
     /* A pill for one line. Taller, it keeps the same corners: a full radius would grow with the
        height and turn a long message into an oval. */

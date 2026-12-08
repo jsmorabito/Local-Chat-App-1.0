@@ -3,7 +3,6 @@
   import {
     CALENDAR_TOOLS,
     addDays,
-    collect,
     dayLabel,
     eventArgs,
     eventsFrom,
@@ -14,7 +13,15 @@
     timeText,
     type AgendaItem,
   } from "../lib/agenda";
-  import { openLink } from "../lib/backend";
+  import {
+    calendarAccessStatus,
+    openCalendarPrivacySettings,
+    openInMainWindow,
+    openLink,
+    requestCalendarAccess,
+  } from "../lib/backend";
+  import { checklistKey, parseChecklist, readChecklist } from "../lib/checklist";
+  import { isGitHub, loadTasks, readers } from "../lib/taskList";
   import { MAX_AT_ONCE, callTool, mapLimit, sourcesOf } from "../lib/connectorData";
   import { openRouteInMainWindow, type WidgetTool } from "../lib/backend";
 
@@ -36,6 +43,15 @@
   let items = $state<AgendaItem[]>([]);
   let errors = $state<string[]>([]);
   let loading = $state(true);
+  /** Calendars macOS won't let Local Chat read, by connector name. */
+  let blocked = $state<string[]>([]);
+  /** Whether macOS has yet to ask you (a button asks it) or has been told no (Settings changes it). */
+  let canAsk = $state(false);
+  /** Set once macOS has been asked from here, so a second look doesn't offer the same button again. */
+  let asked = false;
+  /** A permission refusal, as connectors word it. */
+  const REFUSED =
+    /permission denied|access was denied|not authorized|access.*(denied|not granted)/i;
   /** The day you picked, as its start; today until you pick another. */
   let picked = $state<number | undefined>(undefined);
   /** The day the events were loaded for, to load again when midnight passes. */
@@ -97,32 +113,89 @@
       const to = addDays(from, DAYS);
       const found: AgendaItem[] = [];
       const failed: string[] = [];
-      const wanted = sources.filter(
-        (t) =>
-          // Task due dates join the events, but only when there is a calendar to show them on.
-          sources!.some((c) => CALENDAR_TOOLS.includes(c.tool)) &&
-          (CALENDAR_TOOLS.includes(t.tool) || t.tool === "list_issues"),
-      );
-      await mapLimit(wanted, MAX_AT_ONCE, async (t) => {
-        try {
-          if (CALENDAR_TOOLS.includes(t.tool)) {
+      const refused: string[] = [];
+      await mapLimit(
+        sources.filter((t) => CALENDAR_TOOLS.includes(t.tool)),
+        MAX_AT_ONCE,
+        async (t) => {
+          try {
             const result = await callTool(t.connection, t.tool, eventArgs(t.tool, from, to));
             found.push(...eventsFrom(result, t.connection, t.tool));
-          } else {
-            const result = await callTool(t.connection, t.tool, { assignee: "me", limit: 250 });
-            found.push(...collect(result, t.connection, { tasks: true }));
+          } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            if (REFUSED.test(message)) refused.push(t.connection);
+            else failed.push(`${t.connection}: ${message}`);
           }
-        } catch (e) {
-          failed.push(`${t.connection}: ${e instanceof Error ? e.message : String(e)}`);
+        },
+      );
+      blocked = refused;
+      canAsk =
+        refused.length > 0 &&
+        !asked &&
+        (await calendarAccessStatus().catch(() => "")) === "not-determined";
+      // Everything with a due date joins the events: your task apps' issues, read the way the
+      // Tasks view reads them, and the items of your own checklist.
+      // GitHub is left out: its issues have no due date, so asking it would only spend calls.
+      const taskApps = readers(sources).filter((t) => !isGitHub(t.connection));
+      if (taskApps.length > 0) {
+        const loaded = await loadTasks(taskApps);
+        failed.push(...loaded.errors);
+        for (const task of loaded.tasks) {
+          if (!task.due) continue;
+          found.push({
+            id: `${task.key}|${task.due.getTime()}`,
+            title: task.title,
+            start: task.due,
+            end: null,
+            allDay: true,
+            kind: "due",
+            source: task.connection,
+            url: task.url,
+            detail: task.identifier,
+          });
         }
-      });
-      items = found;
+      }
+      try {
+        for (const item of parseChecklist(await readChecklist())) {
+          if (!item.due || item.done) continue;
+          found.push({
+            id: `checklist/${item.line}|${item.due.getTime()}`,
+            title: item.text,
+            start: item.due,
+            end: null,
+            allDay: true,
+            kind: "due",
+            source: "Local Chat",
+            url: "",
+            detail: "Checklist",
+            checklist: true,
+          });
+        }
+      } catch {
+        // No chat folder yet, so there is no checklist to show.
+      }
+      // Events are kept as the calendars gave them (one that began before today may still be on);
+      // due items are only for the days shown.
+      items = found.filter((i) => i.kind === "event" || (i.start >= from && i.start < to));
       errors = failed;
     } catch (e) {
       errors = [`Couldn't load your calendar: ${String(e)}`];
     } finally {
       loading = false;
     }
+  }
+
+  /** Asks macOS for access, or opens its settings if it has already been told no; then looks again. */
+  async function allow() {
+    if (canAsk) {
+      asked = true;
+      const answer = await requestCalendarAccess().catch(() => "");
+      // macOS gave no dialog (or you said no): the only way left is System Settings.
+      if (answer !== "full-access") canAsk = false;
+    } else {
+      await openCalendarPrivacySettings().catch(() => {});
+    }
+    void load();
   }
 
   onMount(() => {
@@ -180,7 +253,7 @@
       </button>
     {:else if loading && items.length === 0}
       <p class="empty">Loading…</p>
-    {:else if !hasEvents && !(errors.length > 0 && items.length === 0)}
+    {:else if !hasEvents && blocked.length === 0 && !(errors.length > 0 && items.length === 0)}
       <p class="empty">Nothing on this day.</p>
     {/if}
     <ul>
@@ -190,9 +263,10 @@
           <button
             type="button"
             class="what"
-            disabled={!item.url}
-            title={item.url ? "Open" : item.title}
-            onclick={() => openLink(item.url)}
+            disabled={!item.url && !item.checklist}
+            title={item.url || item.checklist ? "Open" : item.title}
+            onclick={() =>
+              item.checklist ? void checklistKey().then(openInMainWindow) : openLink(item.url)}
           >
             {item.title}
           </button>
@@ -200,8 +274,24 @@
         </li>
       {/each}
     </ul>
+    {#if blocked.length > 0}
+      <div class="blocked" role="alert">
+        <p class="blocked-title">{blocked.join(" and ")} can't be read yet</p>
+        <p class="blocked-text">
+          {canAsk
+            ? "macOS hasn't asked you yet. Allow Local Chat to read your calendar to see your events here."
+            : "Local Chat needs your OK in System Settings › Privacy & Security › Calendars. Turn it on, then come back; this reloads by itself."}
+        </p>
+        <button type="button" class="connect" onclick={() => void allow()}>
+          {canAsk ? "Allow access" : "Open System Settings"}
+        </button>
+      </div>
+    {/if}
     {#each errors as line (line)}
-      <p class="error">{line}</p>
+      <p class="error">
+        {line}
+        <button type="button" class="retry" onclick={() => void load()}>Try again</button>
+      </p>
     {/each}
   </div>
 </div>
@@ -237,7 +327,7 @@
     cursor: pointer;
   }
   .day:hover {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .day.on {
     color: var(--color-on-accent);
@@ -330,6 +420,41 @@
     background: var(--color-accent);
     border: none;
     border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .blocked {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: flex-start;
+    margin: var(--space-3) var(--space-0);
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-md);
+  }
+  .blocked p {
+    margin: var(--space-0);
+  }
+  .blocked-title {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text);
+  }
+  .blocked-text {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .blocked .connect {
+    margin: var(--space-0);
+  }
+  .retry {
+    margin-left: var(--space-2);
+    padding: var(--space-0);
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
     cursor: pointer;
   }
   .error {

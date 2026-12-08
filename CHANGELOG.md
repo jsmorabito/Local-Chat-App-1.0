@@ -5,6 +5,30 @@ Changelog.
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-08
+
+- **Notes look more like Raycast's floating note.** Bullets are larger, a bullet that wraps continues under its text instead of under the dot, the window is more see-through, and a task row's ⋯ button blends into the row, with the title fading out beneath it.
+
+- **Frosted-glass buttons in the floating window.** The buttons in the header, the Add a task field, its filter and add buttons, and the view switcher on hover now blur what is behind them, with a light fill and a bright top edge. The chat picker, the notes picker, the ⌘ actions panel, the view menu, the task menus and every field and button on a task's page are frosted glass too, and a hovered button gets a darker fill with no outline, like Raycast. Light and dark both have their own tints.
+- **A clearer message when Calendar can't read your calendar.** Instead of macOS's raw error, Calendar says which calendar is blocked and offers one button: Allow access if macOS hasn't asked you yet, or Open System Settings if it has been told no. Other errors get a Try again link.
+- **Tasks shows when your apps are loading.** A small moving figure, picked at random like the one while a chat is thinking, shows under the list while tasks from Linear, GitHub or your Task App are still being fetched. With reduced motion on, it stays still.
+- **Link a checklist item to a website or an issue.** On a checklist item's page, paste a web address, or pick a task from your apps, to link it, for example to a Linear or GitHub issue. Links show as small site icons on the row and open in your browser. They are saved as `🔗` lines under the item in the Markdown file.
+- **Click a task to open its page.** In Tasks, a task opens in place of the list, with a back button. You can change its title, details, priority and due date, as far as its app lets you (GitHub issues are read-only), and open it in its app. Edits save by themselves. Checklist items get details too, saved as indented lines under the item in the Markdown file.
+
+- **Calendar shows everything with a due date.** Items from your task apps and your checklist appear on their day, even with no calendar connected.
+
+- **Drag a task to another day.** In Tasks, hover a row and drag its handle on the left to Today, Upcoming (tomorrow) or No date, and its due date changes in its app or checklist. GitHub issues have no due date, so they have no handle.
+
+- **Tasks shows your GitHub issues and lets you choose where tasks come from.** Connect GitHub in Integrations and the issues assigned to you appear in Tasks. You can open them on GitHub, but can't close them or set a due date from here. A filter button beside the add box opens a menu to show or hide each task app and your checklist, and to pick which GitHub repositories and which Linear or Task App teams appear. The choice is remembered, and a hidden task app isn't asked for anything.
+
+- **Tasks has a Recently completed section.** It lists the issues you finished in the last week, from your task apps, and the items you've ticked off in your checklist. A task you tick off moves there at once. Clear removes the ticked checklist items.
+
+- **Each task in Tasks has a ⋯ menu and shows where it comes from.** The menu appears when you hover a task, and lets you open it in its app or change its due date (today, tomorrow, in a week, a date you pick, or none). Each task shows its app's icon, so issues from several apps and your own checklist can sit in one list. A checklist item's due date is saved in its line as `📅 2026-12-08`, the way Obsidian's Tasks plugin writes it.
+
+- **Add a task saves to your own checklist, and you can change where.** In the floating window's Tasks view, a task you add now goes to the Local Chat checklist and is shown next to your task app's issues. Settings › Floating window › New tasks lets you send new tasks to Linear or the Task App instead.
+
+- **Tasks suggests task apps when your checklist is empty.** The floating window's Tasks view now shows Linear, GitHub and Task App as cards under the checklist. Click one to open its page in Settings › Integrations and connect it, and your issues replace the checklist.
+
 - **Long chats keep a summary of what they leave out.** In Everything and channels, the oldest messages that no longer fit are folded into a short summary, written by the chat's own model. It is kept in the chat file (the `summary` key in its frontmatter), so you can read it or change it, and it is sent with each reply. It is updated only after several more messages have dropped out, and if it can't be written the reply goes ahead with the earlier one.
 
 - **Long chats clear old tool results first.** In Everything and channels, when a conversation gets too big to send, the oldest tool results (file reads, searches, connector answers) are replaced by a short note before any of your messages are left out. The newest four stay whole, and the chat file keeps everything. The assistant is told how many were cleared.

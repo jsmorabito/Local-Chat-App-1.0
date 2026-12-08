@@ -523,7 +523,7 @@
     padding: var(--space-0);
     color: var(--color-text);
     background: var(--color-orb-glass);
-    backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
     border: none;
     border-radius: var(--radius-full);
     cursor: pointer;

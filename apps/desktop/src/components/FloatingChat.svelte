@@ -639,9 +639,10 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
+  /* Like Raycast, a hovered button gets a darker fill and no outline. */
   .chooser:hover,
   .chooser[aria-expanded="true"] {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .chooser .name {
     overflow: hidden;
@@ -675,8 +676,8 @@
   }
   .panel:not(.focused) .view,
   .panel:not(.focused) .pill {
-    background: transparent;
-    border: var(--border-width) solid var(--color-border);
+    --color-glass-outline: transparent;
+    --shadow-glass: none;
   }
   /* Two icons in a rounded track, the chosen one raised, like Claude's mode switch. */
   /* The buttons are there only while the pointer is over the window (or a key put focus on
@@ -712,9 +713,12 @@
     height: var(--space-8);
     padding: var(--space-0) var(--space-2);
     color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    /* Frosted glass, like the pill beside it. */
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-outline);
     border-radius: var(--radius-full);
+    box-shadow: var(--shadow-glass);
     cursor: pointer;
   }
   .view svg {
@@ -736,8 +740,10 @@
     min-width: var(--size-menu-min);
     margin-top: var(--space-1);
     padding: var(--space-1);
-    background: var(--color-surface-raised);
-    border: var(--border-width) solid var(--color-border);
+    /* Frosted glass, so what is behind the menu is blurred rather than showing through. */
+    background: var(--color-glass-menu);
+    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
   }
@@ -757,7 +763,7 @@
   }
   .view-menu button:hover,
   .view-menu button:focus-visible {
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
   }
   .view-menu button.on {
     color: var(--color-accent);
@@ -797,9 +803,12 @@
     align-items: center;
     gap: var(--space-1);
     padding: var(--space-1);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    /* Frosted glass, so what scrolls underneath is blurred out. */
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-outline);
     border-radius: var(--radius-full);
+    box-shadow: var(--shadow-glass);
   }
   .icon {
     display: grid;
@@ -819,7 +828,11 @@
   }
   .icon:hover {
     color: var(--color-text);
-    background: var(--color-bg-subtle);
+    background: var(--color-glass-hover);
+  }
+  .view:hover,
+  .view[aria-expanded="true"] {
+    background: var(--color-glass-hover);
   }
   .icon svg {
     width: var(--size-icon);
