@@ -14,6 +14,12 @@ export interface FakeFs {
   /** Resolves once something listens for `event` (components register asynchronously). */
   listening(event: string): Promise<void>;
   files: Map<string, string>;
+  /** The floating canvas file of each library (a JSON Canvas file), by library id. */
+  canvas: Map<string, string>;
+  /** The canvas images, keyed "<library>/<path>", their bytes base64-encoded. */
+  images: Map<string, string>;
+  /** Run once, just before the next canvas_write is handled (simulates a concurrent edit). */
+  beforeNextCanvasWrite(fn: () => void): void;
   calls: { cmd: string; args: Record<string, unknown> }[];
   /** Run once, just before the next write_chat is handled (simulates a concurrent edit). */
   beforeNextWrite(fn: () => void): void;
@@ -40,6 +46,9 @@ export function fakeFs(
   const files = new Map<string, string>();
   const calls: FakeFs["calls"] = [];
   let hook: (() => void) | null = null;
+  let canvasHook: (() => void) | null = null;
+  const canvas = new Map<string, string>();
+  const images = new Map<string, string>();
   const listenCount = new Map<string, number>();
   const k = (lib: unknown, path: unknown) => `${lib}/${path}`;
   mockIPC(
@@ -118,6 +127,51 @@ export function fakeFs(
           }
           return { chats, problems: [] };
         }
+        case "canvas_read": {
+          const text = canvas.get(a.library as string);
+          return text === undefined ? null : { text, modifiedMs: 1, version: version(text) };
+        }
+        case "canvas_write": {
+          if (canvasHook) {
+            const h = canvasHook;
+            canvasHook = null;
+            h();
+          }
+          const current = canvas.get(a.library as string);
+          if (!a.expected && current !== undefined) {
+            return {
+              status: "conflict",
+              current: { text: current, modifiedMs: 1, version: version(current) },
+            };
+          }
+          if (a.expected) {
+            if (current === undefined) return { status: "conflict", current: null };
+            if (version(current) !== a.expected) {
+              return {
+                status: "conflict",
+                current: { text: current, modifiedMs: 1, version: version(current) },
+              };
+            }
+          }
+          canvas.set(a.library as string, a.text as string);
+          return { status: "written", version: version(a.text as string), modifiedMs: 2 };
+        }
+        case "canvas_add_image": {
+          let path = `Canvas/attachments/${a.name}`;
+          for (let n = 2; images.has(k(a.library, path)); n++) {
+            path = `Canvas/attachments/${String(a.name).replace(/(\.\w+)$/, `-${n}$1`)}`;
+          }
+          images.set(k(a.library, path), a.base64 as string);
+          return { path, type: "image/png", size: 8 };
+        }
+        case "canvas_read_image": {
+          const base64 = images.get(k(a.library, a.path));
+          if (base64 === undefined) throw new Error("No such file");
+          return { type: "image/png", size: 8, base64 };
+        }
+        case "canvas_remove_image":
+          images.delete(k(a.library, a.path));
+          return `.trash/${a.path}`;
         case "list_tools":
           return options.tools ?? [];
         case "list_projects":
@@ -163,5 +217,13 @@ export function fakeFs(
     }
     throw new Error(`nothing started listening for ${event}`);
   };
-  return { files, calls, listening, beforeNextWrite: (fn) => (hook = fn) };
+  return {
+    files,
+    canvas,
+    images,
+    calls,
+    listening,
+    beforeNextWrite: (fn) => (hook = fn),
+    beforeNextCanvasWrite: (fn) => (canvasHook = fn),
+  };
 }

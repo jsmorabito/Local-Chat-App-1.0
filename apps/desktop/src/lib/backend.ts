@@ -751,6 +751,95 @@ export async function removeAttachment(
   return invoke("remove_attachment", { library, chatPath, chatId, link });
 }
 
+// ── Floating canvas ──────────────────────────────────────────────────────────────────────
+
+/** An image stored for the canvas. `path` is what a JSON Canvas file node records. */
+export interface CanvasImage {
+  path: string;
+  type: string;
+  size: number;
+}
+
+/** In-memory stand-ins outside Tauri (browser preview): the canvas file and its images. */
+const memoryCanvas = new Map<string, string>();
+const memoryImages = new Map<string, { type: string; base64: string }>();
+
+/** The canvas file, or null when nothing has been put on it yet. */
+export async function canvasRead(library: string): Promise<ChatFileData | null> {
+  if (!inTauri()) {
+    const text = memoryCanvas.get(library);
+    return text === undefined ? null : { text, modifiedMs: null, version: memVersion(text) };
+  }
+  return invoke("canvas_read", { library });
+}
+
+/** Save the canvas; with `expected`, only if it still has that version. */
+export async function canvasWrite(
+  library: string,
+  text: string,
+  expected?: string,
+): Promise<WriteOutcome> {
+  if (!inTauri()) {
+    const current = memoryCanvas.get(library);
+    if (expected === undefined && current !== undefined) {
+      return {
+        status: "conflict",
+        current: { text: current, modifiedMs: null, version: memVersion(current) },
+      };
+    }
+    if (expected !== undefined) {
+      if (current === undefined) return { status: "conflict", current: null };
+      if (memVersion(current) !== expected) {
+        return {
+          status: "conflict",
+          current: { text: current, modifiedMs: null, version: memVersion(current) },
+        };
+      }
+    }
+    memoryCanvas.set(library, text);
+    return { status: "written", version: memVersion(text), modifiedMs: null };
+  }
+  return invoke("canvas_write", { library, text, expected: expected ?? null });
+}
+
+/** Store an image for the canvas (its bytes base64-encoded). */
+export async function canvasAddImage(
+  library: string,
+  name: string,
+  base64: string,
+): Promise<CanvasImage> {
+  if (!inTauri()) {
+    const path = `Canvas/attachments/${name}`;
+    const type = name.toLowerCase().endsWith(".jpg") ? "image/jpeg" : "image/png";
+    memoryImages.set(`${library}/${path}`, { type, base64 });
+    return { path, type, size: Math.floor((base64.length * 3) / 4) };
+  }
+  return invoke("canvas_add_image", { library, name, base64 });
+}
+
+/** Read a canvas image back to draw it. */
+export async function canvasReadImage(library: string, path: string): Promise<AttachmentData> {
+  if (!inTauri()) {
+    const image = memoryImages.get(`${library}/${path}`);
+    if (!image) throw new Error("No such image");
+    return {
+      type: image.type,
+      size: Math.floor((image.base64.length * 3) / 4),
+      base64: image.base64,
+    };
+  }
+  return invoke("canvas_read_image", { library, path });
+}
+
+/** Take an image off the canvas: Rust moves it to the library's `.trash`. */
+export async function canvasRemoveImage(library: string, path: string): Promise<void> {
+  if (!inTauri()) {
+    memoryImages.delete(`${library}/${path}`);
+    return;
+  }
+  await invoke("canvas_remove_image", { library, path });
+}
+
 // ── Search (task 4.4) ────────────────────────────────────────────────────────────────────
 
 export interface SearchQuery {

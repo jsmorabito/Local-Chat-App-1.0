@@ -66,7 +66,7 @@ pub fn safe_name(raw: &str) -> String {
 }
 
 /// `("photo", ".png")`; a name without a dot (or only a leading one) has no extension.
-fn split_ext(name: &str) -> (&str, &str) {
+pub(crate) fn split_ext(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(i) if i > 0 && i < name.len() - 1 && name.len() - i <= 12 => (&name[..i], &name[i..]),
         _ => (name, ""),

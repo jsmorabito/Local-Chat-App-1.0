@@ -720,3 +720,21 @@ restarts. It installs only when you click "Update and restart".
 - The summary is one block with no history: a bad summary is replaced, not rolled back (the chat file still has every message).
 - The sidebar channels' "Folders" and memory note are unchanged; only Everything and channels are windowed, not ordinary chats.
 - The suggestion card uses issues only; it doesn't read the calendar or email.
+
+## D29 — The floating window's Canvas is a JSON Canvas file (2026-12-08)
+
+**Decision:** the floating window's Canvas view keeps its cards in `Canvas/Clipboard.canvas`, a
+[JSON Canvas](https://jsoncanvas.org) file in the first chat folder. Images are stored beside it in
+`Canvas/attachments/` and are file nodes (`file` is the path inside the folder). Text cards are text
+nodes. Anything else in the file (groups, links, edges, colors, unknown fields) is kept as read.
+
+**Why:** Obsidian opens `.canvas` files, so the same board works in both apps, and the format is plain
+JSON. The chat commands only accept `.md`, so `canvas.rs` has its own commands: read, a versioned
+atomic write, and add, read and trash image. Images must be PNG, JPEG, GIF or WebP by their bytes, and
+an image path must be one file deep in the attachments folder. If the file on disk changed while you
+worked, your edits are merged into it by node id (`mergeCanvases`); a file that isn't valid JSON Canvas
+is never overwritten. The floating window's webview handles drops itself (`disable_drag_drop_handler`),
+so dropped images arrive as DOM events.
+
+**Not done:** text cards show their text as plain text, not Markdown; edges and groups can't be made in
+the app yet.

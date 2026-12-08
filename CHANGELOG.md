@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **A Canvas view in the floating window (⌘5).** Paste or drop images, or double-click to add a note card, and they stay on the board like a clipboard you can see. Drag a card to move it, drag its corner to resize it, scroll to pan and pinch to zoom. Select an image and press Copy (or ⌘C) to put it back on the clipboard; Delete moves it to the library's `.trash`. The board is a [JSON Canvas](https://jsoncanvas.org) file, `Canvas/Clipboard.canvas` in your first chat folder, with the images beside it in `Canvas/attachments/`, so Obsidian opens the same canvas.
+
 ## 0.8.0 — 2026-12-08
 
 - **Notes look more like Raycast's floating note.** Bullets are larger, a bullet that wraps continues under its text instead of under the dot, the window is more see-through, and a task row's ⋯ button blends into the row, with the title fading out beneath it.

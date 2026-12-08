@@ -8,6 +8,7 @@
   import NotesPad from "./NotesPad.svelte";
   import TasksPad from "./TasksPad.svelte";
   import CalendarPad from "./CalendarPad.svelte";
+  import CanvasPad, { type CanvasCommand } from "./CanvasPad.svelte";
   import {
     listChats,
     onChatFileChanged,
@@ -37,16 +38,22 @@
   let listOpen = $state(false);
   /** Where the mode choice is kept between launches. */
   const MODE_KEY = "floating-chat-mode";
-  type Mode = "chat" | "notes" | "tasks" | "calendar";
-  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar"];
+  type Mode = "chat" | "notes" | "tasks" | "calendar" | "canvas";
+  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar", "canvas"];
   const LABELS: Record<Mode, string> = {
     chat: "Chat",
     notes: "Notes",
     tasks: "Tasks",
     calendar: "Calendar",
+    canvas: "Canvas",
   };
-  const HEADINGS = { notes: "Notes", tasks: "Tasks", calendar: "Calendar" } as const;
-  /** Chat, a note, your tasks or your calendar; the window opens in whichever you left it. */
+  const HEADINGS = {
+    notes: "Notes",
+    tasks: "Tasks",
+    calendar: "Calendar",
+    canvas: "Canvas",
+  } as const;
+  /** Chat, a note, your tasks, your calendar or the canvas; the window opens in whichever you left it. */
   let mode = $state<Mode>(readMode());
 
   function readMode(): Mode {
@@ -118,6 +125,10 @@
   /** Counts "new task" and "new event" requests, which the task and calendar views act on. */
   let addTaskRequest = $state(0);
   let addEventRequest = $state(0);
+  /** The canvas view's latest request: a new card, add images, fit the view, clear it. */
+  let canvasCommand = $state<CanvasCommand>({ name: "fit", n: 0 });
+  const askCanvas = (name: CanvasCommand["name"]) =>
+    (canvasCommand = { name, n: canvasCommand.n + 1 });
 
   /** What the + button makes in the open view. */
   const ADD: Record<Mode, { label: string; key?: string }> = {
@@ -125,6 +136,7 @@
     notes: { label: "New note", key: "⌘N" },
     tasks: { label: "New task" },
     calendar: { label: "New event" },
+    canvas: { label: "New note card" },
   };
 
   /** The + button: a new chat, note, task or event, whichever view is open. */
@@ -133,7 +145,8 @@
     if (mode === "chat") open(undefined);
     else if (mode === "notes") newNote();
     else if (mode === "tasks") addTaskRequest++;
-    else addEventRequest++;
+    else if (mode === "calendar") addEventRequest++;
+    else askCanvas("text");
   }
 
   function toggleActions() {
@@ -170,6 +183,12 @@
     app: "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 6h4v4H6z",
     calendar:
       "M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3",
+    // Lucide's "layout-freeform", scaled from 24 to 16.
+    canvas:
+      "M2.67 2h3.33a.67.67 0 0 1 .67.67V6a.67.67 0 0 1-.67.67H2.67A.67.67 0 0 1 2 6V2.67A.67.67 0 0 1 2.67 2zM10 2.67h3.33a.67.67 0 0 1 .67.67v3.33a.67.67 0 0 1-.67.67H10a.67.67 0 0 1-.67-.67V3.33a.67.67 0 0 1 .67-.66zM3.33 9.33h3.33a.67.67 0 0 1 .67.67v3.33a.67.67 0 0 1-.67.67H3.33a.67.67 0 0 1-.67-.67V10a.67.67 0 0 1 .67-.67z",
+    image: "M2.5 3.5h11v9h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6.5h.01",
+    fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
+    clear: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5",
   } as const;
 
   /** What the panel offers: the actions of the open view, then a way to each of the other views. */
@@ -217,7 +236,29 @@
             ]
           : mode === "tasks"
             ? [{ id: "new-task", label: "New task", icon: ICONS.plus, run: addNew }]
-            : [{ id: "new-event", label: "New event", icon: ICONS.plus, run: addNew }];
+            : mode === "calendar"
+              ? [{ id: "new-event", label: "New event", icon: ICONS.plus, run: addNew }]
+              : [
+                  { id: "new-card", label: "New note card", icon: ICONS.plus, run: addNew },
+                  {
+                    id: "add-image",
+                    label: "Add image…",
+                    icon: ICONS.image,
+                    run: () => askCanvas("image"),
+                  },
+                  {
+                    id: "fit-canvas",
+                    label: "Fit everything in view",
+                    icon: ICONS.fit,
+                    run: () => askCanvas("fit"),
+                  },
+                  {
+                    id: "clear-canvas",
+                    label: "Clear canvas",
+                    icon: ICONS.clear,
+                    run: () => askCanvas("clear"),
+                  },
+                ];
     const views = MODES.map((m, n) => ({
       id: `view-${m}`,
       label: `Go to ${LABELS[m]}`,
@@ -393,7 +434,7 @@
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       toggleActions();
-    } else if ((event.metaKey || event.ctrlKey) && /^[1-4]$/.test(event.key)) {
+    } else if ((event.metaKey || event.ctrlKey) && /^[1-5]$/.test(event.key)) {
       event.preventDefault();
       setMode(MODES[Number(event.key) - 1] ?? "chat");
     } else if (
@@ -437,6 +478,8 @@
       <path d="M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4" />
     {:else if which === "tasks"}
       <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
+    {:else if which === "canvas"}
+      <path d={ICONS.canvas} />
     {:else}
       <path
         d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
@@ -580,6 +623,8 @@
     <div class="body"><TasksPad addRequest={addTaskRequest} /></div>
   {:else if mode === "calendar"}
     <div class="body"><CalendarPad addRequest={addEventRequest} /></div>
+  {:else if mode === "canvas"}
+    <div class="body"><CanvasPad command={canvasCommand} /></div>
   {/if}
   {#if actionsOpen}
     <ActionPanel actions={panelActions} more={appRows} onclose={() => (actionsOpen = false)} />
