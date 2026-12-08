@@ -89,7 +89,7 @@ pub fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
     let window = builder
         .build()
         .map_err(|e| format!("Couldn't create the launcher window: {e}"))?;
-    crate::voice::panel::raise_above_everything(&window);
+    crate::voice::panel::raise_above_everything(&window.as_ref().window());
     // It goes away as soon as you click elsewhere or switch apps.
     let handle = app.clone();
     window.on_window_event(move |event| {
@@ -114,7 +114,7 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
         // The page forgets the last search and focuses its box.
         let _ = window.emit("launcher-shown", ());
     }
-    crate::voice::panel::raise_above_everything(&window);
+    crate::voice::panel::raise_above_everything(&window.as_ref().window());
     *SHOWN_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())

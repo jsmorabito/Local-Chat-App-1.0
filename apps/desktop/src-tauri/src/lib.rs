@@ -12,6 +12,7 @@ pub mod claude_tools;
 pub mod connections;
 pub mod dashboard;
 pub mod device_auth;
+pub mod float_browser;
 pub mod floating;
 mod fsutil;
 pub mod gate;
@@ -2256,6 +2257,9 @@ pub fn run() {
                 // Resized by the user: remember the size for next time.
                 tauri::WindowEvent::Resized(size) => {
                     voice::panel::on_resized(window.app_handle(), kind, size.width, size.height);
+                    if kind == voice::panel::Kind::Chat {
+                        float_browser::on_resized(window.app_handle());
+                    }
                 }
                 _ => {}
             }
@@ -2278,6 +2282,7 @@ pub fn run() {
                 app.manage(pane.clone());
                 bound.serve(pane);
             }
+            app.manage(float_browser::FloatBrowser::default());
             let settings = SettingsStore::new(&config_dir);
             // Load once at startup so a corrupt file is moved aside before anything saves.
             let loaded = settings.load();
@@ -2375,6 +2380,12 @@ pub fn run() {
             updates::check_for_update,
             updates::install_update,
             browser_pane_hide,
+            float_browser::float_browser_layout,
+            float_browser::float_browser_hide,
+            float_browser::float_browser_go,
+            float_browser::float_browser_nav,
+            float_browser::float_browser_url,
+            float_browser::float_browser_tint,
             test_searxng,
             searxng_docker_status,
             set_up_searxng_docker,
@@ -2516,7 +2527,7 @@ pub fn run() {
             tauri::RunEvent::Reopen {
                 has_visible_windows,
                 ..
-            } if !has_visible_windows || app.get_webview_window("main").is_none() => {
+            } if !has_visible_windows || app.get_window("main").is_none() => {
                 let _ = voice::show_main(app, None);
             }
             _ => {}

@@ -245,6 +245,57 @@ export async function browserPaneHide(): Promise<void> {
   await invoke("browser_pane_hide");
 }
 
+/**
+ * Lays out the floating window's browser. `bar` is the height of the header and address bar
+ * (logical pixels). The page fills the window under the bar and scrolls beneath it; the window's
+ * own web view shrinks to the bar while a page is `page`-open, unless a menu or panel is
+ * `expanded` over it, which gives that web view the whole window again.
+ */
+export async function floatBrowserLayout(
+  bar: number,
+  expanded: boolean,
+  page: boolean,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_layout", { bar, expanded, page });
+}
+
+/** Hides the floating window's browser (its view was left, or a menu opened over it). It keeps its page. */
+export async function floatBrowserHide(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_hide");
+}
+
+/** Opens a public web page in the floating window's browser. Rejects with why it can't be opened. */
+export async function floatBrowserGo(url: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_go", { url });
+}
+
+/** Back, forward or reload in the floating window's browser. */
+export async function floatBrowserNav(action: "back" | "forward" | "reload"): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_nav", { action });
+}
+
+/** The address the floating window's browser is on, or null when it has no page. */
+export async function floatBrowserUrl(): Promise<string | null> {
+  if (!inTauri()) return null;
+  return invoke("float_browser_url");
+}
+
+/** The floating window's browser went to a new address. */
+export async function onFloatBrowserUrl(handler: (url: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("float-browser-url", (e) => handler(e.payload));
+}
+
+/** The page's top colour in the floating window's browser (six hex digits, no #), and whether it has scrolled; or null. */
+export async function floatBrowserTint(): Promise<{ hex: string; scrolled: boolean } | null> {
+  if (!inTauri()) return null;
+  return invoke("float_browser_tint");
+}
+
 /** The Ladybird program the browser tools would start, or null when none was found. */
 export async function browserProgramPath(): Promise<string | null> {
   if (!inTauri()) return null;

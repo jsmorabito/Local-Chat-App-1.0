@@ -6,7 +6,10 @@
  * Theme: follows the system unless <html data-theme="light|dark"> overrides it.
  */
 
-:root {
+/* `.tone-light` and `.tone-dark` give one part of a window (the floating browser's bar, over a
+   page's colour) the light or the dark colours whatever the theme is. */
+:root,
+.tone-light {
   color-scheme: light;
 
   /* Colour: surfaces */
@@ -320,7 +323,8 @@
   }
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.tone-dark {
   color-scheme: dark;
   --color-bg: #15151b;
   --color-bg-subtle: #1c1c24;

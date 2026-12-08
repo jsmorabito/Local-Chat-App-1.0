@@ -1,0 +1,347 @@
+<script lang="ts" module>
+  export type BrowserCommand = { name: "focus" | "reload"; n: number };
+</script>
+
+<script lang="ts">
+  // The floating window's browser: an address bar over a page. The page is a native web view that
+  // fills the window *under* this one. While a page is open, Rust shrinks this window's web view
+  // to the bar, so the page gets every click below it and scrolls beneath the bar; this component
+  // only says how tall the bar is, and whether a menu or panel is open and needs the whole window.
+  import { untrack } from "svelte";
+  import { pageAddress } from "../lib/browserAddress";
+  import {
+    floatBrowserLayout,
+    floatBrowserGo,
+    floatBrowserHide,
+    floatBrowserTint,
+    floatBrowserNav,
+    floatBrowserUrl,
+    onFloatBrowserUrl,
+  } from "../lib/backend";
+  import { createScope } from "../lib/scope";
+  import { toneOf } from "../lib/tone";
+
+  interface Props {
+    /** A menu or panel of the window is open over this view, so the page must step aside. */
+    covered?: boolean;
+    /** Where the buttons and address bar go (the window's top bar); in place when there is none. */
+    host?: HTMLElement | null;
+    /** The window's last request (focus the address bar, reload); each one has a new `n`. */
+    command?: BrowserCommand;
+    /** Whether the page's colour is pale or deep, so the window's header can match it; null when there is none. */
+    tone?: "light" | "dark" | null;
+  }
+  let {
+    host = null,
+    covered = false,
+    command = { name: "focus", n: 0 },
+    tone = $bindable(null),
+  }: Props = $props();
+  // A request made before this view was shown is not for it.
+  let seen = untrack(() => command.n);
+  /** How often the page's colour is read. */
+  const TINT_EVERY_MS = 300;
+
+  let top = $state<HTMLDivElement | null>(null);
+  let field = $state<HTMLInputElement | null>(null);
+  let navBar = $state<HTMLFormElement | null>(null);
+  // The buttons and address bar sit in the window's top bar, over this view's tinted strip.
+  $effect(() => {
+    if (host && navBar && navBar.parentElement !== host) host.appendChild(navBar);
+  });
+  /** What is in the address bar. */
+  let address = $state("");
+  /** Whether the page is open, which the back, forward and reload buttons need. */
+  let hasPage = $state(false);
+  let problem = $state<string | null>(null);
+  /** The page's top colour, which washes the bar over it as Safari's toolbar takes the page's colour. */
+  let tint = $state<string | null>(null);
+  /** The page has scrolled, so the bar turns from the page's colour to a translucent tint of it, as Safari's does. */
+  let scrolled = $state(false);
+  /** The tint that is shown: only while a page is open. */
+  const shown = $derived(hasPage ? tint : null);
+  $effect(() => {
+    tone = shown ? toneOf(shown) : null;
+  });
+
+  $effect(() => {
+    const scope = createScope();
+    scope.keep(
+      onFloatBrowserUrl((url) => {
+        // Don't overwrite what you are typing.
+        if (document.activeElement !== field) address = url;
+        hasPage = true;
+      }),
+    );
+    // The browser keeps its page while you are in another view: show that page's address again.
+    void floatBrowserUrl()
+      .then((url) => {
+        if (url) {
+          address = url;
+          hasPage = true;
+        }
+      })
+      .catch(() => {});
+    // Leaving this view: the page must not stay on top of the next one.
+    scope.add(() => void floatBrowserHide().catch(() => {}));
+    return () => scope.dispose();
+  });
+
+  // Read the page's top colour now and then: it changes with the page, and as you scroll.
+  $effect(() => {
+    if (!hasPage || covered) return;
+    let stopped = false;
+    const read = async () => {
+      // Nobody sees the bar while the window is hidden.
+      if (document.hidden) return;
+      const answer = await floatBrowserTint().catch(() => null);
+      if (stopped) return;
+      tint = answer && /^[0-9a-f]{6}$/i.test(answer.hex) ? `#${answer.hex}` : null;
+      scrolled = answer?.scrolled ?? false;
+    };
+    void read();
+    const timer = setInterval(() => void read(), TINT_EVERY_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  });
+
+  // Tell Rust how tall the bar is. With no page yet, or a menu or panel open, this window's web
+  // view needs the whole window.
+  $effect(() => {
+    const el = top;
+    if (!el) return;
+    const expanded = covered || !hasPage;
+    const page = hasPage;
+    const report = () => void floatBrowserLayout(el.offsetHeight, expanded, page).catch(() => {});
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    if (command.n === seen) return;
+    seen = command.n;
+    if (command.name === "reload") void nav("reload");
+    else {
+      field?.focus();
+      field?.select();
+    }
+  });
+
+  async function go(event: SubmitEvent) {
+    event.preventDefault();
+    problem = null;
+    const url = pageAddress(address);
+    if (!url) {
+      problem = "Type a web address, like example.com.";
+      return;
+    }
+    try {
+      await floatBrowserGo(url);
+      field?.blur();
+    } catch (e) {
+      problem = String(e);
+    }
+  }
+
+  async function nav(action: "back" | "forward" | "reload") {
+    problem = null;
+    try {
+      await floatBrowserNav(action);
+    } catch (e) {
+      problem = String(e);
+    }
+  }
+</script>
+
+<div class="pad">
+  <!-- The page's colour runs under the window's header and the address bar and meets the page, so
+       the bar and the page look like one surface, as in Safari. -->
+  <div
+    class="top"
+    bind:this={top}
+    class:tinted={shown !== null}
+    class:scrolled
+    class:tone-light={tone === "light"}
+    class:tone-dark={tone === "dark"}
+    style:--tint={shown}
+  >
+    <form class="nav" bind:this={navBar} onsubmit={go}>
+      <button
+        type="button"
+        aria-label="Back"
+        title="Back"
+        disabled={!hasPage}
+        onclick={() => void nav("back")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+      </button>
+      <button
+        type="button"
+        aria-label="Forward"
+        title="Forward"
+        disabled={!hasPage}
+        onclick={() => void nav("forward")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+      </button>
+      <div class="address">
+        <input
+          bind:this={field}
+          bind:value={address}
+          type="text"
+          aria-label="Address"
+          placeholder="Type a web address"
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+        />
+        <button
+          type="button"
+          aria-label="Reload"
+          title="Reload"
+          disabled={!hasPage}
+          onclick={() => void nav("reload")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
+          </svg>
+        </button>
+      </div>
+    </form>
+    {#if problem}
+      <p class="problem" role="alert">{problem}</p>
+    {/if}
+  </div>
+  <!-- With a page open this window's web view is only as tall as the bar, so this isn't seen. -->
+  <div class="page">
+    {#if !hasPage}
+      <p class="empty">Type an address above to open a page.</p>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .pad {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: var(--space-0);
+  }
+  .top {
+    position: relative;
+    flex: none;
+    /* The window's header floats over the top; the address bar sits just under it. */
+    padding-top: var(--size-quick-bar);
+  }
+  /* The page's colour, solid at the top of the page and a translucent tint once it scrolls. */
+  .top::before {
+    content: "";
+    position: absolute;
+    inset: var(--space-0);
+    background: var(--tint);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-normal);
+  }
+  .top.tinted::before {
+    opacity: 1;
+  }
+  .top.tinted.scrolled::before {
+    opacity: 0.6;
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+  }
+  .nav {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: var(--space-0);
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .nav button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--size-control);
+    height: var(--size-control);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .nav button:hover:not(:disabled) {
+    color: var(--color-text);
+    background: var(--color-glass-hover);
+  }
+  .nav button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  svg {
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--size-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* The reload button sits inside the right end of the address field, as in Safari. */
+  .address {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: var(--space-0);
+    align-items: center;
+  }
+  .address button {
+    position: absolute;
+    right: var(--space-1);
+    /* Smaller than the field, so it sits inside its edge. */
+    width: calc(var(--size-control) - var(--space-2));
+    height: calc(var(--size-control) - var(--space-2));
+  }
+  input {
+    flex: 1;
+    min-width: var(--space-0);
+    /* As tall as the buttons beside it. */
+    box-sizing: border-box;
+    height: var(--size-control);
+    padding: var(--space-0) calc(var(--size-control) + var(--space-1)) var(--space-0) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    /* Frosted glass, like the buttons in the header. */
+    background: var(--color-glass);
+    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-edge);
+    border-radius: var(--radius-full);
+    box-shadow: var(--shadow-glass);
+  }
+  input::placeholder {
+    color: var(--color-text-muted);
+  }
+  .problem {
+    position: relative;
+    flex: none;
+    margin: var(--space-0) var(--space-3) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-danger);
+  }
+  .page {
+    flex: 1;
+    min-height: var(--space-0);
+  }
+  .empty {
+    margin: var(--space-8) var(--space-4);
+    text-align: center;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+</style>

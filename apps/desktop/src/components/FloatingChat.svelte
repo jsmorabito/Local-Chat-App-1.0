@@ -8,8 +8,10 @@
   import NotesPad from "./NotesPad.svelte";
   import TasksPad from "./TasksPad.svelte";
   import CalendarPad from "./CalendarPad.svelte";
+  import BrowserPad, { type BrowserCommand } from "./BrowserPad.svelte";
   import CanvasPad, { type CanvasCommand } from "./CanvasPad.svelte";
   import {
+    floatBrowserHide,
     listChats,
     onChatFileChanged,
     onFloatingOpenChat,
@@ -38,22 +40,17 @@
   let listOpen = $state(false);
   /** Where the mode choice is kept between launches. */
   const MODE_KEY = "floating-chat-mode";
-  type Mode = "chat" | "notes" | "tasks" | "calendar" | "canvas";
-  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar", "canvas"];
+  type Mode = "chat" | "notes" | "tasks" | "calendar" | "canvas" | "browser";
+  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar", "canvas", "browser"];
   const LABELS: Record<Mode, string> = {
     chat: "Chat",
     notes: "Notes",
     tasks: "Tasks",
     calendar: "Calendar",
     canvas: "Canvas",
+    browser: "Browser",
   };
-  const HEADINGS = {
-    notes: "Notes",
-    tasks: "Tasks",
-    calendar: "Calendar",
-    canvas: "Canvas",
-  } as const;
-  /** Chat, a note, your tasks, your calendar or the canvas; the window opens in whichever you left it. */
+  /** Chat, a note, your tasks, your calendar, the canvas or a web page; the window opens in whichever you left it. */
   let mode = $state<Mode>(readMode());
 
   function readMode(): Mode {
@@ -129,6 +126,12 @@
   let canvasCommand = $state<CanvasCommand>({ name: "fit", n: 0 });
   const askCanvas = (name: CanvasCommand["name"]) =>
     (canvasCommand = { name, n: canvasCommand.n + 1 });
+  /** The browser view's latest request: focus the address bar, reload the page. */
+  /** Whether the page in the browser view is pale or deep; the header takes the same tone. */
+  let browserTone = $state<"light" | "dark" | null>(null);
+  let browserCommand = $state<BrowserCommand>({ name: "focus", n: 0 });
+  const askBrowser = (name: BrowserCommand["name"]) =>
+    (browserCommand = { name, n: browserCommand.n + 1 });
 
   /** What the + button makes in the open view. */
   const ADD: Record<Mode, { label: string; key?: string }> = {
@@ -137,6 +140,7 @@
     tasks: { label: "New task" },
     calendar: { label: "New event" },
     canvas: { label: "New note card" },
+    browser: { label: "Go to address" },
   };
 
   /** The + button: a new chat, note, task or event, whichever view is open. */
@@ -146,6 +150,7 @@
     else if (mode === "notes") newNote();
     else if (mode === "tasks") addTaskRequest++;
     else if (mode === "calendar") addEventRequest++;
+    else if (mode === "browser") askBrowser("focus");
     else askCanvas("text");
   }
 
@@ -189,6 +194,9 @@
     image: "M2.5 3.5h11v9h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6.5h.01",
     fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
     clear: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5",
+    browser:
+      "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM2.5 8h11M8 2.5c1.7 1.6 2.5 3.4 2.5 5.5S9.7 11.9 8 13.5C6.3 11.9 5.5 10.1 5.5 8S6.3 4.1 8 2.5z",
+    reload: "M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3",
   } as const;
 
   /** What the panel offers: the actions of the open view, then a way to each of the other views. */
@@ -238,27 +246,42 @@
             ? [{ id: "new-task", label: "New task", icon: ICONS.plus, run: addNew }]
             : mode === "calendar"
               ? [{ id: "new-event", label: "New event", icon: ICONS.plus, run: addNew }]
-              : [
-                  { id: "new-card", label: "New note card", icon: ICONS.plus, run: addNew },
-                  {
-                    id: "add-image",
-                    label: "Add image…",
-                    icon: ICONS.image,
-                    run: () => askCanvas("image"),
-                  },
-                  {
-                    id: "fit-canvas",
-                    label: "Fit everything in view",
-                    icon: ICONS.fit,
-                    run: () => askCanvas("fit"),
-                  },
-                  {
-                    id: "clear-canvas",
-                    label: "Clear canvas",
-                    icon: ICONS.clear,
-                    run: () => askCanvas("clear"),
-                  },
-                ];
+              : mode === "browser"
+                ? [
+                    {
+                      id: "go-to-address",
+                      label: "Go to address…",
+                      icon: ICONS.browser,
+                      run: () => askBrowser("focus"),
+                    },
+                    {
+                      id: "reload-page",
+                      label: "Reload page",
+                      icon: ICONS.reload,
+                      run: () => askBrowser("reload"),
+                    },
+                  ]
+                : [
+                    { id: "new-card", label: "New note card", icon: ICONS.plus, run: addNew },
+                    {
+                      id: "add-image",
+                      label: "Add image…",
+                      icon: ICONS.image,
+                      run: () => askCanvas("image"),
+                    },
+                    {
+                      id: "fit-canvas",
+                      label: "Fit everything in view",
+                      icon: ICONS.fit,
+                      run: () => askCanvas("fit"),
+                    },
+                    {
+                      id: "clear-canvas",
+                      label: "Clear canvas",
+                      icon: ICONS.clear,
+                      run: () => askCanvas("clear"),
+                    },
+                  ];
     const views = MODES.map((m, n) => ({
       id: `view-${m}`,
       label: `Go to ${LABELS[m]}`,
@@ -298,6 +321,8 @@
 
   /** The view menu is open. */
   let viewMenu = $state(false);
+  /** Where the browser puts its buttons and address bar: the window's top bar. */
+  let browserSlot = $state<HTMLElement | null>(null);
 
   function setMode(next: Mode) {
     mode = next;
@@ -417,6 +442,8 @@
     );
     void refresh();
     void loadVaultNotes();
+    // After a reload the window's web view may still be the bar's height from the browser view.
+    if (mode !== "browser") void floatBrowserHide().catch(() => {});
     return () => {
       clearTimeout(timer);
       scope.dispose();
@@ -434,7 +461,7 @@
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       toggleActions();
-    } else if ((event.metaKey || event.ctrlKey) && /^[1-5]$/.test(event.key)) {
+    } else if ((event.metaKey || event.ctrlKey) && /^[1-6]$/.test(event.key)) {
       event.preventDefault();
       setMode(MODES[Number(event.key) - 1] ?? "chat");
     } else if (
@@ -480,6 +507,8 @@
       <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
     {:else if which === "canvas"}
       <path d={ICONS.canvas} />
+    {:else if which === "browser"}
+      <path d={ICONS.browser} />
     {:else}
       <path
         d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
@@ -488,11 +517,26 @@
   </svg>
 {/snippet}
 
-<div class="panel" class:over={pointerOver} class:focused>
-  <div class="bar" data-tauri-drag-region="deep">
+<div
+  class="panel"
+  class:over={pointerOver}
+  class:focused
+  class:browsing={mode === "browser" && browserTone !== null}
+>
+  <div
+    class="bar"
+    class:tone-light={mode === "browser" && browserTone === "light"}
+    class:tone-dark={mode === "browser" && browserTone === "dark"}
+    data-tauri-drag-region="deep"
+  >
     <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
     <span class="lights" aria-hidden="true"></span>
-    <span class="spacer" data-tauri-drag-region></span>
+    {#if mode === "browser"}
+      <!-- The browser's buttons and address bar go here. -->
+      <div class="browser-slot" bind:this={browserSlot} data-tauri-drag-region="false"></div>
+    {:else}
+      <span class="spacer" data-tauri-drag-region></span>
+    {/if}
     {#if mode === "chat" || (mode === "notes" && hasVaults)}
       <button
         type="button"
@@ -505,10 +549,10 @@
         <span class="name">{mode === "chat" ? title : noteTitle}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
-    {:else}
-      <span class="heading">{HEADINGS[mode]}</span>
     {/if}
-    <span class="spacer" data-tauri-drag-region></span>
+    {#if mode !== "browser"}
+      <span class="spacer" data-tauri-drag-region></span>
+    {/if}
     <div class="views">
       <button
         type="button"
@@ -625,6 +669,15 @@
     <div class="body"><CalendarPad addRequest={addEventRequest} /></div>
   {:else if mode === "canvas"}
     <div class="body"><CanvasPad command={canvasCommand} /></div>
+  {:else if mode === "browser"}
+    <div class="body">
+      <BrowserPad
+        host={browserSlot}
+        covered={actionsOpen || viewMenu || listOpen}
+        command={browserCommand}
+        bind:tone={browserTone}
+      />
+    </div>
   {/if}
   {#if actionsOpen}
     <ActionPanel actions={panelActions} more={appRows} onclose={() => (actionsOpen = false)} />
@@ -643,6 +696,11 @@
   }
   /* The header floats over the top of the chat with nothing behind it: the messages scroll
      beneath it, fading out at the edge. */
+  /* A page is open under the browser view's bar: the page shows through, so the panel adds no
+     glass of its own. */
+  .panel.browsing {
+    background: transparent;
+  }
   .bar {
     position: absolute;
     top: 0;
@@ -661,6 +719,15 @@
     flex: none;
     width: var(--size-quick-lights);
     align-self: stretch;
+  }
+  /* The lights' room is wider than the lights, so the browser's buttons slide in toward them. */
+  .browser-slot {
+    margin-left: calc(-1 * var(--space-4));
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    align-self: stretch;
+    align-items: center;
   }
   .spacer {
     flex: 1 1 0;
@@ -704,19 +771,13 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .heading {
-    font-weight: var(--font-weight-medium);
-    color: var(--color-text);
-  }
   /* Like Raycast's floating note: with the pointer outside the window, active or not, it is just
      its text and the title is faint; under the pointer it shows its buttons and traffic lights,
      and the title is full. An inactive window's buttons are plainer than an active one's. */
-  .chooser .name,
-  .heading {
+  .chooser .name {
     transition: color var(--duration-normal);
   }
-  .panel:not(.over):not(:hover):not(:has(.bar :focus-visible)) .chooser .name,
-  .panel:not(.over):not(:hover):not(:has(.bar :focus-visible)) .heading {
+  .panel:not(.over):not(:hover):not(:has(.bar :focus-visible)) .chooser .name {
     color: var(--color-text-faint);
   }
   .panel:not(.focused) .view,

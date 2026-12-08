@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, Window,
 };
 
 /// The floating chat window's label.
@@ -93,8 +93,8 @@ impl Kind {
 }
 
 /// Creates the (hidden) window.
-pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
-    if let Some(existing) = app.get_webview_window(kind.label()) {
+pub fn create(app: &AppHandle, kind: Kind) -> Result<Window, String> {
+    if let Some(existing) = app.get_window(kind.label()) {
         return Ok(existing);
     }
     // A real macOS window with the traffic lights, like Raycast's notes window: the title bar
@@ -142,9 +142,14 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<WebviewWindow, String> {
     } else {
         builder
     };
-    let window = builder
+    builder
         .build()
         .map_err(|e| format!("Couldn't create the {} window: {e}", kind.title()))?;
+    // Held as a plain window, not a webview window: the floating window can hold a second web
+    // view (its browser), and Tauri stops calling a window with two web views a webview window.
+    let window = app
+        .get_window(kind.label())
+        .ok_or_else(|| format!("Couldn't find the {} window", kind.title()))?;
     raise_above_everything(&window);
     show_lights(app, kind.label(), false);
     // Only macOS stops sending hover to an inactive window.
@@ -190,7 +195,7 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
         let mut over = false;
         let mut last_at: Option<(i64, i64)> = None;
         loop {
-            let Some(window) = app.get_webview_window(label) else {
+            let Some(window) = app.get_window(label) else {
                 stop_watching(label);
                 return;
             };
@@ -246,7 +251,7 @@ fn inside(point: (f64, f64), origin: (f64, f64), size: (f64, f64)) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn pointer_over(window: &WebviewWindow) -> bool {
+fn pointer_over(window: &Window) -> bool {
     let (Ok(cursor), Ok(at), Ok(size)) = (
         window.cursor_position(),
         window.outer_position(),
@@ -264,7 +269,7 @@ fn pointer_over(window: &WebviewWindow) -> bool {
 /// Where the pointer is in the page (CSS pixels from its top left corner), or None when it is
 /// outside the window.
 #[cfg(target_os = "macos")]
-fn pointer_in_page(window: &WebviewWindow) -> Option<(f64, f64)> {
+fn pointer_in_page(window: &Window) -> Option<(f64, f64)> {
     if !pointer_over(window) {
         return None;
     }
@@ -282,7 +287,7 @@ fn pointer_in_page(window: &WebviewWindow) -> Option<(f64, f64)> {
 #[cfg(target_os = "macos")]
 pub fn show_lights(app: &AppHandle, label: &str, visible: bool) {
     use objc2_app_kit::{NSWindow, NSWindowButton};
-    let Some(window) = app.get_webview_window(label) else {
+    let Some(window) = app.get_window(label) else {
         return;
     };
     let Ok(ptr) = window.ns_window() else { return };
@@ -308,7 +313,7 @@ pub fn show_lights(_app: &AppHandle, _label: &str, _visible: bool) {}
 /// Window level and Space behaviour that "always on top" alone doesn't give: above full-screen
 /// apps, on every Space, and not part of window cycling.
 #[cfg(target_os = "macos")]
-pub(crate) fn raise_above_everything(window: &WebviewWindow) {
+pub(crate) fn raise_above_everything(window: &Window) {
     use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
     let Ok(ptr) = window.ns_window() else { return };
     let ptr = ptr as usize;
@@ -327,7 +332,7 @@ pub(crate) fn raise_above_everything(window: &WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn raise_above_everything(_window: &WebviewWindow) {}
+pub(crate) fn raise_above_everything(_window: &Window) {}
 
 /// Where the user last dragged the panel (physical pixels), kept across launches.
 fn position_file(app: &AppHandle) -> Option<PathBuf> {
@@ -456,7 +461,7 @@ fn sized_slot(state: &AppState, kind: Kind) -> &std::sync::Mutex<Vec<(i32, i32)>
 /// Resizes the window (logical pixels) and notes that this size was the app's, not the user's.
 /// `target_scale` is the scale of the screen it is about to be moved to, if that differs.
 fn resize(
-    window: &WebviewWindow,
+    window: &Window,
     app: &AppHandle,
     kind: Kind,
     width: f64,
@@ -491,7 +496,7 @@ pub fn remember_size(app: &AppHandle, kind: Kind, size: PanelSize) {
 /// smaller screen, the listening card fitting its content) don't count, even when their events
 /// arrive after the window is shown or has switched to its chat.
 pub fn on_resized(app: &AppHandle, kind: Kind, width: u32, height: u32) {
-    let Some(window) = app.get_webview_window(kind.label()) else {
+    let Some(window) = app.get_window(kind.label()) else {
         return;
     };
     if !window.is_visible().unwrap_or(false) {
@@ -523,7 +528,7 @@ pub fn on_resized(app: &AppHandle, kind: Kind, width: u32, height: u32) {
 /// chat, which keeps the size you drag it to (the user's last, or the default) like the floating
 /// chat. The window stays in the lower right.
 pub fn set_expanded(app: &AppHandle, expanded: bool) {
-    let Some(window) = app.get_webview_window(ACTION_LABEL) else {
+    let Some(window) = app.get_window(ACTION_LABEL) else {
         return;
     };
     if let Some(state) = app.try_state::<AppState>() {
@@ -611,7 +616,7 @@ pub fn load_position(app: &AppHandle) -> Option<(i32, i32)> {
         i32::try_from(v.get("x")?.as_i64()?).ok()?,
         i32::try_from(v.get("y")?.as_i64()?).ok()?,
     );
-    let window = app.get_webview_window(LABEL)?;
+    let window = app.get_window(LABEL)?;
     let on_screen = window.available_monitors().ok()?.iter().any(|m| {
         let (p, s) = (m.position(), m.size());
         // At least the title bar's worth of the panel must be inside this screen.
@@ -647,7 +652,7 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
     }
     // Only a visible panel is moved by the user; the position is written to disk when it hides.
     let visible = app
-        .get_webview_window(LABEL)
+        .get_window(LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false));
     if !visible {
         return;
@@ -660,7 +665,7 @@ pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
 
 /// Puts the window where the user left it, or else the lower right of the screen the
 /// pointer is on.
-fn place(window: &WebviewWindow, app: &AppHandle, kind: Kind) {
+fn place(window: &Window, app: &AppHandle, kind: Kind) {
     let state = app.try_state::<AppState>();
     let remembered = state
         .as_ref()
@@ -791,7 +796,7 @@ fn note_placed(placed: &mut Vec<(i32, i32)>, spot: (i32, i32)) {
 }
 
 /// Moves the window and notes that this move was ours, not the user's.
-fn set_spot(window: &WebviewWindow, app: &AppHandle, kind: Kind, x: i32, y: i32) {
+fn set_spot(window: &Window, app: &AppHandle, kind: Kind, x: i32, y: i32) {
     // Only the floating chat's position is tracked and remembered.
     if kind == Kind::Chat {
         if let Some(state) = app.try_state::<AppState>() {
@@ -825,13 +830,13 @@ pub fn hide(app: &AppHandle, kind: Kind) {
     }
     // And the height you gave it.
     save_sizes(app);
-    if let Some(window) = app.get_webview_window(kind.label()) {
+    if let Some(window) = app.get_window(kind.label()) {
         let _ = window.hide();
     }
 }
 
 pub fn toggle(app: &AppHandle, kind: Kind) -> Result<(), String> {
-    match app.get_webview_window(kind.label()) {
+    match app.get_window(kind.label()) {
         Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => {
             hide(app, kind);
             Ok(())
@@ -850,7 +855,7 @@ pub fn set_height(app: &AppHandle, kind: Kind, height: f64) {
     if kind == Kind::Chat || expanded {
         return;
     }
-    if let Some(window) = app.get_webview_window(kind.label()) {
+    if let Some(window) = app.get_window(kind.label()) {
         let monitor = window
             .current_monitor()
             .ok()
