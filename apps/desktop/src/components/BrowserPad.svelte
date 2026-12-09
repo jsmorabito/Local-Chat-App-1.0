@@ -68,6 +68,9 @@
   let problem = $state<string | null>(null);
   /** The page's top colour, which washes the bar over it as Safari's toolbar takes the page's colour. */
   let tint = $state<string | null>(null);
+  /** Pages opened so far, and the one the tint was last read from at the page's top. */
+  let loads = 0;
+  let tintLoad = -1;
   /** The page has scrolled, so the bar turns from the page's colour to a translucent tint of it, as Safari's does. */
   let scrolled = $state(false);
   /** The tint that is shown: only while a page is open. */
@@ -84,6 +87,7 @@
         if (document.activeElement !== field) address = url;
         hasPage = true;
         site = siteOf(url);
+        loads += 1;
         void followSite(url);
       }),
     );
@@ -115,7 +119,13 @@
       if (document.hidden) return;
       const answer = await floatBrowserTint().catch(() => null);
       if (stopped) return;
-      tint = answer && /^[0-9a-f]{6}$/i.test(answer.hex) ? `#${answer.hex}` : null;
+      const next = answer && /^[0-9a-f]{6}$/i.test(answer.hex) ? `#${answer.hex}` : null;
+      // Once the page has scrolled, what is at its top edge is whatever scrolls under the bar (an
+      // image, say), not the page's own colour: keep the colour read before it scrolled.
+      if (!(answer?.scrolled && tint && tintLoad === loads)) {
+        tint = next;
+        tintLoad = loads;
+      }
       scrolled = answer?.scrolled ?? false;
     };
     void read();
@@ -346,7 +356,8 @@
     opacity: 1;
   }
   .top.tinted.scrolled::before {
-    opacity: 0.6;
+    /* Light enough that the page beneath shows through, blurred, as under Safari's toolbar. */
+    opacity: 0.35;
     backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
   }
   .nav {
@@ -369,10 +380,13 @@
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
+    transition:
+      color var(--duration-fast),
+      background var(--duration-fast);
   }
   .nav button:hover:not(:disabled) {
     color: var(--color-text);
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   .nav button:disabled {
     opacity: 0.4;
@@ -423,12 +437,12 @@
   /* The phone layout is on: a plain filled circle, so the accent stays for the suggestion. */
   .nav button.phone.on:not(:disabled) {
     color: var(--color-text);
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   /* The page spills past the window: the phone layout may fit it better. */
   .nav button.phone.suggest:not(:disabled) {
     color: var(--color-accent);
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   input {
     flex: 1;

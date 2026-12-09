@@ -188,6 +188,17 @@ describe("the floating browser view", () => {
       expect(top().style.getPropertyValue("--tint")).toBe("#5865f2");
     });
 
+    it("keeps the colour from the page's top while content scrolls under the bar", async () => {
+      page = "https://duckduckgo.com/";
+      tint = { hex: "1f1f6f", scrolled: false };
+      render(BrowserPad);
+      await waitFor(() => expect(top().style.getPropertyValue("--tint")).toBe("#1f1f6f"));
+      // Scrolled: what the page answers now is an image under the bar, not its colour.
+      tint = { hex: "f4c2c2", scrolled: true };
+      await waitFor(() => expect(top().classList.contains("scrolled")).toBe(true));
+      expect(top().style.getPropertyValue("--tint")).toBe("#1f1f6f");
+    });
+
     it("has no colour until a page is open", async () => {
       tint = { hex: "1f1f6f", scrolled: false };
       render(BrowserPad);

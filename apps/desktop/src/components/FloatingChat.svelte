@@ -751,10 +751,10 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  /* Like Raycast, a hovered button gets a darker fill and no outline. */
+  /* A hovered button gets a lifted fill and no outline, as in Linear. */
   .chooser:hover,
   .chooser[aria-expanded="true"] {
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   .chooser .name {
     overflow: hidden;
@@ -834,6 +834,9 @@
     border-radius: var(--radius-full);
     box-shadow: var(--shadow-glass);
     cursor: pointer;
+    transition:
+      color var(--duration-fast),
+      background var(--duration-fast);
   }
   .view svg {
     width: var(--size-icon);
@@ -877,7 +880,7 @@
   }
   .view-menu button:hover,
   .view-menu button:focus-visible {
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   .view-menu button.on {
     color: var(--color-accent);
@@ -935,6 +938,9 @@
     border: none;
     border-radius: var(--radius-full);
     cursor: pointer;
+    transition:
+      color var(--duration-fast),
+      background var(--duration-fast);
   }
   .cmd {
     font-size: var(--font-size-md);
@@ -942,12 +948,12 @@
   }
   .icon:hover {
     color: var(--color-text);
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   .view:hover,
   .view[aria-expanded="true"] {
     color: var(--color-text);
-    background: var(--color-glass-hover);
+    background: var(--color-glass-lift);
   }
   .icon svg {
     width: var(--size-icon);

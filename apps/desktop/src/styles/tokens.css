@@ -31,6 +31,8 @@
   --color-glass-menu: rgb(255 255 255 / 0.55);
   /* A hovered glass control: darker than the glass, with no outline, like Raycast. */
   --color-glass-hover: rgb(15 15 25 / 0.12);
+  /* A hovered button in the floating window: darker in light mode, lighter in dark mode, as in Linear. */
+  --color-glass-lift: rgb(15 15 25 / 0.12);
   /* The thin outline of a glass button: a darker line, as on Raycast's buttons. */
   --color-glass-outline: rgb(15 15 25 / 0.16);
 
@@ -280,6 +282,7 @@
     --color-glass-edge: rgb(255 255 255 / 0.16);
     --color-glass-menu: rgb(34 34 44 / 0.55);
     --color-glass-hover: rgb(0 0 0 / 0.28);
+    --color-glass-lift: rgb(255 255 255 / 0.14);
     --color-glass-outline: rgb(255 255 255 / 0.2);
     --color-border: #33333f;
     --color-border-strong: #4a4a58;
@@ -336,6 +339,7 @@
   --color-glass-edge: rgb(255 255 255 / 0.16);
   --color-glass-menu: rgb(34 34 44 / 0.55);
   --color-glass-hover: rgb(0 0 0 / 0.28);
+  --color-glass-lift: rgb(255 255 255 / 0.14);
   --color-glass-outline: rgb(255 255 255 / 0.2);
   --color-border: #33333f;
   --color-border-strong: #4a4a58;
