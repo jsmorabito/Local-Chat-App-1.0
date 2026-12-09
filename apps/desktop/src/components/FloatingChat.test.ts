@@ -776,8 +776,9 @@ describe("floating chat", () => {
     await waitFor(() => expect(document.activeElement).toBe(add));
     await view(user, "Chat");
     await view(user, "Tasks");
-    const again = await screen.findByRole("textbox", { name: "Add a task" });
-    expect(document.activeElement).not.toBe(again);
+    await screen.findByText(/Your checklist is empty/);
+    // The old request isn't made again, so no new line is open.
+    expect(screen.queryByRole("textbox", { name: "Add a task" })).toBeNull();
   });
 
   it("creates a note once however many times Enter is pressed", async () => {

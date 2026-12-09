@@ -6,7 +6,7 @@
   import ChatPicker from "./ChatPicker.svelte";
   import NotePicker from "./NotePicker.svelte";
   import NotesPad from "./NotesPad.svelte";
-  import TasksPad from "./TasksPad.svelte";
+  import TasksPad, { type TaskChoice } from "./TasksPad.svelte";
   import CalendarPad from "./CalendarPad.svelte";
   import BrowserPad, { type BrowserCommand } from "./BrowserPad.svelte";
   import CanvasPad, { type CanvasCommand } from "./CanvasPad.svelte";
@@ -121,6 +121,12 @@
 
   /** Counts "new task" and "new event" requests, which the task and calendar views act on. */
   let addTaskRequest = $state(0);
+  /** What the Tasks view's switcher offers (it reports this) and which one you chose. */
+  let taskChoices = $state<TaskChoice[]>([]);
+  let taskView = $state("");
+  /** The one in force, which is not the one you chose if that app has gone. */
+  let taskCurrent = $state("");
+  let taskMenu = $state(false);
   let addEventRequest = $state(0);
   /** The canvas view's latest request: a new card, add images, fit the view, clear it. */
   let canvasCommand = $state<CanvasCommand>({ name: "fit", n: 0 });
@@ -382,6 +388,7 @@
     listOpen = false;
     actionsOpen = false;
     viewMenu = false;
+    taskMenu = false;
   }
 
   function toggleList() {
@@ -455,6 +462,7 @@
       event.preventDefault();
       // Esc closes the action panel, then the view menu, then the chat list, then the window.
       if (actionsOpen) actionsOpen = false;
+      else if (taskMenu) taskMenu = false;
       else if (viewMenu) viewMenu = false;
       else if (listOpen) listOpen = false;
       else void quickHide();
@@ -490,6 +498,7 @@
   onpointerdowncapture={(e) => {
     const target = e.target as Element;
     if (viewMenu && !target.closest?.(".views")) viewMenu = false;
+    if (taskMenu && !target.closest?.(".choice")) taskMenu = false;
     // A click anywhere but the list or the button that opens it closes the list.
     if (listOpen && !target.closest?.(".drop, .chooser")) listOpen = false;
   }}
@@ -538,17 +547,60 @@
       <span class="spacer" data-tauri-drag-region></span>
     {/if}
     {#if mode === "chat" || (mode === "notes" && hasVaults)}
-      <button
-        type="button"
-        class="chooser"
-        aria-haspopup="listbox"
-        aria-expanded={listOpen}
-        aria-label={mode === "chat" ? "Choose a chat" : "Choose a note"}
-        onclick={toggleList}
-      >
-        <span class="name">{mode === "chat" ? title : noteTitle}</span>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-      </button>
+      <div class="choice">
+        <button
+          type="button"
+          class="chooser"
+          aria-haspopup="listbox"
+          aria-expanded={listOpen}
+          aria-label={mode === "chat" ? "Choose a chat" : "Choose a note"}
+          onclick={toggleList}
+        >
+          <span class="name">{mode === "chat" ? title : noteTitle}</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </button>
+      </div>
+    {/if}
+    {#if mode === "tasks" && taskChoices.length > 0}
+      {@const now = taskChoices.find((c) => c.id === taskCurrent) ?? taskChoices[0]}
+      <!-- The title, as the note view has it: a menu of where tasks come from, or just the word
+           "Checklist" while there is nothing else to choose. -->
+      <div class="choice">
+        {#if taskChoices.length > 1}
+          <button
+            type="button"
+            class="chooser"
+            aria-haspopup="menu"
+            aria-expanded={taskMenu}
+            aria-label="Show tasks from"
+            onclick={() => {
+              const opening = !taskMenu;
+              closeOverlays();
+              taskMenu = opening;
+            }}
+          >
+            <span class="name">{now?.label}</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+          </button>
+          {#if taskMenu}
+            <div class="view-menu choice-menu" role="menu" aria-label="Show tasks from">
+              {#each taskChoices as c (c.id)}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={taskCurrent === c.id}
+                  class:on={taskCurrent === c.id}
+                  onclick={() => ((taskView = c.id), (taskMenu = false))}
+                >
+                  <span>{c.label}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        {:else}
+          <span class="chooser plain"><span class="name">{now?.label}</span></span>
+        {/if}
+      </div>
     {/if}
     {#if mode !== "browser"}
       <span class="spacer" data-tauri-drag-region></span>
@@ -664,7 +716,13 @@
       {/key}
     </div>
   {:else if mode === "tasks"}
-    <div class="body"><TasksPad addRequest={addTaskRequest} /></div>
+    <div class="body">
+      <TasksPad
+        addRequest={addTaskRequest}
+        view={taskView}
+        onchoices={(found, now) => ((taskChoices = found), (taskCurrent = now))}
+      />
+    </div>
   {:else if mode === "calendar"}
     <div class="body"><CalendarPad addRequest={addEventRequest} /></div>
   {:else if mode === "canvas"}
@@ -673,7 +731,7 @@
     <div class="body">
       <BrowserPad
         host={browserSlot}
-        covered={actionsOpen || viewMenu || listOpen}
+        covered={actionsOpen || viewMenu || taskMenu || listOpen}
         command={browserCommand}
         bind:tone={browserTone}
       />
@@ -743,6 +801,10 @@
     gap: var(--space-1);
     max-width: var(--size-switch-max);
     padding: var(--space-1) var(--space-2);
+    /* The highlight holds the label and the chevron, but the label is what sits in the middle:
+       the button moves right by half of what the chevron takes, which is there even while it
+       is faint. */
+    translate: calc((var(--size-icon) + var(--space-1)) / 2) 0;
     font: inherit;
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
@@ -846,6 +908,31 @@
     stroke-width: var(--size-icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  /* Centred on the window itself: the lights on one side and the buttons on the other take
+     different room, so centring between them would sit it off to one side. */
+  .choice {
+    position: absolute;
+    inset: var(--space-0);
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    max-width: calc(100% - var(--size-quick-lights) * 4);
+    margin-inline: auto;
+  }
+  /* With nothing to choose, the title is only a word. */
+  .chooser.plain {
+    cursor: default;
+    translate: none;
+  }
+  .chooser.plain:hover {
+    background: none;
+  }
+  .view-menu.choice-menu {
+    right: var(--space-0);
+    left: var(--space-0);
+    width: max-content;
+    margin-inline: auto;
   }
   .view-menu {
     position: absolute;

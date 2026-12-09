@@ -50,6 +50,7 @@ const extra = (cmd: string, args: Record<string, unknown>) => {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   calls = [];
   failing = false;
   throttled = 0;
@@ -68,17 +69,29 @@ afterEach(async () => {
   clearMocks();
 });
 
+/** Opens a new line the way the window's + does, types into it and presses Enter. */
+let tasksView: { rerender: (props: Record<string, unknown>) => Promise<void> } | null = null;
+let addRequests = 0;
+function showTasks() {
+  addRequests = 0;
+  tasksView = render(TasksPad, { addRequest: 0 });
+}
+async function addTask(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await tasksView!.rerender({ addRequest: ++addRequests });
+  await user.type(await screen.findByRole("textbox", { name: "Add a task" }), `${text}{Enter}`);
+}
+
 describe("Tasks without a task app", () => {
   it("is a checklist saved as a Markdown file, with ticks, removal and Clear", async () => {
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText(/Your checklist is empty/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Connect Linear/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Connect GitHub/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Connect Task App/ })).toBeTruthy();
-    await user.type(screen.getByRole("textbox", { name: "Add a task" }), "Buy milk{Enter}");
+    await addTask(user, "Buy milk");
     await waitFor(() => expect(fs.files.get("lib-1/Notes/Checklist.md")).toBe("- [ ] Buy milk\n"));
-    await user.type(screen.getByRole("textbox", { name: "Add a task" }), "Call mum{Enter}");
+    await addTask(user, "Call mum");
     await waitFor(() =>
       expect(fs.files.get("lib-1/Notes/Checklist.md")).toBe("- [ ] Buy milk\n- [ ] Call mum\n"),
     );
@@ -102,7 +115,7 @@ describe("Tasks without a task app", () => {
       ],
     };
     fs.files.set("lib-1/Notes/Checklist.md", `- [ ] Buy milk 📅 ${today()}\n- [ ] Someday\n`);
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Buy milk");
     await screen.findByText("Pay rent");
     const heading = screen.getByRole("heading", { name: "Today" });
@@ -116,7 +129,7 @@ describe("Tasks without a task app", () => {
   it("has the same menu on checklist items, keeping the due day in the Markdown", async () => {
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] Buy milk\n");
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Buy milk");
     await user.click(screen.getByRole("button", { name: "Actions for Buy milk" }));
     expect(screen.getByRole("menuitem", { name: "Open in Local Chat" })).toBeTruthy();
@@ -133,7 +146,7 @@ describe("Tasks without a task app", () => {
 
   it("shows a checklist you already have, including ticked items", async () => {
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] one\n- [x] two\nnotes\n");
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("one")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Untick two" })).toBeTruthy();
   });
@@ -142,7 +155,7 @@ describe("Tasks without a task app", () => {
 describe("Tasks when the task app can't be used", () => {
   it("shows the checklist when the connector only offers a write tool", async () => {
     sources = [tool("Task App", "create_issue")];
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText(/Your checklist is empty/)).toBeTruthy();
   });
 
@@ -150,7 +163,7 @@ describe("Tasks when the task app can't be used", () => {
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] still here\n");
     sources = [tool("Task App", "list_issues")];
     failing = true;
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("still here")).toBeTruthy();
     expect(await screen.findByText(/Task App: Sign in again/)).toBeTruthy();
   });
@@ -171,12 +184,12 @@ describe("Tasks with a task app", () => {
       ],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("Pay rent")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
     expect(screen.getByText("No date")).toBeTruthy();
 
-    await user.type(screen.getByRole("textbox", { name: "Add a task" }), "Call mum{Enter}");
+    await addTask(user, "Call mum");
     await waitFor(() =>
       expect(calls.find((c) => c.tool === "create_issue")?.input).toMatchObject({
         title: "Call mum",
@@ -227,7 +240,7 @@ describe("Tasks with a task app", () => {
     };
     fs.files.set("lib-1/Notes/Checklist.md", "- [x] Called mum\n");
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByRole("heading", { name: /Recently completed/ })).toBeTruthy();
     expect(await screen.findByText("Sent invoice")).toBeTruthy();
     expect(screen.getByText("Called mum")).toBeTruthy();
@@ -251,7 +264,7 @@ describe("Tasks with a task app", () => {
       ],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("Fix the crash")).toBeTruthy();
     expect(screen.getByText("widget#12")).toBeTruthy();
     expect(calls.find((c) => c.tool === "search_issues")?.input).toMatchObject({
@@ -281,7 +294,7 @@ describe("Tasks with a task app", () => {
       issues: [{ identifier: "TSK-1", title: "From Task App", status: { type: "unstarted" } }],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("From Task App")).toBeTruthy();
     expect(await screen.findByText("From GitHub")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Filter tasks" }));
@@ -322,7 +335,7 @@ describe("Tasks with a task app", () => {
       ],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("Alpha")).toBeTruthy();
     await screen.findByText("Gamma");
     await user.click(screen.getByRole("button", { name: "Filter tasks" }));
@@ -348,7 +361,7 @@ describe("Tasks with a task app", () => {
       issues: [{ identifier: "TSK-1", title: "Pay rent", status: { type: "unstarted" } }],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText(/Your filters are hiding everything/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show all" }));
     expect(await screen.findByText("Pay rent")).toBeTruthy();
@@ -359,11 +372,11 @@ describe("Tasks with a task app", () => {
     withSettings({ taskAddTo: "Task App" });
     answers.list_issues = { issues: [] };
     const user = userEvent.setup();
-    render(TasksPad);
-    const box = (await screen.findByRole("textbox", { name: "Add a task" })) as HTMLInputElement;
-    await user.type(box, "Call mum{Enter}");
+    showTasks();
+    await addTask(user, "Call mum");
     expect(await screen.findByText(/didn't say which issue it made/)).toBeTruthy();
-    expect(box.value).toBe("");
+    // The line is gone once the issue exists, so Enter can't make a second one.
+    expect(screen.queryByRole("textbox", { name: "Add a task" })).toBeNull();
     expect(calls.filter((c) => c.tool === "create_issue")).toHaveLength(1);
   });
 
@@ -372,17 +385,17 @@ describe("Tasks with a task app", () => {
     answers.list_issues = {
       issues: [{ identifier: "TSK-9", title: "Ancient", status: { type: "completed" } }],
     };
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Nothing open.");
     expect(screen.queryByText("Ancient")).toBeNull();
   });
 
-  it("drags a task from No date to Today with its handle, and sets its due date", async () => {
+  it("drags a task from No date to Today by its row, and sets its due date", async () => {
     sources = [tool("Task App", "list_issues"), tool("Task App", "update_issue")];
     answers.list_issues = {
       issues: [{ identifier: "TSK-2", title: "Someday", status: { type: "backlog" } }],
     };
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Someday");
     expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
     // jsdom has no layout, so say which section is under the pointer.
@@ -391,7 +404,7 @@ describe("Tasks with a task app", () => {
     const pointer = (type: string, x: number, y: number) =>
       window.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }));
     fireEvent(
-      screen.getByRole("button", { name: "Drag TSK-2 to another day" }),
+      screen.getByRole("button", { name: "Someday" }),
       new MouseEvent("pointerdown", { clientX: 10, clientY: 10, button: 0, bubbles: true }),
     );
     pointer("pointermove", 40, 60);
@@ -408,7 +421,7 @@ describe("Tasks with a task app", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy());
   });
 
-  it("gives GitHub issues no drag handle, since they have no due date", async () => {
+  it("doesn't move a GitHub issue to another day, since it has no due date", async () => {
     sources = [tool("GitHub", "search_issues")];
     answers.search_issues = {
       items: [
@@ -420,9 +433,47 @@ describe("Tasks with a task app", () => {
         },
       ],
     };
-    render(TasksPad);
+    showTasks();
     await screen.findByText("From GitHub");
-    expect(screen.queryByRole("button", { name: /Drag b#1/ })).toBeNull();
+    const under = () => document.querySelector('[data-group="Today"]');
+    (document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = under;
+    const pointer = (type: string, x: number, y: number) =>
+      window.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }));
+    fireEvent(
+      screen.getByRole("button", { name: "From GitHub" }),
+      new MouseEvent("pointerdown", { clientX: 10, clientY: 10, button: 0, bubbles: true }),
+    );
+    pointer("pointermove", 40, 60);
+    pointer("pointerup", 40, 60);
+    expect(calls.some((c) => c.tool !== "search_issues")).toBe(false);
+  });
+
+  it("drags a row above another in its section and keeps that order", async () => {
+    sources = [tool("Task App", "list_issues")];
+    answers.list_issues = {
+      issues: [
+        { identifier: "TSK-1", title: "Apple", status: { type: "backlog" } },
+        { identifier: "TSK-2", title: "Banana", status: { type: "backlog" } },
+      ],
+    };
+    showTasks();
+    await screen.findByText("Banana");
+    const titles = () =>
+      [...document.querySelectorAll("li[data-order] .title")].map((n) => n.textContent?.trim());
+    expect(titles()).toEqual(["Apple", "Banana"]);
+    const under = () => document.querySelector('[data-group="No date"]');
+    (document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = under;
+    const pointer = (type: string, x: number, y: number) =>
+      window.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }));
+    fireEvent(
+      screen.getByRole("button", { name: "Banana" }),
+      new MouseEvent("pointerdown", { clientX: 10, clientY: 10, button: 0, bubbles: true }),
+    );
+    // jsdom has no layout, so every row's middle is at 0: above it is above them all.
+    pointer("pointermove", 10, -20);
+    pointer("pointerup", 10, -20);
+    await waitFor(() => expect(titles()).toEqual(["Banana", "Apple"]));
+    expect(localStorage.getItem("local-chat.task-order")).toContain("Task App/TSK-2");
   });
 
   it("opens an issue on its own page, where its title, details, priority and due date can be changed", async () => {
@@ -438,7 +489,7 @@ describe("Tasks with a task app", () => {
       ],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await user.click(await screen.findByRole("button", { name: "Pay rent" }));
     const title = screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement;
     const details = screen.getByRole("textbox", { name: "Details" }) as HTMLTextAreaElement;
@@ -469,7 +520,7 @@ describe("Tasks with a task app", () => {
   it("saves a checklist item's edits by itself, one after another, without a Save button", async () => {
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] Buy milk\n");
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await user.click(await screen.findByRole("button", { name: "Buy milk" }));
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.input(screen.getByLabelText("Due date"), { target: { value: "2026-12-31" } });
@@ -491,7 +542,7 @@ describe("Tasks with a task app", () => {
   it("keeps details on a checklist item, written under it in the Markdown", async () => {
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] Buy milk\n- [ ] Other\n");
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await user.click(await screen.findByRole("button", { name: "Buy milk" }));
     await user.type(screen.getByRole("textbox", { name: "Details" }), "oat, not soy");
     await user.click(screen.getByRole("button", { name: "‹ Tasks" }));
@@ -509,7 +560,7 @@ describe("Tasks with a task app", () => {
   it("links a checklist item to a Linear issue, saved as a 🔗 line and shown on the row", async () => {
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] Buy milk\n");
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await user.click(await screen.findByRole("button", { name: "Buy milk" }));
     await user.type(
       screen.getByRole("textbox", { name: "Link address" }),
@@ -541,7 +592,7 @@ describe("Tasks with a task app", () => {
     };
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] Buy milk\n");
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await screen.findAllByText("Twin");
     await user.click(await screen.findByRole("button", { name: "Buy milk" }));
     expect(await screen.findByRole("textbox", { name: "Link address" })).toBeTruthy();
@@ -551,7 +602,7 @@ describe("Tasks with a task app", () => {
     sources = [tool("Task App", "list_issues")];
     answers.list_issues = { issues: [] };
     fs.files.set("lib-1/Notes/Checklist.md", "- [ ] Buy milk\n");
-    render(TasksPad);
+    showTasks();
     await screen.findByRole("button", { name: "Buy milk" });
     expect(screen.queryByRole("status", { name: "Loading tasks from your apps" })).not.toBeNull();
     await waitFor(() =>
@@ -573,7 +624,7 @@ describe("Tasks with a task app", () => {
       ],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await user.click(await screen.findByRole("button", { name: "Crash on start" }));
     expect(screen.getByText("Steps to reproduce")).toBeTruthy();
     expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
@@ -594,7 +645,7 @@ describe("Tasks with a task app", () => {
         },
       ],
     };
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("From GitHub")).toBeTruthy();
     expect(calls.some((c) => c.tool === "list_issues")).toBe(false);
   });
@@ -605,7 +656,7 @@ describe("Tasks with a task app", () => {
       issues: [{ identifier: "TSK-1", title: "Pay rent", status: { type: "unstarted" } }],
     };
     throttled = 2;
-    render(TasksPad);
+    showTasks();
     expect(await screen.findByText("Pay rent", {}, { timeout: 4000 })).toBeTruthy();
     expect(screen.queryByText(/too fast/)).toBeNull();
   });
@@ -624,7 +675,7 @@ describe("Tasks with a task app", () => {
       ],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Pay rent");
     await user.click(screen.getByRole("button", { name: "Actions for TSK-1" }));
     expect(screen.getByRole("menuitem", { name: "Open in Task App" })).toBeTruthy();
@@ -656,9 +707,9 @@ describe("Tasks with a task app", () => {
       issues: [{ identifier: "TSK-1", title: "Pay rent", status: { type: "unstarted" } }],
     };
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Pay rent");
-    await user.type(screen.getByRole("textbox", { name: "Add a task" }), "Buy milk{Enter}");
+    await addTask(user, "Buy milk");
     await waitFor(() => expect(fs.files.get("lib-1/Notes/Checklist.md")).toBe("- [ ] Buy milk\n"));
     expect(await screen.findByText("Buy milk")).toBeTruthy();
     expect(screen.getByText("Pay rent")).toBeTruthy();
@@ -669,10 +720,120 @@ describe("Tasks with a task app", () => {
     sources = [tool("Task App", "list_issues")];
     withSettings({ taskAddTo: "Task App" });
     const user = userEvent.setup();
-    render(TasksPad);
+    showTasks();
     await screen.findByText("Nothing open.");
-    await user.type(screen.getByRole("textbox", { name: "Add a task" }), "Buy milk{Enter}");
+    await addTask(user, "Buy milk");
     await waitFor(() => expect(fs.files.get("lib-1/Notes/Checklist.md")).toBe("- [ ] Buy milk\n"));
+  });
+});
+
+describe("Tasks view choices", () => {
+  const checklistFile = "lib-1/Notes/Checklist.md";
+
+  it("shows the checklist, a task app or both, by the choice made", async () => {
+    sources = [tool("Task App", "list_issues")];
+    answers.list_issues = {
+      issues: [{ identifier: "TSK-1", title: "Pay rent", status: { type: "unstarted" } }],
+    };
+    fs.files.set(checklistFile, "- [ ] Buy milk\n");
+    const offered: string[][] = [];
+    const pad = render(TasksPad, {
+      view: "checklist",
+      onchoices: (choices: { label: string }[]) => offered.push(choices.map((c) => c.label)),
+    });
+    await screen.findByText("Buy milk");
+    await waitFor(() => expect(offered.at(-1)).toEqual(["Checklist", "Task App", "All Tasks"]));
+    expect(screen.queryByText("Pay rent")).toBeNull();
+    // Only the combined list needs an icon to tell your items from an app's.
+    expect(screen.queryByTitle("Local Chat checklist")).toBeNull();
+    await pad.rerender({ view: "Task App" });
+    await screen.findByText("Pay rent");
+    expect(screen.queryByText("Buy milk")).toBeNull();
+    await pad.rerender({ view: "all" });
+    await screen.findByText("Buy milk");
+    expect(screen.getByText("Pay rent")).toBeTruthy();
+    expect(screen.getByTitle("Local Chat checklist")).toBeTruthy();
+  });
+
+  it("offers only the checklist when no task app is connected", async () => {
+    const offered: string[][] = [];
+    render(TasksPad, {
+      onchoices: (choices: { label: string }[]) => offered.push(choices.map((c) => c.label)),
+    });
+    await screen.findByText(/Your checklist is empty/);
+    expect(offered.at(-1)).toEqual(["Checklist"]);
+  });
+
+  it("closes a new line with Escape, and when it is empty and you click away", async () => {
+    const user = userEvent.setup();
+    showTasks();
+    await screen.findByText(/Your checklist is empty/);
+    await tasksView!.rerender({ addRequest: ++addRequests });
+    await screen.findByRole("textbox", { name: "Add a task" });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Add a task" })).toBeNull();
+    await tasksView!.rerender({ addRequest: ++addRequests });
+    await screen.findByRole("textbox", { name: "Add a task" });
+    // jsdom's window never has focus, which would read as the window being away.
+    document.hasFocus = () => true;
+    await user.click(document.body);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Add a task" })).toBeNull());
+    // With the window away, the line stays for when you come back.
+    document.hasFocus = () => false;
+    await tasksView!.rerender({ addRequest: ++addRequests });
+    const box = await screen.findByRole("textbox", { name: "Add a task" });
+    box.blur();
+    expect(screen.getByRole("textbox", { name: "Add a task" })).toBe(box);
+  });
+
+  it("doesn't open a new line in a task app that can't make issues", async () => {
+    sources = [tool("GitHub", "search_issues")];
+    answers.search_issues = {
+      items: [
+        {
+          number: 1,
+          title: "From GitHub",
+          state: "open",
+          html_url: "https://github.com/a/b/issues/1",
+        },
+      ],
+    };
+    const pad = render(TasksPad, { view: "GitHub" });
+    await screen.findByText("From GitHub");
+    await pad.rerender({ view: "GitHub", addRequest: 1 });
+    expect(await screen.findByText(/can't add tasks from here/)).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Add a task" })).toBeNull();
+  });
+
+  it("keeps two checklist items with the same words apart in the order", async () => {
+    fs.files.set(checklistFile, "- [ ] Call mum\n- [ ] Call mum\n");
+    showTasks();
+    await screen.findAllByText("Call mum");
+    const keys = [...document.querySelectorAll<HTMLElement>("li[data-order]")].map(
+      (li) => li.dataset.order,
+    );
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("remembers no order when a row is dropped where it was", async () => {
+    sources = [tool("Task App", "list_issues")];
+    answers.list_issues = {
+      issues: [{ identifier: "TSK-2", title: "Someday", status: { type: "backlog" } }],
+    };
+    showTasks();
+    await screen.findByText("Someday");
+    const under = () => document.querySelector('[data-group="No date"]');
+    (document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = under;
+    const pointer = (type: string, x: number, y: number) =>
+      window.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }));
+    fireEvent(
+      screen.getByRole("button", { name: "Someday" }),
+      new MouseEvent("pointerdown", { clientX: 10, clientY: 10, button: 0, bubbles: true }),
+    );
+    pointer("pointermove", 10, 40);
+    pointer("pointerup", 10, 40);
+    expect(localStorage.getItem("local-chat.task-order")).toBeNull();
   });
 });
 

@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  /** One choice in the Tasks view's title menu: your checklist, a task app, or all of them. */
+  export interface TaskChoice {
+    id: string;
+    label: string;
+  }
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import {
@@ -46,6 +54,7 @@
   import { priorityName } from "../lib/issues";
   import { describeLink } from "../lib/links";
   import { startOfDay, ymd } from "../lib/agenda";
+  import { loadOrder, placed, saveOrder, withSection } from "../lib/taskOrder";
   import IntegrationIcon from "./IntegrationIcon.svelte";
   import TypingDots from "./TypingDots.svelte";
   import TaskDetail, { type DetailView } from "./TaskDetail.svelte";
@@ -55,17 +64,38 @@
   interface Props {
     /** Counts the window's "new task" requests; each one puts the cursor in the add box. */
     addRequest?: number;
+    /** What the window's switcher has chosen: "checklist", a task app's name, or "all". */
+    view?: string;
+    /** Tells the window what its switcher offers, which depends on the task apps you have. */
+    onchoices?: (choices: TaskChoice[], current: string) => void;
   }
-  let { addRequest = 0 }: Props = $props();
-  let addBox: HTMLInputElement | undefined = $state(undefined);
+  let { addRequest = 0, view = "", onchoices }: Props = $props();
+  /** A new line is open at the top of the list for you to type a task into. */
+  let drafting = $state(false);
+  /** Puts the cursor in the new line as soon as it is there. */
+  const focusOnMount = (node: HTMLInputElement) => node.focus();
   // A request made before this view was shown (it is made again each time you switch to it)
   // is not for it.
   let seenRequest = untrack(() => addRequest);
   $effect(() => {
     if (addRequest === seenRequest) return;
     seenRequest = addRequest;
-    addBox?.focus();
+    detail = null;
+    // A task app's own list can only take a task if the app can make issues; the checklist isn't
+    // shown there, so a task added to it would seem to vanish.
+    if (!canAddHere()) {
+      problem = `${current} can't add tasks from here. Choose Checklist or All Tasks to add one.`;
+      return;
+    }
+    drafting = true;
   });
+  const canAddHere = () =>
+    untrack(
+      () =>
+        current === "checklist" ||
+        current === "all" ||
+        writers(tools).some((w) => w.connection === current),
+    );
 
   let tools = $state<WidgetTool[]>([]);
   let tasks = $state<Task[]>([]);
@@ -96,7 +126,8 @@
     /** False where the app has no due dates (GitHub). */
     canDue: boolean;
     open: () => void;
-    moveDue: (day: Date | null) => Promise<void>;
+    /** Resolves to whether the change was made. */
+    moveDue: (day: Date | null) => Promise<boolean>;
     /** Takes it off the list; only your own checklist has this. */
     remove?: () => void;
   }
@@ -122,11 +153,45 @@
   /** Every place tasks can come from, to choose between: each task app, and your checklist. */
   const sourceNames = $derived([...new Set(readers(tools).map((t) => t.connection)), LOCAL_TASKS]);
   const shown = (name: string) => !hidden.includes(name);
+  /** The task apps to switch between, in a steady order and without the ones you've hidden. */
+  const appNames = $derived.by(() => {
+    const order = (name: string) => {
+      const at = ["linear", "task", "github"].findIndex((k) => name.toLowerCase().includes(k));
+      return at < 0 ? 3 : at;
+    };
+    return [...new Set(readers(tools).map((t) => t.connection))]
+      .filter(shown)
+      .sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  });
+  const choices = $derived.by((): TaskChoice[] => {
+    return [
+      ...(shown(LOCAL_TASKS) ? [{ id: "checklist", label: "Checklist" }] : []),
+      ...appNames.map((name) => ({ id: name, label: name })),
+      // The checklist and a task app show together, so "All" needs at least one app.
+      ...(appNames.length > 0 ? [{ id: "all", label: "All Tasks" }] : []),
+    ];
+  });
+  /** The choice in force: the one made, or the combined list (or the checklist alone) if it has gone. */
+  const current = $derived(
+    choices.some((c) => c.id === view)
+      ? view
+      : choices.some((c) => c.id === "all")
+        ? "all"
+        : (choices[0]?.id ?? "checklist"),
+  );
+  $effect(() => onchoices?.(choices, current));
+  const showChecklist = $derived(current === "checklist" || current === "all");
+  const showApp = (connection: string) => current === "all" || current === connection;
+  /** The checklist's own rows need no icon to say where they come from; the combined list does. */
+  const markChecklist = $derived(current === "all");
   const scopeKey = (t: Task) => `${t.connection}::${t.scope}`;
-  const visible = (t: Task) => shown(t.connection) && !hiddenScopes.includes(scopeKey(t));
+  const visible = (t: Task) =>
+    shown(t.connection) && showApp(t.connection) && !hiddenScopes.includes(scopeKey(t));
   const shownTasks = $derived(tasks.filter(visible));
   const shownCompleted = $derived(
-    completed.filter((t) => shown(t.connection) && !hiddenScopes.includes(scopeKey(t))),
+    completed.filter(
+      (t) => shown(t.connection) && showApp(t.connection) && !hiddenScopes.includes(scopeKey(t)),
+    ),
   );
   /** The repositories or teams seen in each task app, to choose between. */
   const scopesBySource = $derived.by(() => {
@@ -146,16 +211,19 @@
   const canFilter = $derived(
     scopesBySource.some((s) => s.scopes.length > 1) || hiddenScopes.length > 0,
   );
-  const shownChecklist = $derived(shown(LOCAL_TASKS) ? checklist : []);
+  const shownChecklist = $derived(shown(LOCAL_TASKS) && showChecklist ? checklist : []);
   /** Issues and open checklist items together, so each lands under its own day. */
   interface Row extends Dated {
     key: string;
+    /** What the row is kept under in the order you gave it: a checklist item's line number moves. */
+    order: string;
     task?: Task;
     item?: Item;
   }
   const rows = $derived<Row[]>([
     ...shownTasks.map((task) => ({
       key: task.key,
+      order: task.key,
       due: task.due,
       priority: task.priority,
       title: task.title,
@@ -165,15 +233,27 @@
       .filter((i) => !i.done)
       .map((item) => ({
         key: `checklist/${item.line}`,
+        order: itemOrderKey(item, checklist),
         due: item.due,
         priority: 0,
         title: item.text,
         item,
       })),
   ]);
-  const groups = $derived(groupTasks(rows));
+  /** A checklist item's place in the order you gave: its text, and which of the same text it is. */
+  const itemOrderKey = (item: Item, all: Item[]) =>
+    `checklist:${item.text}#${all.filter((i) => i.text === item.text && i.line < item.line).length}`;
+  /** The order you gave the rows by dragging, which decides their order within a section. */
+  let order = $state(loadOrder());
+  const groups = $derived(
+    groupTasks(rows).map((g) => ({ ...g, tasks: placed(g.tasks, (r) => r.order, order) })),
+  );
   /** The task app new tasks go to, if you chose one and it can still make issues. */
-  const chosen = $derived(writers(tools).find((w) => w.connection === addTo));
+  const chosen = $derived(
+    current === "checklist"
+      ? undefined
+      : writers(tools).find((w) => w.connection === (current === "all" ? addTo : current)),
+  );
   const done = $derived(shownChecklist.filter((i) => i.done));
   /** The task apps that can be connected here, shown as cards while there is nothing to show. */
   const apps = ["linear", "github", "task-app"].flatMap((id) => integration(id) ?? []);
@@ -277,12 +357,14 @@
   }
 
   /** Runs a change and shows its error, if any, in place of the usual list. */
-  async function attempt(what: string, run: () => Promise<void>) {
+  async function attempt(what: string, run: () => Promise<void>): Promise<boolean> {
     problem = null;
     try {
       await run();
+      return true;
     } catch (e) {
       problem = `${what}: ${e instanceof Error ? e.message : String(e)}`;
+      return false;
     }
   }
 
@@ -290,6 +372,10 @@
     event.preventDefault();
     const title = draft.trim();
     if (!title || adding) return;
+    if (!canAddHere()) {
+      problem = `${current} can't add tasks from here. Choose Checklist or All Tasks to add one.`;
+      return;
+    }
     adding = true;
     await attempt("Couldn't add it", async () => {
       if (chosen) {
@@ -309,6 +395,17 @@
       draft = "";
     });
     adding = false;
+    // A line that couldn't be saved stays, with what you typed, next to the reason.
+    if (!draft.trim()) drafting = false;
+  }
+
+  /** Leaving the new line empty takes it away; with something typed it stays open. */
+  function leaveDraft(event: FocusEvent) {
+    // The window losing focus blurs the box too; coming back should find the line still there.
+    if (!document.hasFocus()) return;
+    const next = event.relatedTarget as Node | null;
+    if (next && (event.currentTarget as HTMLElement).closest("form")?.contains(next)) return;
+    if (!draft.trim() && !adding) drafting = false;
   }
 
   async function finish(task: Task) {
@@ -413,6 +510,7 @@
       ),
       open: { label: "Open in Local Chat", run: forItem(item).open },
       save: async (c) => {
+        const oldList = checklist;
         checklist = parseChecklist(
           await updateChecklist((t) => {
             if (!itemMatches(t, item)) {
@@ -426,14 +524,23 @@
             });
           }),
         );
+        const before = itemOrderKey(item, oldList);
         item = checklist.find((i) => i.line === item.line) ?? item;
+        // A renamed item keeps its place.
+        const after = itemOrderKey(item, checklist);
+        if (before !== after && order.includes(before)) {
+          order = order.map((k) => (k === before ? after : k));
+          saveOrder(order);
+        }
       },
     };
   };
 
-  /** A row being dragged by its handle to another day's section. */
+  /** A row being dragged, from anywhere on it, to a place in the same or another day's section. */
   interface Drag {
     target: MenuTarget;
+    /** The row's key in the order you gave. */
+    orderKey: string;
     label: string;
     from: GroupName;
     x: number;
@@ -441,13 +548,15 @@
     /** Set once the pointer has moved a little, so a click on the handle does nothing. */
     active: boolean;
     over: GroupName | null;
+    /** Where in that section it would land, counting the rows there without this one. */
+    index: number;
   }
   let drag = $state<Drag | null>(null);
 
   const GROUP_NAMES: GroupName[] = ["Overdue", "Today", "Upcoming", "No date"];
   const isGroup = (name: unknown): name is GroupName => GROUP_NAMES.includes(name as GroupName);
 
-  /** The due day dropping on a section gives: none for No date, tomorrow for Upcoming. Overdue takes no drop. */
+  /** The due day dropping on a section gives: none for No date, tomorrow for Upcoming. Overdue takes no drop from another section. */
   function dropDay(name: GroupName): Date | null | undefined {
     if (name === "Today") return inDays(0);
     if (name === "Upcoming") return inDays(1);
@@ -467,26 +576,63 @@
   /** Ends a drag in progress; the listeners on the window must not outlive the view. */
   let dragCleanup: (() => void) | null = null;
 
-  function startDrag(event: PointerEvent, target: MenuTarget, label: string, from: GroupName) {
+  /** Pressing a row anywhere but on its own buttons picks it up. */
+  function rowDown(event: PointerEvent, row: Row, target: MenuTarget, from: GroupName) {
+    if ((event.target as HTMLElement).closest(".tick, .more, .item-link")) return;
+    startDrag(event, target, row.order, row.title, from);
+  }
+
+  function startDrag(
+    event: PointerEvent,
+    target: MenuTarget,
+    orderKey: string,
+    label: string,
+    from: GroupName,
+  ) {
     if (event.button !== 0) return;
     event.preventDefault();
     menuFor = null;
     filterOpen = false;
     const startX = event.clientX;
     const startY = event.clientY;
-    drag = { target, label, from, x: startX, y: startY, active: false, over: null };
+    drag = {
+      target,
+      orderKey,
+      label,
+      from,
+      x: startX,
+      y: startY,
+      active: false,
+      over: null,
+      index: 0,
+    };
 
     const move = (e: PointerEvent) => {
       if (!drag) return;
       const active = drag.active || Math.hypot(e.clientX - startX, e.clientY - startY) > 4;
       const under = document.elementFromPoint?.(e.clientX, e.clientY);
-      const name = (under?.closest("[data-group]") as HTMLElement | null)?.dataset.group;
+      const section = under?.closest("[data-group]") as HTMLElement | null;
+      const name = section?.dataset.group;
+      // Another day's section takes it only where its due date can change to that day.
+      const allowed =
+        isGroup(name) &&
+        (name === drag.from || (drag.target.canDue && dropDay(name) !== undefined));
+      let index = 0;
+      if (active && allowed && section) {
+        // It lands before the first row whose middle is below the pointer.
+        const rowsHere = [...section.querySelectorAll<HTMLElement>("li[data-order]:not(.lifted)")];
+        index = rowsHere.filter((li) => {
+          const box = li.getBoundingClientRect();
+          return e.clientY > box.top + box.height / 2;
+        }).length;
+      }
       drag = {
         ...drag,
         active,
         x: e.clientX,
         y: e.clientY,
-        over: active && isGroup(name) ? name : null,
+        over: active && allowed ? (name as GroupName) : null,
+        index,
       };
     };
     const stop = () => {
@@ -500,9 +646,32 @@
       stop();
       const done = drag;
       drag = null;
-      if (!done?.active || !done.over || done.over === done.from) return;
+      if (!done?.active) return;
+      // The click that ends a drag is not a click on the row's title.
+      const swallow = (ev: Event) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      window.addEventListener("click", swallow, true);
+      setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      if (!done.over) return;
+      // The section as you left it: its other rows, with this one at the place you chose.
+      const here = (groups.find((g) => g.name === done.over)?.tasks ?? []).map((r) => r.order);
+      const keys = here.filter((k) => k !== done.orderKey);
+      keys.splice(done.index, 0, done.orderKey);
+      const keep = () => {
+        order = withSection(order, keys);
+        saveOrder(order);
+      };
+      if (done.over === done.from) {
+        // Dropped where it was: nothing to remember, and the usual order carries on.
+        if (keys.join("\n") !== here.join("\n")) keep();
+        return;
+      }
       const day = dropDay(done.over);
-      if (day !== undefined) void done.target.moveDue(day);
+      if (day === undefined) return;
+      // Its place counts only once its due date has changed.
+      void done.target.moveDue(day).then((moved) => moved && keep());
     };
     const cancel = () => {
       stop();
@@ -588,6 +757,24 @@
     void listMcpServers()
       .then((found) => (servers = found ?? []))
       .catch(() => {});
+    // Your apps connect a moment after the app starts, so the first look can find none: look
+    // again every few seconds until one shows up, for up to half a minute.
+    let looks = 0;
+    const lookAgain = setInterval(() => {
+      if (readers(tools).length > 0 || ++looks > 10) {
+        clearInterval(lookAgain);
+        return;
+      }
+      // Only the list of apps is read; the whole view is read again once one is there.
+      void sourcesOf()
+        .then((found) => {
+          if (readers(found).length > 0 && readers(tools).length === 0) {
+            clearInterval(lookAgain);
+            if (!adding && finishing.size === 0) void load();
+          }
+        })
+        .catch(() => {});
+    }, 3000);
     // Coming back to the window is the moment to look again.
     const onFocus = () => {
       // Not while a change is being made: the list is about to change anyway.
@@ -596,6 +783,7 @@
     window.addEventListener("focus", onFocus);
     return () => {
       window.removeEventListener("focus", onFocus);
+      clearInterval(lookAgain);
       dragCleanup?.();
     };
   });
@@ -626,23 +814,8 @@
   {#if detail}
     <TaskDetail view={detail} onBack={() => (detail = null)} />
   {:else}
-    <form class="add" onsubmit={add}>
-      <input
-        bind:this={addBox}
-        bind:value={draft}
-        type="text"
-        placeholder="Add a task"
-        aria-label="Add a task"
-        autocomplete="off"
-        disabled={adding}
-      />
-      {#if chosen}
-        <label class="today">
-          <input type="checkbox" bind:checked={dueToday} />
-          Today
-        </label>
-      {/if}
-      {#if sourceNames.length > 1 || canFilter}
+    {#if current !== "checklist" && (sourceNames.length > 1 || canFilter)}
+      <div class="tools">
         <button
           type="button"
           class="filter-button"
@@ -657,22 +830,56 @@
             <path d="M2.5 3.5h11L9.5 8.5v4l-3 1v-5z" />
           </svg>
         </button>
-      {/if}
-      <button type="submit" class="go" aria-label="Add" disabled={adding || !draft.trim()}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-      </button>
-    </form>
+      </div>
+    {/if}
     <div class="list" onscroll={() => ((menuFor = null), (filterOpen = false))}>
+      {#if drafting}
+        <!-- The + in the window's bar opens this line, as a new item at the top of the list. -->
+        <form class="draft" onsubmit={add}>
+          <span class="tick" aria-hidden="true"></span>
+          <input
+            use:focusOnMount
+            bind:value={draft}
+            type="text"
+            placeholder="Add a task"
+            aria-label="Add a task"
+            autocomplete="off"
+            disabled={adding}
+            onblur={leaveDraft}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                // Not left to the form: with the Today box beside it, some browsers won't submit.
+                e.preventDefault();
+                void add(e);
+              } else if (e.key === "Escape") {
+                e.stopPropagation();
+                draft = "";
+                drafting = false;
+              }
+            }}
+          />
+          {#if chosen}
+            <label class="today">
+              <input type="checkbox" bind:checked={dueToday} onblur={leaveDraft} />
+              Today
+            </label>
+          {/if}
+        </form>
+      {/if}
       {#if loading && rows.length === 0}
         <p class="empty">Loading…</p>
       {:else if rows.length === 0 && errors.length === 0 && hidden.length + hiddenScopes.length > 0}
         <p class="empty">Your filters are hiding everything.</p>
         <p class="empty"><button type="button" class="link" onclick={showAll}>Show all</button></p>
-      {:else if rows.length === 0 && errors.length === 0 && checklist.length === 0}
-        {#if hasApp}
+      {:else if rows.length === 0 && errors.length === 0 && (!showChecklist || checklist.length === 0)}
+        {#if current === "checklist" && hasApp}
+          <p class="empty">Your checklist is empty. Click + to add a task.</p>
+        {:else if hasApp}
           <p class="empty">Nothing open.</p>
         {:else}
-          <p class="empty">Your checklist is empty. Add a task above, or see your issues here.</p>
+          <p class="empty">
+            Your checklist is empty. Click + to add a task, or see your issues here.
+          </p>
           <div class="apps">
             {#each apps as app (app.id)}
               <button
@@ -702,17 +909,19 @@
           {/if}
           <ul>
             {#each group.tasks as row (row.key)}
-              <li class:lifted={drag?.active && drag.target.key === row.key}>
+              {@const pick = row.task ? forTask(row.task) : forItem(row.item!)}
+              <!-- A row is picked up anywhere on it; its menu still changes the due date without a mouse. -->
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <li
+                data-order={row.order}
+                class:lifted={drag?.active && drag.target.key === row.key}
+                class:before={drag?.active &&
+                  drag.over === group.name &&
+                  group.tasks.filter((r) => r.key !== drag?.target.key).indexOf(row) === drag.index}
+                onpointerdown={(e) => rowDown(e, row, pick, group.name)}
+              >
                 {#if row.task}
                   {@const task = row.task}
-                  {#if canSetDue(task)}
-                    {@render grip(
-                      `Drag ${task.identifier} to another day`,
-                      forTask(task),
-                      task.title,
-                      group.name,
-                    )}
-                  {/if}
                   <button
                     type="button"
                     class="tick"
@@ -741,19 +950,13 @@
                   {@render more(`Actions for ${task.identifier}`, forTask(task))}
                 {:else if row.item}
                   {@const item = row.item}
-                  {@render grip(
-                    `Drag ${item.text} to another day`,
-                    forItem(item),
-                    item.text,
-                    group.name,
-                  )}
                   <button
                     type="button"
                     class="tick"
                     aria-label={`Tick off ${item.text}`}
                     onclick={() => change(item, "toggle")}
                   ></button>
-                  {@render source(null)}
+                  {#if markChecklist}{@render source(null)}{/if}
                   <button
                     type="button"
                     class="title"
@@ -782,6 +985,9 @@
                 {/if}
               </li>
             {/each}
+            {#if drag?.active && drag.over === group.name && drag.index >= group.tasks.filter((r) => r.key !== drag?.target.key).length}
+              <li class="end" aria-hidden="true"></li>
+            {/if}
           </ul>
         </section>
       {/each}
@@ -831,7 +1037,7 @@
                   aria-label={`Untick ${item.text}`}
                   onclick={() => change(item, "toggle")}
                 ></button>
-                {@render source(null)}
+                {#if markChecklist}{@render source(null)}{/if}
                 <span class="title plain">{item.text}</span>
               </li>
             {/each}
@@ -844,22 +1050,6 @@
     <p class="error" role="alert">{problem}</p>
   {/if}
 </div>
-
-{#snippet grip(label: string, target: MenuTarget, title: string, from: GroupName)}
-  <button
-    type="button"
-    class="grip"
-    aria-label={label}
-    title="Drag to change the due date"
-    onpointerdown={(e) => startDrag(e, target, title, from)}
-  >
-    <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-      <circle cx="6" cy="4" r="1.2" /><circle cx="10" cy="4" r="1.2" />
-      <circle cx="6" cy="8" r="1.2" /><circle cx="10" cy="8" r="1.2" />
-      <circle cx="6" cy="12" r="1.2" /><circle cx="10" cy="12" r="1.2" />
-    </svg>
-  </button>
-{/snippet}
 
 {#snippet more(label: string, target: MenuTarget)}
   <button
@@ -1004,29 +1194,36 @@
     min-height: var(--space-0);
     padding-top: var(--size-quick-bar);
   }
-  .add {
+  /* The filter button sits alone at the right, above the list. */
+  .tools {
     display: flex;
     flex: none;
-    align-items: center;
-    gap: var(--space-2);
+    justify-content: flex-end;
     padding: var(--space-0) var(--space-4) var(--space-2);
   }
-  .add input[type="text"] {
+  /* The new line looks like a row of the list, with a box to type in. */
+  .draft {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+  }
+  .draft .tick {
+    cursor: default;
+  }
+  .draft input[type="text"] {
     flex: 1;
     min-width: var(--space-0);
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-0);
     font: inherit;
-    font-size: var(--font-size-sm);
     color: var(--color-text);
-    /* Frosted glass, like the buttons in the header. */
-    background: var(--color-glass);
-    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
-    border: var(--border-width) solid var(--color-glass-edge);
-    border-radius: var(--radius-full);
-    box-shadow: var(--shadow-glass);
+    background: none;
+    border: none;
+    outline: none;
   }
-  .add input[type="text"]::placeholder {
-    color: var(--color-text-muted);
+  .draft input[type="text"]::placeholder {
+    color: var(--color-text-faint);
   }
   .today {
     display: flex;
@@ -1035,33 +1232,6 @@
     gap: var(--space-1);
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
-  }
-  .go {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: var(--space-6);
-    height: var(--space-6);
-    padding: var(--space-0);
-    color: var(--color-accent);
-    background: var(--color-glass);
-    backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
-    border: var(--border-width) solid var(--color-glass-edge);
-    border-radius: var(--radius-full);
-    box-shadow: var(--shadow-glass);
-    cursor: pointer;
-  }
-  .go:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  .go svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
   }
   .list {
     flex: 1;
@@ -1093,35 +1263,22 @@
     font-size: var(--font-size-sm);
     border-radius: var(--radius-md);
   }
-  /* The handle sits in the row's left padding, and shows with the row's other controls. */
-  .grip {
-    position: absolute;
-    inset-block: 0;
-    left: var(--space-0);
-    display: grid;
-    place-items: center;
-    width: var(--space-3);
-    padding: var(--space-0);
-    color: var(--color-text-faint);
-    background: none;
-    border: none;
-    cursor: grab;
-    opacity: 0;
-    touch-action: none;
-  }
-  .grip svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-  }
-  li:hover .grip,
-  li:focus-within .grip {
-    opacity: 1;
-  }
-  .grip:hover {
-    color: var(--color-text);
-  }
   li.lifted {
     opacity: 0.4;
+  }
+  /* The line where the row being dragged would land. */
+  li.before::before,
+  li.end::before {
+    content: "";
+    position: absolute;
+    inset-inline: var(--space-3);
+    top: var(--space-0);
+    border-top: calc(var(--border-width) * 2) solid var(--color-accent);
+    border-radius: var(--radius-full);
+  }
+  li.end {
+    height: var(--space-0);
+    padding: var(--space-0);
   }
   /* While dragging, each day you can drop on shows, and the one under the pointer lights up. */
   section.target {
@@ -1222,9 +1379,6 @@
   }
   .title:disabled {
     cursor: default;
-  }
-  .title:hover:not(:disabled) {
-    text-decoration: underline;
   }
   .id,
   .due,
@@ -1389,8 +1543,8 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: var(--space-6);
-    height: var(--space-6);
+    width: var(--space-8);
+    height: var(--space-8);
     padding: var(--space-0);
     color: var(--color-text-muted);
     background: var(--color-glass);
