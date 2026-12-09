@@ -82,6 +82,18 @@ const TINT_SCRIPT: &str = r#"(function () {
   }
 })()"#;
 
+/// Run in the page to find out whether it is wider than the window, so it spills past the edge.
+/// Gives "1" when it is and "0" when it isn't.
+#[cfg(target_os = "macos")]
+const WIDE_SCRIPT: &str = r#"(function () {
+  try {
+    var root = document.documentElement;
+    return root.scrollWidth > innerWidth + 2 ? "1" : "0";
+  } catch (e) {
+    return "";
+  }
+})()"#;
+
 /// Where the layers go, as the view last asked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Layout {
@@ -97,6 +109,9 @@ struct Layout {
 pub struct FloatBrowser {
     /// Whether the web view that exists was made asking for phone layouts.
     made_mobile: Mutex<bool>,
+    /// What the page in front asks for, chosen per site in the view: Some(true) for phone layouts,
+    /// Some(false) for desktop ones, None to follow the setting.
+    phone: Mutex<Option<bool>>,
     /// The layout in use, or None when the view isn't open (the window's own web view is whole).
     layout: Mutex<Option<Layout>>,
 }
@@ -145,6 +160,12 @@ fn wants_mobile(app: &AppHandle) -> bool {
 }
 
 impl FloatBrowser {
+    /// Whether to ask for phone layouts now: the view's choice for this site, else the setting.
+    fn mobile(&self, app: &AppHandle) -> bool {
+        let chosen = self.phone.lock().ok().and_then(|p| *p);
+        chosen.unwrap_or_else(|| wants_mobile(app))
+    }
+
     /// The web view, made on first use. `recheck` also looks at the phone-layout setting, which
     /// changes what the view calls itself (the next page it loads sees it); layout reports skip
     /// that, as they come often.
@@ -153,7 +174,7 @@ impl FloatBrowser {
             if !recheck {
                 return Ok(w);
             }
-            let mobile = wants_mobile(app);
+            let mobile = self.mobile(app);
             let Ok(mut made) = self.made_mobile.lock() else {
                 return Ok(w);
             };
@@ -168,7 +189,7 @@ impl FloatBrowser {
             }
             return Ok(w);
         }
-        let mobile = wants_mobile(app);
+        let mobile = self.mobile(app);
         if let Ok(mut m) = self.made_mobile.lock() {
             *m = mobile;
         }
@@ -479,6 +500,38 @@ pub fn float_browser_go(
         .map_err(|e| e.to_string())
 }
 
+/// The address that searches for `query` with the engine chosen for this browser's address bar.
+#[tauri::command]
+pub fn float_browser_search(
+    state: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<String, String> {
+    let web = state
+        .settings
+        .lock()
+        .map_err(|_| "Couldn't read settings".to_string())?
+        .load()
+        .map_err(|e| format!("Couldn't read settings: {e}"))?
+        .settings
+        .web;
+    crate::web::page_search_url(&web, &query)
+}
+
+/// Sets whether the browser asks sites for their phone layouts (`Some`), or goes back to the
+/// setting (`None`), for the pages it loads from now on. Answers with what it will ask for.
+#[tauri::command]
+pub fn float_browser_agent(
+    app: AppHandle,
+    state: tauri::State<'_, FloatBrowser>,
+    phone: Option<bool>,
+) -> Result<bool, String> {
+    if let Ok(mut chosen) = state.phone.lock() {
+        *chosen = phone;
+    }
+    state.webview(&app, true)?;
+    Ok(state.mobile(&app))
+}
+
 /// Back, forward or reload, on the page that is open.
 #[tauri::command]
 pub fn float_browser_nav(app: AppHandle, action: String) -> Result<(), String> {
@@ -525,6 +578,32 @@ pub async fn float_browser_tint(app: AppHandle) -> Option<Tint> {
     {
         let _ = app;
         None
+    }
+}
+
+/// Whether the page that is open is wider than the window, or None when that can't be read (no
+/// page, or not macOS).
+#[tauri::command]
+pub async fn float_browser_wide(app: AppHandle) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        let webview = app.get_webview(WEBVIEW)?;
+        parse_wide(&evaluate(&webview, WIDE_SCRIPT).await?)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// Reads what `WIDE_SCRIPT` answers.
+#[cfg(any(target_os = "macos", test))]
+fn parse_wide(answer: &str) -> Option<bool> {
+    match answer {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
     }
 }
 
@@ -602,6 +681,14 @@ mod tests {
         assert_eq!(parse_tint("5865f2/2"), None);
         assert_eq!(parse_tint("zzzzzz/0"), None);
         assert_eq!(parse_tint(""), None);
+    }
+
+    #[test]
+    fn reads_whether_the_page_is_wider_than_the_window() {
+        assert_eq!(parse_wide("1"), Some(true));
+        assert_eq!(parse_wide("0"), Some(false));
+        assert_eq!(parse_wide(""), None);
+        assert_eq!(parse_wide("true"), None);
     }
 
     #[test]

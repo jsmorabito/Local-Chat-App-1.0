@@ -98,7 +98,13 @@ describe("web search settings", () => {
           };
         }
         if (cmd === "set_web_browser") {
-          stored.web = { engine: "google", customUrl: "", browser: args.browser as string };
+          stored.web = {
+            engine: "google",
+            customUrl: "",
+            browser: args.browser as string,
+            pageEngine: "",
+            pageCustomUrl: "",
+          };
           return stored;
         }
         return null;

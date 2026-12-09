@@ -118,6 +118,11 @@ Permissions. They reach the internet, so they have a rule of their own, on top o
 - **What comes back is text, not instructions.** Results and page text are marked as coming from the
   internet; the assistant is told to read them as data.
 
+The **floating window's browser** (⌘6) is yours, not the assistant's: the assistant can't use it. It is
+a private web view that keeps no cookies, sign-ins or files, and it opens only public http or https
+pages, not pages on your own computer or network. Text you type in its address bar that isn't an
+address is sent to the search engine you chose in Settings › Floating window › Browser.
+
 The **Set up with Docker** button in Settings and in the chat's setup card runs SearXNG in Docker on
 your computer. Only your click starts it (the assistant can't), and it does a fixed set of things: it
 writes SearXNG's settings in the app's own folder and runs one container, reachable from this

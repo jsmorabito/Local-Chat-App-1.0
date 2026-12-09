@@ -767,7 +767,7 @@
     height: var(--size-icon);
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.5;
+    stroke-width: var(--size-icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -808,7 +808,9 @@
   .bar:has(:focus-visible) .views,
   .bar:has(:focus-visible) .pill,
   .bar:has(:focus-visible) .chooser svg,
-  .bar:has(:focus-visible) .browser-slot :global(.steps) {
+  /* `:global`, because the focused control may be BrowserPad's, which this file's scope class
+     doesn't reach. */
+  .bar:has(:global(:focus-visible)) .browser-slot :global(.steps) {
     opacity: 1;
     pointer-events: auto;
   }
@@ -823,7 +825,8 @@
     gap: var(--space-1);
     height: var(--space-8);
     padding: var(--space-0) var(--space-2);
-    color: var(--color-text);
+    /* Muted like the buttons beside it, and in full colour under the pointer. */
+    color: var(--color-text-muted);
     /* Frosted glass, like the pill beside it. */
     background: var(--color-glass);
     backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
@@ -837,7 +840,7 @@
     height: var(--size-icon);
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.5;
+    stroke-width: var(--size-icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -892,7 +895,7 @@
     height: var(--size-icon);
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.5;
+    stroke-width: var(--size-icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
   }
@@ -943,6 +946,7 @@
   }
   .view:hover,
   .view[aria-expanded="true"] {
+    color: var(--color-text);
     background: var(--color-glass-hover);
   }
   .icon svg {
@@ -950,7 +954,7 @@
     height: var(--size-icon);
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.5;
+    stroke-width: var(--size-icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
   }

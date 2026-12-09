@@ -8,16 +8,20 @@
   // to the bar, so the page gets every click below it and scrolls beneath the bar; this component
   // only says how tall the bar is, and whether a menu or panel is open and needs the whole window.
   import { untrack } from "svelte";
-  import { pageAddress } from "../lib/browserAddress";
+  import { looksLocal, pageAddress } from "../lib/browserAddress";
   import {
     floatBrowserLayout,
     floatBrowserGo,
+    floatBrowserSearch,
     floatBrowserHide,
     floatBrowserTint,
+    floatBrowserAgent,
+    floatBrowserWide,
     floatBrowserNav,
     floatBrowserUrl,
     onFloatBrowserUrl,
   } from "../lib/backend";
+  import { savePhone, savedPhone, siteOf } from "../lib/browserPhone";
   import { createScope } from "../lib/scope";
   import { toneOf } from "../lib/tone";
 
@@ -41,6 +45,8 @@
   let seen = untrack(() => command.n);
   /** How often the page's colour is read. */
   const TINT_EVERY_MS = 300;
+  /** How often the page's width is checked. */
+  const WIDE_EVERY_MS = 1500;
 
   let top = $state<HTMLDivElement | null>(null);
   let field = $state<HTMLInputElement | null>(null);
@@ -51,6 +57,12 @@
   });
   /** What is in the address bar. */
   let address = $state("");
+  /** Whether the page is shown with its phone layout. */
+  let phone = $state(false);
+  /** The site of the page that is open. */
+  let site = $state<string | null>(null);
+  /** The page spills past the window's edge, so its phone layout may fit better. */
+  let wide = $state(false);
   /** Whether the page is open, which the back, forward and reload buttons need. */
   let hasPage = $state(false);
   let problem = $state<string | null>(null);
@@ -71,6 +83,8 @@
         // Don't overwrite what you are typing.
         if (document.activeElement !== field) address = url;
         hasPage = true;
+        site = siteOf(url);
+        void followSite(url);
       }),
     );
     // The browser keeps its page while you are in another view: show that page's address again.
@@ -79,6 +93,11 @@
         if (url) {
           address = url;
           hasPage = true;
+          site = siteOf(url);
+          // The page was loaded as this site asks, so there is nothing to load again.
+          void floatBrowserAgent(savedPhone(site))
+            .then((now) => (phone = now))
+            .catch(() => {});
         }
       })
       .catch(() => {});
@@ -101,6 +120,26 @@
     };
     void read();
     const timer = setInterval(() => void read(), TINT_EVERY_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  });
+
+  // Check now and then whether the page spills past the window, to suggest its phone layout.
+  $effect(() => {
+    if (!hasPage || covered || phone) {
+      wide = false;
+      return;
+    }
+    let stopped = false;
+    const read = async () => {
+      if (document.hidden) return;
+      const answer = await floatBrowserWide().catch(() => null);
+      if (!stopped) wide = answer === true;
+    };
+    void read();
+    const timer = setInterval(() => void read(), WIDE_EVERY_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
@@ -134,14 +173,43 @@
   async function go(event: SubmitEvent) {
     event.preventDefault();
     problem = null;
-    const url = pageAddress(address);
-    if (!url) {
-      problem = "Type a web address, like example.com.";
+    const text = address.trim();
+    if (!text) {
+      problem = "Type a web address, like example.com, or something to search for.";
+      return;
+    }
+    if (looksLocal(text)) {
+      problem = "Pages on this computer or your own network can't be opened.";
       return;
     }
     try {
-      await floatBrowserGo(url);
+      // Anything that isn't an address is searched for with the engine chosen in Settings.
+      const target = pageAddress(text) ?? (await floatBrowserSearch(text));
+      // The site's layout is chosen before its first request, so it needs no second load.
+      phone = await floatBrowserAgent(savedPhone(siteOf(target))).catch(() => phone);
+      await floatBrowserGo(target);
       field?.blur();
+    } catch (e) {
+      problem = String(e);
+    }
+  }
+
+  /** A page opened on another site (a link, say): ask for the layout chosen for that site, and load it again if that differs. */
+  async function followSite(url: string) {
+    const now = await floatBrowserAgent(savedPhone(siteOf(url))).catch(() => phone);
+    if (now === phone) return;
+    phone = now;
+    await nav("reload");
+  }
+
+  /** The phone button: show this site as a phone or as a desktop from now on. */
+  async function togglePhone() {
+    const next = !phone;
+    problem = null;
+    try {
+      phone = await floatBrowserAgent(next);
+      if (site) savePhone(site, next);
+      await floatBrowserNav("reload");
     } catch (e) {
       problem = String(e);
     }
@@ -197,22 +265,46 @@
           bind:value={address}
           type="text"
           aria-label="Address"
-          placeholder="Type a web address"
+          placeholder="Search or type a web address"
           spellcheck="false"
           autocapitalize="off"
           autocomplete="off"
         />
-        <button
-          type="button"
-          aria-label="Reload"
-          title="Reload"
-          disabled={!hasPage}
-          onclick={() => void nav("reload")}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
-          </svg>
-        </button>
+        <span class="lead">
+          <button
+            type="button"
+            class="phone"
+            class:on={phone}
+            class:suggest={wide}
+            aria-label={phone ? "View as desktop" : "View as phone"}
+            aria-pressed={phone}
+            title={wide
+              ? "This page is wider than the window. View as phone?"
+              : phone
+                ? "View as desktop"
+                : "View as phone"}
+            disabled={!hasPage}
+            onclick={() => void togglePhone()}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
+              <path d="M7 12.5h2" />
+            </svg>
+          </button>
+        </span>
+        <span class="inside">
+          <button
+            type="button"
+            aria-label="Reload"
+            title="Reload"
+            disabled={!hasPage}
+            onclick={() => void nav("reload")}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
+            </svg>
+          </button>
+        </span>
       </div>
     </form>
     {#if problem}
@@ -222,7 +314,7 @@
   <!-- With a page open this window's web view is only as tall as the bar, so this isn't seen. -->
   <div class="page">
     {#if !hasPage}
-      <p class="empty">Type an address above to open a page.</p>
+      <p class="empty">Type an address or a search above to open a page.</p>
     {/if}
   </div>
 </div>
@@ -308,12 +400,35 @@
     min-width: var(--space-0);
     align-items: center;
   }
-  .address button {
+  /* The phone button sits inside the left end of the address field, and reload inside the right. */
+  .lead,
+  .inside {
     position: absolute;
+    display: flex;
+  }
+  .lead {
+    left: var(--space-1);
+  }
+  .inside {
     right: var(--space-1);
-    /* Smaller than the field, so it sits inside its edge. */
+  }
+  .lead button,
+  .inside button {
+    /* Smaller than the field, so they sit inside its edge. */
     width: calc(var(--size-control) - var(--space-2));
     height: calc(var(--size-control) - var(--space-2));
+    /* Round, like the buttons in the header's pill. */
+    border-radius: var(--radius-full);
+  }
+  /* The phone layout is on: a plain filled circle, so the accent stays for the suggestion. */
+  .nav button.phone.on:not(:disabled) {
+    color: var(--color-text);
+    background: var(--color-glass-hover);
+  }
+  /* The page spills past the window: the phone layout may fit it better. */
+  .nav button.phone.suggest:not(:disabled) {
+    color: var(--color-accent);
+    background: var(--color-glass-hover);
   }
   input {
     flex: 1;
@@ -321,7 +436,8 @@
     /* As tall as the buttons beside it. */
     box-sizing: border-box;
     height: var(--size-control);
-    padding: var(--space-0) calc(var(--size-control) + var(--space-1)) var(--space-0) var(--space-3);
+    padding: var(--space-0) calc(var(--size-control) + var(--space-1)) var(--space-0)
+      calc(var(--size-control) + var(--space-1));
     font: inherit;
     font-size: var(--font-size-sm);
     color: var(--color-text);

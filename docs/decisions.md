@@ -738,3 +738,38 @@ so dropped images arrive as DOM events.
 
 **Not done:** text cards show their text as plain text, not Markdown; edges and groups can't be made in
 the app yet.
+
+## D30 — A browser in the floating window (2026-12-08)
+
+**Decision:** the floating window has a Browser view (⌘6): back, forward, an address bar (reload inside
+it) in the window's top bar, and a page below. It is the user's own browser, apart from the one the
+assistant drives (D26), and it shares none of its state.
+
+**How:** `float_browser.rs` adds one incognito child webview to the floating window. On macOS the page
+webview fills the window under the window's own webview, which shrinks to the bar's strip while a page
+shows, so the page scrolls under the bar (`obscuredContentInsets`) and a native blur view sits over it.
+A menu or panel makes the window's webview whole again. The bar's colour is the page's `theme-color` or
+top background, read by running a script and taking the answer natively. Because the window holds two
+webviews, Tauri stops calling it a webview window, so the floating window code looks it up as a plain
+`Window` (`get_window`).
+
+**Safety:** it opens only `about:blank`, inline frame content, and public http(s) pages (the D26
+address check, redirects too). Typed text that isn't an address goes to a search engine, chosen in
+Settings › Floating window › Browser (its own, or the launcher's by default).
+
+**Phone layouts, per site.** The browser asks for desktop layouts, which some sites (DuckDuckGo) don't
+fit into a narrow window. The phone button in the address field switches the page's user agent to
+an iPhone's and reloads it; the choice is kept per site (host name) in `localStorage`, and the view
+sets it before a typed address loads. A script run every 1.5 seconds checks whether the page is wider
+than the window and, if so, only lights the button: nothing switches by itself. With no choice for a
+site, the Settings › Integrations › Browser phone-layout setting applies, as for the assistant's browser.
+
+**`freezePrototype` is off.** Tauri adds `Object.freeze(Object.prototype)` to every webview when
+`app.security.freezePrototype` is on, and it can't be turned off for one webview. Frozen, an assignment
+like `obj.toString = …` throws in strict mode, which real sites do (the Cosmik blog's bundle failed to
+start). The cost is that the app's own webviews lose that prototype-pollution hardening; they load only
+the app's bundled code under a strict CSP (`default-src 'self'`). Turn it back on only if the browser
+view goes.
+
+**Not done:** keyboard shortcuts don't reach the window while the page has the keyboard; the Safari user
+agent's version is fixed; Linux and Windows place the page below the bar with no blur or tint.

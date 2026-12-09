@@ -10,7 +10,9 @@ import BrowserPad from "./BrowserPad.svelte";
 let asked: { cmd: string; args: Record<string, unknown> }[];
 let page: string | null;
 let refuse: string | null;
+let searchError: string | null;
 let tint: { hex: string; scrolled: boolean } | null;
+let wide: boolean | null;
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -24,14 +26,23 @@ beforeEach(() => {
   asked = [];
   page = null;
   refuse = null;
+  searchError = null;
   tint = null;
+  wide = null;
+  localStorage.clear();
   fakeFs(undefined, {
     extra: (cmd, args) => {
       if (!cmd.startsWith("float_browser_")) return null;
       asked.push({ cmd, args });
       if (cmd === "float_browser_url") return page;
       if (cmd === "float_browser_tint") return tint;
+      if (cmd === "float_browser_wide") return wide;
+      if (cmd === "float_browser_agent") return args.phone ?? false;
       if (cmd === "float_browser_go" && refuse) throw refuse;
+      if (cmd === "float_browser_search") {
+        if (searchError) throw searchError;
+        return `https://search.example/?q=${encodeURIComponent(String(args.query))}`;
+      }
       return null;
     },
   });
@@ -53,11 +64,32 @@ describe("the floating browser view", () => {
     expect(sent("float_browser_go")[0]?.args).toEqual({ url: "https://example.com/a" });
   });
 
-  it("says so when what you typed is not an address, and opens nothing", async () => {
+  it("searches for what you typed when it is not an address", async () => {
+    const user = userEvent.setup();
+    render(BrowserPad);
+    await user.type(screen.getByRole("textbox", { name: "Address" }), "cute cats{Enter}");
+    await waitFor(() => expect(sent("float_browser_go")).toHaveLength(1));
+    expect(sent("float_browser_search")[0]?.args).toEqual({ query: "cute cats" });
+    expect(sent("float_browser_go")[0]?.args).toEqual({
+      url: "https://search.example/?q=cute%20cats",
+    });
+  });
+
+  it("does not search for a place on your own computer or network", async () => {
+    const user = userEvent.setup();
+    render(BrowserPad);
+    await user.type(screen.getByRole("textbox", { name: "Address" }), "localhost:3000{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toContain("your own network");
+    expect(sent("float_browser_search")).toHaveLength(0);
+    expect(sent("float_browser_go")).toHaveLength(0);
+  });
+
+  it("says why when the search can't be made, and opens nothing", async () => {
+    searchError = "Set a search address in Settings first";
     const user = userEvent.setup();
     render(BrowserPad);
     await user.type(screen.getByRole("textbox", { name: "Address" }), "cats{Enter}");
-    expect((await screen.findByRole("alert")).textContent).toMatch(/web address/);
+    expect((await screen.findByRole("alert")).textContent).toContain("Set a search address");
     expect(sent("float_browser_go")).toHaveLength(0);
   });
 
@@ -162,5 +194,42 @@ describe("the floating browser view", () => {
       await waitFor(() => expect(sent("float_browser_url")).toHaveLength(1));
       expect(top().classList.contains("tinted")).toBe(false);
     });
+  });
+  it("shows a site as a phone from the phone button, and remembers it", async () => {
+    const user = userEvent.setup();
+    page = "https://duckduckgo.com/?q=x";
+    render(BrowserPad);
+    const button = await screen.findByRole("button", { name: "View as phone" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(sent("float_browser_nav")).toHaveLength(1));
+    expect(sent("float_browser_agent").at(-1)?.args).toEqual({ phone: true });
+    expect(sent("float_browser_nav")[0]?.args).toEqual({ action: "reload" });
+    await screen.findByRole("button", { name: "View as desktop" });
+    expect(localStorage.getItem("local-chat.browser-phone-sites")).toContain("duckduckgo.com");
+  });
+
+  it("opens a site the way you chose for it, before loading it", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      "local-chat.browser-phone-sites",
+      JSON.stringify({ "duckduckgo.com": true }),
+    );
+    render(BrowserPad);
+    await user.type(screen.getByRole("textbox", { name: "Address" }), "duckduckgo.com{Enter}");
+    await waitFor(() => expect(sent("float_browser_go")).toHaveLength(1));
+    const order = asked.map((a) => a.cmd);
+    expect(sent("float_browser_agent").at(-1)?.args).toEqual({ phone: true });
+    expect(order.indexOf("float_browser_agent")).toBeLessThan(order.indexOf("float_browser_go"));
+    await screen.findByRole("button", { name: "View as desktop" });
+  });
+
+  it("suggests the phone layout when the page is wider than the window", async () => {
+    page = "https://example.com/";
+    wide = true;
+    render(BrowserPad);
+    const button = await screen.findByRole("button", { name: "View as phone" });
+    await waitFor(() => expect(button.getAttribute("title")).toContain("wider"));
+    expect(button.classList.contains("suggest")).toBe(true);
   });
 });
