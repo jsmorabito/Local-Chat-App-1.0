@@ -67,10 +67,11 @@ export interface ParsedTokens {
 }
 
 export function parseTokens(css: string): ParsedTokens {
-  const light = blockBody(css, /^:root\s*\{/m) ?? "";
+  const light = blockBody(css, /^:root(?:,\s*\.tone-light)?\s*\{/m) ?? "";
   const media = blockBody(css, /@media \(prefers-color-scheme: dark\)\s*\{/) ?? "";
   const darkSystem = blockBody(media, /:root:not\(\[data-theme="light"\]\)\s*\{/) ?? "";
-  const darkExplicit = blockBody(css, /^:root\[data-theme="dark"\]\s*\{/m) ?? "";
+  const darkExplicit =
+    blockBody(css, /^:root\[data-theme="dark"\](?:,\s*\.tone-dark)?\s*\{/m) ?? "";
   return {
     light: declarations(light),
     darkSystem: declarations(darkSystem),

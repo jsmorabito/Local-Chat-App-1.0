@@ -50,7 +50,9 @@ describe("launcher", () => {
     holdFor = null;
     release = () => {};
     fs = fakeFs(undefined, {
-      settings: { web: { engine, customUrl: "", browser: null } },
+      settings: {
+        web: { engine, customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
+      },
       extra: async (cmd, args) => {
         if (cmd === "search_apps") {
           queries.push(args.query as string);

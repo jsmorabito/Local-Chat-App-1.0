@@ -68,6 +68,11 @@ pub struct WebSettings {
     pub custom_url: String,
     /// The browser app's path. Empty means the browser the system uses for links.
     pub browser: Option<String>,
+    /// The engine for the floating window's address bar: an id from `ENGINES`, or `custom`.
+    /// Empty means the same engine as the launcher.
+    pub page_engine: String,
+    /// The address for `page_engine` when it is `custom`.
+    pub page_custom_url: String,
 }
 
 impl Default for WebSettings {
@@ -76,6 +81,23 @@ impl Default for WebSettings {
             engine: ENGINES[0].0.into(),
             custom_url: String::new(),
             browser: None,
+            page_engine: String::new(),
+            page_custom_url: String::new(),
+        }
+    }
+}
+
+impl WebSettings {
+    /// The engine the floating window's address bar searches with: its own when one is chosen,
+    /// else the launcher's.
+    pub fn for_pages(&self) -> WebSettings {
+        if self.page_engine.is_empty() {
+            return self.clone();
+        }
+        WebSettings {
+            engine: self.page_engine.clone(),
+            custom_url: self.page_custom_url.clone(),
+            ..WebSettings::default()
         }
     }
 }
@@ -113,16 +135,25 @@ fn check_template(template: &str) -> Result<(), String> {
         })
 }
 
-/// Checks the settings from the page before they are saved.
-pub fn validate(web: &WebSettings) -> Result<(), String> {
-    if web.engine == CUSTOM {
+/// Checks one engine choice: `custom` with a usable address (or none yet), or one of the engines.
+fn check_engine(engine: &str, custom_url: &str) -> Result<(), String> {
+    if engine == CUSTOM {
         // Picking "custom" comes before typing the address, so an empty one is saved; it is
         // refused when a search is made. A typed address must be usable.
-        if !web.custom_url.trim().is_empty() {
-            check_template(&web.custom_url)?;
+        if !custom_url.trim().is_empty() {
+            check_template(custom_url)?;
         }
-    } else if !ENGINES.iter().any(|(id, _, _)| *id == web.engine) {
+    } else if !ENGINES.iter().any(|(id, _, _)| *id == engine) {
         return Err("That search engine isn't one of the choices".into());
+    }
+    Ok(())
+}
+
+/// Checks the settings from the page before they are saved.
+pub fn validate(web: &WebSettings) -> Result<(), String> {
+    check_engine(&web.engine, &web.custom_url)?;
+    if !web.page_engine.is_empty() {
+        check_engine(&web.page_engine, &web.page_custom_url)?;
     }
     if let Some(path) = &web.browser {
         if !path.ends_with(".app") || path.len() > 1000 {
@@ -161,7 +192,7 @@ pub fn search_url(web: &WebSettings, query: &str) -> Result<String, String> {
     }
     let template = if web.engine == CUSTOM {
         if web.custom_url.trim().is_empty() {
-            return Err("Set a search address in Settings › Launcher first".into());
+            return Err("Set a search address in Settings first".into());
         }
         check_template(&web.custom_url)?;
         web.custom_url.as_str()
@@ -173,6 +204,12 @@ pub fn search_url(web: &WebSettings, query: &str) -> Result<String, String> {
             .ok_or("That search engine isn't one of the choices")?
     };
     crate::links::checked_link(&fill(template, query))
+}
+
+/// The address that searches for `query` from the floating window's address bar: with the engine
+/// chosen for it, else the launcher's.
+pub fn page_search_url(web: &WebSettings, query: &str) -> Result<String, String> {
+    search_url(&web.for_pages(), query)
 }
 
 /// The installed apps that are web browsers.
@@ -297,6 +334,58 @@ mod tests {
         assert!(search_url(&custom, "x")
             .unwrap_err()
             .contains("Set a search address"));
+    }
+
+    #[test]
+    fn the_address_bar_follows_the_launcher_until_it_has_its_own_engine() {
+        let mut w = web("bing");
+        assert_eq!(w.for_pages().engine, "bing");
+        w.page_engine = "duckduckgo".into();
+        assert_eq!(w.for_pages().engine, "duckduckgo");
+        assert_eq!(
+            search_url(&w.for_pages(), "cats").unwrap(),
+            "https://duckduckgo.com/?q=cats"
+        );
+        w.page_engine = CUSTOM.into();
+        w.page_custom_url = "https://example.com/?q={query}".into();
+        assert!(validate(&w).is_ok());
+        assert_eq!(
+            search_url(&w.for_pages(), "a b").unwrap(),
+            "https://example.com/?q=a%20b"
+        );
+    }
+
+    #[test]
+    fn the_address_bar_searches_with_its_own_engine_and_not_the_launchers() {
+        let mut w = web("bing");
+        assert_eq!(
+            page_search_url(&w, "cats").unwrap(),
+            "https://www.bing.com/search?q=cats"
+        );
+        w.page_engine = "kagi".into();
+        assert_eq!(
+            page_search_url(&w, "cats").unwrap(),
+            "https://kagi.com/search?q=cats"
+        );
+        // The launcher keeps its own.
+        assert_eq!(
+            search_url(&w, "cats").unwrap(),
+            "https://www.bing.com/search?q=cats"
+        );
+        w.page_engine = CUSTOM.into();
+        assert!(page_search_url(&w, "cats")
+            .unwrap_err()
+            .contains("Set a search address"));
+    }
+
+    #[test]
+    fn a_bad_address_bar_engine_is_refused() {
+        let mut w = web("google");
+        w.page_engine = "nope".into();
+        assert!(validate(&w).is_err());
+        w.page_engine = CUSTOM.into();
+        w.page_custom_url = "https://example.com/".into();
+        assert!(validate(&w).is_err());
     }
 
     #[test]

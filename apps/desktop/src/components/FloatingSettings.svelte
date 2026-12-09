@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DEFAULT_PANEL_SHORTCUT } from "../lib/backend";
+  import BrowserSearchSetting from "./BrowserSearchSetting.svelte";
   import NewTaskSetting from "./NewTaskSetting.svelte";
   import ShortcutSetting from "./ShortcutSetting.svelte";
 </script>
@@ -22,6 +23,11 @@
 </fieldset>
 
 <NewTaskSetting />
+
+<fieldset>
+  <legend>Browser</legend>
+  <BrowserSearchSetting />
+</fieldset>
 
 <style>
   .lede {

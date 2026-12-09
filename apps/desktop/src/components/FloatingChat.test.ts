@@ -236,11 +236,11 @@ describe("floating chat", () => {
   });
 
   describe("the view menu", () => {
-    it("is one button instead of a button per view, and lists the five views", async () => {
+    it("is one button instead of a button per view, and lists the six views", async () => {
       const user = userEvent.setup();
       render(FloatingChat);
       const button = await screen.findByRole("button", { name: "View" });
-      for (const name of ["Chat", "Notes", "Tasks", "Calendar", "Canvas"]) {
+      for (const name of ["Chat", "Notes", "Tasks", "Calendar", "Canvas", "Browser"]) {
         expect(screen.queryByRole("button", { name })).toBeNull();
       }
       expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -252,10 +252,12 @@ describe("floating chat", () => {
         "Tasks ⌘3",
         "Calendar ⌘4",
         "Canvas ⌘5",
+        "Browser ⌘6",
       ]);
       // The view you're in is the one checked.
       expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual([
         "true",
+        "false",
         "false",
         "false",
         "false",
@@ -288,7 +290,7 @@ describe("floating chat", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
-    it("still switches with ⌘1 to ⌘5", async () => {
+    it("still switches with ⌘1 to ⌘6", async () => {
       const user = userEvent.setup();
       render(FloatingChat);
       await screen.findByRole("button", { name: "View" });
@@ -297,6 +299,9 @@ describe("floating chat", () => {
       await user.keyboard("{Meta>}5{/Meta}");
       expect(localStorage.getItem("floating-chat-mode")).toBe("canvas");
       expect(await screen.findByRole("application", { name: /Canvas/ })).toBeTruthy();
+      await user.keyboard("{Meta>}6{/Meta}");
+      expect(localStorage.getItem("floating-chat-mode")).toBe("browser");
+      expect(await screen.findByRole("textbox", { name: "Address" })).toBeTruthy();
     });
   });
 
@@ -888,12 +893,12 @@ describe("floating chat", () => {
     await waitFor(() => expect(localStorage.getItem("floating-note-target")).toBeNull());
   });
 
-  it("keeps the plain Notes heading when no vault is approved", async () => {
+  it("has no title when no vault is approved", async () => {
     localStorage.setItem("floating-chat-mode", "notes");
     render(FloatingChat);
     await screen.findByRole("textbox", { name: "Note" });
     expect(screen.queryByRole("button", { name: "Choose a note" })).toBeNull();
-    expect(screen.getByText("Notes")).toBeTruthy();
+    expect(screen.queryByText("Notes")).toBeNull();
   });
 
   it("opens in the mode you left it and shows the note you wrote before", async () => {
@@ -954,11 +959,11 @@ describe("floating chat", () => {
     const user = userEvent.setup();
     render(FloatingChat);
     await view(user, "Tasks");
-    expect(screen.getByText("Tasks", { selector: ".heading" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View" }).title).toBe("View: Tasks");
     expect(localStorage.getItem("floating-chat-mode")).toBe("tasks");
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
     await user.keyboard("{Meta>}4{/Meta}");
-    expect(screen.getByText("Calendar", { selector: ".heading" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View" }).title).toBe("View: Calendar");
     expect(localStorage.getItem("floating-chat-mode")).toBe("calendar");
     await user.keyboard("{Meta>}1{/Meta}");
     expect(screen.getByRole("button", { name: "Choose a chat" })).toBeTruthy();
@@ -980,7 +985,7 @@ describe("floating chat", () => {
   describe("the title is faint whenever the pointer is outside", () => {
     const rule = () => {
       const css = readFileSync("apps/desktop/src/components/FloatingChat.svelte", "utf8");
-      const found = css.match(/(\.panel:not\(\.over\)[^{]*\.chooser \.name,[^{]*\.heading) \{/);
+      const found = css.match(/(\.panel:not\(\.over\)[^{]*\.chooser \.name) \{/);
       return found?.[1] ?? "";
     };
 

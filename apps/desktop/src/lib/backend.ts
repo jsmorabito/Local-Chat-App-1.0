@@ -70,6 +70,10 @@ export interface WebSettings {
   customUrl: string;
   /** A browser app's path from `webOptions`; null opens links in the system's browser. */
   browser: string | null;
+  /** The engine for the floating browser's address bar: an id, "custom", or "" for the launcher's. */
+  pageEngine: string;
+  /** The address used when `pageEngine` is "custom". */
+  pageCustomUrl: string;
 }
 
 export interface Settings {
@@ -146,7 +150,7 @@ export const DEFAULT_SETTINGS: Settings = {
   obsidian: { enabled: false },
   checkUpdates: true,
   menuBarIcon: true,
-  web: { engine: "google", customUrl: "", browser: null },
+  web: { engine: "google", customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
   experimental: { suggestionCard: false },
   tools: {
     shell: false,
@@ -243,6 +247,78 @@ export async function browserPaneBounds(
 export async function browserPaneHide(): Promise<void> {
   if (!inTauri()) return;
   await invoke("browser_pane_hide");
+}
+
+/**
+ * Lays out the floating window's browser. `bar` is the height of the header and address bar
+ * (logical pixels). The page fills the window under the bar and scrolls beneath it; the window's
+ * own web view shrinks to the bar while a page is `page`-open, unless a menu or panel is
+ * `expanded` over it, which gives that web view the whole window again.
+ */
+export async function floatBrowserLayout(
+  bar: number,
+  expanded: boolean,
+  page: boolean,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_layout", { bar, expanded, page });
+}
+
+/** Hides the floating window's browser (its view was left, or a menu opened over it). It keeps its page. */
+export async function floatBrowserHide(): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_hide");
+}
+
+/** Opens a public web page in the floating window's browser. Rejects with why it can't be opened. */
+export async function floatBrowserGo(url: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_go", { url });
+}
+
+/** The address that searches for `query` with the engine chosen for the floating browser. */
+export async function floatBrowserSearch(query: string): Promise<string> {
+  if (!inTauri()) throw new Error("Searching only works in the desktop app");
+  return invoke<string>("float_browser_search", { query });
+}
+
+/** Back, forward or reload in the floating window's browser. */
+export async function floatBrowserNav(action: "back" | "forward" | "reload"): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("float_browser_nav", { action });
+}
+
+/** The address the floating window's browser is on, or null when it has no page. */
+export async function floatBrowserUrl(): Promise<string | null> {
+  if (!inTauri()) return null;
+  return invoke("float_browser_url");
+}
+
+/** The floating window's browser went to a new address. */
+export async function onFloatBrowserUrl(handler: (url: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("float-browser-url", (e) => handler(e.payload));
+}
+
+/** The page's top colour in the floating window's browser (six hex digits, no #), and whether it has scrolled; or null. */
+export async function floatBrowserTint(): Promise<{ hex: string; scrolled: boolean } | null> {
+  if (!inTauri()) return null;
+  return invoke("float_browser_tint");
+}
+
+/**
+ * Sets whether the floating browser asks sites for their phone layouts (`phone`), or goes back to
+ * the setting (null), for the pages it loads from now on. Answers with what it will ask for.
+ */
+export async function floatBrowserAgent(phone: boolean | null): Promise<boolean> {
+  if (!inTauri()) return phone ?? false;
+  return invoke<boolean>("float_browser_agent", { phone });
+}
+
+/** Whether the page in the floating browser is wider than the window; null when that can't be read. */
+export async function floatBrowserWide(): Promise<boolean | null> {
+  if (!inTauri()) return null;
+  return invoke("float_browser_wide");
 }
 
 /** The Ladybird program the browser tools would start, or null when none was found. */

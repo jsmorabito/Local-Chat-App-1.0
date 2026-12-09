@@ -486,7 +486,7 @@ fn key_dest(app: &AppHandle) -> Dest {
     let focused = |flag: fn(&VoiceState) -> &AtomicBool, label: &str| {
         voice_state(app).is_some_and(|s| flag(&s.voice).load(Ordering::SeqCst))
             && app
-                .get_webview_window(label)
+                .get_window(label)
                 .is_some_and(|w| w.is_focused().unwrap_or(false))
     };
     choose_dest(
@@ -567,7 +567,7 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, latched: bool) {
         }
     }
     let was_visible = app
-        .get_webview_window(panel::ACTION_LABEL)
+        .get_window(panel::ACTION_LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false));
     state
         .voice
@@ -1114,7 +1114,7 @@ pub fn voice_start_main(app: AppHandle) -> Result<(), String> {
 /// count: the talk key already dictates into the quick action window.
 #[tauri::command]
 pub fn voice_main_input_focus(
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     state: tauri::State<'_, AppState>,
     focused: bool,
 ) {
@@ -1129,11 +1129,7 @@ pub fn voice_main_input_focus(
 /// The floating window says whether its note has the keyboard. Only then does the talk key
 /// dictate into the note instead of the quick action window.
 #[tauri::command]
-pub fn voice_note_focus(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, AppState>,
-    focused: bool,
-) {
+pub fn voice_note_focus(window: tauri::Window, state: tauri::State<'_, AppState>, focused: bool) {
     if window.label() == panel::LABEL {
         state.voice.note_focused.store(focused, Ordering::SeqCst);
     }
@@ -1141,11 +1137,7 @@ pub fn voice_note_focus(
 
 /// The floating window says whether it shows its note (it can take the dictated text).
 #[tauri::command]
-pub fn voice_note_open(
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, AppState>,
-    open: bool,
-) {
+pub fn voice_note_open(window: tauri::Window, state: tauri::State<'_, AppState>, open: bool) {
     if window.label() == panel::LABEL {
         state.voice.note_open.store(open, Ordering::SeqCst);
     }
@@ -1172,7 +1164,7 @@ pub fn quick_show(app: AppHandle) -> Result<(), String> {
 
 /// Hides the window that asked (the floating chat or the quick action window).
 #[tauri::command]
-pub fn quick_hide(app: AppHandle, window: tauri::WebviewWindow) {
+pub fn quick_hide(app: AppHandle, window: tauri::Window) {
     if let Some(kind) = panel::Kind::from_label(window.label()) {
         panel::hide(&app, kind);
     }
@@ -1188,7 +1180,7 @@ pub fn quick_set_expanded(app: AppHandle, expanded: bool) {
 /// Fits the quick action window's listening card to its content (the floating chat, and the
 /// quick action's chat, keep the size you give them).
 #[tauri::command]
-pub fn quick_set_height(app: AppHandle, window: tauri::WebviewWindow, height: f64) {
+pub fn quick_set_height(app: AppHandle, window: tauri::Window, height: f64) {
     if let (true, Some(kind)) = (height.is_finite(), panel::Kind::from_label(window.label())) {
         panel::set_height(&app, kind, height);
     }
@@ -1198,7 +1190,7 @@ pub fn quick_set_height(app: AppHandle, window: tauri::WebviewWindow, height: f6
 #[tauri::command]
 pub fn quick_showing(
     state: tauri::State<'_, AppState>,
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     chat_key: Option<String>,
 ) {
     if panel::Kind::from_label(window.label()).is_none() {
@@ -1227,7 +1219,7 @@ pub fn window_showing<R: tauri::Runtime>(
             .map(|(label, _)| label.clone())?
     };
     let visible = app
-        .get_webview_window(&label)
+        .get_window(&label)
         .is_some_and(|w| w.is_visible().unwrap_or(false));
     visible.then_some(label)
 }
@@ -1306,7 +1298,7 @@ pub fn show_main_at(app: &AppHandle, route: &str) -> Result<(), String> {
 }
 
 fn open_main(app: &AppHandle, chat_key: Option<&str>, route: Option<&str>) -> Result<(), String> {
-    if let Some(main) = app.get_webview_window("main") {
+    if let Some(main) = app.get_window("main") {
         main.show().map_err(|e| e.to_string())?;
         main.unminimize().map_err(|e| e.to_string())?;
         main.set_focus().map_err(|e| e.to_string())?;
@@ -1350,7 +1342,7 @@ fn open_main(app: &AppHandle, chat_key: Option<&str>, route: Option<&str>) -> Re
 #[tauri::command]
 pub fn open_in_main_window(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     chat_key: Option<String>,
 ) -> Result<(), String> {
     show_main(&app, chat_key.as_deref())?;
@@ -1365,7 +1357,7 @@ pub fn open_in_main_window(
 #[tauri::command]
 pub fn open_route_in_main_window(
     app: AppHandle,
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     route: String,
 ) -> Result<(), String> {
     if !route.starts_with("#/") {

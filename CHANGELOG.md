@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-08
+
+- **A Browser view in the floating window (⌘6).** Back, forward and the address bar sit in the window's top bar, with reload inside the address field; the back and forward arrows show only while the pointer is over the window. Type something that isn't a web address and it searches; choose the engine in Settings › Floating window › Browser (it follows the launcher's unless you pick one). The page opens under the bar and scrolls beneath it, and the bar takes the page's colour, solid at the top of the page and a blurred tint once you scroll, as Safari's does. It is your own browser, apart from the one the assistant uses in the main window. It keeps no cookies or logins, and it opens only public web pages, not ones on your own computer or network. The page steps aside while the ⌘K panel or the view menu is open, and comes back when they close. While the page has the keyboard, click the address bar before using ⌘K or ⌘1 to ⌘6. Some sites don't fit a narrow window. When a page is wider than the window, the phone button in the address field lights up; click it to load that site with its phone layout, and click again to go back. The choice is kept for each site.
+- **The view switcher is in the floating window's top right button group,** and the centered view title is gone.
+
 ## 0.9.0 — 2026-12-08
 
 - **A Canvas view in the floating window (⌘5).** Paste or drop images, or double-click to add a note card, and they stay on the board like a clipboard you can see. Drag a card to move it, drag its corner to resize it, scroll to pan and pinch to zoom. Select an image and press Copy (or ⌘C) to put it back on the clipboard; Delete moves it to the library's `.trash`. The board is a [JSON Canvas](https://jsoncanvas.org) file, `Canvas/Clipboard.canvas` in your first chat folder, with the images beside it in `Canvas/attachments/`, so Obsidian opens the same canvas.
