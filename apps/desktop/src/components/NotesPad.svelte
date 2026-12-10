@@ -415,7 +415,10 @@
     width: calc(var(--note-depth) * var(--size-bullet-indent) + var(--size-bullet-gutter));
     text-indent: 0;
   }
+  /* A nested bullet's dot moves right by its depth, so it sits under its parent's text. */
   .editor :global(.note-bullet) {
+    /* The dot is drawn larger than the text, and em follows its size, so divide that out. */
+    margin-left: calc(var(--note-depth) * var(--size-bullet-indent) / var(--font-scale-bullet));
     font-size: calc(var(--font-scale-bullet) * 1em);
     line-height: 0;
     vertical-align: calc(0.35em * (1 - var(--font-scale-bullet)) / var(--font-scale-bullet));

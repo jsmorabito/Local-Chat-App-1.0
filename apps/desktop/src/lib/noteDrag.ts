@@ -22,7 +22,7 @@ export function applyMove(view: EditorView, move: Move): void {
 /** How far below the middle of its line the bullet's dot is drawn, by font. */
 const dotOffsets = new Map<string, number>();
 /** Whether a position is inside a code block, where a "- " line is code, not a bullet. */
-function inCode(state: EditorState, pos: number): boolean {
+export function inCode(state: EditorState, pos: number): boolean {
   let node = syntaxTree(state).resolveInner(pos, 1);
   for (;;) {
     if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
@@ -132,6 +132,11 @@ export const handlesPlugin = ViewPlugin.fromClass(
       this.line = line;
       const top = view.documentTop + block.top - view.dom.getBoundingClientRect().top;
       this.handle.style.top = `${top + this.dotOffset()}px`;
+      // A nested bullet's dot is moved right by its depth (a tab counts two), and the grip
+      // moves with it. The grip's em is the editor's text size, like the gutter's.
+      let depth = 0;
+      for (const c of text.text.match(/^[ \t]*/)?.[0] ?? "") depth += c === "\t" ? 2 : 1;
+      this.handle.style.left = `calc(var(--space-1) + ${depth} * var(--size-bullet-indent))`;
       this.handle.style.height = `${view.defaultLineHeight}px`;
       this.handle.hidden = false;
     }
