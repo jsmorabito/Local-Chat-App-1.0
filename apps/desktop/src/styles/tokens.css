@@ -155,10 +155,12 @@
     rgb(0 0 0) calc(100% - var(--size-fade-bottom)),
     transparent
   );
-  /* The floating note's text fades under its header at the top as well as at the bottom. */
+  /* The floating note's text fades under its header at the top as well as at the bottom. It is
+     faint behind the header's buttons and title, still just readable as in Raycast, and back in
+     full where the text starts. */
   --size-fade-top-bottom-mask: linear-gradient(
     to bottom,
-    transparent,
+    rgb(0 0 0 / 0.18) calc(var(--size-quick-bar) - var(--space-2)),
     rgb(0 0 0) var(--size-quick-bar),
     rgb(0 0 0) calc(100% - var(--size-fade-bottom)),
     transparent

@@ -8,6 +8,7 @@ import { syntaxTree } from "@codemirror/language";
 import {
   Annotation,
   Compartment,
+  Prec,
   EditorState,
   RangeSetBuilder,
   type Range,
@@ -22,7 +23,7 @@ import {
   keymap,
   placeholder,
 } from "@codemirror/view";
-import { dragHandles, handlesPlugin } from "./noteDrag";
+import { dragHandles, handlesPlugin, inCode } from "./noteDrag";
 
 /** How many levels deep a bullet is, from the blank space before its marker (a tab is two). */
 function depthOf(blank: string): number {
@@ -43,7 +44,7 @@ class Bullet extends WidgetType {
     gutter.style.setProperty("--note-depth", String(this.depth));
     const dot = document.createElement("span");
     dot.className = "note-bullet";
-    dot.textContent = "•";
+    dot.textContent = this.depth > 0 ? "◦" : "•";
     gutter.append(dot);
     return gutter;
   }
@@ -73,6 +74,35 @@ const MARK_CLASSES: Record<string, string> = {
 /** Marks that fade when your cursor isn't on their line. */
 const FADING = new Set(["HeaderMark", "EmphasisMark", "CodeMark", "QuoteMark"]);
 const URL_PATTERN = /\bhttps?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g;
+
+/** Enter at the end of a list item starts the next item right below it. The Markdown package's
+ *  own Enter adds a blank line when the list is "loose" (any blank line between its items), which
+ *  isn't wanted here. Enter on an empty item ends the list. Anything else is left to it. */
+export function continueList(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty) return false;
+  const line = state.doc.lineAt(sel.head);
+  const m = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?/.exec(line.text);
+  if (!m || inCode(state, line.from) || sel.head < line.from + m[0].length) return false;
+  const lead = m[1] ?? "";
+  if (line.text.length === m[0].length) {
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert: lead },
+      selection: { anchor: line.from + lead.length },
+    });
+    return true;
+  }
+  const num = /^(\d+)([.)])$/.exec(m[2] ?? "");
+  const marker = num ? `${Number(num[1]) + 1}${num[2]}` : (m[2] ?? "-");
+  const insert = `\n${lead}${marker}${m[3]}${m[4] ? "[ ] " : ""}`;
+  view.dispatch({
+    changes: { from: sel.head, insert },
+    selection: { anchor: sel.head + insert.length },
+    userEvent: "input",
+  });
+  return true;
+}
 
 function decorate(view: EditorView): DecorationSet {
   const { state } = view;
@@ -204,6 +234,7 @@ export function createNoteEditor(
       extensions: [
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        Prec.highest(keymap.of([{ key: "Enter", run: continueList }])),
         markdown(),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({

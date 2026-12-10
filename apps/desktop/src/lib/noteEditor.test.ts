@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The note editor draws Markdown styled while the text stays plain.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createNoteEditor, type NoteEditor } from "./noteEditor";
+import { continueList, createNoteEditor, type NoteEditor } from "./noteEditor";
 import { applyMove } from "./noteDrag";
 import { moveItem } from "./listDrag";
 
@@ -31,6 +31,19 @@ describe("note editor", () => {
   afterEach(() => {
     editor.destroy();
     parent.remove();
+  });
+
+  it("starts the next bullet right below, even in a list with blank lines between items", () => {
+    const text = "- a\n\n- b";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    });
+    expect(continueList(editor.view)).toBe(true);
+    expect(editor.view.state.doc.toString()).toBe("- a\n\n- b\n- ");
+    // On the empty item, Enter ends the list.
+    continueList(editor.view);
+    expect(editor.view.state.doc.toString()).toBe("- a\n\n- b\n");
   });
 
   it("styles headings, bullets, addresses and bold without changing the text", () => {
