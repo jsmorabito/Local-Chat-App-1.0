@@ -125,6 +125,12 @@
     /** The floating quick-chat panel: no title bar, project or prompt controls, and the view
      *  tells its parent which chat it created instead of changing the page. */
     quick?: boolean;
+    /** A chat beside another view (the floating window's side chat): laid out like the quick
+     *  panel, but it is not the chat the app thinks the window shows. */
+    side?: boolean;
+    /** Extra text for the model on every reply, read fresh each time (what the view beside the
+     *  side chat holds). It is sent, not saved in the chat file. */
+    context?: () => string;
     onChatKey?: (key: string) => void;
     /** For a new chat made here: its title and extra tags (the panel's main thread and channels). */
     newChat?: { title?: string; tags?: string[] };
@@ -145,6 +151,8 @@
   let {
     chatId,
     quick = false,
+    side = false,
+    context,
     onChatKey,
     newChat,
     action = false,
@@ -154,6 +162,10 @@
     onVoiceStop,
     voiceText = null,
   }: Props = $props();
+
+  /** A message box with only a border and its settings behind a gear: the side chat and the
+   *  floating window's chat (the quick action window keeps its pill). */
+  const boxed = $derived(side || (quick && !action));
 
   let composer = $state<Composer | undefined>(undefined);
 
@@ -682,7 +694,7 @@
   // A small window tells the app which chat it shows, so the model there can close the window.
   $effect(() => {
     // Best effort: without it, the model just isn't offered the close tool.
-    if (quick) void quickShowing(open ? keyOf(open.ref) : null).catch(() => {});
+    if (quick && !side) void quickShowing(open ? keyOf(open.ref) : null).catch(() => {});
   });
 
   function go(key: string) {
@@ -725,7 +737,7 @@
     }
     // In a small window, the app learns which chat it shows before the model asks for its tools
     // (sent first, so it is handled before the reply asks for them).
-    if (quick) void quickShowing(keyOf(o.ref)).catch(() => {});
+    if (quick && !side) void quickShowing(keyOf(o.ref)).catch(() => {});
     startStream(
       keyOf(o.ref),
       o,
@@ -736,7 +748,11 @@
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
-        projectContext: () => projectContextFor(o),
+        projectContext: async () => {
+          const base = await projectContextFor(o);
+          const extra = context?.().trim();
+          return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
+        },
         tools: gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
       },
@@ -1437,6 +1453,7 @@
   class:headed={!!open}
   class:centered={!loading && messages.length === 0 && !channel}
   class:quick
+  class:boxed
   aria-label="Chat"
 >
   {#if open && !quick}
@@ -1862,7 +1879,7 @@
     {/each}
     <!-- The quick window keeps these above its floating pill; the main window puts them under
          the message box as quiet text, like the Claude app. -->
-    {#if quick}{@render modelBar()}{/if}
+    {#if quick && !boxed}{@render modelBar()}{/if}
     <Composer
       bind:this={composer}
       onSend={send}
@@ -1876,6 +1893,8 @@
       onPasteFiles={readOnly ? undefined : pasteFiles}
       onRemoveAttachment={removePending}
       {attaching}
+      plain={boxed}
+      tools={boxed ? modelBar : undefined}
       redaction={{ categories: settings?.redaction ?? {} }}
       voiceLevels={voiceLevels ?? mic?.levels ?? null}
       onVoiceStop={onVoiceStop ?? (mic ? () => void voiceStop() : undefined)}
@@ -2120,6 +2139,22 @@
   }
   .chat.quick .empty-hint {
     margin: var(--space-1) auto;
+  }
+  /* The message box of the side chat and the floating window's chat sits under the list, not
+     over it, since it has no fill of its own. Its settings are behind a gear inside it. */
+  .chat.boxed .messages {
+    padding-bottom: var(--space-3);
+  }
+  .chat.boxed .input {
+    max-width: none;
+    margin-top: var(--space-0);
+    padding: var(--space-0) var(--space-2) var(--space-2);
+    /* The gear's settings open above the box, outside it. */
+    overflow: visible;
+  }
+  .chat.boxed .model-bar {
+    justify-content: flex-start;
+    margin: var(--space-0);
   }
   header {
     position: relative;

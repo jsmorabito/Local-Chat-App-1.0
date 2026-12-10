@@ -161,6 +161,8 @@ describe("the permission mode in the chat file", () => {
   it("starts quick chats in their own mode, and other chats are unaffected", async () => {
     setup("manual", "auto");
     render(ChatView, { quick: true });
+    // The floating window's chat keeps its settings behind the gear in the message box.
+    await userEvent.click(await screen.findByRole("button", { name: "Chat settings" }));
     await waitFor(async () => expect((await modeSelect()).value).toBe("auto"));
     cleanup();
     render(ChatView, {});

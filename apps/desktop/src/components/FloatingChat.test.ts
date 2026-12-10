@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { EditorView } from "@codemirror/view";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
@@ -968,6 +968,73 @@ describe("floating chat", () => {
     expect(localStorage.getItem("floating-chat-mode")).toBe("calendar");
     await user.keyboard("{Meta>}1{/Meta}");
     expect(screen.getByRole("button", { name: "Choose a chat" })).toBeTruthy();
+  });
+
+  describe("highlighted text in a note", () => {
+    /** Highlights the first `length` characters of the note, with the editor in the keyboard. */
+    const highlight = (note: HTMLElement, length: number) => {
+      const view = editorOf(note);
+      // jsdom has no layout: say where the words are.
+      const at = { left: 40, right: 120, top: 100, bottom: 118 };
+      vi.spyOn(view, "coordsAtPos").mockReturnValue(at);
+      vi.spyOn(view, "hasFocus", "get").mockReturnValue(true);
+      view.dispatch({ selection: { anchor: 0, head: length } });
+    };
+
+    it("offers Add to checklist and Ask in side chat", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      await view(user, "Notes");
+      const note = await screen.findByRole("textbox", { name: "Note" });
+      await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+      typeInto(note, "buy milk");
+      expect(screen.queryByRole("toolbar", { name: "Highlighted text" })).toBeNull();
+      highlight(note, 8);
+      const bar = await screen.findByRole("toolbar", { name: "Highlighted text" });
+      expect(bar.textContent).toContain("Add to checklist");
+      expect(bar.textContent).toContain("Ask in side chat");
+    });
+
+    it("adds each highlighted line to the checklist", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      await view(user, "Notes");
+      const note = await screen.findByRole("textbox", { name: "Note" });
+      await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+      typeInto(note, "- buy milk\n- call Sam");
+      highlight(note, 21);
+      await user.click(await screen.findByRole("button", { name: "Add to checklist" }));
+      await waitFor(() =>
+        expect(fs.files.get("lib-1/Notes/Checklist.md")).toBe("- [ ] buy milk\n- [ ] call Sam\n"),
+      );
+      expect(await screen.findByText("Added 2 to your checklist")).toBeTruthy();
+    });
+
+    it("opens the side chat with the words quoted in the message box", async () => {
+      const user = userEvent.setup();
+      render(FloatingChat);
+      await view(user, "Notes");
+      const note = await screen.findByRole("textbox", { name: "Note" });
+      await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+      typeInto(note, "buy milk");
+      highlight(note, 8);
+      await user.click(await screen.findByRole("button", { name: "Ask in side chat" }));
+      const dialog = await screen.findByRole("dialog", { name: "Side chat about your note" });
+      const box = within(dialog).getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+      await waitFor(() => expect(box.value).toBe("> buy milk"));
+    });
+  });
+
+  it("keeps a side chat button in the notes and tasks views only", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    expect(screen.queryByRole("button", { name: /Ask about your/ })).toBeNull();
+    await view(user, "Notes");
+    expect(await screen.findByRole("button", { name: "Ask about your note" })).toBeTruthy();
+    await view(user, "Tasks");
+    expect(await screen.findByRole("button", { name: "Ask about your tasks" })).toBeTruthy();
+    await view(user, "Calendar");
+    expect(screen.queryByRole("button", { name: /Ask about your/ })).toBeNull();
   });
 
   it("shows the chat, not the note, when a chat is opened from elsewhere", async () => {

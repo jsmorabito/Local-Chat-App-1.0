@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { createNoteEditor, type NoteEditor } from "../lib/noteEditor";
+  import { createNoteEditor, type NoteEditor, type NoteSelection } from "../lib/noteEditor";
+  import { itemsFromText, updateChecklist, withItems } from "../lib/checklist";
   import { createScope } from "../lib/scope";
   import {
     chatLibraries,
@@ -23,8 +24,10 @@
   interface Props {
     /** An existing note to edit (in an Obsidian vault you approved); unset for the floating note. */
     target?: { library: string; path: string } | null;
+    /** "Ask in side chat" on highlighted text: the window opens its side chat with it quoted. */
+    onask?: (quote: string) => void;
   }
-  let { target = null }: Props = $props();
+  let { target = null, onask }: Props = $props();
   // The note is chosen when the pad is made: choosing another makes a new pad.
   // svelte-ignore state_referenced_locally
   const chosen = target;
@@ -59,6 +62,63 @@
   let chain: Promise<void> = Promise.resolve();
 
   const count = $derived(text.length);
+
+  /** The words you've highlighted, which the toolbar over them acts on. */
+  let picked = $state<NoteSelection | null>(null);
+  /** The mouse button is down while you drag a highlight: the toolbar waits until you let go. */
+  let dragging = $state(false);
+  let notesEl: HTMLDivElement | undefined = $state(undefined);
+  /** The toolbar's width and height, for keeping it inside the pad and clear of the header. */
+  const TOOLBAR_HALF_WIDTH = 100;
+  const TOOLBAR_HEIGHT = 40;
+  /** A short note beside the toolbar's work: what was added to the checklist. */
+  let toast = $state<string | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Where the toolbar goes, relative to the pad: above the highlight, or below it near the top. */
+  const toolbarAt = $derived.by(() => {
+    if (!picked || !notesEl) return null;
+    const box = notesEl.getBoundingClientRect();
+    const above = picked.top - box.top - TOOLBAR_HEIGHT;
+    const clear = above >= 0 ? above : picked.bottom - box.top + 6;
+    const left = Math.min(
+      Math.max(picked.x - box.left, TOOLBAR_HALF_WIDTH),
+      Math.max(box.width - TOOLBAR_HALF_WIDTH, TOOLBAR_HALF_WIDTH),
+    );
+    return { left, top: Math.max(clear, 0) };
+  });
+
+  function say(message: string) {
+    toast = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 2500);
+  }
+
+  async function addToChecklist() {
+    const items = itemsFromText(picked?.text ?? "");
+    if (items.length === 0) return;
+    try {
+      await updateChecklist((t) => withItems(t, items));
+      say(
+        items.length === 1 ? "Added to your checklist" : `Added ${items.length} to your checklist`,
+      );
+      problem = null;
+    } catch (e) {
+      problem = `Couldn't add it to the checklist: ${String(e)}`;
+    }
+  }
+
+  function askInSideChat() {
+    const quote = picked?.text.trim();
+    if (!quote) return;
+    onask?.(quote);
+    picked = null;
+  }
+
+  /** What the note says right now, for the side chat. */
+  export function content(): string {
+    return text;
+  }
 
   /** The talk key's dictation into this note while it runs: the words heard so far, or null once
    *  they are being transcribed. The finished text goes in at the cursor. */
@@ -194,6 +254,7 @@
         // The talk key dictates into the note while it has the keyboard, not into the quick
         // action window.
         onFocusChange: (focused) => void voiceNoteFocus(focused),
+        onSelect: (selection) => (picked = selection),
       });
     }
     const scope = createScope();
@@ -258,9 +319,24 @@
         })
         .catch(() => {});
     };
+    // The toolbar follows the words when the note scrolls, and waits while you drag a highlight.
+    const onscroll = () => (picked = editor?.selection() ?? null);
+    const onup = () => {
+      if (!dragging) return;
+      dragging = false;
+      picked = editor?.selection() ?? null;
+    };
+    const ondown = () => (dragging = true);
+    editor?.view.scrollDOM.addEventListener("scroll", onscroll, { passive: true });
+    host?.addEventListener("pointerdown", ondown);
+    window.addEventListener("pointerup", onup);
     window.addEventListener("blur", onblur);
     window.addEventListener("focus", onfocus);
     return () => {
+      editor?.view.scrollDOM.removeEventListener("scroll", onscroll);
+      host?.removeEventListener("pointerdown", ondown);
+      window.removeEventListener("pointerup", onup);
+      clearTimeout(toastTimer);
       window.removeEventListener("blur", onblur);
       window.removeEventListener("focus", onfocus);
       void flush();
@@ -275,8 +351,27 @@
   });
 </script>
 
-<div class="notes">
+<div class="notes" bind:this={notesEl}>
   <div class="editor" bind:this={host}></div>
+  {#if picked && toolbarAt && !dragging}
+    <!-- Pressing a button must not take the keyboard from the note, or the highlight would go. -->
+    <div
+      class="selection-bar"
+      role="toolbar"
+      aria-label="Highlighted text"
+      tabindex="-1"
+      style:left="{toolbarAt.left}px"
+      style:top="{toolbarAt.top}px"
+      onmousedown={(e) => e.preventDefault()}
+    >
+      <button type="button" onclick={() => void addToChecklist()}>Add to checklist</button>
+      <span class="divider" aria-hidden="true"></span>
+      <button type="button" onclick={askInSideChat}>Ask in side chat</button>
+    </div>
+  {/if}
+  {#if toast}
+    <p class="toast" role="status">{toast}</p>
+  {/if}
   {#if problem}
     <p class="problem" role="alert">{problem}</p>
   {/if}
@@ -445,6 +540,58 @@
   }
   .editor :global(.note-mark) {
     color: var(--color-text-faint);
+  }
+  /* Frosted glass over the highlight, like the window's other floating controls. */
+  .selection-bar {
+    position: absolute;
+    z-index: var(--z-popover);
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+    background: var(--color-glass-menu);
+    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-outline);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    translate: -50% 0;
+  }
+  .selection-bar button {
+    padding: var(--space-1) var(--space-2);
+    font: inherit;
+    color: var(--color-text);
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .selection-bar button:hover {
+    background: var(--color-glass-hover);
+  }
+  .selection-bar .divider {
+    align-self: stretch;
+    width: var(--border-width);
+    margin: var(--space-1) var(--space-0);
+    background: var(--color-glass-outline);
+  }
+  .toast {
+    position: absolute;
+    bottom: var(--space-8);
+    right: var(--space-0);
+    left: var(--space-0);
+    z-index: var(--z-popover);
+    width: fit-content;
+    margin: var(--space-0) auto;
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-glass-menu);
+    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
+    border: var(--border-width) solid var(--color-glass-outline);
+    border-radius: var(--radius-full);
+    pointer-events: none;
   }
   .count {
     position: absolute;

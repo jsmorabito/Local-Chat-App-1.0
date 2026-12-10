@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { AttachmentInfo } from "../lib/backend";
   import { sendableText, shouldSend } from "../lib/composer";
   import { redactText, type RedactionOptions } from "@local-chat/providers";
@@ -6,6 +7,10 @@
   import { countFindings, describeCounts } from "../lib/redaction";
 
   interface Props {
+    /** Controls shown inside the box, between attach and send (the side chat's model pickers). */
+    tools?: Snippet;
+    /** No fill, no shadow and a smaller corner: just the border, for a box inside a panel. */
+    plain?: boolean;
     /** Return false (or a promise of false) to keep the text, for example when saving failed. */
     onSend: (text: string) => boolean | void | Promise<boolean | void>;
     disabled?: boolean;
@@ -60,6 +65,8 @@
     onVoiceStart,
     onVoiceCancel,
     onFocusChange,
+    tools,
+    plain = false,
   }: Props = $props();
   /** Dictating: the box shows the live transcript instead of the editable text. */
   const dictating = $derived(voiceLevels !== null || voiceText !== null);
@@ -86,6 +93,9 @@
   });
   $effect(() => () => setFocused(false));
 
+  /** The gear's settings are showing. */
+  let toolsOpen = $state(false);
+  let toolsEl: HTMLDivElement | undefined = $state(undefined);
   // svelte-ignore state_referenced_locally
   let text = $state(initialText);
   let sending = $state(false);
@@ -161,8 +171,15 @@
   }
 </script>
 
+<svelte:window
+  onpointerdowncapture={(e) => {
+    if (toolsOpen && !toolsEl?.contains(e.target as Node)) toolsOpen = false;
+  }}
+/>
+
 <form
   class="composer"
+  class:plain
   onsubmit={(e) => {
     e.preventDefault();
     send();
@@ -234,6 +251,29 @@
         {/if}
       </button>
     {/if}
+    {#if tools}
+      <!-- A gear that opens the chat's other settings (provider, model, mode) above the box. -->
+      <div class="tools" bind:this={toolsEl}>
+        <button
+          type="button"
+          class="icon gear"
+          aria-label="Chat settings"
+          title="Chat settings"
+          aria-haspopup="true"
+          aria-expanded={toolsOpen}
+          onclick={() => (toolsOpen = !toolsOpen)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"
+            ><path
+              d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"
+            /><circle cx="12" cy="12" r="3" /></svg
+          >
+        </button>
+        {#if toolsOpen}
+          <div class="tools-pop" role="group" aria-label="Chat settings">{@render tools()}</div>
+        {/if}
+      </div>
+    {/if}
     <span class="spacer"></span>
     <!-- While listening: the live waveform on the right, next to Cancel and Done, like Claude's. -->
     {#if voiceLevels}
@@ -298,6 +338,42 @@
     border-radius: var(--radius-composer);
     box-shadow: var(--shadow-md);
     cursor: text;
+  }
+  /* Inside a panel the box is only a border, so it takes the panel's own fill. */
+  .composer.plain {
+    background: transparent;
+    border-radius: var(--radius-md);
+    box-shadow: none;
+  }
+  /* The gear stays at the left of the row; the attach, dictate and send buttons go to the right. */
+  .tools {
+    position: relative;
+    flex: none;
+  }
+  .composer.plain .attach {
+    order: 1;
+  }
+  .composer.plain .round {
+    order: 2;
+  }
+  /* Lucide's settings icon is drawn on a 24-unit grid, so its line is thicker to match the rest. */
+  .gear svg {
+    stroke-width: calc(var(--size-icon-stroke) * 1.5);
+  }
+  .tools-pop {
+    position: absolute;
+    bottom: calc(100% + var(--space-2));
+    left: var(--space-0);
+    z-index: var(--z-popover);
+    padding: var(--space-1);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+  }
+  .tools-pop :global(.model-bar) {
+    flex-direction: column;
+    align-items: flex-start;
   }
   .composer:focus-within {
     border-color: var(--color-border-strong);
@@ -451,8 +527,8 @@
     color: var(--color-text-muted);
     background: transparent;
   }
-  /* In the quick windows the composer is a soft pill, like Claude Duet's. */
-  :global(html.quick-window) .composer {
+  /* In the quick windows the composer is a soft pill, like Claude Duet's (not the side chat's, which is `plain`). */
+  :global(html.quick-window) .composer:not(.plain) {
     /* The one padding that the pill's radius below is worked out from. */
     --composer-pad-y: var(--space-1);
     padding: var(--composer-pad-y) var(--space-2);
@@ -466,41 +542,41 @@
     box-shadow: none;
   }
   /* The blinking cursor is enough of a focus cue here. */
-  :global(html.quick-window) .composer:focus-within {
+  :global(html.quick-window) .composer:not(.plain):focus-within {
     border-color: transparent;
   }
   /* The buttons stay level with the last line as the text grows, like Messages and Claude. */
-  :global(html.quick-window) .composer {
+  :global(html.quick-window) .composer:not(.plain) {
     flex-flow: row wrap;
     align-items: flex-end;
   }
   /* Attachments and the redaction note keep their own line above the pill's row. */
-  :global(html.quick-window) .chips,
-  :global(html.quick-window) .will-hide {
+  :global(html.quick-window) .composer:not(.plain) .chips,
+  :global(html.quick-window) .composer:not(.plain) .will-hide {
     flex-basis: 100%;
     order: -2;
   }
-  :global(html.quick-window) .field {
+  :global(html.quick-window) .composer:not(.plain) .field {
     flex: 1;
     min-width: var(--space-0);
   }
-  :global(html.quick-window) textarea,
-  :global(html.quick-window) .dictation {
+  :global(html.quick-window) .composer:not(.plain) textarea,
+  :global(html.quick-window) .composer:not(.plain) .dictation {
     min-height: var(--size-control);
   }
   /* About six lines, then it scrolls, so a long paste can't fill the small window. */
-  :global(html.quick-window) textarea {
+  :global(html.quick-window) .composer:not(.plain) textarea {
     max-height: var(--size-composer-max-quick);
     overscroll-behavior: contain;
     scrollbar-width: thin;
   }
-  :global(html.quick-window) .row {
+  :global(html.quick-window) .composer:not(.plain) .row {
     display: contents;
   }
-  :global(html.quick-window) .spacer {
+  :global(html.quick-window) .composer:not(.plain) .spacer {
     display: none;
   }
-  :global(html.quick-window) .attach {
+  :global(html.quick-window) .composer:not(.plain) .attach {
     order: -1;
   }
 </style>

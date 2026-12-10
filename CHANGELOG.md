@@ -5,6 +5,12 @@ Changelog.
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-10
+
+- **The message box is bordered, with its tools inside.** In the side chat and the floating window's chat, the box now has a thin border instead of a fill, with corners that sit evenly inside the window's. The + and send buttons are at its lower right, and a gear there holds the provider, model and mode.
+- **View › Reload (⌘R).** The View menu can now reload the page in the window you are using.
+- **Highlight text in a note to act on it.** A small toolbar appears over the words with **Add to checklist** (one item per highlighted line) and **Ask in side chat**, which quotes them in the side chat.
+- **A side chat in the floating window's Notes and Tasks views.** The round button at the lower right opens a small chat. Every reply is sent with what the view holds at that moment (the note's text, or your open tasks) as context. Press Esc to close it; its + starts a new chat.
 - **The floating note's top fade is stronger.** Text that scrolls up under the header is now much fainter behind the title and buttons, but still visible, as in Raycast, and fades back in just below them, so they stand out.
 - **Enter in a note no longer adds a blank line between bullets.** In a list that already had a blank line between some items, pressing Enter at the end of a bullet used to leave an empty line before the next bullet. It now starts the next bullet right below.
 - **Nested bullets in notes are indented.** An indented bullet now has its dot moved in under its parent's text, as in Raycast, and shows as a hollow dot. Before, every dot sat at the left edge and only the text moved.
