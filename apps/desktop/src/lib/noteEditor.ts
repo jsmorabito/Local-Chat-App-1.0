@@ -199,8 +199,19 @@ const styling = ViewPlugin.fromClass(
 /** Marks a change the app made (a reload), so it isn't mistaken for typing. */
 const fromApp = Annotation.define<boolean>();
 
+/** Highlighted text and where it is, in the page's coordinates. */
+export interface NoteSelection {
+  text: string;
+  /** The middle of the first highlighted line, and its top and bottom edges. */
+  x: number;
+  top: number;
+  bottom: number;
+}
+
 export interface NoteEditor {
   view: EditorView;
+  /** The highlighted text, or null when nothing (or only blank space) is highlighted. */
+  selection(): NoteSelection | null;
   /** Replaces the text (a reload from disk) without reporting it as an edit. */
   setText(text: string): void;
   setEditable(editable: boolean): void;
@@ -224,9 +235,28 @@ export function createNoteEditor(
     onChange: (text: string) => void;
     /** The editor gained or lost the keyboard. */
     onFocusChange?: (focused: boolean) => void;
+    /** The highlight changed (or went away). */
+    onSelect?: (selection: NoteSelection | null) => void;
   },
 ): NoteEditor {
   const editable = new Compartment();
+  function selectionOf(v: EditorView): NoteSelection | null {
+    const { from, to } = v.state.selection.main;
+    if (from === to) return null;
+    const text = v.state.sliceDoc(from, to);
+    if (!text.trim()) return null;
+    const start = v.coordsAtPos(from);
+    if (!start) return null;
+    const end = v.coordsAtPos(to) ?? start;
+    // On one line the toolbar sits over the middle of the words; across lines, over the start.
+    const sameLine = Math.abs(end.top - start.top) < 2;
+    return {
+      text,
+      x: sameLine ? (start.left + end.right) / 2 : start.left,
+      top: start.top,
+      bottom: end.bottom,
+    };
+  }
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -247,6 +277,9 @@ export function createNoteEditor(
         placeholder(options.placeholder ?? ""),
         EditorView.updateListener.of((update) => {
           if (update.focusChanged) options.onFocusChange?.(update.view.hasFocus);
+          if (update.selectionSet || update.docChanged || update.focusChanged) {
+            options.onSelect?.(update.view.hasFocus ? selectionOf(update.view) : null);
+          }
           if (update.docChanged && !update.transactions.some((t) => t.annotation(fromApp))) {
             options.onChange(update.state.doc.toString());
           }
@@ -256,6 +289,7 @@ export function createNoteEditor(
   });
   return {
     view,
+    selection: () => selectionOf(view),
     setText(text) {
       const current = view.state.doc.toString();
       if (text === current) return;

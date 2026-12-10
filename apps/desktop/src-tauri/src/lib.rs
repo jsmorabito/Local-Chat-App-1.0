@@ -55,6 +55,7 @@ use serde::Serialize;
 use settings::{LibraryRole, Settings, SettingsStore};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -2204,6 +2205,44 @@ async fn floating_tool_call(
         .await)
 }
 
+/// The View menu's Reload item.
+const RELOAD_MENU_ID: &str = "reload-page";
+
+/// Adds "Reload" (⌘R) to the top of the View menu, which otherwise only toggles full screen.
+/// If the menu or its View submenu isn't there, nothing is added.
+fn add_reload_item(app: &tauri::App) {
+    let Some(menu) = app.menu() else { return };
+    let Ok(items) = menu.items() else { return };
+    for item in items {
+        let MenuItemKind::Submenu(view) = item else {
+            continue;
+        };
+        if view.text().ok().as_deref() != Some("View") {
+            continue;
+        }
+        if let (Ok(reload), Ok(line)) = (
+            MenuItem::with_id(app, RELOAD_MENU_ID, "Reload", true, Some("CmdOrCtrl+R")),
+            PredefinedMenuItem::separator(app),
+        ) {
+            let _ = view.insert(&line, 0);
+            let _ = view.insert(&reload, 0);
+        }
+        return;
+    }
+}
+
+/// Reloads the page in the window that has the keyboard (or the first one, if none does).
+fn reload_focused_window(app: &tauri::AppHandle) {
+    let windows = app.webview_windows();
+    let target = windows
+        .values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .or_else(|| windows.values().next());
+    if let Some(window) = target {
+        let _ = window.eval("location.reload()");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -2264,7 +2303,13 @@ pub fn run() {
                 _ => {}
             }
         })
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == RELOAD_MENU_ID {
+                reload_focused_window(app);
+            }
+        })
         .setup(|app| {
+            add_reload_item(app);
             let config_dir = app.path().app_config_dir()?;
             let browser_host = browser::BrowserHost::new(&config_dir);
             // The built-in browser answers on its own loopback port, in a window made on demand.

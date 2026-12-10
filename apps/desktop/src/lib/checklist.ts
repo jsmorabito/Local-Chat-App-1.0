@@ -96,6 +96,24 @@ export function parseChecklist(text: string): Item[] {
 export const withItem = (text: string, item: string): string =>
   `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}- [ ] ${item}\n`;
 
+/** What a stretch of a note becomes as checklist items: one per line, without the bullet, tick or
+ *  heading mark it started with. Blank lines are skipped. */
+export function itemsFromText(text: string): string[] {
+  return text
+    .split("\n")
+    .map((row) =>
+      row
+        .replace(/^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+|#{1,6}\s+|>\s*)/, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter(Boolean);
+}
+
+/** The text with each of these added as an open item. */
+export const withItems = (text: string, items: string[]): string =>
+  items.reduce((t, item) => withItem(t, item), text);
+
 /** Whether the line the item was read from still says what it did. */
 export function itemMatches(text: string, item: Item): boolean {
   const m = LINE.exec(text.split("\n")[item.line] ?? "");

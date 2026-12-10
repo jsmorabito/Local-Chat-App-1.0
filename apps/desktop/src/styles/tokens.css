@@ -127,6 +127,9 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-full: 9999px;
+  /* The side chat panel: its message box sits --space-2 inside it with --radius-md, so the
+     corners are concentric (16px = 8px inset + 8px). */
+  --radius-panel: 16px;
 
   /* Borders */
   --border-width: 1px;
@@ -234,6 +237,10 @@
   --size-horse-width: 45px;
   --size-switch-max: 14rem;
   --size-quick-bar: 44px;
+  /* The floating window's side chat: its panel, and the round button that opens it. */
+  --size-side-chat-width: 22rem;
+  --size-side-chat-height: 30rem;
+  --size-side-chat-button: 2rem;
   --size-picker-max: 260px;
   /* The floating window's ⌘K action panel. */
   --size-action-panel: 22rem;

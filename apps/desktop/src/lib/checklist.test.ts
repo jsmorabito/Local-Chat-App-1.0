@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   changeItem,
+  itemsFromText,
   parseChecklist,
   withItem,
+  withItems,
   withItemDue,
   withItemEdit,
   withoutDone,
@@ -97,5 +99,27 @@ describe("checklist text", () => {
     expect(withItemEdit(text, a!, { links: [] })).toBe("- [ ] a\n  some note\n- [ ] b\n");
     // A due day change leaves them alone.
     expect(withItemDue(text, a!, new Date(2026, 11, 9))).toContain("📅 2026-12-09\n  🔗 https");
+  });
+});
+
+describe("itemsFromText", () => {
+  it("makes one item per line, without bullets, ticks, numbers or heading marks", () => {
+    expect(itemsFromText("- buy milk\n* [ ] call  Sam\n\n2. pay rent\n## Plan\n> quoted")).toEqual([
+      "buy milk",
+      "call Sam",
+      "pay rent",
+      "Plan",
+      "quoted",
+    ]);
+  });
+
+  it("gives nothing for blank text", () => {
+    expect(itemsFromText(" \n\n")).toEqual([]);
+  });
+});
+
+describe("withItems", () => {
+  it("adds each as an open item", () => {
+    expect(withItems("- [ ] a\n", ["b", "c"])).toBe("- [ ] a\n- [ ] b\n- [ ] c\n");
   });
 });

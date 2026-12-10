@@ -7,6 +7,8 @@
   import NotePicker from "./NotePicker.svelte";
   import NotesPad from "./NotesPad.svelte";
   import TasksPad, { type TaskChoice } from "./TasksPad.svelte";
+  import SideChat from "./SideChat.svelte";
+  import { sideContext } from "../lib/sideChat";
   import CalendarPad from "./CalendarPad.svelte";
   import BrowserPad, { type BrowserCommand } from "./BrowserPad.svelte";
   import CanvasPad, { type CanvasCommand } from "./CanvasPad.svelte";
@@ -117,6 +119,21 @@
     );
     vaultNotes = lists.flat();
     if (noteTarget && !approved.some((v) => v.rootId === noteTarget?.rootId)) chooseNote(null);
+  }
+
+  /** The note and task views, which the side chat reads its context from. */
+  let notesPad = $state<NotesPad | undefined>(undefined);
+  let tasksPad = $state<TasksPad | undefined>(undefined);
+  let sideChat = $state<SideChat | undefined>(undefined);
+  /** The notes and tasks views have a side chat, with the view's content as context. */
+  const hasSide = $derived(mode === "notes" || mode === "tasks");
+  const sideLabel = $derived(mode === "tasks" ? "tasks" : "note");
+  function sideText(): string {
+    return mode === "notes"
+      ? sideContext(`note "${noteTitle}"`, notesPad?.content() ?? "")
+      : mode === "tasks"
+        ? sideContext("tasks", tasksPad?.content() ?? "")
+        : "";
   }
 
   /** Counts "new task" and "new event" requests, which the task and calendar views act on. */
@@ -462,7 +479,9 @@
       event.preventDefault();
       // Esc closes the action panel, then the view menu, then the chat list, then the window.
       if (actionsOpen) actionsOpen = false;
-      else if (taskMenu) taskMenu = false;
+      else if (sideChat?.close()) {
+        // The side chat closes first.
+      } else if (taskMenu) taskMenu = false;
       else if (viewMenu) viewMenu = false;
       else if (listOpen) listOpen = false;
       else void quickHide();
@@ -711,6 +730,8 @@
     <div class="body">
       {#key noteTarget ? `${noteTarget.rootId}/${noteTarget.path}` : ""}
         <NotesPad
+          bind:this={notesPad}
+          onask={(quote) => sideChat?.ask(quote)}
           target={noteTarget ? { library: noteTarget.rootId, path: noteTarget.path } : null}
         />
       {/key}
@@ -718,6 +739,7 @@
   {:else if mode === "tasks"}
     <div class="body">
       <TasksPad
+        bind:this={tasksPad}
         addRequest={addTaskRequest}
         view={taskView}
         onchoices={(found, now) => ((taskChoices = found), (taskCurrent = now))}
@@ -737,6 +759,7 @@
       />
     </div>
   {/if}
+  <SideChat bind:this={sideChat} context={sideText} label={sideLabel} visible={hasSide} />
   {#if actionsOpen}
     <ActionPanel actions={panelActions} more={appRows} onclose={() => (actionsOpen = false)} />
   {/if}
@@ -843,7 +866,8 @@
     color: var(--color-text-faint);
   }
   .panel:not(.focused) .view,
-  .panel:not(.focused) .pill {
+  .panel:not(.focused) .pill,
+  .panel:not(.focused) :global(.launch) {
     --color-glass-outline: transparent;
     --shadow-glass: none;
   }
@@ -866,6 +890,10 @@
   .panel.over .views,
   .panel.over .pill,
   .panel.over .chooser svg,
+  .panel:hover :global(.launch),
+  .panel.over :global(.launch),
+  .panel :global(.launch:focus-visible),
+  .panel :global(.launch[aria-expanded="true"]),
   .panel.over .browser-slot :global(.steps),
   .bar:has(:focus-visible) .views,
   .bar:has(:focus-visible) .pill,

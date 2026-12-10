@@ -70,6 +70,17 @@
     onchoices?: (choices: TaskChoice[], current: string) => void;
   }
   let { addRequest = 0, view = "", onchoices }: Props = $props();
+  /** What the list shows right now, as text for the side chat: open tasks under their day. */
+  export function content(): string {
+    return groups
+      .map(
+        (g) =>
+          `${g.name}:\n${g.tasks
+            .map((r) => `- ${r.title}${r.due ? ` (due ${ymd(r.due)})` : ""}`)
+            .join("\n")}`,
+      )
+      .join("\n\n");
+  }
   /** A new line is open at the top of the list for you to type a task into. */
   let drafting = $state(false);
   /** Puts the cursor in the new line as soon as it is there. */
