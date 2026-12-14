@@ -1,20 +1,20 @@
 <script lang="ts">
   import {
     addProvider,
-    claudeCodeStatus,
-    deleteApiKey,
+    detectLocalServers,
     hasApiKey,
     providerKeyName,
     removeProvider,
-    setApiKey,
     updateProvider,
-    type ClaudeCodeStatus,
+    type DetectedServer,
     type ProviderConfig,
     type Settings,
   } from "../lib/backend";
+  import { isPathModel, modelDisplayName } from "../lib/modelName";
   import { createProvider } from "../lib/providerFactory";
-  import { PRESETS, canListModels, presetInfo } from "../lib/presets";
-  import { LOCAL_PRESETS } from "../lib/replyTarget";
+  import { canListModels, presetInfo } from "../lib/presets";
+  import { href } from "../lib/router";
+  import { listsOwnModels } from "../lib/replyTarget";
 
   interface Props {
     settings: Settings;
@@ -67,12 +67,68 @@
   // A local server can list its models right away, so the choice is already there to pick from.
   $effect(() => {
     for (const p of providers) {
-      if (LOCAL_PRESETS.includes(p.preset) && !triedLocal.has(p.id)) {
+      if (listsOwnModels(p) && !triedLocal.has(p.id)) {
         triedLocal.add(p.id);
         void loadRowModels(p, true);
       }
     }
   });
+
+  // Detect local models: finds servers already running on this computer and offers to add them.
+  let detecting = $state(false);
+  /** What the last detection found (null before it has run). */
+  let detected = $state<DetectedServer[] | null>(null);
+
+  /** The same address however it is spelled, so a saved provider matches what detection finds. */
+  function sameAddress(url: string): string {
+    return url.replace("127.0.0.1", "localhost").replace(/\/+$/, "");
+  }
+
+  /** Servers found that aren't saved as a provider yet. */
+  const newServers = $derived(
+    (detected ?? []).filter(
+      (d) =>
+        !providers.some(
+          (p) => sameAddress(p.baseUrl || presetInfo(p.preset).baseUrl) === sameAddress(d.baseUrl),
+        ),
+    ),
+  );
+
+  async function detect() {
+    detecting = true;
+    error = null;
+    notice = null;
+    try {
+      detected = await detectLocalServers();
+      if (detected.length === 0)
+        notice =
+          "No local model servers found. Start Ollama, LM Studio or a llama.cpp server, then try again.";
+      else if (newServers.length === 0) notice = "Everything running here is already added.";
+    } catch (e) {
+      error = `Couldn't look for local servers: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      detecting = false;
+    }
+  }
+
+  async function addDetected(d: DetectedServer) {
+    error = null;
+    notice = null;
+    try {
+      onChange(
+        await addProvider({
+          label: d.label,
+          preset: d.preset,
+          // A named type already knows its address; a llama.cpp server is added by address.
+          baseUrl: d.preset === "generic" ? d.baseUrl : null,
+          // One model is the obvious default; with several, the user picks from the row.
+          defaultModel: d.models.length === 1 ? d.models[0]! : null,
+        }),
+      );
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   /** Set (or clear) a provider's default model from its row, without opening the form. */
   async function setDefaultModel(p: ProviderConfig, value: string) {
@@ -86,6 +142,8 @@
         preset: p.preset,
         baseUrl: p.baseUrl ?? null,
         defaultModel: next || null,
+        useTools: p.useTools ?? null,
+        allowedTools: p.allowedTools ?? null,
       });
       onChange(result.settings);
     } catch (e) {
@@ -93,57 +151,9 @@
     }
   }
 
-  // The form, for a new provider (editing === "new") or an existing one (its id).
-  let editing = $state<string | null>(null);
-  let preset = $state("openai");
-  let label = $state("");
-  let baseUrl = $state("");
-  let key = $state("");
-  let model = $state("");
-  let models = $state<string[]>([]);
-  let loadingModels = $state(false);
-  let saving = $state(false);
-
-  const info = $derived(presetInfo(preset));
-  const viaClaudeCode = $derived(preset === "claude-code");
-  /** Whether the user's Claude Code is installed, looked up when that type is chosen. */
-  let claudeStatus = $state<ClaudeCodeStatus | null>(null);
-  $effect(() => {
-    if (!editing || !viaClaudeCode) return;
-    claudeStatus = null;
-    claudeCodeStatus()
-      .then((s) => (claudeStatus = s))
-      .catch(() => (claudeStatus = { path: null, version: null }));
-  });
-  const editingProvider = $derived(providers.find((p) => p.id === editing) ?? null);
-
-  function startAdd() {
-    editing = "new";
-    preset = "openai";
-    label = "";
-    baseUrl = "";
-    key = "";
-    model = "";
-    models = [];
-    error = null;
-    notice = null;
-  }
-
-  function startEdit(p: ProviderConfig) {
-    editing = p.id;
-    preset = p.preset;
-    label = p.label;
-    baseUrl = p.baseUrl ?? "";
-    key = "";
-    model = p.defaultModel ?? "";
-    models = [];
-    error = null;
-    notice = null;
-  }
-
-  function cancel() {
-    editing = null;
-    key = "";
+  /** Where Edit and Add provider lead: the provider's own page. */
+  function open(id: string) {
+    location.hash = href({ name: "settings", section: "providers", item: id });
   }
 
   function host(p: ProviderConfig): string {
@@ -155,84 +165,12 @@
     }
   }
 
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    if (saving || !editing) return;
-    saving = true;
-    error = null;
-    notice = null;
-    const input = {
-      label: label.trim() || info.label,
-      preset,
-      // Claude Code is a program on this computer: it has no address and no key.
-      baseUrl: viaClaudeCode ? null : baseUrl.trim() || null,
-      defaultModel: model.trim() || null,
-    };
-    try {
-      let id: string;
-      if (editing === "new") {
-        const before = new Set(providers.map((p) => p.id));
-        const next = await addProvider(input);
-        const added = next.providers.find((p) => !before.has(p.id));
-        if (!added) throw new Error("The provider wasn't added");
-        id = added.id;
-        onChange(next);
-        keys = { ...keys, [id]: false };
-      } else {
-        id = editing;
-        const result = await updateProvider(id, input);
-        onChange(result.settings);
-        if (result.keyCleared) {
-          keys = { ...keys, [id]: false };
-          if (!key)
-            notice =
-              "This provider now sends requests to a different address, so its saved key was deleted. Enter the key again.";
-        }
-      }
-      if (key) {
-        await setApiKey(providerKeyName(id), key);
-        keys = { ...keys, [id]: true };
-      }
-      key = "";
-      editing = null;
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    } finally {
-      saving = false;
-    }
-  }
-
-  async function forgetKey(p: ProviderConfig) {
-    try {
-      await deleteApiKey(providerKeyName(p.id));
-      keys = { ...keys, [p.id]: false };
-    } catch (e) {
-      error = String(e);
-    }
-  }
-
   async function remove(p: ProviderConfig) {
     if (!confirm(`Remove “${p.label}”? Its saved API key is deleted too.`)) return;
     try {
       onChange(await removeProvider(p.id));
-      if (editing === p.id) editing = null;
     } catch (e) {
       error = String(e);
-    }
-  }
-
-  async function fetchModels() {
-    if (!editingProvider) return;
-    loadingModels = true;
-    error = null;
-    try {
-      const list = await createProvider(editingProvider).listModels();
-      models = list.map((m) => m.id).sort((a, b) => a.localeCompare(b));
-      if (models.length === 0) notice = "The provider returned no models; type a model id instead.";
-    } catch (e) {
-      error = `Couldn't fetch models: ${e instanceof Error ? e.message : String(e)}`;
-    } finally {
-      loadingModels = false;
     }
   }
 </script>
@@ -244,7 +182,7 @@
   <p class="notice warning" role="status">{notice}</p>
 {/if}
 
-{#if providers.length === 0 && editing === null}
+{#if providers.length === 0}
   <p class="hint">No providers yet. Add one to get replies.</p>
 {/if}
 
@@ -267,18 +205,25 @@
         {:else}
           <span class="meta">{presetInfo(p.preset).label} · {host(p)}</span>
           <span class="meta">
-            {p.defaultModel ? `Model: ${p.defaultModel}` : "No model chosen"} ·
+            {p.defaultModel ? `Model: ${modelDisplayName(p.defaultModel)}` : "No model chosen"} ·
             {#if presetInfo(p.preset).local && !keys[p.id]}
               No key (not usually needed)
             {:else}
               {keys[p.id] ? "Key saved" : "No key"}
+            {/if}
+            {#if p.useTools !== undefined}
+              · Tools {!p.useTools
+                ? "off"
+                : p.allowedTools
+                  ? `${p.allowedTools.length} selected`
+                  : "always on"}
             {/if}
           </span>
         {/if}
       </div>
       <div class="model-row">
         <span class="meta">Default model</span>
-        {#if (rowModels[p.id]?.length ?? 0) > 0}
+        {#if (rowModels[p.id]?.length ?? 0) > 0 || isPathModel(p.defaultModel ?? "")}
           <select
             aria-label={`Default model for ${p.label}`}
             value={p.defaultModel ?? ""}
@@ -286,10 +231,10 @@
           >
             <option value="">Choose a model…</option>
             {#if p.defaultModel && !rowModels[p.id]?.includes(p.defaultModel)}
-              <option value={p.defaultModel}>{p.defaultModel}</option>
+              <option value={p.defaultModel}>{modelDisplayName(p.defaultModel)}</option>
             {/if}
             {#each rowModels[p.id] ?? [] as m (m)}
-              <option value={m}>{m}</option>
+              <option value={m}>{modelDisplayName(m)}</option>
             {/each}
           </select>
         {:else}
@@ -314,131 +259,43 @@
         {/if}
       </div>
       <div class="actions">
-        <button type="button" class="secondary" onclick={() => startEdit(p)}>Edit</button>
+        <button type="button" class="secondary" onclick={() => open(p.id)}>Edit</button>
         <button type="button" class="secondary danger" onclick={() => remove(p)}>Remove</button>
       </div>
     </li>
   {/each}
 </ul>
 
-{#if editing === null}
-  <button type="button" onclick={startAdd}>Add provider</button>
-{:else}
-  <form
-    class="provider-form"
-    onsubmit={save}
-    aria-label={editing === "new" ? "New provider" : "Edit provider"}
-  >
-    <label>
-      <span>Type</span>
-      <select bind:value={preset}>
-        {#each PRESETS as option (option.id)}
-          <option value={option.id}>{option.label}</option>
-        {/each}
-      </select>
-    </label>
-    <label>
-      <span>Name</span>
-      <input bind:value={label} placeholder={info.label} maxlength="80" />
-    </label>
-    {#if viaClaudeCode}
-      <div class="claude-note" role="status">
-        {#if claudeStatus === null}
-          <p class="hint">Looking for Claude Code…</p>
-        {:else if claudeStatus.path}
-          <p class="hint ok">
-            Found Claude Code{claudeStatus.version ? ` (${claudeStatus.version})` : ""} at
-            <code>{claudeStatus.path}</code>.
-          </p>
-        {:else}
-          <p class="notice warning">
-            Claude Code wasn't found. Install it from claude.com/claude-code, then run
-            <code>claude</code> once in a terminal and sign in with your Claude plan.
-          </p>
-        {/if}
-        <p class="hint">
-          Uses your own Claude Code, signed in with your Claude plan: Local Chat never sees your
-          login. Replies count against your plan's limits, and an
-          <code>ANTHROPIC_API_KEY</code> in your environment is ignored so the plan is used.
-        </p>
-        <p class="hint">
-          It can use your tools (notes and your connectors, like the Task App). Each call goes
-          through your permission gate and shows in the chat like any other, so you still approve
-          changes. Claude Code's own file and shell tools stay off. Auto mode runs as Manual with
-          it.
-        </p>
-      </div>
-    {:else}
-      <label>
-        <span>Base URL{preset === "generic" ? "" : " (optional)"}</span>
-        <input
-          bind:value={baseUrl}
-          placeholder={info.baseUrl || "https://example.com/v1"}
-          required={preset === "generic"}
-          inputmode="url"
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </label>
-      <label>
-        <span>API key{info.local ? " (usually not needed)" : ""}</span>
-        <input
-          type="password"
-          bind:value={key}
-          autocomplete="off"
-          spellcheck="false"
-          placeholder={editingProvider && keys[editingProvider.id]
-            ? "Saved. Type a new key to replace it"
-            : "Paste the key"}
-        />
-      </label>
-      {#if editingProvider && keys[editingProvider.id]}
-        <button type="button" class="secondary link" onclick={() => forgetKey(editingProvider!)}>
-          Delete the saved key
-        </button>
-      {/if}
-      {#if preset === "anthropic"}
-        <p class="hint">
-          Get a key at console.anthropic.com. Claude Max, Ultra and Team plans include monthly API
-          credits for a linked Console organization. To use your plan's own limits instead, add
-          "Claude Code".
-        </p>
-      {/if}
-    {/if}
-    <label>
-      <span>Default model</span>
-      <input
-        bind:value={model}
-        list="provider-models"
-        placeholder="Model id, for example gpt-4.1"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <datalist id="provider-models">
-        {#each models as m (m)}
-          <option value={m}></option>
-        {/each}
-      </datalist>
-    </label>
-    {#if editingProvider && canListModels(editingProvider.preset)}
-      <button type="button" class="secondary" onclick={fetchModels} disabled={loadingModels}>
-        {loadingModels ? "Fetching models…" : "Fetch models"}
-      </button>
-      {#if models.length > 0}
-        <p class="hint">{models.length} models found; pick one in the model field.</p>
-      {/if}
-    {:else if editing === "new"}
-      <p class="hint">Save first to fetch the model list.</p>
-    {/if}
-    <p class="hint">
-      Keys are kept by the system keychain. Changing the base URL deletes the saved key, so a key is
-      never sent somewhere it wasn't entered for.
-    </p>
-    <div class="actions">
-      <button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-      <button type="button" class="secondary" onclick={cancel}>Cancel</button>
-    </div>
-  </form>
+<div class="actions">
+  <button type="button" onclick={() => open("new")}>Add provider</button>
+  <button type="button" class="secondary" onclick={detect} disabled={detecting}>
+    {detecting ? "Looking…" : "Detect local models"}
+  </button>
+</div>
+{#if newServers.length > 0}
+  <p class="hint">Found on this computer:</p>
+  <ul class="providers">
+    {#each newServers as d (d.baseUrl)}
+      <li>
+        <div class="summary">
+          <strong>{d.label}</strong>
+          <span class="meta">{new URL(d.baseUrl).host}</span>
+          <span class="meta">
+            {#if d.models.length === 0}
+              Running, but no models yet
+            {:else if d.models.length === 1}
+              Model: {modelDisplayName(d.models[0]!)}
+            {:else}
+              {d.models.length} models
+            {/if}
+          </span>
+        </div>
+        <div class="actions">
+          <button type="button" onclick={() => addDetected(d)}>Add</button>
+        </div>
+      </li>
+    {/each}
+  </ul>
 {/if}
 
 <style>
@@ -486,22 +343,6 @@
     background: var(--color-accent-subtle);
     border-radius: var(--radius-full);
   }
-  .claude-note {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-  .claude-note .hint {
-    margin: var(--space-0);
-  }
-  .hint.ok {
-    color: var(--color-success);
-  }
-  .claude-note code {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-xs);
-    word-break: break-all;
-  }
   .model-row {
     display: flex;
     flex: 1 1 100%;
@@ -520,22 +361,6 @@
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-sm);
-  }
-  .provider-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    max-width: var(--size-content-max);
-    padding: var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .provider-form label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
   }
   input,
   select {
@@ -569,12 +394,6 @@
   }
   button.danger {
     color: var(--color-danger);
-  }
-  button.link {
-    padding: var(--space-0);
-    color: var(--color-danger);
-    background: transparent;
-    border: none;
   }
   .notice {
     padding: var(--space-2) var(--space-3);

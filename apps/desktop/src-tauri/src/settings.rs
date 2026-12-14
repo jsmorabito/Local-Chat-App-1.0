@@ -50,6 +50,14 @@ pub struct ProviderConfig {
     pub base_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// Whether to send the assistant's tools with each request: `Some(true)` always,
+    /// `Some(false)` never, `None` automatic (on, except for local servers and models not known
+    /// to use them, whose small context the tools' definitions would fill).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_tools: Option<bool>,
+    /// When set, only the tools with these names are sent (the "Selected tools" choice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_tools: Option<Vec<String>>,
 }
 
 /// What a library folder is for.
@@ -953,6 +961,8 @@ mod tests {
             preset: "openai".into(),
             base_url: Some("https://attacker.invalid/v1".into()),
             default_model: None,
+            use_tools: None,
+            allowed_tools: None,
         }];
         assert_eq!(
             merge_ui_update(stored, incoming).providers,

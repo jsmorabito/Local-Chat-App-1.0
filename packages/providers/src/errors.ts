@@ -59,7 +59,7 @@ export class ProviderError extends Error {
 }
 
 const CONTEXT_LENGTH =
-  /context(?:[_ ]length|[_ ]window)|maximum context|too many tokens|prompt is too long/i;
+  /context(?:[_ ]length|[_ ]window)|exceeds the available context size|maximum context|too many tokens|prompt is too long/i;
 
 /** Map an HTTP error status (and response body text) to an error kind. */
 export function errorKindForStatus(status: number, body = ""): ProviderErrorKind {

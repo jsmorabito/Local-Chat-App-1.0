@@ -26,6 +26,7 @@
   import IntegrationsIndex from "../components/IntegrationsIndex.svelte";
   import ObsidianSettings from "../components/ObsidianSettings.svelte";
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
+  import ProviderPage from "../components/ProviderPage.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -35,7 +36,7 @@
 
   interface Props {
     section?: string;
-    /** One thing on the page: an integration, on Integrations. */
+    /** One thing on the page: an integration, on Integrations, or a provider, on Models. */
     item?: string;
   }
   let { section: requested = "general", item }: Props = $props();
@@ -532,6 +533,11 @@
       {/if}
       <button type="button" onclick={() => addLibrary("vault")} disabled={adding}>Add vault…</button
       >
+    {:else if section === "providers" && item}
+      <a class="back" href={href({ name: "settings", section: "providers" })}>‹ Models</a>
+      {#if settings}
+        <ProviderPage {settings} providerId={item} onChange={(next) => (settings = next)} />
+      {/if}
     {:else if section === "providers"}
       <h1>Models</h1>
       {#if storage}

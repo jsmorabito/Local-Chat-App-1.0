@@ -43,6 +43,35 @@ pub struct ProviderInput {
     pub base_url: Option<String>,
     #[serde(default)]
     pub default_model: Option<String>,
+    /// See `ProviderConfig::use_tools`.
+    #[serde(default)]
+    pub use_tools: Option<bool>,
+    /// See `ProviderConfig::allowed_tools`.
+    #[serde(default)]
+    pub allowed_tools: Option<Vec<String>>,
+}
+
+/// Most tool names a provider can name (far more than anyone connects).
+const MAX_ALLOWED_TOOLS: usize = 1000;
+
+/// The chosen tool names, trimmed, without blanks or repeats, and checked.
+fn clean_tools(tools: Option<Vec<String>>) -> Result<Option<Vec<String>>, String> {
+    let Some(tools) = tools else { return Ok(None) };
+    let mut out: Vec<String> = Vec::new();
+    for name in tools {
+        let name = name.trim().to_string();
+        if name.is_empty() || out.contains(&name) {
+            continue;
+        }
+        if name.chars().count() > 200 || name.chars().any(char::is_control) {
+            return Err("A tool name must be at most 200 characters, on one line".into());
+        }
+        out.push(name);
+    }
+    if out.len() > MAX_ALLOWED_TOOLS {
+        return Err(format!("At most {MAX_ALLOWED_TOOLS} tools can be selected"));
+    }
+    Ok(Some(out))
 }
 
 pub fn new_provider_id() -> String {
@@ -91,6 +120,8 @@ fn build(id: &str, input: ProviderInput) -> Result<ProviderConfig, String> {
         preset,
         base_url,
         default_model,
+        use_tools: input.use_tools,
+        allowed_tools: clean_tools(input.allowed_tools)?,
     };
     // The same check every request makes: https (or http to this machine), no credentials.
     endpoint(&config)?;
@@ -173,7 +204,59 @@ mod tests {
             preset: preset.into(),
             base_url: base_url.map(str::to_string),
             default_model: Some(" gpt-4.1 ".into()),
+            use_tools: None,
+            allowed_tools: None,
         }
+    }
+
+    #[test]
+    fn keeps_the_selected_tools_cleaned_and_checked() {
+        let mut s = Settings::default();
+        let mut i = input("openai", None);
+        i.use_tools = Some(true);
+        i.allowed_tools = Some(vec![
+            " read_note ".into(),
+            "".into(),
+            "read_note".into(),
+            "mcp__a__b".into(),
+        ]);
+        add_provider(&mut s, i).unwrap();
+        assert_eq!(
+            s.providers[0].allowed_tools,
+            Some(vec!["read_note".to_string(), "mcp__a__b".to_string()])
+        );
+        // An empty selection is kept: it means no tools at all.
+        let mut none = input("openai", None);
+        none.allowed_tools = Some(vec![]);
+        add_provider(&mut s, none).unwrap();
+        assert_eq!(s.providers[1].allowed_tools, Some(vec![]));
+        let mut bad = input("openai", None);
+        bad.allowed_tools = Some(vec!["a\nb".into()]);
+        assert!(add_provider(&mut s, bad).is_err());
+        let mut many = input("openai", None);
+        many.allowed_tools = Some((0..1001).map(|n| format!("t{n}")).collect());
+        assert!(add_provider(&mut s, many).is_err());
+    }
+
+    #[test]
+    fn keeps_the_tools_choice_through_adding_and_editing() {
+        let mut s = Settings::default();
+        let mut first = input("generic", Some("http://localhost:8080/v1"));
+        first.use_tools = Some(false);
+        let p = add_provider(&mut s, first).unwrap();
+        assert_eq!(s.providers[0].use_tools, Some(false));
+        // Back to automatic.
+        update_provider(
+            &mut s,
+            &p.id,
+            input("generic", Some("http://localhost:8080/v1")),
+        )
+        .unwrap();
+        assert_eq!(s.providers[0].use_tools, None);
+        let mut on = input("generic", Some("http://localhost:8080/v1"));
+        on.use_tools = Some(true);
+        update_provider(&mut s, &p.id, on).unwrap();
+        assert_eq!(s.providers[0].use_tools, Some(true));
     }
 
     #[test]
