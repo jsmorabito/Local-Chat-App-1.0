@@ -1341,7 +1341,7 @@ export async function readReferenceFile(
   return invoke("read_reference_file", { library, path });
 }
 
-/** A skill: a folder with a SKILL.md in a library's `.claude/skills` or `.agents/skills`. */
+/** A skill: a folder with a SKILL.md in a library's `Skills`, `.agents/skills` or `.claude/skills`. */
 export interface SkillInfo {
   name: string;
   description: string;

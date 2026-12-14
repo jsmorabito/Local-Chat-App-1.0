@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Skills: the folders with a SKILL.md in your libraries (`.claude/skills`, `.agents/skills`).
+  // Skills: the folders with a SKILL.md in your libraries (`Skills/`, `.agents/skills`, `.claude/skills`).
   // The agent folder's skills come first. The model reads them with the read_skill tool; here you
   // can read them too. Skills are plain files, so you add one by putting a folder there.
   import Markdown from "../components/Markdown.svelte";
@@ -112,8 +112,10 @@
   <h1>Skills</h1>
   <p class="hint">
     A skill is a folder with a <code>SKILL.md</code> that tells a model how to do one kind of task.
-    Interfacer lists the ones in <code>.claude/skills</code> and <code>.agents/skills</code> in your
-    libraries, and models read them with the <code>read_skill</code> tool.
+    Interfacer lists the ones in a library's <code>Skills</code> folder (also
+    <code>.agents/skills</code>
+    and <code>.claude/skills</code>), and any model reads them with the <code>read_skill</code>
+    tool.
     {#if agentLabel}Your agent folder, {agentLabel}, comes first.{/if}
   </p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
@@ -122,7 +124,7 @@
     <section aria-label="All skills">
       {#if loaded && entries.length === 0}
         <p class="hint">
-          No skills yet. Add a folder with a SKILL.md to a library's .claude/skills.
+          No skills yet. Add a folder with a SKILL.md to a library's Skills folder.
         </p>
       {/if}
       <ul class="list">

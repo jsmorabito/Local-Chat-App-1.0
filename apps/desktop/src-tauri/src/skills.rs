@@ -1,5 +1,5 @@
-//! Skills: folders with a `SKILL.md` (the Agent Skills format) kept in a library, in
-//! `.claude/skills/` or `.agents/skills/`. Interfacer lists them in the Skills view and the model
+//! Skills: folders with a `SKILL.md` (the Agent Skills format) kept in a library, in `Skills/`
+//! (visible in Obsidian, for any model), `.agents/skills/` or `.claude/skills/`. Interfacer lists them in the Skills view and the model
 //! reads them with `read_skill`. Everything goes through the path guard, so a skill can't reach
 //! outside its library. Hidden folders can't be read as notes or reference files, so skills have
 //! their own reader, limited to these two folders.
@@ -11,7 +11,7 @@ use crate::gate::{Action, Target, Tool, ToolContext, ToolEnv, ToolKind};
 use crate::pathguard::PathGuard;
 
 /// Where skills live inside a library. The first wins when a name is in both.
-pub const ROOTS: [&str; 2] = [".claude/skills", ".agents/skills"];
+pub const ROOTS: [&str; 3] = ["Skills", ".agents/skills", ".claude/skills"];
 const SKILL_FILE: &str = "SKILL.md";
 const MAX_SKILLS: usize = 300;
 /// A skill's heading is read from the start of its file.
@@ -408,6 +408,23 @@ mod tests {
         let mut guard = PathGuard::new(vec![]);
         guard.add_root("lib", root).unwrap();
         (dir, guard)
+    }
+
+    #[test]
+    fn finds_skills_in_the_plain_skills_folder_first() {
+        let (d, g) = vault();
+        let dir = d.path().join("Skills/log-change");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: log-change\ndescription: Plain one.\n---\n",
+        )
+        .unwrap();
+        let skills = list(&g, "lib").unwrap();
+        let first = skills.iter().find(|s| s.name == "log-change").unwrap();
+        assert_eq!(first.folder, "Skills/log-change");
+        assert_eq!(first.description, "Plain one.");
+        assert!(read(&g, "lib", "Skills/log-change").is_ok());
     }
 
     #[test]
