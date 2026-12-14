@@ -47,6 +47,8 @@
   /** Tools: automatic, always (all of them), only the selected ones, or never. */
   let tools = $state<"auto" | "on" | "selected" | "off">("auto");
   let allowed = $state<string[]>([]);
+  /** Send a short list of tools and load each one when the model asks. */
+  let lazy = $state(false);
   /** The tools the app has now, looked up when the picker is first needed. */
   let available = $state<ToolInfo[] | null>(null);
   let models = $state<string[]>([]);
@@ -67,6 +69,7 @@
     tools =
       p?.useTools === undefined ? "auto" : !p.useTools ? "off" : p.allowedTools ? "selected" : "on";
     allowed = p?.allowedTools ? [...p.allowedTools] : [];
+    lazy = p?.lazyTools === true;
     key = "";
     models = [];
     error = null;
@@ -120,6 +123,7 @@
       defaultModel: model.trim() || null,
       useTools: tools === "auto" ? null : tools !== "off",
       allowedTools: tools === "selected" ? allowed : null,
+      lazyTools: lazy && tools !== "off" ? true : null,
     };
     try {
       let id: string;
@@ -342,6 +346,17 @@
         {#if tools === "selected"}
           <ToolPicker {available} bind:allowed />
         {/if}
+        {#if tools !== "off"}
+          <label class="check">
+            <input type="checkbox" bind:checked={lazy} />
+            <span>Load tools as needed</span>
+          </label>
+          <p class="hint">
+            Sends the model a short list of its tools instead of every definition, and gives it a
+            <code>load_tools</code> tool to fetch the ones it uses. This keeps small models within their
+            context. The model needs one extra step the first time it uses a tool.
+          </p>
+        {/if}
       </section>
     {/if}
 
@@ -384,6 +399,11 @@
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
   }
+  label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
   input,
   select {
     padding: var(--space-1) var(--space-2);
@@ -393,6 +413,9 @@
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-sm);
+  }
+  input[type="checkbox"] {
+    padding: var(--space-0);
   }
   .hint {
     margin: var(--space-0);
@@ -407,7 +430,8 @@
     flex-direction: column;
     gap: var(--space-2);
   }
-  .claude-note code {
+  .claude-note code,
+  .hint code {
     font-family: var(--font-mono);
   }
   .actions {

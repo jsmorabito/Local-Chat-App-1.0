@@ -20,6 +20,8 @@ export interface ProviderConfig {
   useTools?: boolean;
   /** With `useTools`, send only the tools with these names (unset: all of them). */
   allowedTools?: string[];
+  /** Send a short list of tools and load each one only when the model asks (lib/toolCatalog). */
+  lazyTools?: boolean;
 }
 
 /** What a library folder is for: chats are saved and listed in "chats" folders; a "vault" is
@@ -488,6 +490,7 @@ export interface ProviderInput {
   /** true always, false never, null or unset automatic. */
   useTools?: boolean | null;
   allowedTools?: string[] | null;
+  lazyTools?: boolean | null;
 }
 
 /** The secret-store name of a provider's API key. */
@@ -501,6 +504,7 @@ function memoryProvider(id: string, input: ProviderInput): ProviderConfig {
   if (input.defaultModel?.trim()) config.defaultModel = input.defaultModel.trim();
   if (typeof input.useTools === "boolean") config.useTools = input.useTools;
   if (input.allowedTools) config.allowedTools = [...input.allowedTools];
+  if (input.lazyTools === true) config.lazyTools = true;
   return config;
 }
 

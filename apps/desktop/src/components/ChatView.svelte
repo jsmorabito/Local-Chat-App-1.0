@@ -62,6 +62,7 @@
   } from "../lib/messageParts";
   import { isPathModel, modelDisplayName } from "../lib/modelName";
   import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
+  import { onDemandTools } from "../lib/toolCatalog";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import {
@@ -733,8 +734,13 @@
   }
 
   /** The tools the provider is set to send: all of them, or just the ones chosen for it. */
-  function withSelection(host: ToolHost, allowed: string[] | undefined): ToolHost {
-    return allowed ? restrictTools(host, allowed) : host;
+  function withSelection(
+    host: ToolHost,
+    allowed: string[] | undefined,
+    onDemand: boolean | undefined,
+  ): ToolHost {
+    const chosen = allowed ? restrictTools(host, allowed) : host;
+    return onDemand ? onDemandTools(chosen) : chosen;
   }
 
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
@@ -788,6 +794,7 @@
               tools: withSelection(
                 gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
                 config.allowedTools,
+                config.lazyTools,
               ),
             }
           : {}),

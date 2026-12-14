@@ -10,6 +10,7 @@ import { FAKE_GITHUB_TOKEN } from "../test-support/secrets";
 import { expandToolTurn } from "./attachmentContent";
 import { appendUserMessage, createChatFile, type OpenChat } from "./chats";
 import { streamReply } from "./streamReply";
+import { LOAD_TOOLS, onDemandTools } from "./toolCatalog";
 import {
   TOOL_RESULTS_NOTE,
   withToolNote,
@@ -56,6 +57,23 @@ describe("the tool loop", () => {
   let fs: FakeFs;
   beforeEach(() => (fs = fakeFs()));
   afterEach(() => clearMocks());
+
+  it("offers a tool to the model only after it loads it, when tools load on demand", async () => {
+    const open = await createChatFile("lib-1", { firstMessage: "Look up apollo" });
+    const provider = new MockProvider({
+      scripts: [
+        toolCallReply([{ id: "c1", name: LOAD_TOOLS, input: { names: ["lookup"] } }]),
+        toolCallReply([{ id: "c2", name: "lookup", input: { q: "apollo" } }]),
+        textReply("Found it."),
+      ],
+    });
+    const h = host(() => ({ status: "ok", result: "Notes/Apollo 11.md" }));
+    await streamReply(open, target(provider), { tools: onDemandTools(h.host) });
+    const offered = provider.requests.map((r) => r.tools?.map((t) => t.name));
+    expect(offered).toEqual([[LOAD_TOOLS], [LOAD_TOOLS, "lookup"], [LOAD_TOOLS, "lookup"]]);
+    // Only the real tool reached the host; load_tools is answered by the wrapper.
+    expect(h.calls.map((c) => c.name)).toEqual(["lookup"]);
+  });
 
   it("runs a call, returns the result to the model, and saves the turn per the spec", async () => {
     const open = await createChatFile("lib-1", { firstMessage: "What's in my Apollo notes?" });

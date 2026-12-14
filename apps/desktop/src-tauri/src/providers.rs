@@ -49,6 +49,9 @@ pub struct ProviderInput {
     /// See `ProviderConfig::allowed_tools`.
     #[serde(default)]
     pub allowed_tools: Option<Vec<String>>,
+    /// See `ProviderConfig::lazy_tools`.
+    #[serde(default)]
+    pub lazy_tools: Option<bool>,
 }
 
 /// Most tool names a provider can name (far more than anyone connects).
@@ -122,6 +125,7 @@ fn build(id: &str, input: ProviderInput) -> Result<ProviderConfig, String> {
         default_model,
         use_tools: input.use_tools,
         allowed_tools: clean_tools(input.allowed_tools)?,
+        lazy_tools: input.lazy_tools,
     };
     // The same check every request makes: https (or http to this machine), no credentials.
     endpoint(&config)?;
@@ -206,6 +210,7 @@ mod tests {
             default_model: Some(" gpt-4.1 ".into()),
             use_tools: None,
             allowed_tools: None,
+            lazy_tools: None,
         }
     }
 
@@ -236,6 +241,22 @@ mod tests {
         let mut many = input("openai", None);
         many.allowed_tools = Some((0..1001).map(|n| format!("t{n}")).collect());
         assert!(add_provider(&mut s, many).is_err());
+    }
+
+    #[test]
+    fn keeps_the_load_on_demand_choice() {
+        let mut s = Settings::default();
+        let mut i = input("generic", Some("http://localhost:8080/v1"));
+        i.lazy_tools = Some(true);
+        let p = add_provider(&mut s, i).unwrap();
+        assert_eq!(s.providers[0].lazy_tools, Some(true));
+        update_provider(
+            &mut s,
+            &p.id,
+            input("generic", Some("http://localhost:8080/v1")),
+        )
+        .unwrap();
+        assert_eq!(s.providers[0].lazy_tools, None);
     }
 
     #[test]

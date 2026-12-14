@@ -337,6 +337,7 @@ mod tests {
             default_model: None,
             use_tools: None,
             allowed_tools: None,
+            lazy_tools: None,
         }
     }
 

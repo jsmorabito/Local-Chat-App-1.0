@@ -144,6 +144,7 @@
         defaultModel: next || null,
         useTools: p.useTools ?? null,
         allowedTools: p.allowedTools ?? null,
+        lazyTools: p.lazyTools ?? null,
       });
       onChange(result.settings);
     } catch (e) {
@@ -216,7 +217,7 @@
                 ? "off"
                 : p.allowedTools
                   ? `${p.allowedTools.length} selected`
-                  : "always on"}
+                  : "always on"}{p.lazyTools && p.useTools ? ", on demand" : ""}
             {/if}
           </span>
         {/if}

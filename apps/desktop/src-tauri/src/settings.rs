@@ -58,6 +58,10 @@ pub struct ProviderConfig {
     /// When set, only the tools with these names are sent (the "Selected tools" choice).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
+    /// Send a short list of the tools and load each one's full definition only when the model
+    /// asks for it (`load_tools`), instead of every definition with every request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lazy_tools: Option<bool>,
 }
 
 /// What a library folder is for.
@@ -963,6 +967,7 @@ mod tests {
             default_model: None,
             use_tools: None,
             allowed_tools: None,
+            lazy_tools: None,
         }];
         assert_eq!(
             merge_ui_update(stored, incoming).providers,
