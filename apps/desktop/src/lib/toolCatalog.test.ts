@@ -5,6 +5,7 @@ import {
   LOADED_LIMIT,
   LOAD_TOOLS,
   catalogText,
+  closestNames,
   onDemandTools,
 } from "./toolCatalog";
 import type { ToolHost } from "./tools";
@@ -75,6 +76,37 @@ describe("tools on demand", () => {
     const none = await lazy.execute(call(LOAD_TOOLS, { names: ["nope"] }));
     expect(none.status).toBe("error");
     expect(none.result).toContain("nope");
+  });
+
+  it("tells the model a tool is already loaded instead of loading it again", async () => {
+    const { h } = host(["mcp__Task_App__create_issue", "mcp__Task_App__list_teams"]);
+    const lazy = onDemandTools(h);
+    await lazy.execute(call(LOAD_TOOLS, { names: ["create_issue"] }));
+    const again = await lazy.execute(call(LOAD_TOOLS, { names: ["create_issue"] }));
+    expect(again.status).toBe("ok");
+    expect(again.result).toContain("Already loaded: create_issue");
+    expect(again.result).toContain("don't load it again");
+    const mixed = await lazy.execute(call(LOAD_TOOLS, { names: ["create_issue", "list_teams"] }));
+    expect(mixed.result).toContain("Loaded: list_teams");
+    expect(mixed.result).toContain("Already loaded: create_issue");
+  });
+
+  it("suggests the real tool when the name has the app's name glued on", async () => {
+    const { h } = host([
+      "mcp__Task_App__create_issue",
+      "mcp__Task_App__list_teams",
+      "mcp__Task_App__get_issue",
+      "read_note",
+    ]);
+    const all = await h.definitions();
+    expect(closestNames("task_app_create_issue", all)).toEqual(["create_issue"]);
+    expect(closestNames("task-app_list_teams", all)).toEqual(["list_teams"]);
+    expect(closestNames("teams", all)).toEqual(["list_teams"]);
+    expect(closestNames("zzz", all)).toEqual([]);
+    const lazy = onDemandTools(h);
+    const res = await lazy.execute(call(LOAD_TOOLS, { names: ["task_app_create_issue"] }));
+    expect(res.status).toBe("error");
+    expect(res.result).toContain("did you mean create_issue?");
   });
 
   it("accepts a bare string for the names", async () => {

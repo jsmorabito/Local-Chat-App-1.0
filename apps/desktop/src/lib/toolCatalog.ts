@@ -97,6 +97,32 @@ function matching(name: string, all: ToolDefinition[]): Match {
   };
 }
 
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * Real tool names a wrong one probably meant: a model often glues the app's name to a tool's
+ * (`task_app_create_issue` for `create_issue`). A tool is suggested when all its words are in the
+ * wrong name, or the wrong name is part of it.
+ */
+export function closestNames(wrong: string, all: ToolDefinition[], max = 3): string[] {
+  const asked = words(wrong);
+  if (asked.length === 0) return [];
+  const flat = asked.join("_");
+  const scored: { name: string; score: number }[] = [];
+  for (const d of all) {
+    const name = shortName(d.name);
+    const w = words(name);
+    const inside = w.length > 0 && w.every((x) => asked.includes(x));
+    const part = flat.length >= 4 && w.join("_").includes(flat);
+    if (inside || part) scored.push({ name, score: w.length });
+  }
+  return [...new Set(scored.sort((a, b) => b.score - a.score).map((s) => s.name))].slice(0, max);
+}
+
 function namesIn(input: unknown): string[] {
   const raw =
     input && typeof input === "object" ? (input as { names?: unknown; name?: unknown }) : {};
@@ -118,13 +144,21 @@ export function onDemandTools(host: ToolHost): ToolHost {
       if (call.name === LOAD_TOOLS) {
         const all = await host.definitions();
         const found: string[] = [];
+        const already: string[] = [];
         const missing: string[] = [];
         const notes: string[] = [];
         for (const n of namesIn(call.input)) {
           const hit = matching(n, all);
           if (hit.tooMany) notes.push(hit.tooMany);
-          else if (hit.tools.length === 0) missing.push(n);
+          else if (hit.tools.length === 0) {
+            const near = closestNames(n, all);
+            missing.push(near.length > 0 ? `${n} (did you mean ${near.join(" or ")}?)` : n);
+          }
           for (const d of hit.tools) {
+            if (loaded.has(d.name)) {
+              already.push(shortName(d.name));
+              continue;
+            }
             if (!loaded.has(d.name) && loaded.size >= LOADED_LIMIT) {
               notes.push(
                 `${shortName(d.name)} wasn't loaded: ${LOADED_LIMIT} tools are loaded already, which is the most at once.`,
@@ -139,14 +173,23 @@ export function onDemandTools(host: ToolHost): ToolHost {
           ...(missing.length > 0 ? [`Not found: ${missing.join(", ")}.`] : []),
           ...notes,
         ].join(" ");
+        const had =
+          already.length > 0
+            ? `Already loaded: ${[...new Set(already)].join(", ")}. Call ${already.length > 1 ? "them" : "it"} directly; don't load ${already.length > 1 ? "them" : "it"} again.`
+            : "";
         if (found.length === 0)
           return {
-            status: "error",
-            result: extra || "Name the tools to load, using the names in the list in load_tools.",
+            // Everything asked for is ready already: not an error, but a nudge to stop loading.
+            status: already.length > 0 && !extra ? "ok" : "error",
+            result:
+              [had, extra].filter(Boolean).join(" ") ||
+              "Name the tools to load, using the names in the list in load_tools.",
           };
         return {
           status: "ok",
-          result: `Loaded: ${[...new Set(found)].join(", ")}. Call them now.${extra ? ` ${extra}` : ""}`,
+          result: [`Loaded: ${[...new Set(found)].join(", ")}. Call them now.`, had, extra]
+            .filter(Boolean)
+            .join(" "),
         };
       }
       if (!loaded.has(call.name)) {
