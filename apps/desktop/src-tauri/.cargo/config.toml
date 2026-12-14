@@ -1,0 +1,5 @@
+# Sign development builds so the keychain doesn't ask again after every rebuild (scripts/dev-run.sh).
+[target.aarch64-apple-darwin]
+runner = "scripts/dev-run.sh"
+[target.x86_64-apple-darwin]
+runner = "scripts/dev-run.sh"
