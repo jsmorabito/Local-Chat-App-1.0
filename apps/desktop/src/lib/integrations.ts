@@ -138,7 +138,7 @@ export const INTEGRATIONS: Integration[] = [
     name: "Apple Calendar",
     summary: "Events from the Calendar app on this Mac",
     about:
-      "The assistant can read events from the Calendar app on this Mac. macOS asks you once to let Local Chat read your calendars.",
+      "The assistant can read events from the Calendar app on this Mac. macOS asks you once to let Interfacer read your calendars.",
     icon: "plug",
     site: "https://www.apple.com",
     connector: "apple-calendar",

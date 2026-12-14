@@ -200,7 +200,7 @@ describe("the Projects page", () => {
     conflictNext = true;
     await user.type(within(detail).getByLabelText("Description"), "!");
     await user.click(within(detail).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/changed outside Local Chat/)).toBeTruthy();
+    expect(await screen.findByText(/changed outside Interfacer/)).toBeTruthy();
     expect(project().instructions).toContain("edited in Obsidian");
     await waitFor(() =>
       expect((screen.getByLabelText("Shared instructions") as HTMLTextAreaElement).value).toContain(

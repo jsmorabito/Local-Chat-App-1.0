@@ -1,4 +1,4 @@
-//! Tauri backend for Local Chat. Every file access and tool call will go through the Rust
+//! Tauri backend for Interfacer. Every file access and tool call will go through the Rust
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
 pub mod apps;
@@ -268,7 +268,7 @@ fn register_library(
     Ok(settings)
 }
 
-/// Where chats go unless the user picks another folder: "Local Chat" in Documents.
+/// Where chats go unless the user picks another folder: "Interfacer" in Documents.
 fn default_chat_folder_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
     let docs = app
@@ -1556,13 +1556,13 @@ async fn sign_in_mcp_server(
     mcp_view(&state)
 }
 
-/// Whether Local Chat may read your calendars (macOS): "full-access", "denied", "not-determined"...
+/// Whether Interfacer may read your calendars (macOS): "full-access", "denied", "not-determined"...
 #[tauri::command]
 fn calendar_access_status() -> &'static str {
     calendar_access::status()
 }
 
-/// Asks macOS to let Local Chat read your calendars (it shows its dialog the first time) and says
+/// Asks macOS to let Interfacer read your calendars (it shows its dialog the first time) and says
 /// where that stands. Runs off the main thread, because it waits for you to answer.
 #[tauri::command]
 async fn request_calendar_access() -> Result<&'static str, String> {

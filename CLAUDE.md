@@ -1,4 +1,4 @@
-# Local Chat
+# Interfacer
 
 A desktop chat app (Tauri 2 + Svelte 5) whose chats are Markdown files, shared with an Obsidian
 plugin. See README.md for what it does and the repository layout, and `docs/` for the chat format

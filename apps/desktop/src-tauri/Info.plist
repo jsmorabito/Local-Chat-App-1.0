@@ -3,12 +3,12 @@
 <plist version="1.0">
   <dict>
     <key>NSCalendarsUsageDescription</key>
-    <string>When you connect Apple Calendar, Local Chat reads your calendar so a widget or the assistant can show your events. Your events stay on this Mac.</string>
+    <string>When you connect Apple Calendar, Interfacer reads your calendar so a widget or the assistant can show your events. Your events stay on this Mac.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>When you connect Apple Calendar, Local Chat reads your calendar so a widget or the assistant can show your events. Your events stay on this Mac.</string>
+    <string>When you connect Apple Calendar, Interfacer reads your calendar so a widget or the assistant can show your events. Your events stay on this Mac.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Local Chat listens while you hold the talk key, and turns your speech into text on this Mac. Audio is never saved or sent anywhere.</string>
+    <string>Interfacer listens while you hold the talk key, and turns your speech into text on this Mac. Audio is never saved or sent anywhere.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>When you choose Apple speech recognition, Local Chat uses it to turn what you say into text. It runs on this Mac only; audio is never sent anywhere.</string>
+    <string>When you choose Apple speech recognition, Interfacer uses it to turn what you say into text. It runs on this Mac only; audio is never sent anywhere.</string>
   </dict>
 </plist>

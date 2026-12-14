@@ -132,7 +132,7 @@ describe("Tasks without a task app", () => {
     showTasks();
     await screen.findByText("Buy milk");
     await user.click(screen.getByRole("button", { name: "Actions for Buy milk" }));
-    expect(screen.getByRole("menuitem", { name: "Open in Local Chat" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Open in Interfacer" })).toBeTruthy();
     await user.click(screen.getByRole("menuitem", { name: "Today" }));
     await waitFor(() =>
       expect(fs.files.get("lib-1/Notes/Checklist.md")).toBe(`- [ ] Buy milk 📅 ${today()}\n`),
@@ -745,14 +745,14 @@ describe("Tasks view choices", () => {
     await waitFor(() => expect(offered.at(-1)).toEqual(["Checklist", "Task App", "All Tasks"]));
     expect(screen.queryByText("Pay rent")).toBeNull();
     // Only the combined list needs an icon to tell your items from an app's.
-    expect(screen.queryByTitle("Local Chat checklist")).toBeNull();
+    expect(screen.queryByTitle("Interfacer checklist")).toBeNull();
     await pad.rerender({ view: "Task App" });
     await screen.findByText("Pay rent");
     expect(screen.queryByText("Buy milk")).toBeNull();
     await pad.rerender({ view: "all" });
     await screen.findByText("Buy milk");
     expect(screen.getByText("Pay rent")).toBeTruthy();
-    expect(screen.getByTitle("Local Chat checklist")).toBeTruthy();
+    expect(screen.getByTitle("Interfacer checklist")).toBeTruthy();
   });
 
   it("offers only the checklist when no task app is connected", async () => {

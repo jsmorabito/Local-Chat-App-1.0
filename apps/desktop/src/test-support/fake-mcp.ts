@@ -10,7 +10,7 @@ export interface FakeMcp {
   secrets: Record<string, { env: Record<string, string>; headers: Record<string, string> }>;
   /** A server reached by URL asks you to sign in before it connects (like Linear, the Task App). */
   needsSignIn: boolean;
-  /** What macOS says when asked to let Local Chat read the calendars. */
+  /** What macOS says when asked to let Interfacer read the calendars. */
   calendarAnswer: string;
   /** Where macOS says calendar access stands, as the settings screen reads it. */
   calendarStatus: string;

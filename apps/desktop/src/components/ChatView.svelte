@@ -688,7 +688,7 @@
         return;
       if (change.kind === "removed") {
         setNotice(
-          "This chat was moved or deleted outside Local Chat. Sending a message saves it again.",
+          "This chat was moved or deleted outside Interfacer. Sending a message saves it again.",
         );
         return;
       }
@@ -705,7 +705,7 @@
           version: file.version,
           baseText: file.text,
         };
-        setNotice("Updated with changes made outside Local Chat.");
+        setNotice("Updated with changes made outside Interfacer.");
       });
     }).then((unlisten) => {
       if (cancelled) unlisten();
@@ -953,7 +953,7 @@
       if (p && !p.id) {
         const r = await saveProject(p, {});
         if (r.status === "conflict") {
-          error = "That project was changed outside Local Chat. Try again.";
+          error = "That project was changed outside Interfacer. Try again.";
           projectList = (await loadProjects()).projects;
           return;
         }

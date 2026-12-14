@@ -232,7 +232,7 @@
             </p>
           {/if}
           <p class="hint">
-            Uses your own Claude Code, signed in with your Claude plan: Local Chat never sees your
+            Uses your own Claude Code, signed in with your Claude plan: Interfacer never sees your
             login. Replies count against your plan's limits, and an
             <code>ANTHROPIC_API_KEY</code> in your environment is ignored so the plan is used.
           </p>

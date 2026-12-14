@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Local Chat and install it into /Applications, replacing the installed copy, then open
+# Build Interfacer and install it into /Applications, replacing the installed copy, then open
 # it. For using the app like a regular user while it's developed from this folder:
 #
 #   pnpm app:install
@@ -21,10 +21,10 @@ if ! command -v cmake >/dev/null 2>&1; then
   exit 1
 fi
 
-BUILT="apps/desktop/src-tauri/target/release/bundle/macos/Local Chat.app"
-DEST="/Applications/Local Chat.app"
+BUILT="apps/desktop/src-tauri/target/release/bundle/macos/Interfacer.app"
+DEST="/Applications/Interfacer.app"
 
-echo "Building Local Chat…"
+echo "Building Interfacer…"
 # Faster than a published build: no whole-program optimisation, parallel and incremental
 # compiling. Only this script changes these; `pnpm tauri build` and CI keep the release profile.
 CARGO_PROFILE_RELEASE_LTO=false \
@@ -48,13 +48,13 @@ fi
 # streaming stops and shows as interrupted in its chat.
 if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
   echo "Quitting the running app…"
-  osascript -e 'tell application "Local Chat" to quit' >/dev/null 2>&1 || true
+  osascript -e 'tell application "Interfacer" to quit' >/dev/null 2>&1 || true
   for _ in $(seq 1 40); do
     pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1 || break
     sleep 0.25
   done
   if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
-    echo "Local Chat didn't quit; close it and run this again." >&2
+    echo "Interfacer didn't quit; close it and run this again." >&2
     exit 1
   fi
 fi
@@ -65,4 +65,4 @@ mkdir -p "$DEST"
 rsync -a --delete "$BUILT/" "$DEST/"
 
 open "$DEST"
-echo "Installed and opened Local Chat."
+echo "Installed and opened Interfacer."

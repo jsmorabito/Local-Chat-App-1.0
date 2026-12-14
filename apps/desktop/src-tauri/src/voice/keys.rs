@@ -192,7 +192,7 @@ pub fn start(
                 Ok(t) => t,
                 Err(()) => {
                     let _ = ready_tx.send(Err(
-                        "macOS hasn't allowed Local Chat to watch the keyboard. Turn it on in System Settings › Privacy & Security › Input Monitoring."
+                        "macOS hasn't allowed Interfacer to watch the keyboard. Turn it on in System Settings › Privacy & Security › Input Monitoring."
                             .into(),
                     ));
                     return;

@@ -82,7 +82,7 @@
   let phase = $state<Phase>("loading");
   /** The server being signed in to in the browser, so Cancel can stop that. */
   let signingIn: string | null = null;
-  /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
+  /** macOS wouldn't let Interfacer read the calendars: the error offers to open Privacy settings. */
   let calendarDenied = $state(false);
   let value = $state("");
   /** The client secret, for a service whose sign-in client you made yourself. */
@@ -161,7 +161,7 @@
     calendarDenied = false;
     phase = "working";
     try {
-      // macOS lists Local Chat under Privacy & Security › Calendars only after it has asked.
+      // macOS lists Interfacer under Privacy & Security › Calendars only after it has asked.
       if (usesCalendar(entry) && !(await calendarAccessGranted())) {
         if (mine !== attempt) return;
         error = CALENDAR_DENIED;

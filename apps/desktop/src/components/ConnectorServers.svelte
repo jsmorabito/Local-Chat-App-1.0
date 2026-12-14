@@ -131,9 +131,9 @@
     }
   }
 
-  /** macOS wouldn't let Local Chat read the calendars: the error offers to open Privacy settings. */
+  /** macOS wouldn't let Interfacer read the calendars: the error offers to open Privacy settings. */
   let calendarDenied = $state(false);
-  /** Where Local Chat's access to the calendars stands, while an Apple Calendar connector exists. */
+  /** Where Interfacer's access to the calendars stands, while an Apple Calendar connector exists. */
   let calendarStatus = $state<CalendarAccess | null>(null);
   const hasApple = $derived(servers.some(isAppleCalendar));
 
@@ -382,7 +382,7 @@
               type="button"
               class="primary"
               disabled={busy !== null}
-              title="macOS only lists Local Chat under Privacy & Security › Calendars once it has asked."
+              title="macOS only lists Interfacer under Privacy & Security › Calendars once it has asked."
               onclick={() => void allowCalendar(s)}>Allow calendar access</button
             >
           {:else if s.enabled && s.status?.state === "failed"}

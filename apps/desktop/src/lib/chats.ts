@@ -197,7 +197,7 @@ export async function saveChatFile(open: OpenChat, touch = true): Promise<OpenCh
         version: file.version,
         baseText: file.text,
         notice:
-          "This chat was deleted or moved outside Local Chat, so it was saved again as a new file.",
+          "This chat was deleted or moved outside Interfacer, so it was saved again as a new file.",
       };
     }
     const theirs = parseChat(outcome.current.text).chat;
@@ -214,9 +214,9 @@ export async function saveChatFile(open: OpenChat, touch = true): Promise<OpenCh
         slugify(title),
         serializeChat(copy),
       );
-      notice = `This chat also changed outside Local Chat (${conflicts.join("; ")}). Your version was saved as ${copyPath}.`;
+      notice = `This chat also changed outside Interfacer (${conflicts.join("; ")}). Your version was saved as ${copyPath}.`;
     } else {
-      notice = "Merged with changes made outside Local Chat.";
+      notice = "Merged with changes made outside Interfacer.";
     }
     chat = merged;
     expected = outcome.current.version;

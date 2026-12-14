@@ -1,4 +1,4 @@
-//! A tiny MCP server, one per Claude Code reply, so Claude Code can use Local Chat's tools.
+//! A tiny MCP server, one per Claude Code reply, so Claude Code can use Interfacer's tools.
 //!
 //! Claude Code is started with this server in its MCP config. The server listens on this
 //! computer only (127.0.0.1, a port the system picks), and answers only requests that carry the

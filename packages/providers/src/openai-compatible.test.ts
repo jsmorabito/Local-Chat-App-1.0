@@ -390,12 +390,12 @@ describe("requests", () => {
       preset: "generic",
       baseUrl: "http://localhost:8080/v1/",
       fetch: f.fetch,
-      headers: { "HTTP-Referer": "https://example.invalid", "X-Title": "Local Chat" },
+      headers: { "HTTP-Referer": "https://example.invalid", "X-Title": "Interfacer" },
     });
     await collect(p.stream(ask()));
     expect(f.requests[0]!.url).toBe("http://localhost:8080/v1/chat/completions");
     expect(f.requests[0]!.headers).not.toHaveProperty("Authorization");
-    expect(f.requests[0]!.headers["X-Title"]).toBe("Local Chat");
+    expect(f.requests[0]!.headers["X-Title"]).toBe("Interfacer");
     expect(joinUrl("https://a/v1//", "//models")).toBe("https://a/v1/models");
   });
 

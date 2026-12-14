@@ -13,7 +13,7 @@ describe("Connect card", () => {
   let calls: { cmd: string; args: Record<string, unknown> }[];
   let finishSignIn: (() => void) | null;
   let picked: string | null;
-  /** What macOS says when asked to let Local Chat read the calendars. */
+  /** What macOS says when asked to let Interfacer read the calendars. */
   let calendarAnswer: string;
 
   const linear = (status: McpServer["status"]): McpServer => ({

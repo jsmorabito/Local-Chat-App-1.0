@@ -24,7 +24,7 @@ const NO_SPEECH_CODE: isize = 1110;
 /// final transcript's way, since both use the same engine).
 const FINAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PREVIEW_TIMEOUT: Duration = Duration::from_secs(8);
-const DENIED: &str = "Local Chat isn't allowed to use speech recognition. Turn it on in System Settings › Privacy & Security › Speech Recognition, or choose Whisper in Settings › Voice.";
+const DENIED: &str = "Interfacer isn't allowed to use speech recognition. Turn it on in System Settings › Privacy & Security › Speech Recognition, or choose Whisper in Settings › Voice.";
 const UNANSWERED: &str = "macOS is still waiting for you to allow speech recognition. Answer its prompt, or allow it in Settings › Voice, then try again.";
 
 /// Whether the app may use speech recognition, as the settings screen shows it.

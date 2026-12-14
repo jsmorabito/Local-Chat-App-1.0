@@ -148,7 +148,7 @@
     if (
       role === "vault" &&
       !confirm(
-        `Make “${lib?.label ?? "this folder"}” a vault? Its chats stop showing in Local Chat (they stay on disk), and new chats won't be saved there.`,
+        `Make “${lib?.label ?? "this folder"}” a vault? Its chats stop showing in Interfacer (they stay on disk), and new chats won't be saved there.`,
       )
     )
       return;
@@ -164,7 +164,7 @@
 
   async function forgetLibrary(id: string, label: string, vault: boolean) {
     const kept = vault ? "its notes" : "its chats";
-    if (!confirm(`Remove “${label}” from Local Chat? The folder and ${kept} stay on disk.`)) return;
+    if (!confirm(`Remove “${label}” from Interfacer? The folder and ${kept} stay on disk.`)) return;
     try {
       settings = await removeLibrary(id);
       error = null;
@@ -440,7 +440,7 @@
             disabled={!settings}
             onchange={(e) => setMenuBarIcon(e.currentTarget.checked)}
           />
-          Show an icon in the menu bar while Local Chat is running
+          Show an icon in the menu bar while Interfacer is running
         </label>
         <p class="hint">
           Its menu opens the app, the launcher, the floating window or Settings, and quits Local
@@ -500,9 +500,9 @@
     {:else if section === "libraries"}
       <h1>Libraries</h1>
       <p class="hint">
-        Folders on this Mac that Local Chat can read and write inside, and nowhere else. Chat
+        Folders on this Mac that Interfacer can read and write inside, and nowhere else. Chat
         folders hold your chats. Vaults are for the assistant to work in: it can read and change
-        their notes, but Local Chat doesn't look through them for chats.
+        their notes, but Interfacer doesn't look through them for chats.
       </p>
       <h2>Chat folders</h2>
       {#if settings && chatLibraries(settings.libraries).length > 0}

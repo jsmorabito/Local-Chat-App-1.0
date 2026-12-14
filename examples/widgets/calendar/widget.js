@@ -147,13 +147,13 @@ function renderProblems() {
     const line = el("p");
     line.append(el("strong", null, `${s.connection}: `), document.createTextNode(s.error));
     box.append(line);
-    // Apple Calendar fails this way until macOS has been asked to let Local Chat read calendars.
+    // Apple Calendar fails this way until macOS has been asked to let Interfacer read calendars.
     if (/apple/i.test(s.connection)) {
       box.append(
         el(
           "p",
           "hint",
-          "If this is about access, open Settings › Connectors in Local Chat and press Allow calendar access.",
+          "If this is about access, open Settings › Connectors in Interfacer and press Allow calendar access.",
         ),
       );
     }

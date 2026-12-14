@@ -1816,19 +1816,19 @@ export async function setWidgetPromptHidden(
   await invoke("set_widget_prompt_hidden", { widgetId, connection, hidden });
 }
 
-/** Where Local Chat's access to your calendars stands (macOS). */
+/** Where Interfacer's access to your calendars stands (macOS). */
 export type CalendarAccess =
   "full-access" | "write-only" | "denied" | "restricted" | "not-determined" | "unsupported";
 
-/** Whether Local Chat may read your calendars, without asking. */
+/** Whether Interfacer may read your calendars, without asking. */
 export async function calendarAccessStatus(): Promise<CalendarAccess> {
   if (!inTauri()) return "unsupported";
   return invoke("calendar_access_status");
 }
 
 /**
- * Asks macOS to let Local Chat read your calendars. macOS shows its dialog the first time, and
- * lists Local Chat under Privacy & Security › Calendars from then on. Waits for the answer.
+ * Asks macOS to let Interfacer read your calendars. macOS shows its dialog the first time, and
+ * lists Interfacer under Privacy & Security › Calendars from then on. Waits for the answer.
  */
 export async function requestCalendarAccess(): Promise<CalendarAccess> {
   if (!inTauri()) return "unsupported";

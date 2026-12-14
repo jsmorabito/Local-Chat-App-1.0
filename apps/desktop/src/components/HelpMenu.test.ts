@@ -33,7 +33,7 @@ describe("help menu", () => {
       "Changelog",
       "Check for updates…",
     ]);
-    expect(within(menu).getByText(`Local Chat ${pkg.version}`)).toBeTruthy();
+    expect(within(menu).getByText(`Interfacer ${pkg.version}`)).toBeTruthy();
 
     await user.click(within(menu).getByRole("menuitem", { name: /Settings/ }));
     expect(window.location.hash).toBe("#/settings");

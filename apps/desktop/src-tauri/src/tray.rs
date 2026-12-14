@@ -1,4 +1,4 @@
-//! The menu bar icon: it shows that Local Chat is running when its windows are closed (the
+//! The menu bar icon: it shows that Interfacer is running when its windows are closed (the
 //! shortcuts and the floating windows keep working), and its menu opens the parts of the app and
 //! quits it.
 
@@ -106,17 +106,17 @@ fn create(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, OPEN, "Open Local Chat", true, None::<&str>)?,
+            &MenuItem::with_id(app, OPEN, "Open Interfacer", true, None::<&str>)?,
             &MenuItem::with_id(app, LAUNCHER, "Launcher", true, None::<&str>)?,
             &MenuItem::with_id(app, FLOATING, "Floating window", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, SETTINGS, "Settings…", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, QUIT, "Quit Local Chat", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, QUIT, "Quit Interfacer", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let mut builder = TrayIconBuilder::with_id(ID)
-        .tooltip("Local Chat")
+        .tooltip("Interfacer")
         .menu(&menu)
         .on_menu_event(|app, event| {
             if let Some(a) = action(event.id().as_ref()) {

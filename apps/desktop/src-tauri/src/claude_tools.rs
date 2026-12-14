@@ -26,7 +26,7 @@ const REDACT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How a denial and a block read to Claude Code. The app reads them back to show the right
 /// status on the call (`claudeCode*` in `packages/providers/src/claude-code.ts`).
 pub const DENIED: &str = "Denied by the user";
-pub const BLOCKED: &str = "Blocked by Local Chat's safety rules";
+pub const BLOCKED: &str = "Blocked by Interfacer's safety rules";
 pub const CANCELLED: &str = "Cancelled.";
 
 #[derive(Serialize, Clone)]
@@ -187,7 +187,7 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
                 Err(why) => {
                     return ToolReply {
                         text: format!(
-                            "Local Chat couldn't check this result for secrets, so it wasn't shared ({why})."
+                            "Interfacer couldn't check this result for secrets, so it wasn't shared ({why})."
                         ),
                         is_error: true,
                     }
@@ -242,7 +242,7 @@ pub fn fit_for_claude_code(text: String) -> String {
         "characters"
     };
     format!(
-        "{kept}\n\n[Local Chat cut this result to its first {RESULT_LIMIT} of {total} {what}. Tell the user it's partial, or ask the tool for fewer results to see the rest.]"
+        "{kept}\n\n[Interfacer cut this result to its first {RESULT_LIMIT} of {total} {what}. Tell the user it's partial, or ask the tool for fewer results to see the rest.]"
     )
 }
 
@@ -313,7 +313,7 @@ mod tests {
         ));
         assert_eq!(
             blocked.text,
-            "Blocked by Local Chat's safety rules: it's in .obsidian"
+            "Blocked by Interfacer's safety rules: it's in .obsidian"
         );
         let cancelled = reply_for(outcome(OutcomeStatus::Cancelled, None, None));
         assert_eq!(cancelled.text, CANCELLED);

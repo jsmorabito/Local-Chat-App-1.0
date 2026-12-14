@@ -62,7 +62,7 @@
     "kind": "command",
     "command": "npx",
     "args": ["-y", "mcp-server-apple-events"],
-    "hint": "Needs Node.js 20 or later. macOS asks to let Local Chat read your calendars; allow it in System Settings \u203a Privacy & Security \u203a Calendars.",
+    "hint": "Needs Node.js 20 or later. macOS asks to let Interfacer read your calendars; allow it in System Settings \u203a Privacy & Security \u203a Calendars.",
     "site": "https://www.apple.com"
   },
   {

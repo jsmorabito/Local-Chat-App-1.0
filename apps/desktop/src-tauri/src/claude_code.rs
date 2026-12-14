@@ -239,7 +239,7 @@ pub struct Request {
 }
 
 /// The arguments that make Claude Code a plain assistant: no built-in tools, hooks or other MCP
-/// servers. With `mcp_config`, the one server in it (Local Chat's own tools) is allowed.
+/// servers. With `mcp_config`, the one server in it (Interfacer's own tools) is allowed.
 fn arguments(request: &Request, mcp_config: Option<&Path>, system_file: &Path) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
@@ -264,7 +264,7 @@ fn arguments(request: &Request, mcp_config: Option<&Path>, system_file: &Path) -
     .collect();
     args.push(system_file.to_string_lossy().into_owned());
     if let Some(config) = mcp_config {
-        // Local Chat's tools, and only those. Each call still goes through Local Chat's own
+        // Interfacer's tools, and only those. Each call still goes through Interfacer's own
         // permission gate; Claude Code's own prompts never come up in `-p` mode.
         args.push("--mcp-config".into());
         args.push(config.to_string_lossy().into_owned());

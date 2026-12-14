@@ -29,7 +29,7 @@ describe("saving while the file changes elsewhere", () => {
       "Reply written in Obsidian",
       "Second, from the app",
     ]);
-    expect(saved.notice).toBe("Merged with changes made outside Local Chat.");
+    expect(saved.notice).toBe("Merged with changes made outside Interfacer.");
     // The next save starts from what is now on disk.
     await appendUserMessage(saved, "Third");
     expect(texts(fs.files.get(`lib-1/${created.ref.path}`)!)).toHaveLength(4);

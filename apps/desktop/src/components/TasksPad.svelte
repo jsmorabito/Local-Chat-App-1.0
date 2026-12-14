@@ -511,7 +511,7 @@
       notes: item.notes,
       due: item.due,
       priority: 0,
-      meta: "Checklist · Local Chat",
+      meta: "Checklist · Interfacer",
       icon: "tasks",
       editable: { title: true, notes: true, due: true, priority: false },
       links: item.links,
@@ -519,7 +519,7 @@
       linkChoices: [...new Map(tasks.filter((t) => t.url).map((t) => [t.url, t])).values()].map(
         (t) => ({ label: `${t.identifier} ${t.title}`, url: t.url }),
       ),
-      open: { label: "Open in Local Chat", run: forItem(item).open },
+      open: { label: "Open in Interfacer", run: forItem(item).open },
       save: async (c) => {
         const oldList = checklist;
         checklist = parseChecklist(
@@ -730,7 +730,7 @@
 
   const forItem = (item: Item): MenuTarget => ({
     key: `checklist/${item.line}`,
-    openLabel: "Open in Local Chat",
+    openLabel: "Open in Interfacer",
     canOpen: true,
     canDue: true,
     due: item.due,
@@ -1083,7 +1083,7 @@
 
 {#snippet source(connection: string | null)}
   {@const found = connection ? integrationForConnection(connection, servers) : undefined}
-  <span class="source" title={connection ?? "Local Chat checklist"}>
+  <span class="source" title={connection ?? "Interfacer checklist"}>
     <IntegrationIcon
       small
       icon={found?.icon ?? (connection ? "plug" : "tasks")}

@@ -271,7 +271,7 @@ pub async fn sign_in(
     let registration_endpoint = found.metadata.registration_endpoint.clone();
     manager.set_metadata(found.metadata);
 
-    let mut request = AuthorizationRequest::new(redirect.clone()).with_client_name("Local Chat");
+    let mut request = AuthorizationRequest::new(redirect.clone()).with_client_name("Interfacer");
     if let Some(c) = &client {
         request = request.with_preregistered_client(c.client_id.clone());
         if let Some(secret) = &c.client_secret {
@@ -330,7 +330,7 @@ pub async fn sign_in(
 /// that refuses rmcp's richer request needs. Returns the client ID it issues.
 async fn register_minimal(endpoint: &str, redirect: &str) -> Result<String, String> {
     let body = serde_json::json!({
-        "client_name": "Local Chat",
+        "client_name": "Interfacer",
         "redirect_uris": [redirect],
         "token_endpoint_auth_method": "none",
     });
@@ -358,13 +358,13 @@ async fn register_minimal(endpoint: &str, redirect: &str) -> Result<String, Stri
         .ok_or_else(|| "The server's registration had no client ID".to_string())
 }
 
-const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Local Chat</title>\
+const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Interfacer</title>\
 <body style=\"font:16px system-ui;margin:4rem auto;max-width:28rem\">\
-<h1>You're signed in</h1><p>You can close this tab and go back to Local Chat.</p>";
+<h1>You're signed in</h1><p>You can close this tab and go back to Interfacer.</p>";
 
-const FAILED_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Local Chat</title>\
+const FAILED_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Interfacer</title>\
 <body style=\"font:16px system-ui;margin:4rem auto;max-width:28rem\">\
-<h1>Sign-in didn't finish</h1><p>Go back to Local Chat and try again.</p>";
+<h1>Sign-in didn't finish</h1><p>Go back to Interfacer and try again.</p>";
 
 /// Accept requests until the redirect with the code arrives (browsers also ask for a favicon).
 async fn wait_for_callback(listener: &TcpListener) -> Result<AuthorizationCallback, String> {
