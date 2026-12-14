@@ -6,6 +6,7 @@
     chooseLibraryFolder,
     getSettings,
     listMcpServers,
+    readReferenceFile,
     type McpServer,
     relabelLibrary,
     removeLibrary,
@@ -31,6 +32,7 @@
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
+  import { AGENT_FILE, REPORTS_FOLDER, agentLibrary } from "../lib/agentFolder";
   import { href } from "../lib/router";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
@@ -161,6 +163,51 @@
   }
 
   const vaults = $derived((settings?.libraries ?? []).filter((l) => l.role === "vault"));
+
+  const agent = $derived(settings ? agentLibrary(settings) : undefined);
+  /** Whether the agent folder has its instructions file yet. */
+  let agentFile = $state<"found" | "missing" | null>(null);
+  $effect(() => {
+    const lib = agent;
+    agentFile = null;
+    if (!lib) return;
+    readReferenceFile(lib.id, AGENT_FILE)
+      .then(() => (agentFile = "found"))
+      .catch(() => (agentFile = "missing"));
+  });
+
+  async function setAgentFolder(id: string | null) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    if (id) next.agentLibrary = id;
+    else delete next.agentLibrary;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** Pick a folder (added as a vault) and make it the agent folder. */
+  async function chooseAgentFolder() {
+    if (!settings) return;
+    adding = true;
+    error = null;
+    const before = new Set(settings.libraries.map((l) => l.id));
+    try {
+      const updated = await chooseLibraryFolder("vault");
+      if (!updated) return;
+      settings = updated;
+      const added = updated.libraries.find((l) => !before.has(l.id));
+      if (added) await setAgentFolder(added.id);
+      else error = "That folder is already one of your libraries. Pick it in the list above.";
+    } catch (e) {
+      error = String(e);
+    } finally {
+      adding = false;
+    }
+  }
 
   async function forgetLibrary(id: string, label: string, vault: boolean) {
     const kept = vault ? "its notes" : "its chats";
@@ -504,6 +551,42 @@
         folders hold your chats. Vaults are for the assistant to work in: it can read and change
         their notes, but Interfacer doesn't look through them for chats.
       </p>
+      <h2>Agent folder</h2>
+      <p class="hint">
+        The one folder every model starts from. Interfacer sends its {AGENT_FILE} to the model as instructions
+        with every reply, and tells the model to save the reports and files it makes there, under {REPORTS_FOLDER}/.
+      </p>
+      <fieldset class="stacked">
+        <label>
+          <span>Agent folder</span>
+          <select
+            value={agent?.id ?? ""}
+            disabled={!settings}
+            onchange={(e) => setAgentFolder(e.currentTarget.value || null)}
+          >
+            <option value="">None</option>
+            {#each settings?.libraries ?? [] as lib (lib.id)}
+              <option value={lib.id}>{lib.label}</option>
+            {/each}
+          </select>
+        </label>
+        {#if agent}
+          <p class="hint">
+            {agent.path} ·
+            {#if agentFile === "found"}
+              {AGENT_FILE} found
+            {:else if agentFile === "missing"}
+              No {AGENT_FILE} yet. Add one to the folder to give the models standing instructions.
+            {:else}
+              Checking for {AGENT_FILE}…
+            {/if}
+          </p>
+        {/if}
+        <div>
+          <button type="button" onclick={chooseAgentFolder} disabled={adding}>Choose folder…</button
+          >
+        </div>
+      </fieldset>
       <h2>Chat folders</h2>
       {#if settings && chatLibraries(settings.libraries).length > 0}
         <p class="hint">New chats are saved in the first one.</p>

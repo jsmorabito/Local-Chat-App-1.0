@@ -63,6 +63,7 @@
   import { isPathModel, modelDisplayName } from "../lib/modelName";
   import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { onDemandTools } from "../lib/toolCatalog";
+  import { agentContext } from "../lib/agentFolder";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import {
@@ -785,7 +786,13 @@
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
         projectContext: async () => {
-          const base = await projectContextFor(o);
+          const project = await projectContextFor(o);
+          // The agent folder's instructions come first, then the project's.
+          const agent = settings ? await agentContext(settings) : { text: "", notices: [] };
+          const base = {
+            text: [agent.text, project.text].filter(Boolean).join("\n\n"),
+            notices: [...agent.notices, ...project.notices],
+          };
           const extra = context?.().trim();
           return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
         },

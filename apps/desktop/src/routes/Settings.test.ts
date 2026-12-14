@@ -13,6 +13,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let connectors: unknown[] = [];
   let widgets: unknown[] = [];
   let program: string | null = null;
+  let agentFileText: string | null = null;
 
   beforeEach(() => {
     saved = [];
@@ -20,6 +21,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     connectors = [];
     widgets = [];
     program = null;
+    agentFileText = null;
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     mockIPC(
@@ -53,6 +55,10 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
             },
           ];
           return connectors;
+        }
+        if (cmd === "read_reference_file") {
+          if (agentFileText === null) throw "No such file";
+          return { text: agentFileText, truncated: false };
         }
         if (cmd === "list_widgets") return { widgets, problems: [] };
         throw new Error(`unexpected command ${cmd}`);
@@ -322,6 +328,52 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/readable only by your user account/)).toBeTruthy();
     expect(screen.getByText(/stored in a private file/)).toBeTruthy();
+  });
+
+  describe("agent folder", () => {
+    const VAULT = {
+      id: "lib-v",
+      label: "Agent Vault",
+      path: "/Users/x/Agent Vault",
+      role: "vault",
+    };
+
+    it("is none until chosen, and choosing a library saves it", async () => {
+      more = { libraries: [VAULT as never] };
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "libraries" });
+      const select = (await screen.findByRole("combobox", {
+        name: "Agent folder",
+      })) as HTMLSelectElement;
+      await screen.findByRole("option", { name: "Agent Vault" });
+      expect(select.value).toBe("");
+      await user.selectOptions(select, "lib-v");
+      await waitFor(() => expect(saved.at(-1)?.agentLibrary).toBe("lib-v"));
+    });
+
+    it("says whether the folder has its AGENTS.md", async () => {
+      more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
+      agentFileText = "Be brief.";
+      render(SettingsPage, { section: "libraries" });
+      expect(await screen.findByText(/AGENTS\.md found/)).toBeTruthy();
+      cleanup();
+      agentFileText = null;
+      render(SettingsPage, { section: "libraries" });
+      expect(await screen.findByText(/No AGENTS\.md yet/)).toBeTruthy();
+    });
+
+    it("clears the choice with None", async () => {
+      more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "libraries" });
+      const select = (await screen.findByRole("combobox", {
+        name: "Agent folder",
+      })) as HTMLSelectElement;
+      await waitFor(() => expect(select.value).toBe("lib-v"));
+      await user.selectOptions(select, "");
+      await waitFor(() => expect(saved.at(-1)).toBeDefined());
+      expect("agentLibrary" in saved.at(-1)!).toBe(false);
+    });
   });
 
   it("opens one provider on its own page, with a way back to the list", async () => {
