@@ -22,6 +22,7 @@ import { hasTextToolCall, TEXT_TOOL_CALL_ERROR } from "./textToolCall";
 import { combineSystem } from "./projectContext";
 import { QUICK_LIMITS, clearOldToolResults, windowConversation } from "./contextWindow";
 import { isLongRunning } from "./quickThread";
+import { contextErrorMessage } from "./toolPolicy";
 import { FOLD_AT_LEAST, foldSummary, summaryBlock } from "./rollingSummary";
 import {
   withToolNote,
@@ -415,7 +416,9 @@ export async function streamReply(
     if (aborted()) status = "cancelled";
     else {
       status = "error";
-      error = e instanceof ProviderError ? e.message : String(e);
+      error =
+        contextErrorMessage(e, tools.length) ??
+        (e instanceof ProviderError ? e.message : String(e));
     }
   }
 

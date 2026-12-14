@@ -3,9 +3,16 @@
 // reply records the model and provider that wrote it (chat-format.md §2.3).
 import type { Chat } from "@local-chat/chat-format";
 import type { ProviderConfig } from "./backend";
+import { modelDisplayName } from "./modelName";
+import { isLocalProvider } from "./toolPolicy";
 
 /** Providers that run on this computer and can list the models they have. */
 export const LOCAL_PRESETS = ["ollama", "lmstudio", "gpt4all", "claude-code"];
+
+/** Whether the provider runs on this computer and can list its models: a local type, Claude Code, or an OpenAI-compatible server at a local address (llama.cpp). */
+export function listsOwnModels(provider: ProviderConfig): boolean {
+  return LOCAL_PRESETS.includes(provider.preset) || isLocalProvider(provider);
+}
 
 /**
  * Why a spoken request would have nothing to answer it, or null if it is ready: no provider, or
@@ -22,7 +29,7 @@ export function quickActionBlocker(
   const picked = chosen?.providerId ? providers.find((p) => p.id === chosen.providerId) : undefined;
   const provider = picked ?? providers[0]!;
   if (chosen?.model.trim() && picked) return null;
-  if (provider.defaultModel?.trim() || LOCAL_PRESETS.includes(provider.preset)) return null;
+  if (provider.defaultModel?.trim() || listsOwnModels(provider)) return null;
   return `Set a model for ${provider.label} (here, or its default in Settings › Models), or quick actions won't know which model to use.`;
 }
 
@@ -84,5 +91,6 @@ export function replyLabel(
   const model = meta?.model ?? modelLabel;
   if (!model) return null;
   const provider = providers.find((p) => p.id === meta?.provider);
-  return provider ? `${model} · ${provider.label}` : model;
+  const shown = modelDisplayName(model);
+  return provider ? `${shown} · ${provider.label}` : shown;
 }

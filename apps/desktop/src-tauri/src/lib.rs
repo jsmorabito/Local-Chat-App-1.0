@@ -19,6 +19,7 @@ pub mod gate;
 pub mod launcher;
 pub mod libraries;
 pub mod links;
+pub mod local_servers;
 pub mod mcp;
 pub mod mcp_bridge;
 pub mod mcp_http;
@@ -700,6 +701,13 @@ fn claude_code_redacted(
         let _ = tx.send(text);
     }
     Ok(())
+}
+
+/// Model servers answering on this computer (Ollama, LM Studio, GPT4All, llama.cpp), for the
+/// "Detect local models" button in Settings › Models.
+#[tauri::command]
+async fn detect_local_servers() -> Vec<local_servers::DetectedServer> {
+    local_servers::detect(&provider_http::client()).await
 }
 
 /// Whether Claude Code is installed, and where, for Settings › Models.
@@ -2462,6 +2470,7 @@ pub fn run() {
             provider_request,
             claude_code_request,
             claude_code_status,
+            detect_local_servers,
             claude_code_sign_in,
             service_icon,
             obsidian_vaults,

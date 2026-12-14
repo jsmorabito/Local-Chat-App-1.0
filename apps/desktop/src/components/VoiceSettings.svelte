@@ -18,7 +18,7 @@
     type VoiceStatus,
   } from "../lib/backend";
   import { createProvider } from "../lib/providerFactory";
-  import { LOCAL_PRESETS, quickActionBlocker } from "../lib/replyTarget";
+  import { listsOwnModels, quickActionBlocker } from "../lib/replyTarget";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
 
@@ -180,9 +180,7 @@
     const model =
       settings.voice.actionModel.trim() ||
       actionProvider.defaultModel ||
-      (LOCAL_PRESETS.includes(actionProvider.preset)
-        ? "the first model it lists"
-        : "(no model chosen)");
+      (listsOwnModels(actionProvider) ? "the first model it lists" : "(no model chosen)");
     return `${actionProvider.label} · ${model}`;
   });
 
@@ -214,7 +212,7 @@
   // A local server can list its models right away.
   $effect(() => {
     const p = actionProvider;
-    if (!p || triedModels.has(p.id) || !LOCAL_PRESETS.includes(p.preset)) return;
+    if (!p || triedModels.has(p.id) || !listsOwnModels(p)) return;
     triedModels.add(p.id);
     void listActionModels();
   });

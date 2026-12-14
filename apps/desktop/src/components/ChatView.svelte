@@ -60,10 +60,12 @@
     messageAttachments,
     messageText,
   } from "../lib/messageParts";
+  import { isPathModel, modelDisplayName } from "../lib/modelName";
+  import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import {
-    LOCAL_PRESETS,
+    listsOwnModels,
     initialPick,
     replyLabel,
     suggestedModels,
@@ -107,7 +109,7 @@
   import { projectFolderOf } from "@local-chat/chat-format";
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import ProjectPicker from "./ProjectPicker.svelte";
-  import type { ResultScreen } from "../lib/tools";
+  import type { ResultScreen, ToolHost } from "../lib/tools";
   import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
@@ -180,7 +182,7 @@
    */
   async function fillLocalModel() {
     const config = pickedProvider;
-    if (!config || !pick || pick.model.trim() || !LOCAL_PRESETS.includes(config.preset)) return;
+    if (!config || !pick || pick.model.trim() || !listsOwnModels(config)) return;
     let first = fetchedModels[config.id]?.[0];
     if (!first) {
       const ctl = new AbortController();
@@ -383,10 +385,33 @@
     return [...new Set([...base, ...extra])];
   });
 
+  // Say once when the user switches to a model that gets no tools, so a reply that can't use their
+  // apps isn't a surprise. Opening another chat doesn't count as switching.
+  let toolsSeen: { chat: string | null; key: string } | null = null;
+  $effect(() => {
+    const config = pickedProvider;
+    const model = pick?.model.trim() ?? "";
+    if (!config || !model) return;
+    const now = { chat: open ? keyOf(open.ref) : null, key: `${config.id}\n${model}` };
+    const before = toolsSeen;
+    toolsSeen = now;
+    if (!before || before.chat !== now.chat || before.key === now.key) return;
+    if (!toolsEnabled(config, model))
+      setNotice(
+        `Tools are off for ${modelDisplayName(model)} on ${config.label}, so it can't use your connected apps. You can turn them on in Settings › Models.`,
+        "providers",
+      );
+  });
+
+  /** The model files a llama.cpp server offers, with the current one kept choosable. */
+  const pathModelChoices = $derived([
+    ...new Set([...(pick?.model ? [pick.model] : []), ...modelOptions.filter(isPathModel)]),
+  ]);
+
   // Local servers cost nothing to ask, so list their models; cloud providers stay manual (Settings).
   $effect(() => {
     const config = pickedProvider;
-    if (!config || !LOCAL_PRESETS.includes(config.preset)) return;
+    if (!config || !listsOwnModels(config)) return;
     const id = config.id;
     const ctl = new AbortController();
     createProvider(config)
@@ -707,6 +732,11 @@
     noticeLink = link;
   }
 
+  /** The tools the provider is set to send: all of them, or just the ones chosen for it. */
+  function withSelection(host: ToolHost, allowed: string[] | undefined): ToolHost {
+    return allowed ? restrictTools(host, allowed) : host;
+  }
+
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
   function reply(o: OpenChat) {
     const config = providers.find((p) => p.id === pick?.providerId);
@@ -753,7 +783,14 @@
           const extra = context?.().trim();
           return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
         },
-        tools: gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
+        ...(toolsEnabled(config, model)
+          ? {
+              tools: withSelection(
+                gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
+                config.allowedTools,
+              ),
+            }
+          : {}),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
@@ -1984,6 +2021,21 @@
             >
               {#each claudeCodeChoices as m (m.id)}
                 <option value={m.id}>{m.name}</option>
+              {/each}
+            </select>
+          </span>
+        {:else if isPathModel(pick.model)}
+          <!-- A llama.cpp server names its model by file path: show the file's name instead. -->
+          <span class="pick">
+            <select
+              aria-label="Model"
+              class="model"
+              value={pick.model}
+              disabled={streaming}
+              onchange={(e) => pick && (pick = { ...pick, model: e.currentTarget.value })}
+            >
+              {#each pathModelChoices as id (id)}
+                <option value={id}>{modelDisplayName(id)}</option>
               {/each}
             </select>
           </span>

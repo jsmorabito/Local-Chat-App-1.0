@@ -324,6 +324,17 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(screen.getByText(/stored in a private file/)).toBeTruthy();
   });
 
+  it("opens one provider on its own page, with a way back to the list", async () => {
+    more = { providers: [{ id: "p-1", label: "Work", preset: "openai", defaultModel: "gpt-4.1" }] };
+    render(SettingsPage, { section: "providers", item: "p-1" });
+    const back = await screen.findByRole("link", { name: "‹ Models" });
+    expect(back.getAttribute("href")).toBe("#/settings/providers");
+    expect(await screen.findByRole("heading", { name: "Work" })).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Edit provider" })).toBeTruthy();
+    // The list's own heading isn't on a provider's page.
+    expect(screen.queryByRole("heading", { name: "Models" })).toBeNull();
+  });
+
   describe("the menu, Integrations and Widgets", () => {
     const broken = (id: string) => ({
       id,

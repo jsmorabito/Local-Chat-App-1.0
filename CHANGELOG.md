@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+- **Tools are off for local models that can't use them.** Your tools' definitions are sent with every message and can run to over a hundred thousand tokens, which a small model on a local server (such as Bonsai) can't read, so its replies failed. Providers now have a **Tools** setting (Settings › Models › Edit): **Automatic** sends them everywhere except local servers running a model not known to use them, **Always on**, **Off** and **Selected tools…** decide it yourself. Selected tools shows your tools grouped by app (the app's own, then each connected app) with checkboxes and an estimate of how many tokens the chosen ones add to every message, so a small model can be given just a few. When you switch to a model that gets no tools, the chat says so. A request that is too big for the model's context now says so and points to this setting instead of showing the server's raw error.
+- **Each provider has its own page.** In Settings › Models, **Edit** and **Add provider** open a page for that provider instead of a long form in the list, with **Connection**, **Model** and **Tools** sections and a ‹ Models link back. The tool checklist has a search box, and a llama.cpp server's models show by file name in the list too, not as a path.
+- **Detect local models.** Settings › Models has a new **Detect local models** button. It looks for Ollama, LM Studio, GPT4All and a llama.cpp server (for example Bonsai's) running on this computer, lists what it finds with their models, and adds one with a click. It only looks at your own computer.
+- **Local model files show their name, not their path.** A llama.cpp server (such as Bonsai's) reports its model as the path of the file it loaded. The model box, reply labels and Settings › Models now show just the file's name, like "Ternary-Bonsai-2-9B-PQ2_0". What is sent to the server doesn't change.
+
 ## 0.11.0 — 2026-12-10
 
 - **The message box is bordered, with its tools inside.** In the side chat and the floating window's chat, the box now has a thin border instead of a fill, with corners that sit evenly inside the window's. The + and send buttons are at its lower right, and a gear there holds the provider, model and mode.

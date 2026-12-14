@@ -335,6 +335,8 @@ mod tests {
             preset: preset.into(),
             base_url: base.map(str::to_string),
             default_model: None,
+            use_tools: None,
+            allowed_tools: None,
         }
     }
 

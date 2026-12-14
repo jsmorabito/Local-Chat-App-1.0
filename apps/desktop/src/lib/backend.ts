@@ -16,6 +16,10 @@ export interface ProviderConfig {
   preset: string;
   baseUrl?: string;
   defaultModel?: string;
+  /** Send tools with replies: true always, false never, unset automatic (see lib/toolPolicy). */
+  useTools?: boolean;
+  /** With `useTools`, send only the tools with these names (unset: all of them). */
+  allowedTools?: string[];
 }
 
 /** What a library folder is for: chats are saved and listed in "chats" folders; a "vault" is
@@ -481,6 +485,9 @@ export interface ProviderInput {
   preset: string;
   baseUrl?: string | null;
   defaultModel?: string | null;
+  /** true always, false never, null or unset automatic. */
+  useTools?: boolean | null;
+  allowedTools?: string[] | null;
 }
 
 /** The secret-store name of a provider's API key. */
@@ -492,6 +499,8 @@ function memoryProvider(id: string, input: ProviderInput): ProviderConfig {
   const config: ProviderConfig = { id, label: input.label.trim(), preset: input.preset };
   if (input.baseUrl?.trim()) config.baseUrl = input.baseUrl.trim();
   if (input.defaultModel?.trim()) config.defaultModel = input.defaultModel.trim();
+  if (typeof input.useTools === "boolean") config.useTools = input.useTools;
+  if (input.allowedTools) config.allowedTools = [...input.allowedTools];
   return config;
 }
 
@@ -1343,6 +1352,22 @@ export interface ClaudeCodeStatus {
 export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
   if (!inTauri()) return { path: null, version: null };
   return invoke("claude_code_status");
+}
+
+/** A model server found answering on this computer. */
+export interface DetectedServer {
+  /** The provider type to add it as (a llama.cpp server has no type of its own: "generic"). */
+  preset: string;
+  label: string;
+  baseUrl: string;
+  /** The model ids it lists; empty when it runs but has none yet. */
+  models: string[];
+}
+
+/** Looks for Ollama, LM Studio, GPT4All and a llama.cpp server on this computer (none outside the app). */
+export async function detectLocalServers(): Promise<DetectedServer[]> {
+  if (!inTauri()) return [];
+  return (await invoke<DetectedServer[] | null>("detect_local_servers")) ?? [];
 }
 
 /** An Obsidian vault found on this computer. */
