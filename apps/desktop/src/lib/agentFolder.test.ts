@@ -56,4 +56,39 @@ describe("the agent folder", () => {
     expect(text.length).toBeLessThan(AGENT_FILE_LIMIT + 1000);
     expect(notices.join(" ")).toMatch(/only its first/);
   });
+
+  it("lists the folder's skills for the model", async () => {
+    const read = async () => ({ text: "Be brief.", truncated: false });
+    const skills = async () => [
+      { name: "icm-architect", description: "Design a workspace.", folder: ".claude/skills/icm" },
+      { name: "plain", description: "", folder: ".claude/skills/plain" },
+    ];
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      read,
+      skills,
+    );
+    expect(text).toContain("## Skills");
+    expect(text).toContain("- icm-architect: Design a workspace.");
+    expect(text).toContain("- plain\n");
+    expect(text).toContain("read_skill");
+    // Skills come before the instructions file.
+    expect(text.indexOf("## Skills")).toBeLessThan(text.indexOf("## AGENTS.md"));
+  });
+
+  it("goes on without skills when they can't be listed", async () => {
+    const read = async () => {
+      throw new Error("none");
+    };
+    const skills = async () => {
+      throw new Error("no");
+    };
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      read,
+      skills,
+    );
+    expect(text).toContain("# Agent folder");
+    expect(text).not.toContain("## Skills");
+  });
 });

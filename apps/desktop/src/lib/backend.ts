@@ -1341,6 +1341,37 @@ export async function readReferenceFile(
   return invoke("read_reference_file", { library, path });
 }
 
+/** A skill: a folder with a SKILL.md in a library's `.claude/skills` or `.agents/skills`. */
+export interface SkillInfo {
+  name: string;
+  description: string;
+  /** The skill's folder in its library, such as `.claude/skills/icm-architect`. */
+  folder: string;
+}
+
+/** The skills in a library. */
+export async function listSkills(library: string): Promise<SkillInfo[]> {
+  if (!inTauri()) return [];
+  return invoke("list_skills", { library });
+}
+
+/** A skill's SKILL.md, and the paths of its other files. */
+export async function readSkill(
+  library: string,
+  folder: string,
+): Promise<{ text: string; truncated: boolean; files: string[] }> {
+  return invoke("read_skill", { library, folder });
+}
+
+/** One of a skill's other files, by its path inside the skill's folder. */
+export async function readSkillFile(
+  library: string,
+  folder: string,
+  path: string,
+): Promise<{ text: string; truncated: boolean }> {
+  return invoke("read_skill_file", { library, folder, path });
+}
+
 /** Notes in a library (dot folders skipped), for picking reference files. */
 export async function listLibraryNotes(library: string): Promise<string[]> {
   if (!inTauri()) return [];

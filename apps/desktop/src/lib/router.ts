@@ -6,6 +6,8 @@ export type Route =
   | { name: "settings"; section?: string; item?: string }
   /** `project` is `<library id>/<project folder>`, for example `lib-1/AI/Projects/apollo`. */
   | { name: "projects"; project?: string }
+  /** The skills in your libraries. `skill` is `<library id>/<skill folder>`. */
+  | { name: "skills"; skill?: string }
   /** The hub of widgets (it was the Widgets page; #/widgets still opens it). */
   | { name: "dashboard" }
   | { name: "styleguide" }
@@ -35,6 +37,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
   if (parts[0] === "action" && parts.length === 1) return { name: "action" };
   if (parts[0] === "launcher" && parts.length === 1) return { name: "launcher" };
+  if (parts[0] === "skills" && parts.length <= 2)
+    return parts[1] ? { name: "skills", skill: parts[1] } : { name: "skills" };
   if (parts[0] === "projects" && parts.length <= 2)
     return parts[1] ? { name: "projects", project: parts[1] } : { name: "projects" };
   return { name: "not-found", hash };
@@ -59,6 +63,8 @@ export function href(route: Route): string {
       return "#/action";
     case "launcher":
       return "#/launcher";
+    case "skills":
+      return route.skill ? `#/skills/${encodeURIComponent(route.skill)}` : "#/skills";
     case "projects":
       return route.project ? `#/projects/${encodeURIComponent(route.project)}` : "#/projects";
     case "not-found":

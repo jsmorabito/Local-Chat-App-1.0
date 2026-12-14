@@ -186,6 +186,17 @@
       </a>
       <a
         class="nav-item"
+        href={href({ name: "skills" })}
+        aria-current={route.name === "skills" ? "page" : undefined}
+      >
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+          <path d="M19 16v4M17 18h4" />
+        </svg>
+        Skills
+      </a>
+      <a
+        class="nav-item"
         href={href({ name: "dashboard" })}
         aria-current={route.name === "dashboard" ? "page" : undefined}
       >

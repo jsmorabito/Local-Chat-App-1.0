@@ -39,6 +39,7 @@ pub mod secrets;
 pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
+pub mod skills;
 pub mod tray;
 pub mod updates;
 pub mod vault_tools;
@@ -430,6 +431,37 @@ fn list_library_notes(
     library: String,
 ) -> Result<Vec<String>, String> {
     Ok(vault_tools::walk(&*lock(&state.guard)?, &library, ""))
+}
+
+/// The skills in a library (`.claude/skills`, `.agents/skills`), for the Skills view.
+#[tauri::command]
+fn list_skills(
+    state: tauri::State<'_, AppState>,
+    library: String,
+) -> Result<Vec<skills::SkillInfo>, String> {
+    skills::list(&*lock(&state.guard)?, &library)
+}
+
+/// A skill's SKILL.md and the names of its other files.
+#[tauri::command]
+fn read_skill(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    folder: String,
+) -> Result<skills::SkillText, String> {
+    skills::read(&*lock(&state.guard)?, &library, &folder)
+}
+
+/// One of a skill's other files, by its path inside the skill's folder.
+#[tauri::command]
+fn read_skill_file(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    folder: String,
+    path: String,
+) -> Result<projects::ReferenceText, String> {
+    let (text, truncated) = skills::read_file(&*lock(&state.guard)?, &library, &folder, &path)?;
+    Ok(projects::ReferenceText { text, truncated })
 }
 
 /// A project reference file's text (task 8.2a), read-only through the path guard.
@@ -2518,6 +2550,9 @@ pub fn run() {
             write_project,
             create_project,
             read_reference_file,
+            list_skills,
+            read_skill,
+            read_skill_file,
             list_library_notes,
             resume_auto,
             cancel_tool_call,
