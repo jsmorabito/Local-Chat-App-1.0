@@ -69,6 +69,7 @@
   import {
     listsOwnModels,
     initialPick,
+    lastReplyPick,
     replyLabel,
     suggestedModels,
     type Pick,
@@ -1193,8 +1194,13 @@
     const next = carryOn;
     if (!next || streaming) return;
     carryOn = null;
-    if (openKey === next.key && messages.length === next.count)
+    if (openKey === next.key && messages.length === next.count) {
+      // The message carries on the same task, so the one who asked for the connection answers it,
+      // whatever the picker says now.
+      const same = lastReplyPick(providers, open?.chat ?? null);
+      if (same && (same.providerId !== pick?.providerId || !pick?.model.trim())) pick = same;
       void sendText(continueMessage(next.name), true);
+    }
   });
   const canBranch = $derived(!!open && !readOnly && !streaming && !loading && !branching);
   const pointAt = $derived(new Map(points.map((p) => [p.index, p])));

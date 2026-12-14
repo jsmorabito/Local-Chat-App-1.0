@@ -32,7 +32,7 @@
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
-  import { AGENT_FILE, REPORTS_FOLDER, agentLibrary } from "../lib/agentFolder";
+  import { AGENT_FILE, REPORTS_FOLDER, agentLibrary, reportsFolder } from "../lib/agentFolder";
   import { href } from "../lib/router";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
@@ -181,6 +181,21 @@
     const next = $state.snapshot(settings) as Settings;
     if (id) next.agentLibrary = id;
     else delete next.agentLibrary;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** Save where the model puts reports; empty or unusable goes back to the default. */
+  async function setReportsFolder(value: string) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    const tidy = reportsFolder({ agentReportsFolder: value });
+    if (tidy === REPORTS_FOLDER) delete next.agentReportsFolder;
+    else next.agentReportsFolder = tidy;
     try {
       settings = await saveSettings(next);
       error = null;
@@ -554,7 +569,8 @@
       <h2>Agent folder</h2>
       <p class="hint">
         The one folder every model starts from. Interfacer sends its {AGENT_FILE} to the model as instructions
-        with every reply, and tells the model to save the reports and files it makes there, under {REPORTS_FOLDER}/.
+        with every reply, and tells the model to save the reports and files it makes there, under the
+        reports folder below.
       </p>
       <fieldset class="stacked">
         <label>
@@ -569,6 +585,16 @@
               <option value={lib.id}>{lib.label}</option>
             {/each}
           </select>
+        </label>
+        <label>
+          <span>Reports folder</span>
+          <input
+            type="text"
+            value={reportsFolder({ agentReportsFolder: settings?.agentReportsFolder })}
+            placeholder={REPORTS_FOLDER}
+            disabled={!settings || !agent}
+            onchange={(e) => setReportsFolder(e.currentTarget.value)}
+          />
         </label>
         {#if agent}
           <p class="hint">

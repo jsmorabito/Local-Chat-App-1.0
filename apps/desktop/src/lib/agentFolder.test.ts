@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Library } from "./backend";
-import { AGENT_FILE, AGENT_FILE_LIMIT, agentContext, agentLibrary } from "./agentFolder";
+import {
+  AGENT_FILE,
+  AGENT_FILE_LIMIT,
+  agentContext,
+  agentLibrary,
+  reportsFolder,
+} from "./agentFolder";
 
 const VAULT: Library = { id: "lib-v", label: "Agent Vault", path: "/v", role: "vault" };
 
@@ -90,5 +96,26 @@ describe("the agent folder", () => {
     );
     expect(text).toContain("# Agent folder");
     expect(text).not.toContain("## Skills");
+  });
+
+  it("uses the chosen reports folder, tidied, or Reports", () => {
+    expect(reportsFolder({})).toBe("Reports");
+    expect(reportsFolder({ agentReportsFolder: "Research" })).toBe("Research");
+    expect(reportsFolder({ agentReportsFolder: " /Research/Agent Reports/ " })).toBe(
+      "Research/Agent Reports",
+    );
+    for (const bad of ["", "  ", "../out", "a/../b", ".hidden", "x/.git", 7]) {
+      expect(reportsFolder({ agentReportsFolder: bad })).toBe("Reports");
+    }
+  });
+
+  it("tells the model the chosen reports folder", async () => {
+    const read = async () => ({ text: "", truncated: false });
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v", agentReportsFolder: "Research" },
+      read,
+      async () => [],
+    );
+    expect(text).toContain("under Research/,");
   });
 });

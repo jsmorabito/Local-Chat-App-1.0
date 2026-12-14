@@ -10,13 +10,34 @@ import type { ReferenceReader } from "./projectContext";
 export const AGENT_FILE = "AGENTS.md";
 /** Where reports and other files the model makes go, inside the agent folder. */
 export const REPORTS_FOLDER = "Reports";
+
+/** The settings the agent folder reads: which library, and the folder reports go in. */
+type AgentSettings = Pick<Settings, "libraries"> & {
+  agentLibrary?: unknown;
+  agentReportsFolder?: unknown;
+};
+
+/**
+ * The folder in the agent folder where the model saves what it makes: the chosen one, tidied to a
+ * plain relative path (no leading or trailing slash, no `..`, no hidden folders), else `Reports`.
+ */
+export function reportsFolder(settings: Pick<AgentSettings, "agentReportsFolder">): string {
+  const raw = typeof settings.agentReportsFolder === "string" ? settings.agentReportsFolder : "";
+  const parts = raw
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === "." || p === ".." || p.startsWith("."))) {
+    return REPORTS_FOLDER;
+  }
+  return parts.join("/");
+}
 /** Most characters of the instructions sent with a reply; a longer file is cut. */
 export const AGENT_FILE_LIMIT = 12000;
 
 /** The library chosen as the agent folder, if it is still one of the user's libraries. */
-export function agentLibrary(
-  settings: Pick<Settings, "libraries"> & { agentLibrary?: unknown },
-): Library | undefined {
+export function agentLibrary(settings: AgentSettings): Library | undefined {
   const id = typeof settings.agentLibrary === "string" ? settings.agentLibrary : null;
   return id ? settings.libraries.find((l) => l.id === id) : undefined;
 }
@@ -48,7 +69,7 @@ function skillsText(lib: Library, skills: SkillInfo[]): string {
  * and the instructions file when there is one. Empty when no agent folder is chosen.
  */
 export async function agentContext(
-  settings: Pick<Settings, "libraries"> & { agentLibrary?: unknown },
+  settings: AgentSettings,
   read: ReferenceReader = readReferenceFile,
   skills: (library: string) => Promise<SkillInfo[]> = listSkills,
 ): Promise<{ text: string; notices: string[] }> {
@@ -58,7 +79,7 @@ export async function agentContext(
   const intro =
     `# Agent folder\n\nYour agent folder is the library "${lib.label}". Your standing instructions ` +
     `are in its ${AGENT_FILE}. Save every report, summary or other file you make in this folder, ` +
-    `under ${REPORTS_FOLDER}/, using create_note with library "${lib.label}", and look there first ` +
+    `under ${reportsFolder(settings)}/, using create_note with library "${lib.label}", and look there first ` +
     `for the information you need.`;
   const skillList = await skills(lib.id).then(
     (list) => skillsText(lib, list),

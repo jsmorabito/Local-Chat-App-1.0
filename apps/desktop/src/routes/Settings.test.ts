@@ -362,6 +362,25 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
       expect(await screen.findByText(/No AGENTS\.md yet/)).toBeTruthy();
     });
 
+    it("saves the reports folder, and the default is not stored", async () => {
+      more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "libraries" });
+      const box = (await screen.findByRole("textbox", {
+        name: "Reports folder",
+      })) as HTMLInputElement;
+      await waitFor(() => expect(box.disabled).toBe(false));
+      expect(box.value).toBe("Reports");
+      await user.clear(box);
+      await user.type(box, "Research/Agent");
+      await user.tab();
+      await waitFor(() => expect(saved.at(-1)?.agentReportsFolder).toBe("Research/Agent"));
+      await user.clear(box);
+      await user.type(box, "Reports");
+      await user.tab();
+      await waitFor(() => expect("agentReportsFolder" in saved.at(-1)!).toBe(false));
+    });
+
     it("clears the choice with None", async () => {
       more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
       const user = userEvent.setup();
