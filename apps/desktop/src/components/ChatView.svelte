@@ -62,11 +62,14 @@
   } from "../lib/messageParts";
   import { isPathModel, modelDisplayName } from "../lib/modelName";
   import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
+  import { onDemandTools } from "../lib/toolCatalog";
+  import { agentContext } from "../lib/agentFolder";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import {
     listsOwnModels,
     initialPick,
+    lastReplyPick,
     replyLabel,
     suggestedModels,
     type Pick,
@@ -687,7 +690,7 @@
         return;
       if (change.kind === "removed") {
         setNotice(
-          "This chat was moved or deleted outside Local Chat. Sending a message saves it again.",
+          "This chat was moved or deleted outside Interfacer. Sending a message saves it again.",
         );
         return;
       }
@@ -704,7 +707,7 @@
           version: file.version,
           baseText: file.text,
         };
-        setNotice("Updated with changes made outside Local Chat.");
+        setNotice("Updated with changes made outside Interfacer.");
       });
     }).then((unlisten) => {
       if (cancelled) unlisten();
@@ -733,9 +736,21 @@
   }
 
   /** The tools the provider is set to send: all of them, or just the ones chosen for it. */
-  function withSelection(host: ToolHost, allowed: string[] | undefined): ToolHost {
-    return allowed ? restrictTools(host, allowed) : host;
+  function withSelection(
+    host: ToolHost,
+    allowed: string[] | undefined,
+    onDemand: boolean | undefined,
+    chatKey: string,
+  ): ToolHost {
+    const chosen = allowed ? restrictTools(host, allowed) : host;
+    if (!onDemand) return chosen;
+    // What was loaded for an earlier reply stays loaded for the next one in this chat.
+    let loaded = loadedTools.get(chatKey);
+    if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
+    return onDemandTools(chosen, loaded);
   }
+  /** The tools loaded so far in each chat, by chat key. */
+  const loadedTools = new Map<string, Set<string>>();
 
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
   function reply(o: OpenChat) {
@@ -779,7 +794,13 @@
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
         projectContext: async () => {
-          const base = await projectContextFor(o);
+          const project = await projectContextFor(o);
+          // The agent folder's instructions come first, then the project's.
+          const agent = settings ? await agentContext(settings) : { text: "", notices: [] };
+          const base = {
+            text: [agent.text, project.text].filter(Boolean).join("\n\n"),
+            notices: [...agent.notices, ...project.notices],
+          };
           const extra = context?.().trim();
           return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
         },
@@ -788,6 +809,8 @@
               tools: withSelection(
                 gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
                 config.allowedTools,
+                config.lazyTools,
+                keyOf(o.ref),
               ),
             }
           : {}),
@@ -805,7 +828,11 @@
     return async (request, signal) => {
       const model = reviewerModel();
       if (!model)
-        return { decision: "ask", reason: "No reviewer model is picked in Settings › Permissions" };
+        return {
+          decision: "ask",
+          reason:
+            "No reviewer model is picked, so Auto asks you. Pick one in Settings › Permissions › Auto mode reviewer.",
+        };
       const messages = open && keyOf(open.ref) === key ? open.chat.body.messages : [];
       const recent = messages
         .filter((m) => m.role === "user" || m.role === "assistant")
@@ -946,7 +973,7 @@
       if (p && !p.id) {
         const r = await saveProject(p, {});
         if (r.status === "conflict") {
-          error = "That project was changed outside Local Chat. Try again.";
+          error = "That project was changed outside Interfacer. Try again.";
           projectList = (await loadProjects()).projects;
           return;
         }
@@ -1179,8 +1206,13 @@
     const next = carryOn;
     if (!next || streaming) return;
     carryOn = null;
-    if (openKey === next.key && messages.length === next.count)
+    if (openKey === next.key && messages.length === next.count) {
+      // The message carries on the same task, so the one who asked for the connection answers it,
+      // whatever the picker says now.
+      const same = lastReplyPick(providers, open?.chat ?? null);
+      if (same && (same.providerId !== pick?.providerId || !pick?.model.trim())) pick = same;
       void sendText(continueMessage(next.name), true);
+    }
   });
   const canBranch = $derived(!!open && !readOnly && !streaming && !loading && !branching);
   const pointAt = $derived(new Map(points.map((p) => [p.index, p])));

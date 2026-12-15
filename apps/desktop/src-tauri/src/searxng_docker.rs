@@ -159,7 +159,7 @@ pub async fn status(program: Option<&Path>) -> Status {
 /// install and kept when the file is written again.
 pub fn settings_yaml(secret: &str) -> String {
     format!(
-        "# Written by Local Chat for its own SearXNG. Local Chat needs json in search.formats.\n\
+        "# Written by Interfacer for its own SearXNG. Interfacer needs json in search.formats.\n\
          use_default_settings: true\n\
          server:\n  secret_key: \"{secret}\"\n  limiter: false\n  image_proxy: false\n\
          search:\n  formats:\n    - html\n    - json\n"

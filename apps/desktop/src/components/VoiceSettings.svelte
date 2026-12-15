@@ -260,7 +260,7 @@
       {#if status.error || !status.listenerRunning}
         <p class="notice warning" role="status">
           {status.error ??
-            "macOS needs to allow Local Chat to see the trigger key before it can start."}
+            "macOS needs to allow Interfacer to see the trigger key before it can start."}
           <button type="button" onclick={allowKeys}>Allow…</button>
           <button type="button" onclick={refresh}>Check again</button>
         </p>
@@ -309,7 +309,7 @@
     </p>
     {#if voice.enabled && voice.typeIntoFields && status.supported && !status.accessibility}
       <p class="notice warning" role="status">
-        macOS needs to allow Local Chat under Accessibility to see which field you're in and type
+        macOS needs to allow Interfacer under Accessibility to see which field you're in and type
         into it. Until then, the talk key always opens the quick action chat.
         <button type="button" onclick={allowAccessibility}>Allow…</button>
         <button type="button" onclick={refresh}>Check again</button>
@@ -317,15 +317,15 @@
     {/if}
     {#if status.supported}
       <p class="hint">
-        Does the talk key do nothing, even though Local Chat is allowed in System Settings? After an
+        Does the talk key do nothing, even though Interfacer is allowed in System Settings? After an
         update macOS can keep an old entry that shows as on but no longer applies.
         <button type="button" onclick={fixPermissions}>Fix permissions</button>
       </p>
       {#if resetDone}
         <p class="notice warning" role="status">
-          Allow Local Chat under Input Monitoring and Accessibility in the macOS prompts (or System
+          Allow Interfacer under Input Monitoring and Accessibility in the macOS prompts (or System
           Settings › Privacy &amp; Security), then restart it.
-          <button type="button" onclick={() => void voiceRestartApp()}>Restart Local Chat</button>
+          <button type="button" onclick={() => void voiceRestartApp()}>Restart Interfacer</button>
         </p>
       {/if}
     {/if}
@@ -450,7 +450,7 @@
         </p>
       {:else if status.appleSpeech === "denied" || status.appleSpeech === "restricted"}
         <p class="notice danger" role="alert">
-          Speech recognition is turned off for Local Chat. Turn it on in System Settings › Privacy
+          Speech recognition is turned off for Interfacer. Turn it on in System Settings › Privacy
           &amp; Security › Speech Recognition, then come back here.
         </p>
       {/if}

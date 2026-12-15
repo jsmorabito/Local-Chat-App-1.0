@@ -110,8 +110,13 @@ pub struct FileBackend {
 
 impl FileBackend {
     pub fn new(config_dir: &Path) -> Self {
+        Self::named(config_dir, "secrets.json")
+    }
+
+    /// A key file with its own name, so a development build's keys stay apart from the app's.
+    pub fn named(config_dir: &Path, file: &str) -> Self {
         Self {
-            path: config_dir.join("secrets.json"),
+            path: config_dir.join(file),
             lock: Mutex::new(()),
         }
     }
@@ -199,6 +204,19 @@ pub struct SecretStore {
 
 const PROBE: &str = "probe.availability";
 
+/// Set to `1` to make a development build use the system keychain like the released app.
+pub const DEV_KEYCHAIN_VAR: &str = "INTERFACER_DEV_KEYCHAIN";
+/// Where a development build keeps its keys.
+const DEV_KEY_FILE: &str = "secrets.dev.json";
+
+/// Whether this run keeps keys in a file. Only debug builds ever do: macOS asks again for the
+/// keychain password after every rebuild of an app it can't identify by a developer team, so a
+/// build run from the source folder uses its own file unless asked not to. A released build never
+/// looks at the setting, so it can't be switched off from the environment.
+fn dev_uses_file(keychain_var: Option<&str>) -> bool {
+    cfg!(debug_assertions) && keychain_var != Some("1")
+}
+
 impl SecretStore {
     pub fn with_backend(backend: Box<dyn SecretBackend>, warning: Option<String>) -> Self {
         Self { backend, warning }
@@ -223,7 +241,16 @@ impl SecretStore {
     }
 
     /// The platform's store: Keychain on macOS, Secret Service on Linux, else the file fallback.
+    /// A development build uses its own key file instead (see `dev_uses_file`).
     pub fn open_default(config_dir: &Path) -> Self {
+        if dev_uses_file(std::env::var(DEV_KEYCHAIN_VAR).ok().as_deref()) {
+            let file = FileBackend::named(config_dir, DEV_KEY_FILE);
+            let warning = format!(
+                "Development build: keys are kept in {}, not the system keychain, so rebuilding doesn't ask for your password each time. Set {DEV_KEYCHAIN_VAR}=1 to use the keychain.",
+                file.path().display()
+            );
+            return Self::with_backend(Box::new(file), Some(warning));
+        }
         Self::choose(platform_backend(), config_dir)
     }
 
@@ -307,6 +334,23 @@ mod tests {
         fn delete(&self, _: &str) -> Result<(), String> {
             Err("unavailable".into())
         }
+    }
+
+    #[test]
+    fn a_development_build_uses_a_file_unless_it_is_asked_for_the_keychain() {
+        // Tests are debug builds.
+        assert!(dev_uses_file(None));
+        assert!(dev_uses_file(Some("0")));
+        assert!(!dev_uses_file(Some("1")));
+    }
+
+    #[test]
+    fn the_development_key_file_is_apart_from_the_apps() {
+        let dir = tempfile::tempdir().unwrap();
+        let dev = FileBackend::named(dir.path(), DEV_KEY_FILE);
+        dev.set("k", "v").unwrap();
+        assert_eq!(FileBackend::new(dir.path()).get("k").unwrap(), None);
+        assert_eq!(dev.get("k").unwrap(), Some("v".into()));
     }
 
     #[test]

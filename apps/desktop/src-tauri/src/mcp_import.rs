@@ -275,7 +275,7 @@ fn read_entry(
     };
     if kind == "sse" {
         candidate.problem =
-            Some("Uses the older SSE transport, which Local Chat doesn't support".into());
+            Some("Uses the older SSE transport, which Interfacer doesn't support".into());
         return (candidate, None);
     }
     let input = ServerInput {

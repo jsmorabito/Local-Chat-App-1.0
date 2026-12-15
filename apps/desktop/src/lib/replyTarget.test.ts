@@ -1,7 +1,13 @@
 import { parseChat } from "@local-chat/chat-format";
 import { describe, expect, it } from "vitest";
 import type { ProviderConfig } from "./backend";
-import { initialPick, quickActionBlocker, replyLabel, suggestedModels } from "./replyTarget";
+import {
+  initialPick,
+  lastReplyPick,
+  quickActionBlocker,
+  replyLabel,
+  suggestedModels,
+} from "./replyTarget";
 
 const WORK: ProviderConfig = {
   id: "p-1",
@@ -81,6 +87,48 @@ describe("choosing the provider and model for a reply", () => {
     expect(replyLabel({ model: "gpt-5", provider: "p-gone" }, undefined, [WORK])).toBe("gpt-5");
     expect(replyLabel(undefined, "Claude Sonnet 4.6", [WORK])).toBe("Claude Sonnet 4.6");
     expect(replyLabel(undefined, undefined, [WORK])).toBeNull();
+  });
+});
+
+describe("keeping a chat with the provider that is answering it", () => {
+  const withReply = (frontmatter: string) =>
+    parseChat(
+      `---\ntype: Chat\n${frontmatter}---\n\n## User\n\nHi\n\n## Assistant\n\n<!-- chat:msg {"id":"m_2","model":"gpt-4.1","provider":"p-1","status":"complete"} -->\nHello\n`,
+    ).chat;
+
+  it("finds the provider and model of the last reply", () => {
+    expect(lastReplyPick([CLAUDE, WORK], withReply(""))).toEqual({
+      providerId: "p-1",
+      model: "gpt-4.1",
+    });
+    expect(lastReplyPick([CLAUDE], withReply(""))).toBeNull();
+    // Two providers of one kind can't be told apart by the kind, so neither is guessed.
+    const WORK_B: ProviderConfig = { ...WORK, id: "p-3", label: "Work B" };
+    const byKind = parseChat(
+      '---\ntype: Chat\n---\n\n## Assistant\n\n<!-- chat:msg {"id":"m_9","model":"m","provider":"openai","status":"complete"} -->\nHi\n',
+    ).chat;
+    expect(lastReplyPick([WORK, WORK_B], byKind)).toBeNull();
+    expect(lastReplyPick([WORK], byKind)).toEqual({ providerId: "p-1", model: "m" });
+    expect(lastReplyPick([WORK], null)).toBeNull();
+  });
+
+  it("falls back to the last reply's provider, not the first one, when the frontmatter names none", () => {
+    expect(initialPick([CLAUDE, WORK], withReply(""))).toEqual({
+      providerId: "p-1",
+      model: "gpt-4.1",
+    });
+    // A provider that is gone from the settings is treated the same way.
+    expect(initialPick([CLAUDE, WORK], withReply('provider: "p-gone"\n'))).toEqual({
+      providerId: "p-1",
+      model: "gpt-4.1",
+    });
+  });
+
+  it("still uses the frontmatter's provider when it exists", () => {
+    expect(initialPick([CLAUDE, WORK], withReply('provider: "p-2"\nmodel: "m"\n'))).toEqual({
+      providerId: "p-2",
+      model: "m",
+    });
   });
 });
 

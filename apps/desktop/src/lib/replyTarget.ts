@@ -39,9 +39,32 @@ export interface Pick {
 }
 
 /**
+ * The provider and model that wrote the chat's last reply, if that provider is still configured.
+ * A reply records them in its own metadata, so this still works when the frontmatter doesn't
+ * name a provider (or names one that is gone).
+ */
+export function lastReplyPick(providers: ProviderConfig[], chat: Chat | null): Pick | null {
+  const messages = chat?.body.messages ?? [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    const meta = m.meta;
+    if (m.role !== "assistant" || !meta?.provider) continue;
+    // By id; by preset only when one provider has it (two servers of a kind can't be told apart).
+    const byPreset = providers.filter((p) => p.preset === meta.provider);
+    const match =
+      providers.find((p) => p.id === meta.provider) ??
+      (byPreset.length === 1 ? byPreset[0] : undefined);
+    if (match)
+      return { providerId: match.id, model: meta.model?.trim() || match.defaultModel || "" };
+  }
+  return null;
+}
+
+/**
  * The provider and model to start from in a chat: the chat's own if its provider is still
  * configured (matched by id, or by preset for files the old plugin wrote, which store
- * "openai" and the like), otherwise the first provider and its default model.
+ * "openai" and the like), then the provider of the last reply, otherwise the first provider and
+ * its default model.
  */
 export function initialPick(
   providers: ProviderConfig[],
@@ -58,6 +81,10 @@ export function initialPick(
       providers.find((p) => p.preset === savedProvider);
     if (match) return { providerId: match.id, model: savedModel || match.defaultModel || "" };
   }
+  // The frontmatter names none that exists: carry on with whoever wrote the last reply, so a
+  // chat doesn't quietly move to another provider.
+  const lastUsed = lastReplyPick(providers, chat);
+  if (lastUsed) return lastUsed;
   const wanted = preferred && providers.find((p) => p.id === preferred.providerId);
   if (preferred && wanted && !savedProvider) {
     return {

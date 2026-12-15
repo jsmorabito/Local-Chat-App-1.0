@@ -1,4 +1,4 @@
-# Local Chat
+# Interfacer
 
 A desktop chat app (Tauri 2 + Svelte 5) whose chats are Markdown files, shared with an Obsidian
 plugin. See README.md for what it does and the repository layout, and `docs/` for the chat format
@@ -62,6 +62,11 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
   (`emit_voice` routes by `direct`); the note reports focus with `voice_note_focus`, and its words
   go to the quick action chat if the note has closed by then (`transcript_target`). The quick
   action window reacts to every voice event it gets, so keep it that way.
+
+- Development builds (`pnpm tauri dev`) keep secrets in `secrets.dev.json` in the app's config
+  folder, not the keychain: macOS asks for the keychain password again after every rebuild of a
+  self-signed app. Set `INTERFACER_DEV_KEYCHAIN=1` to use the keychain. Released builds ignore it.
+  Connectors you signed in to in the installed app need signing in once in a dev build.
 
 ## Writing
 

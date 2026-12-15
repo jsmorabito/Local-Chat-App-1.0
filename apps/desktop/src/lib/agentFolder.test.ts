@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import type { Library } from "./backend";
+import {
+  AGENT_FILE,
+  AGENT_FILE_LIMIT,
+  agentContext,
+  agentLibrary,
+  reportsFolder,
+} from "./agentFolder";
+
+const VAULT: Library = { id: "lib-v", label: "Agent Vault", path: "/v", role: "vault" };
+
+describe("the agent folder", () => {
+  it("is the library the setting names, if it still exists", () => {
+    expect(agentLibrary({ libraries: [VAULT], agentLibrary: "lib-v" })).toBe(VAULT);
+    expect(agentLibrary({ libraries: [VAULT], agentLibrary: "gone" })).toBeUndefined();
+    expect(agentLibrary({ libraries: [VAULT] })).toBeUndefined();
+    expect(agentLibrary({ libraries: [VAULT], agentLibrary: 7 })).toBeUndefined();
+  });
+
+  it("adds nothing when there is no agent folder", async () => {
+    const read = async () => {
+      throw new Error("not read");
+    };
+    expect(await agentContext({ libraries: [VAULT] }, read)).toEqual({ text: "", notices: [] });
+  });
+
+  it("names the folder, says where reports go, and includes the instructions", async () => {
+    const asked: string[] = [];
+    const { text, notices } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      async (lib, path) => {
+        asked.push(`${lib}/${path}`);
+        return { text: "Be brief. Write in plain English.\n", truncated: false };
+      },
+    );
+    expect(asked).toEqual([`lib-v/${AGENT_FILE}`]);
+    expect(text).toContain('library "Agent Vault"');
+    expect(text).toContain("Reports/");
+    expect(text).toContain("create_note");
+    expect(text).toContain("Be brief. Write in plain English.");
+    expect(notices).toEqual([]);
+  });
+
+  it("still names the folder when there is no instructions file", async () => {
+    const { text, notices } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      async () => {
+        throw new Error("missing");
+      },
+    );
+    expect(text).toContain("Agent Vault");
+    expect(text).not.toContain(`## ${AGENT_FILE}`);
+    expect(notices).toEqual([]);
+  });
+
+  it("cuts a long instructions file and says so", async () => {
+    const { text, notices } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      async () => ({ text: "x".repeat(AGENT_FILE_LIMIT + 500), truncated: false }),
+    );
+    expect(text.length).toBeLessThan(AGENT_FILE_LIMIT + 1000);
+    expect(notices.join(" ")).toMatch(/only its first/);
+  });
+
+  it("lists the folder's skills for the model", async () => {
+    const read = async () => ({ text: "Be brief.", truncated: false });
+    const skills = async () => [
+      { name: "icm-architect", description: "Design a workspace.", folder: ".claude/skills/icm" },
+      { name: "plain", description: "", folder: ".claude/skills/plain" },
+    ];
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      read,
+      skills,
+    );
+    expect(text).toContain("## Skills");
+    expect(text).toContain("- icm-architect: Design a workspace.");
+    expect(text).toContain("- plain\n");
+    expect(text).toContain("read_skill");
+    // Skills come before the instructions file.
+    expect(text.indexOf("## Skills")).toBeLessThan(text.indexOf("## AGENTS.md"));
+  });
+
+  it("goes on without skills when they can't be listed", async () => {
+    const read = async () => {
+      throw new Error("none");
+    };
+    const skills = async () => {
+      throw new Error("no");
+    };
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      read,
+      skills,
+    );
+    expect(text).toContain("# Agent folder");
+    expect(text).not.toContain("## Skills");
+  });
+
+  it("uses the chosen reports folder, tidied, or Reports", () => {
+    expect(reportsFolder({})).toBe("Reports");
+    expect(reportsFolder({ agentReportsFolder: "Research" })).toBe("Research");
+    expect(reportsFolder({ agentReportsFolder: " /Research/Agent Reports/ " })).toBe(
+      "Research/Agent Reports",
+    );
+    for (const bad of ["", "  ", "../out", "a/../b", ".hidden", "x/.git", 7]) {
+      expect(reportsFolder({ agentReportsFolder: bad })).toBe("Reports");
+    }
+  });
+
+  it("tells the model the chosen reports folder", async () => {
+    const read = async () => ({ text: "", truncated: false });
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v", agentReportsFolder: "Research" },
+      read,
+      async () => [],
+    );
+    expect(text).toContain("under Research/,");
+  });
+});

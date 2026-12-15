@@ -206,7 +206,7 @@ describe("a connector's saved servers", () => {
       ...over,
     });
 
-    it("says on a connected Apple Calendar that Local Chat hasn't asked for access, and asks when you press Allow", async () => {
+    it("says on a connected Apple Calendar that Interfacer hasn't asked for access, and asks when you press Allow", async () => {
       mcp.calendarStatus = "not-determined";
       mcp.servers = [
         apple({ status: { id: "apple-1", name: "Apple Calendar", state: "connected", tools: [] } }),
@@ -230,7 +230,7 @@ describe("a connector's saved servers", () => {
       ];
       const user = userEvent.setup();
       render(ConnectorServers, { adding: true });
-      expect(await screen.findByText(/isn't letting Local Chat read your calendars/)).toBeTruthy();
+      expect(await screen.findByText(/isn't letting Interfacer read your calendars/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Allow calendar access" })).toBeNull();
       await user.click(screen.getByRole("button", { name: /Open Privacy settings/ }));
       await waitFor(() => expect(order()).toContain("open_calendar_privacy_settings"));

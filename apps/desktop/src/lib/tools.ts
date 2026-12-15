@@ -28,6 +28,8 @@ export interface ToolCallRequest {
 
 export interface ToolHost {
   definitions(): ToolDefinition[] | Promise<ToolDefinition[]>;
+  /** The definitions change as the reply goes on (tools loaded on demand): ask again each step. */
+  dynamic?: boolean;
   /** Check permission and run one call. Never throws for a refusal: it returns `denied`/`blocked`. */
   execute(call: ToolCallRequest, signal?: AbortSignal): Promise<ToolOutcome>;
   /** Run the rest of this reply as Manual (after a flagged result, task 7.3). */

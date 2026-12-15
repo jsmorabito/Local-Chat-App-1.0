@@ -13,6 +13,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let connectors: unknown[] = [];
   let widgets: unknown[] = [];
   let program: string | null = null;
+  let agentFileText: string | null = null;
 
   beforeEach(() => {
     saved = [];
@@ -20,6 +21,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     connectors = [];
     widgets = [];
     program = null;
+    agentFileText = null;
     localStorage.clear();
     delete document.documentElement.dataset.theme;
     mockIPC(
@@ -54,7 +56,22 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
           ];
           return connectors;
         }
+        if (cmd === "read_reference_file") {
+          if (agentFileText === null) throw "No such file";
+          return { text: agentFileText, truncated: false };
+        }
         if (cmd === "list_widgets") return { widgets, problems: [] };
+        if (cmd === "provider_request") {
+          const channel = (args as { onEvent: { onmessage: (e: unknown) => void } }).onEvent;
+          const body = JSON.stringify({ data: [{ id: "qwen3:8b" }, { id: "llama3" }] });
+          const events = [
+            { type: "head", status: 200, headers: [["content-type", "application/json"]] },
+            { type: "chunk", data: body },
+            { type: "end" },
+          ];
+          setTimeout(() => events.forEach((e) => channel.onmessage(e)), 0);
+          return null;
+        }
         throw new Error(`unexpected command ${cmd}`);
       },
       { shouldMockEvents: true },
@@ -310,6 +327,34 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(screen.queryByLabelText("Reviewer model")).toBeNull();
   });
 
+  it("offers the reviewer's models as a dropdown once its provider lists them", async () => {
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "" },
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "permissions" });
+    const model = (await screen.findByRole("combobox", {
+      name: "Reviewer model",
+    })) as HTMLSelectElement;
+    expect([...model.options].map((o) => o.value)).toEqual(["llama3", "qwen3:8b"]);
+    await user.selectOptions(model, "qwen3:8b");
+    await waitFor(() =>
+      expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-2", model: "qwen3:8b" }),
+    );
+  });
+
+  it("takes the first listed model when the reviewer has none", async () => {
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "" },
+    };
+    render(SettingsPage, { section: "permissions" });
+    await waitFor(() =>
+      expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-2", model: "llama3" }),
+    );
+  });
+
   it("says where keys are stored, and warns about the file fallback", async () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/stored in macOS Keychain/)).toBeTruthy();
@@ -322,6 +367,71 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/readable only by your user account/)).toBeTruthy();
     expect(screen.getByText(/stored in a private file/)).toBeTruthy();
+  });
+
+  describe("agent folder", () => {
+    const VAULT = {
+      id: "lib-v",
+      label: "Agent Vault",
+      path: "/Users/x/Agent Vault",
+      role: "vault",
+    };
+
+    it("is none until chosen, and choosing a library saves it", async () => {
+      more = { libraries: [VAULT as never] };
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "libraries" });
+      const select = (await screen.findByRole("combobox", {
+        name: "Agent folder",
+      })) as HTMLSelectElement;
+      await screen.findByRole("option", { name: "Agent Vault" });
+      expect(select.value).toBe("");
+      await user.selectOptions(select, "lib-v");
+      await waitFor(() => expect(saved.at(-1)?.agentLibrary).toBe("lib-v"));
+    });
+
+    it("says whether the folder has its AGENTS.md", async () => {
+      more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
+      agentFileText = "Be brief.";
+      render(SettingsPage, { section: "libraries" });
+      expect(await screen.findByText(/AGENTS\.md found/)).toBeTruthy();
+      cleanup();
+      agentFileText = null;
+      render(SettingsPage, { section: "libraries" });
+      expect(await screen.findByText(/No AGENTS\.md yet/)).toBeTruthy();
+    });
+
+    it("saves the reports folder, and the default is not stored", async () => {
+      more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "libraries" });
+      const box = (await screen.findByRole("textbox", {
+        name: "Reports folder",
+      })) as HTMLInputElement;
+      await waitFor(() => expect(box.disabled).toBe(false));
+      expect(box.value).toBe("Reports");
+      await user.clear(box);
+      await user.type(box, "Research/Agent");
+      await user.tab();
+      await waitFor(() => expect(saved.at(-1)?.agentReportsFolder).toBe("Research/Agent"));
+      await user.clear(box);
+      await user.type(box, "Reports");
+      await user.tab();
+      await waitFor(() => expect("agentReportsFolder" in saved.at(-1)!).toBe(false));
+    });
+
+    it("clears the choice with None", async () => {
+      more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
+      const user = userEvent.setup();
+      render(SettingsPage, { section: "libraries" });
+      const select = (await screen.findByRole("combobox", {
+        name: "Agent folder",
+      })) as HTMLSelectElement;
+      await waitFor(() => expect(select.value).toBe("lib-v"));
+      await user.selectOptions(select, "");
+      await waitFor(() => expect(saved.at(-1)).toBeDefined());
+      expect("agentLibrary" in saved.at(-1)!).toBe(false);
+    });
   });
 
   it("opens one provider on its own page, with a way back to the list", async () => {

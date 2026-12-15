@@ -38,7 +38,7 @@
   <label class="field">
     Add a task saves to
     <select value={addTo} onchange={(e) => choose(e.currentTarget.value)}>
-      <option value={LOCAL_TASKS}>Local Chat checklist</option>
+      <option value={LOCAL_TASKS}>Interfacer checklist</option>
       {#each apps as name (name)}
         <option value={name}>{name}</option>
       {/each}

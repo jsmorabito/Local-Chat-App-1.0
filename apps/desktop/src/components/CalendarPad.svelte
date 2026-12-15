@@ -43,7 +43,7 @@
   let items = $state<AgendaItem[]>([]);
   let errors = $state<string[]>([]);
   let loading = $state(true);
-  /** Calendars macOS won't let Local Chat read, by connector name. */
+  /** Calendars macOS won't let Interfacer read, by connector name. */
   let blocked = $state<string[]>([]);
   /** Whether macOS has yet to ask you (a button asks it) or has been told no (Settings changes it). */
   let canAsk = $state(false);
@@ -165,7 +165,7 @@
             end: null,
             allDay: true,
             kind: "due",
-            source: "Local Chat",
+            source: "Interfacer",
             url: "",
             detail: "Checklist",
             checklist: true,
@@ -279,8 +279,8 @@
         <p class="blocked-title">{blocked.join(" and ")} can't be read yet</p>
         <p class="blocked-text">
           {canAsk
-            ? "macOS hasn't asked you yet. Allow Local Chat to read your calendar to see your events here."
-            : "Local Chat needs your OK in System Settings › Privacy & Security › Calendars. Turn it on, then come back; this reloads by itself."}
+            ? "macOS hasn't asked you yet. Allow Interfacer to read your calendar to see your events here."
+            : "Interfacer needs your OK in System Settings › Privacy & Security › Calendars. Turn it on, then come back; this reloads by itself."}
         </p>
         <button type="button" class="connect" onclick={() => void allow()}>
           {canAsk ? "Allow access" : "Open System Settings"}

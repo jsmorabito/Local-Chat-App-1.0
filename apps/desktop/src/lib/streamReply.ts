@@ -235,13 +235,14 @@ export async function streamReply(
   let status: "complete" | "cancelled" | "error" = "complete";
   let error: string | undefined;
   const host = options.tools;
-  const tools = host ? await host.definitions() : [];
+  let tools = host ? await host.definitions() : [];
   const maxSteps = options.maxToolSteps ?? DEFAULT_MAX_TOOL_STEPS;
   const conversation = [...request.messages];
   const aborted = () => options.signal?.aborted === true;
 
   try {
     for (let step = 0; ; step++) {
+      if (step > 0 && host?.dynamic) tools = await host.definitions();
       let stepText = "";
       const calls: ToolCallBlock[] = [];
       let stopReason: string | undefined;

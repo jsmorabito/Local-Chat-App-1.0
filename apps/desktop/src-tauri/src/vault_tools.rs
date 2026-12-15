@@ -989,6 +989,7 @@ pub fn vault_tools() -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(ListNotes),
         Box::new(ReadNote),
+        Box::new(crate::skills::ReadSkill),
         Box::new(SearchNotes),
         Box::new(CreateNote),
         Box::new(EditNote),

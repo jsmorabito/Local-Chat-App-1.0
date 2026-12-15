@@ -6,6 +6,7 @@
     chooseLibraryFolder,
     getSettings,
     listMcpServers,
+    readReferenceFile,
     type McpServer,
     relabelLibrary,
     removeLibrary,
@@ -31,7 +32,10 @@
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
+  import { AGENT_FILE, REPORTS_FOLDER, agentLibrary, reportsFolder } from "../lib/agentFolder";
   import { href } from "../lib/router";
+  import { createProvider } from "../lib/providerFactory";
+  import { listsOwnModels } from "../lib/replyTarget";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
   interface Props {
@@ -148,7 +152,7 @@
     if (
       role === "vault" &&
       !confirm(
-        `Make “${lib?.label ?? "this folder"}” a vault? Its chats stop showing in Local Chat (they stay on disk), and new chats won't be saved there.`,
+        `Make “${lib?.label ?? "this folder"}” a vault? Its chats stop showing in Interfacer (they stay on disk), and new chats won't be saved there.`,
       )
     )
       return;
@@ -162,9 +166,69 @@
 
   const vaults = $derived((settings?.libraries ?? []).filter((l) => l.role === "vault"));
 
+  const agent = $derived(settings ? agentLibrary(settings) : undefined);
+  /** Whether the agent folder has its instructions file yet. */
+  let agentFile = $state<"found" | "missing" | null>(null);
+  $effect(() => {
+    const lib = agent;
+    agentFile = null;
+    if (!lib) return;
+    readReferenceFile(lib.id, AGENT_FILE)
+      .then(() => (agentFile = "found"))
+      .catch(() => (agentFile = "missing"));
+  });
+
+  async function setAgentFolder(id: string | null) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    if (id) next.agentLibrary = id;
+    else delete next.agentLibrary;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** Save where the model puts reports; empty or unusable goes back to the default. */
+  async function setReportsFolder(value: string) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    const tidy = reportsFolder({ agentReportsFolder: value });
+    if (tidy === REPORTS_FOLDER) delete next.agentReportsFolder;
+    else next.agentReportsFolder = tidy;
+    try {
+      settings = await saveSettings(next);
+      error = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** Pick a folder (added as a vault) and make it the agent folder. */
+  async function chooseAgentFolder() {
+    if (!settings) return;
+    adding = true;
+    error = null;
+    const before = new Set(settings.libraries.map((l) => l.id));
+    try {
+      const updated = await chooseLibraryFolder("vault");
+      if (!updated) return;
+      settings = updated;
+      const added = updated.libraries.find((l) => !before.has(l.id));
+      if (added) await setAgentFolder(added.id);
+      else error = "That folder is already one of your libraries. Pick it in the list above.";
+    } catch (e) {
+      error = String(e);
+    } finally {
+      adding = false;
+    }
+  }
+
   async function forgetLibrary(id: string, label: string, vault: boolean) {
     const kept = vault ? "its notes" : "its chats";
-    if (!confirm(`Remove “${label}” from Local Chat? The folder and ${kept} stay on disk.`)) return;
+    if (!confirm(`Remove “${label}” from Interfacer? The folder and ${kept} stay on disk.`)) return;
     try {
       settings = await removeLibrary(id);
       error = null;
@@ -255,6 +319,43 @@
       error = String(e);
     }
   }
+
+  /** Models each provider reports, for the reviewer's model picker. */
+  let reviewerModels = $state<Record<string, string[]>>({});
+  let listingReviewerModels = $state(false);
+  const triedReviewerModels = new Set<string>();
+  const reviewerProvider = $derived(
+    settings?.providers.find((p) => p.id === settings?.reviewer?.providerId),
+  );
+
+  async function listReviewerModels() {
+    const p = reviewerProvider;
+    if (!p) return;
+    listingReviewerModels = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const list = await createProvider(p).listModels({ signal: ctl.signal });
+      const ids = list.map((m) => m.id).sort((a, b) => a.localeCompare(b));
+      reviewerModels = { ...reviewerModels, [p.id]: ids };
+      // A reviewer with no model isn't one: take the first the provider lists.
+      const r = settings?.reviewer;
+      if (r?.providerId === p.id && !r.model.trim() && ids[0]) await setReviewer(p.id, ids[0]);
+    } catch (e) {
+      error = `Couldn't list models: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      clearTimeout(timer);
+      listingReviewerModels = false;
+    }
+  }
+
+  // A local server can list its models right away; other providers on the button.
+  $effect(() => {
+    const p = reviewerProvider;
+    if (!p || triedReviewerModels.has(p.id) || !listsOwnModels(p)) return;
+    triedReviewerModels.add(p.id);
+    void listReviewerModels();
+  });
 
   async function setRedaction(category: keyof Settings["redaction"], on: boolean) {
     if (!settings) return;
@@ -440,7 +541,7 @@
             disabled={!settings}
             onchange={(e) => setMenuBarIcon(e.currentTarget.checked)}
           />
-          Show an icon in the menu bar while Local Chat is running
+          Show an icon in the menu bar while Interfacer is running
         </label>
         <p class="hint">
           Its menu opens the app, the launcher, the floating window or Settings, and quits Local
@@ -500,10 +601,57 @@
     {:else if section === "libraries"}
       <h1>Libraries</h1>
       <p class="hint">
-        Folders on this Mac that Local Chat can read and write inside, and nowhere else. Chat
+        Folders on this Mac that Interfacer can read and write inside, and nowhere else. Chat
         folders hold your chats. Vaults are for the assistant to work in: it can read and change
-        their notes, but Local Chat doesn't look through them for chats.
+        their notes, but Interfacer doesn't look through them for chats.
       </p>
+      <h2>Agent folder</h2>
+      <p class="hint">
+        The one folder every model starts from. Interfacer sends its {AGENT_FILE} to the model as instructions
+        with every reply, and tells the model to save the reports and files it makes there, under the
+        reports folder below.
+      </p>
+      <fieldset class="stacked">
+        <label>
+          <span>Agent folder</span>
+          <select
+            value={agent?.id ?? ""}
+            disabled={!settings}
+            onchange={(e) => setAgentFolder(e.currentTarget.value || null)}
+          >
+            <option value="">None</option>
+            {#each settings?.libraries ?? [] as lib (lib.id)}
+              <option value={lib.id}>{lib.label}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          <span>Reports folder</span>
+          <input
+            type="text"
+            value={reportsFolder({ agentReportsFolder: settings?.agentReportsFolder })}
+            placeholder={REPORTS_FOLDER}
+            disabled={!settings || !agent}
+            onchange={(e) => setReportsFolder(e.currentTarget.value)}
+          />
+        </label>
+        {#if agent}
+          <p class="hint">
+            {agent.path} ·
+            {#if agentFile === "found"}
+              {AGENT_FILE} found
+            {:else if agentFile === "missing"}
+              No {AGENT_FILE} yet. Add one to the folder to give the models standing instructions.
+            {:else}
+              Checking for {AGENT_FILE}…
+            {/if}
+          </p>
+        {/if}
+        <div>
+          <button type="button" onclick={chooseAgentFolder} disabled={adding}>Choose folder…</button
+          >
+        </div>
+      </fieldset>
       <h2>Chat folders</h2>
       {#if settings && chatLibraries(settings.libraries).length > 0}
         <p class="hint">New chats are saved in the first one.</p>
@@ -805,12 +953,37 @@
         {#if settings?.reviewer}
           <label>
             <span>Reviewer model</span>
-            <input
-              value={settings.reviewer.model}
-              onchange={(e) =>
-                setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
-            />
+            {#if reviewerProvider && (reviewerModels[reviewerProvider.id]?.length ?? 0) > 0}
+              <select
+                value={settings.reviewer.model}
+                onchange={(e) =>
+                  setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+              >
+                {#if settings.reviewer.model && !reviewerModels[reviewerProvider.id]?.includes(settings.reviewer.model)}
+                  <option value={settings.reviewer.model}>{settings.reviewer.model}</option>
+                {/if}
+                {#each reviewerModels[reviewerProvider.id] ?? [] as m (m)}
+                  <option value={m}>{m}</option>
+                {/each}
+              </select>
+            {:else}
+              <input
+                value={settings.reviewer.model}
+                autocomplete="off"
+                spellcheck="false"
+                onchange={(e) =>
+                  setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+              />
+            {/if}
           </label>
+          <button
+            type="button"
+            class="secondary"
+            disabled={listingReviewerModels}
+            onclick={listReviewerModels}
+          >
+            {listingReviewerModels ? "Looking…" : "List models"}
+          </button>
           <p class="hint">
             The reviewer sees what the assistant wants to do, so pick a provider you trust with this
             chat's content. A fast, inexpensive model is usually enough.

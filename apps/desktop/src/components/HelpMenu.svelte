@@ -135,7 +135,7 @@
       >
         <span>Check for updates…</span>
       </button>
-      <p class="version">Local Chat {pkg.version}</p>
+      <p class="version">Interfacer {pkg.version}</p>
     </div>
   {/if}
 </div>

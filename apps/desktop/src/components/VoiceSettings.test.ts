@@ -102,7 +102,7 @@ describe("Settings › Voice", () => {
 
   it("asks macOS for the key permission when listening can't start", async () => {
     settings.voice.enabled = true;
-    status.error = "macOS hasn't allowed Local Chat to watch the keyboard.";
+    status.error = "macOS hasn't allowed Interfacer to watch the keyboard.";
     const user = userEvent.setup();
     render(VoiceSettings);
     await user.click(await screen.findByRole("button", { name: "Allow…" }));
@@ -119,13 +119,13 @@ describe("Settings › Voice", () => {
       name: /type into the text field/i,
     })) as HTMLInputElement;
     expect(toggle.checked).toBe(true);
-    expect(await screen.findByText(/allow Local Chat under Accessibility/)).toBeTruthy();
+    expect(await screen.findByText(/allow Interfacer under Accessibility/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Allow…" }));
     await waitFor(() =>
       expect(calls.some(([c]) => c === "voice_request_accessibility")).toBe(true),
     );
     await waitFor(() =>
-      expect(screen.queryByText(/allow Local Chat under Accessibility/)).toBeNull(),
+      expect(screen.queryByText(/allow Interfacer under Accessibility/)).toBeNull(),
     );
     await user.click(toggle);
     await waitFor(() => expect(saved.at(-1)?.voice.typeIntoFields).toBe(false));
@@ -136,10 +136,10 @@ describe("Settings › Voice", () => {
     status = { ...status, keyPermission: true, listenerRunning: true };
     const user = userEvent.setup();
     render(VoiceSettings);
-    expect(screen.queryByRole("button", { name: "Restart Local Chat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart Interfacer" })).toBeNull();
     await user.click(await screen.findByRole("button", { name: "Fix permissions" }));
     await waitFor(() => expect(calls.some(([c]) => c === "voice_reset_permissions")).toBe(true));
-    await user.click(await screen.findByRole("button", { name: "Restart Local Chat" }));
+    await user.click(await screen.findByRole("button", { name: "Restart Interfacer" }));
     await waitFor(() => expect(calls.some(([c]) => c === "voice_restart_app")).toBe(true));
   });
 
@@ -230,7 +230,7 @@ describe("Settings › Voice", () => {
     cleanup();
     status.appleSpeech = "denied";
     render(VoiceSettings);
-    expect(await screen.findByText(/Speech recognition is turned off for Local Chat/)).toBeTruthy();
+    expect(await screen.findByText(/Speech recognition is turned off for Interfacer/)).toBeTruthy();
   });
 
   it("doesn't ask for speech permission if choosing Apple couldn't be saved", async () => {

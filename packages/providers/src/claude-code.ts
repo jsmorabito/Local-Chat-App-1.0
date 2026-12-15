@@ -59,7 +59,7 @@ const TOOL_PREFIX = "mcp__localchat__";
 
 /** How the app's side words a denial or block (`claude_tools.rs`), read back for the call's status. */
 const DENIED = "Denied by the user";
-const BLOCKED = "Blocked by Local Chat's safety rules";
+const BLOCKED = "Blocked by Interfacer's safety rules";
 const CANCELLED = "Cancelled.";
 
 /** The status and reason a tool result stands for. */

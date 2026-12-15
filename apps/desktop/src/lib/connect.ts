@@ -123,11 +123,11 @@ export function mayContinue(messages: Pick<Message, "role">[], index: number): b
   );
 }
 
-/** What to say when macOS won't let Local Chat read the calendars. */
+/** What to say when macOS won't let Interfacer read the calendars. */
 export const CALENDAR_DENIED =
-  "Local Chat isn't allowed to read your calendars. Turn it on in System Settings › Privacy & Security › Calendars, then try again.";
+  "Interfacer isn't allowed to read your calendars. Turn it on in System Settings › Privacy & Security › Calendars, then try again.";
 
-/** Apple Calendar reads the Mac's calendars, which macOS only allows once Local Chat has asked. */
+/** Apple Calendar reads the Mac's calendars, which macOS only allows once Interfacer has asked. */
 export const usesCalendar = (entry: { id: string }) => entry.id === "apple-calendar";
 
 /** Whether a saved connector is Apple Calendar (started from the catalog entry, or by hand). */
@@ -140,7 +140,7 @@ export function isAppleCalendar(server: Pick<McpServer, "name" | "args">): boole
 
 /**
  * Asks macOS for access to the calendars (it shows its dialog the first time) and says whether
- * Local Chat has it. Where there is nothing to ask (not a Mac), carries on and lets the connector
+ * Interfacer has it. Where there is nothing to ask (not a Mac), carries on and lets the connector
  * say what is wrong.
  */
 export async function calendarAccessGranted(): Promise<boolean> {
@@ -152,13 +152,13 @@ export async function calendarAccessGranted(): Promise<boolean> {
 export function calendarAccessNote(status: CalendarAccess | null): string | null {
   switch (status) {
     case "not-determined":
-      return "Local Chat hasn't asked macOS to read your calendars yet, so Apple Calendar can't show any events.";
+      return "Interfacer hasn't asked macOS to read your calendars yet, so Apple Calendar can't show any events.";
     case "denied":
-      return "macOS isn't letting Local Chat read your calendars. Turn it on in Privacy & Security › Calendars.";
+      return "macOS isn't letting Interfacer read your calendars. Turn it on in Privacy & Security › Calendars.";
     case "restricted":
-      return "Calendar access is restricted on this Mac, so Local Chat can't read your calendars.";
+      return "Calendar access is restricted on this Mac, so Interfacer can't read your calendars.";
     case "write-only":
-      return "Local Chat can add calendar events but not read them. Turn on full access in Privacy & Security › Calendars.";
+      return "Interfacer can add calendar events but not read them. Turn on full access in Privacy & Security › Calendars.";
     default:
       return null;
   }

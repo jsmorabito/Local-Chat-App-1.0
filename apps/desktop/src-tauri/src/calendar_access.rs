@@ -1,6 +1,6 @@
 //! Access to the user's calendars on macOS. macOS lists an app under Privacy & Security ›
-//! Calendars only after the app has asked, so Local Chat asks itself, before the Apple Calendar
-//! connector (a program Local Chat starts, which macOS treats as acting for Local Chat) is used.
+//! Calendars only after the app has asked, so Interfacer asks itself, before the Apple Calendar
+//! connector (a program Interfacer starts, which macOS treats as acting for Interfacer) is used.
 //! The usage text macOS shows is in `Info.plist`.
 
 /// Where access stands, as the app shows it: "full-access", "write-only", "denied",

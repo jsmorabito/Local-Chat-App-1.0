@@ -23,7 +23,83 @@ import {
   keymap,
   placeholder,
 } from "@codemirror/view";
+import { openLink } from "./backend";
+import { stateIcon, type Issue } from "./issues";
 import { dragHandles, handlesPlugin, inCode } from "./noteDrag";
+
+/** Issues made from the note this session, so their chips show a status. After a restart a chip
+ *  shows the plain icon, with the identifier and title kept in the link's own words. */
+const knownIssues = new Map<string, Issue>();
+export function rememberIssue(issue: Issue): void {
+  knownIssues.set(issue.identifier.toUpperCase(), issue);
+}
+
+/** An issue in a task app: `…/issue/TAS-4`. */
+const TASK_HREF = /\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)\/?(?:[?#].*)?$/;
+// One line only: a widget that replaces a line break can't come from a view plugin.
+const LINK = /^\[([^\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/;
+const PLAIN_ICON =
+  '<svg class="chip-icon issue-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+
+/** A link to an issue drawn as a chip: status icon, identifier and title, like the chat's. */
+class IssueChip extends WidgetType {
+  constructor(
+    readonly id: string,
+    readonly title: string,
+    readonly href: string,
+    readonly stamp: string,
+  ) {
+    super();
+  }
+  toDOM(): HTMLElement {
+    const chip = document.createElement("a");
+    chip.className = "note-issue";
+    // No href: a middle-click or Cmd-click on a real link could open it inside the app's window.
+    chip.setAttribute("role", "link");
+    chip.tabIndex = 0;
+    chip.setAttribute("aria-label", `Open task: ${this.id} ${this.title}`.trim());
+    const known = knownIssues.get(this.id);
+    // Built from fixed shapes in stateIcon, with the colour checked there.
+    chip.innerHTML = known ? stateIcon(known.state?.type, known.state?.color) : PLAIN_ICON;
+    const id = document.createElement("span");
+    id.className = "note-issue-id";
+    id.textContent = this.id;
+    chip.append(id);
+    if (this.title) {
+      const title = document.createElement("span");
+      title.textContent = ` ${this.title}`;
+      chip.append(title);
+    }
+    const open = () => void openLink(this.href).catch(() => {});
+    chip.addEventListener("click", (e) => {
+      e.preventDefault();
+      open();
+    });
+    chip.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") open();
+    });
+    return chip;
+  }
+  eq(other: IssueChip): boolean {
+    return other.id === this.id && other.title === this.title && other.stamp === this.stamp;
+  }
+  /** The chip handles its own clicks; the editor leaves them alone. */
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** The chip for a Markdown link when it points at an issue, else null. */
+function issueChipFor(text: string): IssueChip | null {
+  const link = LINK.exec(text);
+  const id = link && TASK_HREF.exec(link[2]!)?.[1]?.toUpperCase();
+  if (!link || !id) return null;
+  const words = link[1]!.trim();
+  const rest = words.toUpperCase().startsWith(id) ? words.slice(id.length).trim() : words;
+  const known = knownIssues.get(id);
+  const title = known?.title ?? rest;
+  return new IssueChip(id, title, link[2]!, `${known?.state?.type}|${known?.state?.color}`);
+}
 
 /** How many levels deep a bullet is, from the blank space before its marker (a tab is two). */
 function depthOf(blank: string): number {
@@ -134,6 +210,11 @@ function decorate(view: EditorView): DecorationSet {
           found.push(Decoration.mark({ class: markClass }).range(node.from, node.to));
           if (node.name === "Link" || node.name === "URL") linked.push([node.from, node.to]);
         }
+        // A link to an issue is a chip, until the cursor is on its line and the words show.
+        if (node.name === "Link" && !active.has(line.number)) {
+          const chip = issueChipFor(state.doc.sliceString(node.from, node.to));
+          if (chip) found.push(Decoration.replace({ widget: chip }).range(node.from, node.to));
+        }
         if (node.name === "ListMark") {
           const text = state.doc.sliceString(node.from, node.to);
           if (/^[-*+]$/.test(text)) {
@@ -202,6 +283,9 @@ const fromApp = Annotation.define<boolean>();
 /** Highlighted text and where it is, in the page's coordinates. */
 export interface NoteSelection {
   text: string;
+  /** Where the highlight starts and ends in the note's text. */
+  from: number;
+  to: number;
   /** The middle of the first highlighted line, and its top and bottom edges. */
   x: number;
   top: number;
@@ -218,6 +302,9 @@ export interface NoteEditor {
   /** Types text at the cursor (in place of a selection), with a space in front when it would
    *  run into the word before it. Reported as an edit. */
   insertAtCursor(text: string): void;
+  /** Puts `insert` in place of the words at from–to, if they are still `expected` (the note may
+   *  have changed meanwhile); otherwise at the cursor. The blank space around the words stays. */
+  replaceText(from: number, to: number, expected: string, insert: string): void;
   focus(): void;
   /** Where the pointer is in the window (a height, or null once it has left), for when the
    *  window is inactive and the page gets no mouse events. */
@@ -252,6 +339,8 @@ export function createNoteEditor(
     const sameLine = Math.abs(end.top - start.top) < 2;
     return {
       text,
+      from,
+      to,
       x: sameLine ? (start.left + end.right) / 2 : start.left,
       top: start.top,
       bottom: end.bottom,
@@ -313,6 +402,21 @@ export function createNoteEditor(
         changes: { from, to, insert: added },
         selection: { anchor: from + added.length },
         scrollIntoView: true,
+      });
+    },
+    replaceText(from, to, expected, insert) {
+      if (view.state.sliceDoc(from, to) !== expected) {
+        this.insertAtCursor(insert);
+        return;
+      }
+      const lead = expected.length - expected.trimStart().length;
+      const trail = expected.length - expected.trimEnd().length;
+      const start = from + lead;
+      const end = to - trail;
+      view.dispatch({
+        changes: { from: start, to: end, insert },
+        selection: { anchor: start + insert.length },
+        userEvent: "input",
       });
     },
     focus() {

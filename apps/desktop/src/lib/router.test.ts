@@ -42,4 +42,16 @@ describe("router", () => {
     ];
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
   });
+
+  it("parses and builds skills routes", () => {
+    expect(parseRoute("#/skills")).toEqual({ name: "skills" });
+    expect(parseRoute("#/skills/lib-1%2F.claude%2Fskills%2Fx")).toEqual({
+      name: "skills",
+      skill: "lib-1/.claude/skills/x",
+    });
+    expect(href({ name: "skills", skill: "lib-1/.claude/skills/x" })).toBe(
+      "#/skills/lib-1%2F.claude%2Fskills%2Fx",
+    );
+    expect(href({ name: "skills" })).toBe("#/skills");
+  });
 });

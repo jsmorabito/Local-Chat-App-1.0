@@ -337,6 +337,7 @@ mod tests {
             default_model: None,
             use_tools: None,
             allowed_tools: None,
+            lazy_tools: None,
         }
     }
 
@@ -402,7 +403,7 @@ mod tests {
                     "Bearer webview-supplied-must-be-dropped".into(),
                 ),
                 ("x-api-key".into(), "also-dropped".into()),
-                ("X-Title".into(), "Local Chat".into()),
+                ("X-Title".into(), "Interfacer".into()),
             ],
             body: Some("{\"model\":\"m\"}".into()),
         }
@@ -443,7 +444,7 @@ mod tests {
         assert!(head.contains("authorization: bearer sk-stored-key"));
         assert!(!head.contains("webview-supplied"));
         assert!(!head.contains("also-dropped"));
-        assert!(head.contains("x-title: local chat"));
+        assert!(head.contains("x-title: interfacer"));
         assert!(head.contains("body:{\"model\":\"m\"}"));
 
         assert!(matches!(

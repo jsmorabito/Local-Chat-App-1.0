@@ -22,6 +22,7 @@
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
+  import Skills from "./routes/Skills.svelte";
   import StyleGuide from "./StyleGuide.svelte";
 
   // Paint with the last-known theme, then apply the one in the settings file.
@@ -251,6 +252,8 @@
       {/key}
     {:else if route.name === "projects"}
       <Projects project={route.project} />
+    {:else if route.name === "skills"}
+      <Skills skill={route.skill} />
     {:else if route.name === "dashboard"}
       <Dashboard />
     {:else}

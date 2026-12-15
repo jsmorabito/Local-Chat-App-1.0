@@ -38,7 +38,7 @@ NOTES="${1:-}"
 pnpm tauri build
 
 BUNDLE="apps/desktop/src-tauri/target/release/bundle"
-ARCHIVE="$BUNDLE/macos/Local Chat.app.tar.gz"
+ARCHIVE="$BUNDLE/macos/Interfacer.app.tar.gz"
 SIG="$ARCHIVE.sig"
 DMG="$(ls "$BUNDLE"/dmg/*_"$VERSION"_*.dmg | head -1)"
 [ -f "$ARCHIVE" ] && [ -f "$SIG" ] || { echo "The build made no updater archive." >&2; exit 1; }
@@ -50,7 +50,7 @@ node scripts/make-latest-json.mjs "$VERSION" "$URL" "$SIG" "$NOTES" > "$OUT"
 
 # The app must carry the certificate's signature, not an ad-hoc one.
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-  APP="$BUNDLE/macos/Local Chat.app"
+  APP="$BUNDLE/macos/Interfacer.app"
   codesign -dr - "$APP" 2>&1 | grep -q "certificate leaf" \
     || { echo "The built app isn't signed with \"$IDENTITY\" (it has an ad-hoc signature)." >&2; exit 1; }
 fi

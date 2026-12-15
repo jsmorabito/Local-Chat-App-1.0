@@ -20,6 +20,8 @@ export interface ProviderConfig {
   useTools?: boolean;
   /** With `useTools`, send only the tools with these names (unset: all of them). */
   allowedTools?: string[];
+  /** Send a short list of tools and load each one only when the model asks (lib/toolCatalog). */
+  lazyTools?: boolean;
 }
 
 /** What a library folder is for: chats are saved and listed in "chats" folders; a "vault" is
@@ -488,6 +490,7 @@ export interface ProviderInput {
   /** true always, false never, null or unset automatic. */
   useTools?: boolean | null;
   allowedTools?: string[] | null;
+  lazyTools?: boolean | null;
 }
 
 /** The secret-store name of a provider's API key. */
@@ -501,6 +504,7 @@ function memoryProvider(id: string, input: ProviderInput): ProviderConfig {
   if (input.defaultModel?.trim()) config.defaultModel = input.defaultModel.trim();
   if (typeof input.useTools === "boolean") config.useTools = input.useTools;
   if (input.allowedTools) config.allowedTools = [...input.allowedTools];
+  if (input.lazyTools === true) config.lazyTools = true;
   return config;
 }
 
@@ -1337,6 +1341,37 @@ export async function readReferenceFile(
   return invoke("read_reference_file", { library, path });
 }
 
+/** A skill: a folder with a SKILL.md in a library's `Skills`, `.agents/skills` or `.claude/skills`. */
+export interface SkillInfo {
+  name: string;
+  description: string;
+  /** The skill's folder in its library, such as `.claude/skills/icm-architect`. */
+  folder: string;
+}
+
+/** The skills in a library. */
+export async function listSkills(library: string): Promise<SkillInfo[]> {
+  if (!inTauri()) return [];
+  return invoke("list_skills", { library });
+}
+
+/** A skill's SKILL.md, and the paths of its other files. */
+export async function readSkill(
+  library: string,
+  folder: string,
+): Promise<{ text: string; truncated: boolean; files: string[] }> {
+  return invoke("read_skill", { library, folder });
+}
+
+/** One of a skill's other files, by its path inside the skill's folder. */
+export async function readSkillFile(
+  library: string,
+  folder: string,
+  path: string,
+): Promise<{ text: string; truncated: boolean }> {
+  return invoke("read_skill_file", { library, folder, path });
+}
+
 /** Notes in a library (dot folders skipped), for picking reference files. */
 export async function listLibraryNotes(library: string): Promise<string[]> {
   if (!inTauri()) return [];
@@ -1812,19 +1847,19 @@ export async function setWidgetPromptHidden(
   await invoke("set_widget_prompt_hidden", { widgetId, connection, hidden });
 }
 
-/** Where Local Chat's access to your calendars stands (macOS). */
+/** Where Interfacer's access to your calendars stands (macOS). */
 export type CalendarAccess =
   "full-access" | "write-only" | "denied" | "restricted" | "not-determined" | "unsupported";
 
-/** Whether Local Chat may read your calendars, without asking. */
+/** Whether Interfacer may read your calendars, without asking. */
 export async function calendarAccessStatus(): Promise<CalendarAccess> {
   if (!inTauri()) return "unsupported";
   return invoke("calendar_access_status");
 }
 
 /**
- * Asks macOS to let Local Chat read your calendars. macOS shows its dialog the first time, and
- * lists Local Chat under Privacy & Security › Calendars from then on. Waits for the answer.
+ * Asks macOS to let Interfacer read your calendars. macOS shows its dialog the first time, and
+ * lists Interfacer under Privacy & Security › Calendars from then on. Waits for the answer.
  */
 export async function requestCalendarAccess(): Promise<CalendarAccess> {
   if (!inTauri()) return "unsupported";

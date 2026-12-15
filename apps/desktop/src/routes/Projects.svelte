@@ -117,7 +117,7 @@
       const r = await saveProject(open, changes);
       if (r.status === "conflict") {
         notice =
-          "This project was changed outside Local Chat. It has been reloaded; make your change again.";
+          "This project was changed outside Interfacer. It has been reloaded; make your change again.";
         formFor = null;
         await reload();
         return;
@@ -175,7 +175,7 @@
       if (!p.id) {
         const r = await saveProject(p, {});
         if (r.status === "conflict") {
-          notice = "This project was changed outside Local Chat. It has been reloaded; try again.";
+          notice = "This project was changed outside Interfacer. It has been reloaded; try again.";
           await reload();
           return;
         }

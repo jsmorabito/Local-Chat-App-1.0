@@ -44,7 +44,7 @@ const FOUND: McpImportScan = {
       url: "https://old.example.com/sse",
       headerNames: [],
       alreadyAdded: false,
-      problem: "Uses the older SSE transport, which Local Chat doesn't support",
+      problem: "Uses the older SSE transport, which Interfacer doesn't support",
     },
     {
       id: "Cursor/same",

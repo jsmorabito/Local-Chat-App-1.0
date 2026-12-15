@@ -35,6 +35,7 @@ export function installProviderBackend(): ProviderBackend {
       defaultModel: string | null;
       useTools?: boolean | null;
       allowedTools?: string[] | null;
+      lazyTools?: boolean | null;
     };
     const toConfig = (id: string): ProviderConfig => ({
       id,
@@ -44,6 +45,7 @@ export function installProviderBackend(): ProviderBackend {
       ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
       ...(typeof input.useTools === "boolean" ? { useTools: input.useTools } : {}),
       ...(input.allowedTools ? { allowedTools: input.allowedTools } : {}),
+      ...(input.lazyTools === true ? { lazyTools: true } : {}),
     });
     switch (cmd) {
       case "claude_code_status":

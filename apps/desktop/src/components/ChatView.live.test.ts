@@ -65,6 +65,6 @@ describe("live reload", () => {
     await waitFor(() => expect(log.textContent).toContain("Hello"));
     await fs.listening("chat-file-changed");
     await emit("chat-file-changed", { libraryId: "lib-1", path: "live.md", kind: "removed" });
-    expect(await screen.findByText(/moved or deleted outside Local Chat/)).toBeTruthy();
+    expect(await screen.findByText(/moved or deleted outside Interfacer/)).toBeTruthy();
   });
 });

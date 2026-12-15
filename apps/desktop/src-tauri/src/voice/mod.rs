@@ -985,7 +985,7 @@ pub fn voice_request_accessibility(app: AppHandle) -> Result<VoiceStatus, String
 pub fn voice_reset_permissions(app: AppHandle) -> Result<VoiceStatus, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     if !is_bundled(&exe) {
-        return Err("Run Fix permissions from the installed Local Chat app. Started from a terminal or editor, macOS gives the permissions to that program, so there is nothing of this app's to reset.".into());
+        return Err("Run Fix permissions from the installed Interfacer app. Started from a terminal or editor, macOS gives the permissions to that program, so there is nothing of this app's to reset.".into());
     }
     reset_permissions(&app.config().identifier)?;
     keys::permission::request();
@@ -1045,7 +1045,7 @@ fn apple_authorization() -> &'static str {
 /// is fine: the first dictation asks.
 fn apple_blocked() -> Option<&'static str> {
     match apple_authorization() {
-        "denied" => Some("Local Chat isn't allowed to use speech recognition. Turn it on in System Settings › Privacy & Security › Speech Recognition."),
+        "denied" => Some("Interfacer isn't allowed to use speech recognition. Turn it on in System Settings › Privacy & Security › Speech Recognition."),
         "restricted" => Some("Speech recognition is restricted on this Mac."),
         "unsupported" => Some("Apple speech recognition is only on macOS. Choose Whisper in Settings › Voice."),
         _ => None,
@@ -1417,7 +1417,7 @@ mod tests {
         use super::is_bundled;
         use std::path::Path;
         assert!(is_bundled(Path::new(
-            "/Applications/Local Chat.app/Contents/MacOS/local-chat"
+            "/Applications/Interfacer.app/Contents/MacOS/local-chat"
         )));
         assert!(!is_bundled(Path::new(
             "/Users/me/src/target/debug/local-chat"

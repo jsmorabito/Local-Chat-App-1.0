@@ -62,7 +62,7 @@
   }
 
   const failed = $derived(probe !== null && probe.state !== "ok");
-  // Docker is there, and either running or something Local Chat can start.
+  // Docker is there, and either running or something Interfacer can start.
   const canGo = $derived(
     docker?.docker === "ready" || (docker?.docker === "not-running" && docker.canLaunch),
   );
@@ -106,7 +106,7 @@
       <div class="action">
         <button type="button" onclick={setUp}>{startLabel}</button>
         <span class="hint"
-          >Local Chat starts Docker if needed and runs a private search engine on this computer. The
+          >Interfacer starts Docker if needed and runs a private search engine on this computer. The
           first time takes a minute or two.</span
         >
       </div>
@@ -122,7 +122,7 @@
           onclick={() => openLink("https://www.docker.com/products/docker-desktop/")}
           >Get Docker Desktop</button
         >
-        <span class="hint">Search needs Docker, a free app. Local Chat sets up the rest.</span>
+        <span class="hint">Search needs Docker, a free app. Interfacer sets up the rest.</span>
       </div>
     {/if}
     {#if !card && docker && !canGo}

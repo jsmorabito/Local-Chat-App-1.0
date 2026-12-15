@@ -273,7 +273,7 @@ describe("claude code provider", () => {
         toolUse("a", "mcp__localchat__edit_note"),
         toolResult("a", "Denied by the user: not now", true),
         toolUse("b", "mcp__localchat__read_note"),
-        toolResult("b", "Blocked by Local Chat's safety rules: it's in .obsidian", true),
+        toolResult("b", "Blocked by Interfacer's safety rules: it's in .obsidian", true),
         toolUse("c", "mcp__localchat__read_note"),
         toolResult("c", "No note called Foo", true),
         toolUse("d", "mcp__localchat__read_note"),
@@ -293,7 +293,7 @@ describe("claude code provider", () => {
     it("maps result text to a status", () => {
       expect(toolOutcome("fine", false)).toEqual({ status: "ok" });
       expect(toolOutcome("Denied by the user.", true)).toEqual({ status: "denied" });
-      expect(toolOutcome("Blocked by Local Chat's safety rules.", true)).toEqual({
+      expect(toolOutcome("Blocked by Interfacer's safety rules.", true)).toEqual({
         status: "blocked",
       });
       expect(toolOutcome("anything else", true)).toEqual({ status: "error" });

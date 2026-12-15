@@ -271,6 +271,25 @@ describe("provider page", () => {
       expect(screen.getByText(/0 of 3 selected/)).toBeTruthy();
     });
 
+    it("saves the load-as-needed choice, and drops it when tools are off", async () => {
+      const user = userEvent.setup();
+      mount("new");
+      await user.selectOptions(screen.getByLabelText("Type"), "generic");
+      await user.type(screen.getByLabelText(/^Base URL/), "http://localhost:8080/v1");
+      await user.click(screen.getByLabelText("Load tools as needed"));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(current.providers).toHaveLength(1));
+      expect(current.providers[0]).toMatchObject({ lazyTools: true });
+    });
+
+    it("hides the load-as-needed choice while tools are off", async () => {
+      const user = userEvent.setup();
+      mount("new");
+      expect(screen.getByLabelText("Load tools as needed")).toBeTruthy();
+      await user.selectOptions(screen.getByLabelText("Send tools"), "off");
+      expect(screen.queryByLabelText("Load tools as needed")).toBeNull();
+    });
+
     it("narrows the list with the search box", async () => {
       const user = userEvent.setup();
       mount("new");

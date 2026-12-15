@@ -7,7 +7,7 @@ aliases:
 
 # Welcome
 
-This is a fake vault used by the Local Chat App tests. Nothing here is real data.
+This is a fake vault used by the Interfacer App tests. Nothing here is real data.
 
 - See [[Apollo Program]] for a note with frontmatter and headings.
 - See [[Notes/Saturn V|the Saturn V note]] for an aliased link with a folder path.
