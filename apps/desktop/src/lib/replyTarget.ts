@@ -49,7 +49,11 @@ export function lastReplyPick(providers: ProviderConfig[], chat: Chat | null): P
     const m = messages[i]!;
     const meta = m.meta;
     if (m.role !== "assistant" || !meta?.provider) continue;
-    const match = providers.find((p) => p.id === meta.provider || p.preset === meta.provider);
+    // By id; by preset only when one provider has it (two servers of a kind can't be told apart).
+    const byPreset = providers.filter((p) => p.preset === meta.provider);
+    const match =
+      providers.find((p) => p.id === meta.provider) ??
+      (byPreset.length === 1 ? byPreset[0] : undefined);
     if (match)
       return { providerId: match.id, model: meta.model?.trim() || match.defaultModel || "" };
   }

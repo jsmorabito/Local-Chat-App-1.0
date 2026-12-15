@@ -740,10 +740,17 @@
     host: ToolHost,
     allowed: string[] | undefined,
     onDemand: boolean | undefined,
+    chatKey: string,
   ): ToolHost {
     const chosen = allowed ? restrictTools(host, allowed) : host;
-    return onDemand ? onDemandTools(chosen) : chosen;
+    if (!onDemand) return chosen;
+    // What was loaded for an earlier reply stays loaded for the next one in this chat.
+    let loaded = loadedTools.get(chatKey);
+    if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
+    return onDemandTools(chosen, loaded);
   }
+  /** The tools loaded so far in each chat, by chat key. */
+  const loadedTools = new Map<string, Set<string>>();
 
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
   function reply(o: OpenChat) {
@@ -803,6 +810,7 @@
                 gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
                 config.allowedTools,
                 config.lazyTools,
+                keyOf(o.ref),
               ),
             }
           : {}),

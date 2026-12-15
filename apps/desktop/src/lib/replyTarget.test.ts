@@ -102,6 +102,13 @@ describe("keeping a chat with the provider that is answering it", () => {
       model: "gpt-4.1",
     });
     expect(lastReplyPick([CLAUDE], withReply(""))).toBeNull();
+    // Two providers of one kind can't be told apart by the kind, so neither is guessed.
+    const WORK_B: ProviderConfig = { ...WORK, id: "p-3", label: "Work B" };
+    const byKind = parseChat(
+      '---\ntype: Chat\n---\n\n## Assistant\n\n<!-- chat:msg {"id":"m_9","model":"m","provider":"openai","status":"complete"} -->\nHi\n',
+    ).chat;
+    expect(lastReplyPick([WORK, WORK_B], byKind)).toBeNull();
+    expect(lastReplyPick([WORK], byKind)).toEqual({ providerId: "p-1", model: "m" });
     expect(lastReplyPick([WORK], null)).toBeNull();
   });
 

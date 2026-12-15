@@ -36,7 +36,8 @@ export function rememberIssue(issue: Issue): void {
 
 /** An issue in a task app: `…/issue/TAS-4`. */
 const TASK_HREF = /\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)\/?(?:[?#].*)?$/;
-const LINK = /^\[([\s\S]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/;
+// One line only: a widget that replaces a line break can't come from a view plugin.
+const LINK = /^\[([^\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/;
 const PLAIN_ICON =
   '<svg class="chip-icon issue-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 
@@ -53,7 +54,9 @@ class IssueChip extends WidgetType {
   toDOM(): HTMLElement {
     const chip = document.createElement("a");
     chip.className = "note-issue";
-    chip.href = this.href;
+    // No href: a middle-click or Cmd-click on a real link could open it inside the app's window.
+    chip.setAttribute("role", "link");
+    chip.tabIndex = 0;
     chip.setAttribute("aria-label", `Open task: ${this.id} ${this.title}`.trim());
     const known = knownIssues.get(this.id);
     // Built from fixed shapes in stateIcon, with the colour checked there.
@@ -67,9 +70,13 @@ class IssueChip extends WidgetType {
       title.textContent = ` ${this.title}`;
       chip.append(title);
     }
+    const open = () => void openLink(this.href).catch(() => {});
     chip.addEventListener("click", (e) => {
       e.preventDefault();
-      void openLink(this.href).catch(() => {});
+      open();
+    });
+    chip.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") open();
     });
     return chip;
   }

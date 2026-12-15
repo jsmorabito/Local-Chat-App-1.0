@@ -76,6 +76,17 @@ describe("Create task dialog", () => {
     expect(localStorage.getItem("notes.taskTeam.Task App")).toBe("INT");
   });
 
+  it("keeps Create off until the teams have loaded", async () => {
+    render(TaskDialog, { quote: "x", onClose: () => {}, onCreated: () => {} });
+    const create = (await screen.findByRole("button", {
+      name: /Create task|Creating/,
+    })) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    const team = (await screen.findByLabelText("Team")) as HTMLSelectElement;
+    await waitFor(() => expect(team.options.length).toBe(3));
+    await waitFor(() => expect(create.disabled).toBe(false));
+  });
+
   it("makes an issue with no team when Triage is chosen", async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();

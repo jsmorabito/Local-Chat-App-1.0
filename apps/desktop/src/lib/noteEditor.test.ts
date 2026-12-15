@@ -129,6 +129,18 @@ describe("note editor", () => {
     expect(parent.querySelector(".note-issue")).toBeNull();
   });
 
+  it("leaves a link that wraps onto two lines as text, since a widget can't hide a line break", () => {
+    editor.destroy();
+    editor = createNoteEditor(parent, {
+      text: "[INT-5 a long\ntitle](https://tasks.example/issue/INT-5)\n\nplain",
+      label: "Note",
+      editable: true,
+      onChange: () => {},
+    });
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
+    expect(parent.querySelector(".note-issue")).toBeNull();
+  });
+
   it("leaves other links alone", () => {
     editor.destroy();
     editor = createNoteEditor(parent, {

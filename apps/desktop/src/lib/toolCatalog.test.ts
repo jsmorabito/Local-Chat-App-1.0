@@ -76,6 +76,17 @@ describe("tools on demand", () => {
     }
   });
 
+  it("keeps what is loaded across replies when it is given the same set", async () => {
+    const { h } = host(["mcp__Task_App__create_issue", "mcp__Task_App__list_teams"]);
+    const kept = new Set<string>();
+    await onDemandTools(h, kept).execute(call(LOAD_TOOLS, { names: ["create_issue"] }));
+    const next = onDemandTools(h, kept);
+    expect((await next.definitions()).map((d) => d.name)).toEqual([
+      LOAD_TOOLS,
+      "mcp__Task_App__create_issue",
+    ]);
+  });
+
   it("says what it couldn't find, and loads the rest", async () => {
     const { h } = host(["read_note"]);
     const lazy = onDemandTools(h);

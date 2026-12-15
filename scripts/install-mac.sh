@@ -59,6 +59,26 @@ if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
   fi
 fi
 
+# The app used to be called Local Chat. It has the same bundle id, so a copy left running or
+# installed would keep the talk key and the floating window. Quit it and move it to the Trash.
+OLD="/Applications/Local Chat.app"
+if [ -d "$OLD" ]; then
+  if pgrep -f "$OLD/Contents/MacOS/" >/dev/null 2>&1; then
+    echo "Quitting the old Local Chat…"
+    osascript -e 'tell application "Local Chat" to quit' >/dev/null 2>&1 || true
+    for _ in $(seq 1 40); do
+      pgrep -f "$OLD/Contents/MacOS/" >/dev/null 2>&1 || break
+      sleep 0.25
+    done
+    if pgrep -f "$OLD/Contents/MacOS/" >/dev/null 2>&1; then
+      echo "The old Local Chat didn't quit; close it and run this again." >&2
+      exit 1
+    fi
+  fi
+  echo "Moving the old Local Chat.app to the Trash…"
+  mv "$OLD" "$HOME/.Trash/Local Chat $(date +%Y%m%d-%H%M%S).app"
+fi
+
 echo "Installing to ${DEST}…"
 mkdir -p "$DEST"
 # Replace the bundle's contents exactly (files the new build no longer has are removed).

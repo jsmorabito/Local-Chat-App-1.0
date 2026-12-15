@@ -344,6 +344,17 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     );
   });
 
+  it("takes the first listed model when the reviewer has none", async () => {
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "" },
+    };
+    render(SettingsPage, { section: "permissions" });
+    await waitFor(() =>
+      expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-2", model: "llama3" }),
+    );
+  });
+
   it("says where keys are stored, and warns about the file fallback", async () => {
     render(SettingsPage, { section: "providers" });
     expect(await screen.findByText(/stored in macOS Keychain/)).toBeTruthy();

@@ -336,10 +336,11 @@
     const timer = setTimeout(() => ctl.abort(), 5000);
     try {
       const list = await createProvider(p).listModels({ signal: ctl.signal });
-      reviewerModels = {
-        ...reviewerModels,
-        [p.id]: list.map((m) => m.id).sort((a, b) => a.localeCompare(b)),
-      };
+      const ids = list.map((m) => m.id).sort((a, b) => a.localeCompare(b));
+      reviewerModels = { ...reviewerModels, [p.id]: ids };
+      // A reviewer with no model isn't one: take the first the provider lists.
+      const r = settings?.reviewer;
+      if (r?.providerId === p.id && !r.model.trim() && ids[0]) await setReviewer(p.id, ids[0]);
     } catch (e) {
       error = `Couldn't list models: ${e instanceof Error ? e.message : String(e)}`;
     } finally {

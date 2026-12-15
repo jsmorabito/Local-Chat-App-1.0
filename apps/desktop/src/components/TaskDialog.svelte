@@ -65,6 +65,9 @@
     const connection = app;
     if (!connection) return;
     loading = true;
+    // The last app's teams don't apply to this one.
+    teams = [];
+    team = "";
     let current = true;
     void (async () => {
       try {
@@ -95,7 +98,7 @@
     if (!loading) titleField?.focus();
   });
 
-  const ready = $derived(!!app && !!team && !!title.trim() && !saving);
+  const ready = $derived(!!app && !!team && !!title.trim() && !saving && !loading);
 
   async function create() {
     if (!ready) return;

@@ -84,11 +84,7 @@ pub fn frontmatter(text: &str) -> (Option<String>, Option<String>) {
             i += 1;
         }
         value = parts.join(" ");
-        let value = value
-            .trim()
-            .trim_matches(|c| c == '"' || c == '\'')
-            .trim()
-            .to_string();
+        let value = unquote(value.trim()).trim().to_string();
         if value.is_empty() {
             continue;
         }
@@ -101,6 +97,16 @@ pub fn frontmatter(text: &str) -> (Option<String>, Option<String>) {
     (name, description)
 }
 
+/// A value without one matching pair of quotes around it; quotes inside stay.
+fn unquote(v: &str) -> &str {
+    for q in ['"', '\''] {
+        if let Some(inner) = v.strip_prefix(q).and_then(|r| r.strip_suffix(q)) {
+            return inner;
+        }
+    }
+    v
+}
+
 /// A folder name that is a single, plain path segment.
 fn plain_segment(s: &str) -> bool {
     !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']) && !s.starts_with('.')
@@ -109,7 +115,7 @@ fn plain_segment(s: &str) -> bool {
 /// Every skill in a library, in both places, sorted by name.
 pub fn list(guard: &PathGuard, library: &str) -> Result<Vec<SkillInfo>, String> {
     let mut out: Vec<SkillInfo> = Vec::new();
-    for root in ROOTS {
+    'roots: for root in ROOTS {
         let Ok(dir) = guard.resolve(Some(library), root) else {
             continue;
         };
@@ -138,7 +144,7 @@ pub fn list(guard: &PathGuard, library: &str) -> Result<Vec<SkillInfo>, String> 
                 folder,
             });
             if out.len() >= MAX_SKILLS {
-                break;
+                break 'roots;
             }
         }
     }
@@ -384,6 +390,9 @@ mod tests {
         );
         let folded = "---\nname: f\ndescription: >\n  one line\n  and another\nother: 1\n---\n";
         assert_eq!(frontmatter(folded).1, Some("one line and another".into()));
+        // Only a matching pair of quotes around the whole value is removed.
+        let inner = "---\nname: q\ndescription: Use for \"ICM this\"\n---\n";
+        assert_eq!(frontmatter(inner).1, Some("Use for \"ICM this\"".into()));
         assert_eq!(frontmatter("no frontmatter"), (None, None));
         assert_eq!(frontmatter("---\nname: a\nno end"), (None, None));
     }

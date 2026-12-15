@@ -129,9 +129,11 @@ function namesIn(input: unknown): string[] {
   return typeof value === "string" ? [value] : [];
 }
 
-/** Wraps a host so its tools are listed up front and loaded one by one as the model asks. */
-export function onDemandTools(host: ToolHost): ToolHost {
-  const loaded = new Set<string>();
+/**
+ * Wraps a host so its tools are listed up front and loaded one by one as the model asks. Pass a
+ * `loaded` set to keep what is loaded from one reply to the next in the same chat.
+ */
+export function onDemandTools(host: ToolHost, loaded: Set<string> = new Set()): ToolHost {
   return {
     dynamic: true,
     definitions: async () => {

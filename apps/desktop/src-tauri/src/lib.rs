@@ -269,7 +269,8 @@ fn register_library(
     Ok(settings)
 }
 
-/// Where chats go unless the user picks another folder: "Interfacer" in Documents.
+/// Where chats go unless the user picks another folder: "Local Chat" in Documents. The folder
+/// keeps its old name from before the app was renamed, so existing chats stay where they are.
 fn default_chat_folder_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
     let docs = app
