@@ -27,7 +27,7 @@
   <p class="summary" id={`summary-${request.invocationId}`}>{request.action.summary}</p>
   {#if request.reviewReason}
     <p class="review" aria-label="Reviewer's note">
-      Auto's reviewer left this to you: {request.reviewReason}
+      Auto asked you: {request.reviewReason}
     </p>
   {/if}
   {#if request.action.targets.length > 0}

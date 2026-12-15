@@ -67,6 +67,15 @@ describe("tools on demand", () => {
     ]);
   });
 
+  it("matches an app's name with hyphens, underscores or none", async () => {
+    for (const written of ["task-app", "task_app", "TaskApp"]) {
+      const { h } = host(["mcp__Task_App__add_task", "read_note"]);
+      const lazy = onDemandTools(h);
+      const out = await lazy.execute(call(LOAD_TOOLS, { names: [written] }));
+      expect(out.result).toContain("Loaded: add_task");
+    }
+  });
+
   it("says what it couldn't find, and loads the rest", async () => {
     const { h } = host(["read_note"]);
     const lazy = onDemandTools(h);

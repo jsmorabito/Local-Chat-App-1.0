@@ -34,6 +34,8 @@
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
   import { AGENT_FILE, REPORTS_FOLDER, agentLibrary, reportsFolder } from "../lib/agentFolder";
   import { href } from "../lib/router";
+  import { createProvider } from "../lib/providerFactory";
+  import { listsOwnModels } from "../lib/replyTarget";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
   interface Props {
@@ -317,6 +319,42 @@
       error = String(e);
     }
   }
+
+  /** Models each provider reports, for the reviewer's model picker. */
+  let reviewerModels = $state<Record<string, string[]>>({});
+  let listingReviewerModels = $state(false);
+  const triedReviewerModels = new Set<string>();
+  const reviewerProvider = $derived(
+    settings?.providers.find((p) => p.id === settings?.reviewer?.providerId),
+  );
+
+  async function listReviewerModels() {
+    const p = reviewerProvider;
+    if (!p) return;
+    listingReviewerModels = true;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const list = await createProvider(p).listModels({ signal: ctl.signal });
+      reviewerModels = {
+        ...reviewerModels,
+        [p.id]: list.map((m) => m.id).sort((a, b) => a.localeCompare(b)),
+      };
+    } catch (e) {
+      error = `Couldn't list models: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      clearTimeout(timer);
+      listingReviewerModels = false;
+    }
+  }
+
+  // A local server can list its models right away; other providers on the button.
+  $effect(() => {
+    const p = reviewerProvider;
+    if (!p || triedReviewerModels.has(p.id) || !listsOwnModels(p)) return;
+    triedReviewerModels.add(p.id);
+    void listReviewerModels();
+  });
 
   async function setRedaction(category: keyof Settings["redaction"], on: boolean) {
     if (!settings) return;
@@ -914,12 +952,37 @@
         {#if settings?.reviewer}
           <label>
             <span>Reviewer model</span>
-            <input
-              value={settings.reviewer.model}
-              onchange={(e) =>
-                setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
-            />
+            {#if reviewerProvider && (reviewerModels[reviewerProvider.id]?.length ?? 0) > 0}
+              <select
+                value={settings.reviewer.model}
+                onchange={(e) =>
+                  setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+              >
+                {#if settings.reviewer.model && !reviewerModels[reviewerProvider.id]?.includes(settings.reviewer.model)}
+                  <option value={settings.reviewer.model}>{settings.reviewer.model}</option>
+                {/if}
+                {#each reviewerModels[reviewerProvider.id] ?? [] as m (m)}
+                  <option value={m}>{m}</option>
+                {/each}
+              </select>
+            {:else}
+              <input
+                value={settings.reviewer.model}
+                autocomplete="off"
+                spellcheck="false"
+                onchange={(e) =>
+                  setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+              />
+            {/if}
           </label>
+          <button
+            type="button"
+            class="secondary"
+            disabled={listingReviewerModels}
+            onclick={listReviewerModels}
+          >
+            {listingReviewerModels ? "Looking…" : "List models"}
+          </button>
           <p class="hint">
             The reviewer sees what the assistant wants to do, so pick a provider you trust with this
             chat's content. A fast, inexpensive model is usually enough.

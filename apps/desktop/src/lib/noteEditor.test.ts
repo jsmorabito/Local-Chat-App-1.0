@@ -112,4 +112,49 @@ describe("note editor", () => {
       return Promise.resolve().then(() => expect(handle?.hidden).toBe(true));
     });
   });
+
+  it("draws a link to an issue as a chip, and shows the words when the cursor is on its line", () => {
+    editor.destroy();
+    editor = createNoteEditor(parent, {
+      text: "[INT-5 Add a slash menu](https://tasks.example/issue/INT-5)\n\nplain",
+      label: "Note",
+      editable: true,
+      onChange: () => {},
+    });
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
+    const chip = parent.querySelector<HTMLAnchorElement>(".note-issue");
+    expect(chip?.querySelector(".note-issue-id")?.textContent).toBe("INT-5");
+    expect(chip?.textContent).toContain("Add a slash menu");
+    editor.view.dispatch({ selection: { anchor: 3 } });
+    expect(parent.querySelector(".note-issue")).toBeNull();
+  });
+
+  it("leaves other links alone", () => {
+    editor.destroy();
+    editor = createNoteEditor(parent, {
+      text: "[docs](https://example.com/docs)\n\nplain",
+      label: "Note",
+      editable: true,
+      onChange: () => {},
+    });
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
+    expect(parent.querySelector(".note-issue")).toBeNull();
+  });
+
+  it("replaces highlighted words, keeping the blank space around them", () => {
+    editor.destroy();
+    editor = createNoteEditor(parent, {
+      text: "one\ntwo words\nthree",
+      label: "Note",
+      editable: true,
+      onChange: (t) => changes.push(t),
+    });
+    // The whole second line highlighted, with its line break.
+    editor.replaceText(4, 14, "two words\n", "[X]");
+    expect(editor.view.state.doc.toString()).toBe("one\n[X]\nthree");
+    // If the words changed meanwhile, the text goes at the cursor instead of over something else.
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    editor.replaceText(4, 7, "gone", "Y");
+    expect(editor.view.state.doc.toString()).toBe("Yone\n[X]\nthree");
+  });
 });

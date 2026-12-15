@@ -820,7 +820,11 @@
     return async (request, signal) => {
       const model = reviewerModel();
       if (!model)
-        return { decision: "ask", reason: "No reviewer model is picked in Settings › Permissions" };
+        return {
+          decision: "ask",
+          reason:
+            "No reviewer model is picked, so Auto asks you. Pick one in Settings › Permissions › Auto mode reviewer.",
+        };
       const messages = open && keyOf(open.ref) === key ? open.chat.body.messages : [];
       const recent = messages
         .filter((m) => m.role === "user" || m.role === "assistant")

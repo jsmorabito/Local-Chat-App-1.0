@@ -61,6 +61,17 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
           return { text: agentFileText, truncated: false };
         }
         if (cmd === "list_widgets") return { widgets, problems: [] };
+        if (cmd === "provider_request") {
+          const channel = (args as { onEvent: { onmessage: (e: unknown) => void } }).onEvent;
+          const body = JSON.stringify({ data: [{ id: "qwen3:8b" }, { id: "llama3" }] });
+          const events = [
+            { type: "head", status: 200, headers: [["content-type", "application/json"]] },
+            { type: "chunk", data: body },
+            { type: "end" },
+          ];
+          setTimeout(() => events.forEach((e) => channel.onmessage(e)), 0);
+          return null;
+        }
         throw new Error(`unexpected command ${cmd}`);
       },
       { shouldMockEvents: true },
@@ -314,6 +325,23 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await user.selectOptions(select, "");
     await waitFor(() => expect(saved.at(-1)?.reviewer).toBeNull());
     expect(screen.queryByLabelText("Reviewer model")).toBeNull();
+  });
+
+  it("offers the reviewer's models as a dropdown once its provider lists them", async () => {
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "" },
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "permissions" });
+    const model = (await screen.findByRole("combobox", {
+      name: "Reviewer model",
+    })) as HTMLSelectElement;
+    expect([...model.options].map((o) => o.value)).toEqual(["llama3", "qwen3:8b"]);
+    await user.selectOptions(model, "qwen3:8b");
+    await waitFor(() =>
+      expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-2", model: "qwen3:8b" }),
+    );
   });
 
   it("says where keys are stored, and warns about the file fallback", async () => {

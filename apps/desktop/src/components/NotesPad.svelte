@@ -1,6 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { createNoteEditor, type NoteEditor, type NoteSelection } from "../lib/noteEditor";
+  import {
+    createNoteEditor,
+    rememberIssue,
+    type NoteEditor,
+    type NoteSelection,
+  } from "../lib/noteEditor";
+  import { issueLink } from "../lib/taskCreate";
+  import type { Issue } from "../lib/issues";
+  import TaskDialog from "./TaskDialog.svelte";
   import { itemsFromText, updateChecklist, withItems } from "../lib/checklist";
   import { createScope } from "../lib/scope";
   import {
@@ -68,9 +76,11 @@
   /** The mouse button is down while you drag a highlight: the toolbar waits until you let go. */
   let dragging = $state(false);
   let notesEl: HTMLDivElement | undefined = $state(undefined);
-  /** The toolbar's width and height, for keeping it inside the pad and clear of the header. */
-  const TOOLBAR_HALF_WIDTH = 100;
+  /** The toolbar's height, for keeping it clear of the header; its width is measured once shown. */
   const TOOLBAR_HEIGHT = 40;
+  /** Half the width to assume until the toolbar has been measured. */
+  const TOOLBAR_HALF_WIDTH = 100;
+  let toolbarWidth = $state(0);
   /** A short note beside the toolbar's work: what was added to the checklist. */
   let toast = $state<string | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -81,10 +91,9 @@
     const box = notesEl.getBoundingClientRect();
     const above = picked.top - box.top - TOOLBAR_HEIGHT;
     const clear = above >= 0 ? above : picked.bottom - box.top + 6;
-    const left = Math.min(
-      Math.max(picked.x - box.left, TOOLBAR_HALF_WIDTH),
-      Math.max(box.width - TOOLBAR_HALF_WIDTH, TOOLBAR_HALF_WIDTH),
-    );
+    // The bar is centred on its `left`, so keep half its real width inside each edge.
+    const half = toolbarWidth > 0 ? toolbarWidth / 2 : TOOLBAR_HALF_WIDTH;
+    const left = Math.min(Math.max(picked.x - box.left, half), Math.max(box.width - half, half));
     return { left, top: Math.max(clear, 0) };
   });
 
@@ -106,6 +115,25 @@
     } catch (e) {
       problem = `Couldn't add it to the checklist: ${String(e)}`;
     }
+  }
+
+  /** The highlight a task is being made from; the dialog takes the keyboard, so it is kept here. */
+  let taskFrom = $state<NoteSelection | null>(null);
+
+  function createTask() {
+    if (!picked) return;
+    taskFrom = picked;
+    picked = null;
+  }
+
+  /** The task exists: its chip takes the place of the words it was made from. */
+  function taskCreated(issue: Issue) {
+    const from = taskFrom;
+    taskFrom = null;
+    rememberIssue(issue);
+    if (from) editor?.replaceText(from.from, from.to, from.text, issueLink(issue));
+    say(`Created ${issue.identifier}`);
+    queueMicrotask(() => editor?.focus());
   }
 
   function askInSideChat() {
@@ -360,14 +388,27 @@
       role="toolbar"
       aria-label="Highlighted text"
       tabindex="-1"
+      bind:offsetWidth={toolbarWidth}
       style:left="{toolbarAt.left}px"
       style:top="{toolbarAt.top}px"
       onmousedown={(e) => e.preventDefault()}
     >
       <button type="button" onclick={() => void addToChecklist()}>Add to checklist</button>
       <span class="divider" aria-hidden="true"></span>
+      <button type="button" onclick={createTask}>Create task</button>
+      <span class="divider" aria-hidden="true"></span>
       <button type="button" onclick={askInSideChat}>Ask in side chat</button>
     </div>
+  {/if}
+  {#if taskFrom}
+    <TaskDialog
+      quote={taskFrom.text}
+      onClose={() => {
+        taskFrom = null;
+        queueMicrotask(() => editor?.focus());
+      }}
+      onCreated={taskCreated}
+    />
   {/if}
   {#if toast}
     <p class="toast" role="status">{toast}</p>
@@ -540,6 +581,29 @@
   }
   .editor :global(.note-mark) {
     color: var(--color-text-faint);
+  }
+  /* A link to an issue, drawn like the chat's chip: status icon, identifier and title. */
+  .editor :global(.note-issue) {
+    padding: var(--size-chip-pad);
+    color: var(--color-text);
+    text-decoration: none;
+    background: var(--color-bg-subtle);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .editor :global(.note-issue:hover) {
+    border-color: var(--color-border-strong);
+  }
+  .editor :global(.note-issue .chip-icon) {
+    display: inline-block;
+    width: var(--size-chip-icon);
+    height: var(--size-chip-icon);
+    margin-right: var(--size-chip-gap);
+    vertical-align: -0.12em;
+  }
+  .editor :global(.note-issue-id) {
+    color: var(--color-text-muted);
   }
   /* Frosted glass over the highlight, like the window's other floating controls. */
   .selection-bar {

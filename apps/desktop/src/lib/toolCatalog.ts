@@ -85,11 +85,9 @@ function matching(name: string, all: ToolDefinition[]): Match {
     (d) => d.name.toLowerCase() === wanted || shortName(d.name).toLowerCase() === wanted,
   );
   if (named.length > 0) return { tools: named };
-  const app = all.filter(
-    (d) =>
-      toolGroup(d.name).toLowerCase() === wanted ||
-      groupLabel(toolGroup(d.name)).toLowerCase() === wanted,
-  );
+  // An app's name matches however it is spelled: `task-app`, `task_app`, `Task App`, `taskapp`.
+  const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const app = all.filter((d) => flat(toolGroup(d.name)) === flat(wanted));
   if (app.length <= APP_LOAD_LIMIT) return { tools: app };
   return {
     tools: [],
