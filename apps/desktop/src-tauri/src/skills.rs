@@ -152,6 +152,79 @@ pub fn list(guard: &PathGuard, library: &str) -> Result<Vec<SkillInfo>, String> 
     Ok(out)
 }
 
+/// The longest a new skill's instructions can be.
+const MAX_NEW_BYTES: usize = 100 * 1024;
+
+/// A folder name for a skill: lowercase letters and digits, joined by single dashes.
+fn slug_of(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').chars().take(60).collect()
+}
+
+/// A frontmatter value on one line, without the quote marks that would end it early.
+fn one_line(v: &str) -> String {
+    v.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('"', "'")
+}
+
+/// Makes a skill in the library's `Skills` folder: `Skills/<name>/SKILL.md`, with the name and
+/// description in its frontmatter and your instructions below. It never replaces a skill, and a
+/// name that another skill already has is refused.
+pub fn create(
+    guard: &PathGuard,
+    library: &str,
+    name: &str,
+    description: &str,
+    instructions: &str,
+) -> Result<SkillInfo, String> {
+    let name = one_line(name);
+    let description = one_line(description);
+    let slug = slug_of(&name);
+    if slug.is_empty() {
+        return Err("Give the skill a name".into());
+    }
+    if instructions.trim().is_empty() {
+        return Err("Add instructions for the skill".into());
+    }
+    if instructions.len() > MAX_NEW_BYTES {
+        return Err("Those instructions are too long".into());
+    }
+    if list(guard, library)?
+        .iter()
+        .any(|s| s.name.eq_ignore_ascii_case(&name))
+    {
+        return Err("A skill with that name already exists".into());
+    }
+    let folder = format!("{}/{slug}", ROOTS[0]);
+    let dir = guard.resolve(Some(library), &folder).map_err(err)?;
+    if guard.exists(&dir).map_err(err)? {
+        return Err("A skill with that name already exists".into());
+    }
+    guard.create_dir_all(&dir).map_err(err)?;
+    let file = guard
+        .resolve(Some(library), &format!("{folder}/{SKILL_FILE}"))
+        .map_err(err)?;
+    let text = format!(
+        "---\nname: \"{name}\"\ndescription: \"{description}\"\n---\n\n{}\n",
+        instructions.trim_end()
+    );
+    guard.write_new(&file, text.as_bytes()).map_err(err)?;
+    Ok(SkillInfo {
+        name,
+        description,
+        folder,
+    })
+}
+
 /// Checks that `folder` is `<skills root>/<one segment>`.
 fn check_folder(folder: &str) -> Result<(), String> {
     let ok = ROOTS.iter().any(|root| {
@@ -417,6 +490,32 @@ mod tests {
         let mut guard = PathGuard::new(vec![]);
         guard.add_root("lib", root).unwrap();
         (dir, guard)
+    }
+
+    #[test]
+    fn creates_a_skill_that_is_then_listed_and_never_overwrites() {
+        let (_d, g) = vault();
+        let made = create(
+            &g,
+            "lib",
+            "Write Release Notes",
+            "Use when \"shipping\"",
+            "Step one.\n",
+        )
+        .unwrap();
+        assert_eq!(made.folder, "Skills/write-release-notes");
+        let listed = list(&g, "lib").unwrap();
+        let found = listed
+            .iter()
+            .find(|s| s.name == "Write Release Notes")
+            .unwrap();
+        assert_eq!(found.description, "Use when 'shipping'");
+        let text = read(&g, "lib", "Skills/write-release-notes").unwrap();
+        assert!(text.text.contains("Step one."));
+        assert!(create(&g, "lib", "write release notes", "", "x").is_err());
+        assert!(create(&g, "lib", "log-change", "", "x").is_err());
+        assert!(create(&g, "lib", "  ", "", "x").is_err());
+        assert!(create(&g, "lib", "Empty body", "", "  ").is_err());
     }
 
     #[test]

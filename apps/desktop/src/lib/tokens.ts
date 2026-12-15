@@ -15,6 +15,7 @@ export type TokenGroup =
   | "size"
   | "duration"
   | "layer"
+  | "opacity"
   | "other";
 
 export const TOKEN_GROUPS: { group: TokenGroup; prefix: string; label: string }[] = [
@@ -28,6 +29,7 @@ export const TOKEN_GROUPS: { group: TokenGroup; prefix: string; label: string }[
   { group: "size", prefix: "--size-", label: "Sizes" },
   { group: "duration", prefix: "--duration-", label: "Motion" },
   { group: "layer", prefix: "--z-", label: "Layers" },
+  { group: "opacity", prefix: "--opacity-", label: "Opacity" },
 ];
 
 export function groupOf(name: string): TokenGroup {

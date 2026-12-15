@@ -4,6 +4,8 @@
   import { getSettings, saveTaskView } from "../lib/backend";
   import { sourcesOf } from "../lib/connectorData";
   import { LOCAL_TASKS, writers } from "../lib/taskList";
+  import SettingRow from "./SettingRow.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
 
   let addTo = $state(LOCAL_TASKS);
   let apps = $state<string[]>([]);
@@ -33,11 +35,13 @@
   }
 </script>
 
-<fieldset>
-  <legend>New tasks</legend>
-  <label class="field">
-    Add a task saves to
-    <select value={addTo} onchange={(e) => choose(e.currentTarget.value)}>
+<SettingsCard title="New tasks">
+  <SettingRow
+    id="task-add-to"
+    title="Add a task saves to"
+    description="The checklist is a Markdown file in your notes, and it is always shown in Tasks next to your task app's issues. Task apps that can make issues are listed once they are connected in Integrations."
+  >
+    <select id="task-add-to" value={addTo} onchange={(e) => choose(e.currentTarget.value)}>
       <option value={LOCAL_TASKS}>Interfacer checklist</option>
       {#each apps as name (name)}
         <option value={name}>{name}</option>
@@ -46,37 +50,16 @@
         <option value={addTo}>{addTo} (not available)</option>
       {/if}
     </select>
-  </label>
-  <p class="hint">
-    The checklist is a Markdown file in your notes, and it is always shown in Tasks next to your
-    task app's issues. Task apps that can make issues are listed once they are connected in
-    Integrations.
-  </p>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-</fieldset>
+  </SettingRow>
+  {#if error}<div class="notice-row"><p class="error" role="alert">{error}</p></div>{/if}
+</SettingsCard>
 
 <style>
-  .field {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .hint {
-    margin: var(--space-2) var(--space-0) var(--space-0);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+  .notice-row {
+    padding: var(--space-3) var(--space-4);
   }
   .error {
+    margin: var(--space-0);
     color: var(--color-danger);
-  }
-  fieldset {
-    margin: var(--space-6) var(--space-0);
-    padding: var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  legend {
-    padding: var(--space-0) var(--space-2);
-    font-weight: var(--font-weight-semibold);
   }
 </style>

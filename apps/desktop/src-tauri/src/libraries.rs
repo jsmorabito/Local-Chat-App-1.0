@@ -121,21 +121,6 @@ pub fn chat_library_ids(settings: &Settings) -> Vec<String> {
         .collect()
 }
 
-/// Makes a library a chat folder or a vault. The folder stays approved either way.
-pub fn set_library_role(
-    settings: &mut Settings,
-    id: &str,
-    role: LibraryRole,
-) -> Result<(), String> {
-    let lib = settings
-        .libraries
-        .iter_mut()
-        .find(|l| l.id == id)
-        .ok_or_else(|| format!("There is no library with id \"{id}\""))?;
-    lib.role = role;
-    Ok(())
-}
-
 pub fn relabel_library(settings: &mut Settings, id: &str, label: &str) -> Result<(), String> {
     let label = label.trim();
     if label.is_empty() || label.chars().count() > 80 {
@@ -517,13 +502,6 @@ mod tests {
         assert_eq!(paths(&settings), vec!["a.md"]);
         // The assistant can still reach the vault.
         assert!(guard.resolve(Some(&notes.id), "b.md").is_ok());
-
-        // Made a chat folder, its chats are listed too.
-        set_library_role(&mut settings, &notes.id, LibraryRole::Chats).unwrap();
-        let mut both = paths(&settings);
-        both.sort();
-        assert_eq!(both, vec!["a.md", "b.md"]);
-        assert!(set_library_role(&mut settings, "missing", LibraryRole::Vault).is_err());
     }
 
     #[test]

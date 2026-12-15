@@ -328,7 +328,7 @@
     border-radius: var(--radius-lg);
   }
   .tile.dragging {
-    opacity: 0.6;
+    opacity: var(--opacity-soft);
     z-index: var(--z-raised);
   }
   .grip,

@@ -25,11 +25,11 @@ describe("help menu", () => {
     expect(
       within(menu)
         .getAllByRole("menuitem")
-        .map((m) => m.textContent?.trim()),
+        .map((m) => m.textContent?.replace(/\s+/g, " ").trim()),
     ).toEqual([
       "Open floating window",
-      `Settings${modKey()} ,`,
-      `Keyboard shortcuts${modKey()} /`,
+      `Settings ${modKey()} ,`,
+      `Keyboard shortcuts ${modKey()} /`,
       "Changelog",
       "Check for updates…",
     ]);

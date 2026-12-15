@@ -2,6 +2,8 @@
   import { DEFAULT_PANEL_SHORTCUT } from "../lib/backend";
   import BrowserSearchSetting from "./BrowserSearchSetting.svelte";
   import NewTaskSetting from "./NewTaskSetting.svelte";
+  import SideChatSetting from "./SideChatSetting.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
   import ShortcutSetting from "./ShortcutSetting.svelte";
 </script>
 
@@ -10,9 +12,7 @@
   A small window that floats above your other apps, with your chats, notes, tasks and calendar.
   Press ⌘K in it to search its actions, or to find an app.
 </p>
-
-<fieldset>
-  <legend>Shortcut</legend>
+<SettingsCard title="Shortcut">
   <ShortcutSetting
     setting="panelShortcut"
     id="floating-shortcut"
@@ -20,28 +20,16 @@
     fallback={DEFAULT_PANEL_SHORTCUT}
     named="floating window"
   />
-</fieldset>
-
+</SettingsCard>
 <NewTaskSetting />
-
-<fieldset>
-  <legend>Browser</legend>
+<SideChatSetting />
+<SettingsCard title="Browser">
   <BrowserSearchSetting />
-</fieldset>
+</SettingsCard>
 
 <style>
   .lede {
     max-width: var(--size-prose-max);
     color: var(--color-text-muted);
-  }
-  fieldset {
-    margin: var(--space-6) var(--space-0);
-    padding: var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  legend {
-    padding: var(--space-0) var(--space-2);
-    font-weight: var(--font-weight-semibold);
   }
 </style>

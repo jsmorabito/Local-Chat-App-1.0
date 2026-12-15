@@ -129,6 +129,8 @@ export interface Settings {
   taskSourcesHidden?: string[];
   /** Repositories and teams hidden in Tasks, each as "<connection>::<repository or team>". */
   taskScopesHidden?: string[];
+  /** The floating window's side chat: "off" (not kept), a chat folder's id, or unset for the first one. */
+  sideChatSave?: string;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
@@ -448,21 +450,6 @@ export async function removeLibrary(id: string): Promise<Settings> {
     return structuredClone(memorySettings);
   }
   const settings = await invoke<Settings>("remove_library", { id });
-  librariesChanged();
-  return settings;
-}
-
-/** Makes a library a chat folder or a vault. */
-export async function setLibraryRole(id: string, role: LibraryRole): Promise<Settings> {
-  if (!inTauri()) {
-    memorySettings = {
-      ...memorySettings,
-      libraries: memorySettings.libraries.map((l) => (l.id === id ? { ...l, role } : l)),
-    };
-    librariesChanged();
-    return structuredClone(memorySettings);
-  }
-  const settings = await invoke<Settings>("set_library_role", { id, role });
   librariesChanged();
   return settings;
 }
@@ -1353,6 +1340,16 @@ export interface SkillInfo {
 export async function listSkills(library: string): Promise<SkillInfo[]> {
   if (!inTauri()) return [];
   return invoke("list_skills", { library });
+}
+
+/** Makes a skill in a library's `Skills` folder; refused when the name is taken. */
+export async function createSkill(
+  library: string,
+  name: string,
+  description: string,
+  instructions: string,
+): Promise<SkillInfo> {
+  return invoke("create_skill", { library, name, description, instructions });
 }
 
 /** A skill's SKILL.md, and the paths of its other files. */

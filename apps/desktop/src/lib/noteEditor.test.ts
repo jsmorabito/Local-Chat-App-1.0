@@ -55,6 +55,33 @@ describe("note editor", () => {
     expect(editor.view.state.doc.toString()).toContain("# Title\n\n- first");
   });
 
+  it("crosses out text between double tildes and fades the tildes away from the cursor", () => {
+    const text = "plain\n\n~~done~~ and more";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: 0 },
+    });
+    expect(parent.querySelector(".note-strike")?.textContent).toContain("done");
+    expect(editor.view.state.doc.toString()).toBe(text);
+  });
+
+  it("changes a suggested piece of text only when it appears exactly once", () => {
+    const set = (text: string) =>
+      editor.view.dispatch({
+        changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      });
+    set("call the bank\nbuy milk");
+    expect(editor.replaceExact("call the bank", "~~call the bank~~")).toBe("done");
+    expect(editor.view.state.doc.toString()).toBe("~~call the bank~~\nbuy milk");
+    // The same change again must not wrap it a second time.
+    expect(editor.replaceExact("call the bank", "~~call the bank~~")).toBe("already");
+    expect(editor.view.state.doc.toString()).toBe("~~call the bank~~\nbuy milk");
+    expect(editor.replaceExact("not there", "x")).toBe("missing");
+    set("milk\nmilk");
+    expect(editor.replaceExact("milk", "")).toBe("ambiguous");
+    expect(editor.view.state.doc.toString()).toBe("milk\nmilk");
+  });
+
   it("shows the Markdown marks only on the line your cursor is on", () => {
     // The heading's "# " is hidden while the cursor is elsewhere.
     expect(parent.querySelector(".note-h1")?.textContent).toBe("Title");

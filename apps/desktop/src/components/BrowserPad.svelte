@@ -357,7 +357,7 @@
   }
   .top.tinted.scrolled::before {
     /* Light enough that the page beneath shows through, blurred, as under Safari's toolbar. */
-    opacity: 0.35;
+    opacity: var(--opacity-faint);
     backdrop-filter: blur(var(--size-blur-glass)) saturate(1.6);
   }
   .nav {
@@ -389,7 +389,7 @@
     background: var(--color-glass-lift);
   }
   .nav button:disabled {
-    opacity: 0.4;
+    opacity: var(--opacity-quiet);
     cursor: default;
   }
   svg {

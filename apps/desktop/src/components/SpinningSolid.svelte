@@ -126,6 +126,6 @@
     vector-effect: none;
   }
   line.far {
-    opacity: 0.35;
+    opacity: var(--opacity-faint);
   }
 </style>

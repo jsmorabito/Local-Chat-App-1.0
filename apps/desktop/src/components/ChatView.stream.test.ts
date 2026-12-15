@@ -133,7 +133,7 @@ describe("streaming in the chat view", () => {
     await waitFor(() => expect(screen.getByRole("log").textContent).toContain("Hello"));
     await userEvent.type(screen.getByLabelText("Message"), "Anyone?{Enter}");
     await waitFor(() => expect(screen.getByText(/Add a provider/)).toBeTruthy());
-    expect(screen.getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Open Models" }).getAttribute("href")).toBe(
       "#/settings/providers",
     );
   });

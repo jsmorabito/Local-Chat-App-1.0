@@ -119,14 +119,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
+    margin: var(--space-6) var(--space-0);
+    padding: var(--space-4);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
   }
   legend {
-    padding: var(--space-0) var(--space-1);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+    padding: var(--space-0) var(--space-2);
+    font-weight: var(--font-weight-semibold);
   }
   .folder {
     display: flex;
@@ -139,12 +139,6 @@
   .folder input {
     flex: 1;
     min-width: var(--space-0);
-    padding: var(--space-1) var(--space-2);
-    font: inherit;
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
   }
   .hint {
     margin: var(--space-0);

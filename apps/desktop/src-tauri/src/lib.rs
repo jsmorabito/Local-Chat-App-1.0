@@ -317,25 +317,6 @@ fn remove_library(
     Ok(settings)
 }
 
-/// Makes a library a chat folder or a vault. Chat listing changes, so the watcher restarts.
-#[tauri::command]
-fn set_library_role(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    id: String,
-    role: LibraryRole,
-) -> Result<Settings, String> {
-    let settings = {
-        let store = lock(&state.settings)?;
-        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
-        libraries::set_library_role(&mut settings, &id, role)?;
-        store.save(&settings)?;
-        settings
-    };
-    restart_watcher(&app, &state)?;
-    Ok(settings)
-}
-
 #[tauri::command]
 fn relabel_library(
     state: tauri::State<'_, AppState>,
@@ -441,6 +422,24 @@ fn list_skills(
     library: String,
 ) -> Result<Vec<skills::SkillInfo>, String> {
     skills::list(&*lock(&state.guard)?, &library)
+}
+
+/// Makes a skill in the library's `Skills` folder from a name and instructions.
+#[tauri::command]
+fn create_skill(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+    description: String,
+    instructions: String,
+) -> Result<skills::SkillInfo, String> {
+    skills::create(
+        &*lock(&state.guard)?,
+        &library,
+        &name,
+        &description,
+        &instructions,
+    )
 }
 
 /// A skill's SKILL.md and the names of its other files.
@@ -2491,7 +2490,6 @@ pub fn run() {
             use_default_chat_folder,
             remove_library,
             relabel_library,
-            set_library_role,
             list_chats,
             search_chats,
             read_chat,
@@ -2552,6 +2550,7 @@ pub fn run() {
             create_project,
             read_reference_file,
             list_skills,
+            create_skill,
             read_skill,
             read_skill_file,
             list_library_notes,

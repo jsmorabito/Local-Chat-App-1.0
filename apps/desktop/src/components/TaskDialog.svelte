@@ -2,7 +2,7 @@
   // "Create task" on highlighted text in the floating note: asks which task app and team, and a
   // few details, then makes the issue and hands it back to be linked in the note.
   import { onMount } from "svelte";
-  import { getSettings } from "../lib/backend";
+  import { getSettings, openRouteInMainWindow } from "../lib/backend";
   import { sourcesOf } from "../lib/connectorData";
   import type { Issue } from "../lib/issues";
   import { LOCAL_TASKS, writers } from "../lib/taskList";
@@ -100,6 +100,16 @@
 
   const ready = $derived(!!app && !!team && !!title.trim() && !saving && !loading);
 
+  /** Connectors are signed in on the Integrations page, in the main window. */
+  async function reconnect() {
+    try {
+      await openRouteInMainWindow("#/settings/integrations");
+      onClose();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function create() {
     if (!ready) return;
     saving = true;
@@ -129,7 +139,10 @@
       again.
     </p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="actions"><button type="button" onclick={onClose}>Close</button></div>
+    <div class="actions">
+      <button type="button" class="primary" onclick={reconnect}>Open Integrations</button>
+      <button type="button" onclick={onClose}>Close</button>
+    </div>
   {:else}
     <form
       onsubmit={(e) => {

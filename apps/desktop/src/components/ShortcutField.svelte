@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "./ui/Notice.svelte";
   // One global shortcut: a box you can type in, a Record button that takes the next keys you
   // press, and Reset. The parent saves it and says what is saved now.
   import { voicePauseShortcut } from "../lib/backend";
@@ -90,7 +91,6 @@
 </script>
 
 <div class="field">
-  <label for={id}>{label}</label>
   <div class="record-row">
     <input
       {id}
@@ -114,7 +114,7 @@
     {/if}
   </div>
   {#if note}
-    <p class="notice warning" role="status">{note}</p>
+    <Notice tone="warning">{note}</Notice>
   {/if}
 </div>
 
@@ -123,15 +123,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    max-width: var(--size-field-max);
-    margin-top: var(--space-4);
-  }
-  .field:first-child {
-    margin-top: var(--space-0);
-  }
-  label {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
   }
   .record-row {
     display: flex;
@@ -140,15 +131,5 @@
   .record-row input {
     flex: 1;
     min-width: var(--space-0);
-  }
-  .notice {
-    margin: var(--space-1) var(--space-0) var(--space-0);
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--font-size-sm);
-    border-radius: var(--radius-md);
-  }
-  .notice.warning {
-    color: var(--color-warning);
-    background: var(--color-warning-subtle);
   }
 </style>

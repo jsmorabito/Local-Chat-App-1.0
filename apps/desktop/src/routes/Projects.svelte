@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "../components/ui/Notice.svelte";
   // Projects (task 8.2b, chat-format.md §7): every project in every library; create one; edit
   // its name, description, shared instructions and reference files. The files are the
   // plugin's PROJECT.md, so Obsidian sees the same projects.
@@ -234,9 +235,9 @@
     A project shares instructions and reference files with every chat in it. Projects are folders
     with a <code>PROJECT.md</code>, the same ones the Obsidian plugin uses.
   </p>
-  {#if error}<p class="notice danger" role="alert">{error}</p>{/if}
+  {#if error}<Notice tone="danger">{error}</Notice>{/if}
   {#each problems as problem, i (i)}
-    <p class="notice warning" role="status">{problem}</p>
+    <Notice tone="warning">{problem}</Notice>
   {/each}
 
   <div class="layout">
@@ -292,7 +293,7 @@
 
     {#if open}
       <section class="detail" aria-label={`Project ${open.name}`}>
-        {#if notice}<p class="notice warning" role="status">{notice}</p>{/if}
+        {#if notice}<Notice tone="warning">{notice}</Notice>{/if}
         <form class="card" onsubmit={saveForm}>
           <label>
             <span>Name</span>
@@ -516,19 +517,6 @@
     color: var(--color-text);
     background: transparent;
     border: var(--border-width) solid var(--color-border);
-  }
-  .notice {
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
-  }
-  .notice.warning {
-    color: var(--color-warning);
-    background: var(--color-warning-subtle);
-  }
-  .notice.danger {
-    color: var(--color-danger);
-    background: var(--color-danger-subtle);
   }
   .visually-hidden {
     position: absolute;

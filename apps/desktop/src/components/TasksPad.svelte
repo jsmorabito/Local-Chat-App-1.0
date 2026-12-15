@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import MenuList, { type MenuItem } from "./ui/MenuList.svelte";
   import { onMount, untrack } from "svelte";
   import {
     getSettings,
@@ -1099,101 +1100,93 @@
 {/if}
 
 {#if filterOpen}
-  <div
-    class="menu filter"
-    role="group"
-    aria-label="Filter tasks"
-    style:left={`${filterAt.x}px`}
-    style:top={`${filterAt.y}px`}
-  >
-    <p class="label">Show tasks from</p>
-    {#each sourceNames as name (name)}
-      <label class="scope">
-        <input type="checkbox" checked={shown(name)} onchange={() => toggleSource(name)} />
-        {@render source(name === LOCAL_TASKS ? null : name)}
-        {name === LOCAL_TASKS ? "Checklist" : name}
-      </label>
-    {/each}
-    {#each scopesBySource.filter((g) => g.scopes.length > 1 || hiddenScopes.some( (k) => k.startsWith(`${g.connection}::`) )) as group (group.connection)}
-      <hr />
-      <p class="label">{group.connection}</p>
-      {#each group.scopes as scope (scope)}
-        <label class="scope">
-          <input
-            type="checkbox"
-            checked={!hiddenScopes.includes(`${group.connection}::${scope}`)}
-            onchange={() => toggleScope(group.connection, scope)}
-          />
-          {scope}
-        </label>
-      {/each}
-    {/each}
-    {#if hidden.length + hiddenScopes.length > 0}
-      <hr />
-      <button type="button" onclick={showAll}> Show all </button>
-    {/if}
-  </div>
+  <MenuList
+    label="Filter tasks"
+    at={filterAt}
+    glass
+    ignore=".filter-button"
+    onclose={() => (filterOpen = false)}
+    items={[
+      { type: "heading", label: "Show tasks from" },
+      ...sourceNames.map((name) => ({
+        id: name,
+        label: name === LOCAL_TASKS ? "Checklist" : name,
+        checked: shown(name),
+        multi: true,
+        icon: sourceIcon,
+        onselect: () => toggleSource(name),
+      })),
+      ...scopesBySource
+        .filter(
+          (g) => g.scopes.length > 1 || hiddenScopes.some((k) => k.startsWith(`${g.connection}::`)),
+        )
+        .flatMap((group) => [
+          { type: "separator" as const },
+          { type: "heading" as const, label: group.connection },
+          ...group.scopes.map((scope) => ({
+            label: scope,
+            checked: !hiddenScopes.includes(`${group.connection}::${scope}`),
+            multi: true,
+            onselect: () => toggleScope(group.connection, scope),
+          })),
+        ]),
+      ...(hidden.length + hiddenScopes.length > 0
+        ? [{ type: "separator" as const }, { label: "Show all", onselect: showAll }]
+        : []),
+    ]}
+  />
 {/if}
+
+{#snippet sourceIcon(item: MenuItem)}
+  {@render source(item.id === LOCAL_TASKS ? null : (item.id ?? null))}
+{/snippet}
 
 {#if menuFor}
   {@const target = menuFor}
-  <div class="menu" role="menu" style:left={`${at.x}px`} style:top={`${at.y}px`}>
-    <button
-      type="button"
-      role="menuitem"
-      disabled={!target.canOpen}
-      onclick={() => {
-        target.open();
-        menuFor = null;
-      }}
-    >
-      {target.openLabel}
-    </button>
-    {#if target.canDue}
-      <hr />
-      <p class="label">Due date</p>
-      <button type="button" role="menuitem" onclick={() => choose(target, inDays(0))}>Today</button>
-      <button type="button" role="menuitem" onclick={() => choose(target, inDays(1))}>
-        Tomorrow
-      </button>
-      <button type="button" role="menuitem" onclick={() => choose(target, inDays(7))}>
-        In a week
-      </button>
-      <label class="pick">
-        Pick a date
-        <input
-          type="date"
-          aria-label="Pick a due date"
-          value={target.due ? ymd(target.due) : ""}
-          onchange={(e) => {
-            const [y, m, d] = e.currentTarget.value.split("-").map(Number);
-            if (y && m && d) choose(target, new Date(y, m - 1, d));
-          }}
-        />
-      </label>
-      {#if target.due}
-        <button type="button" role="menuitem" onclick={() => choose(target, null)}>
-          Remove due date
-        </button>
-      {/if}
-    {/if}
-    {#if target.remove}
-      {@const remove = target.remove}
-      <hr />
-      <button
-        type="button"
-        role="menuitem"
-        class="danger"
-        onclick={() => {
-          // Before closing: the menu's row is gone once it closes.
-          remove();
-          menuFor = null;
+  {#snippet pickDate()}
+    <label class="pick">
+      Pick a date
+      <input
+        type="date"
+        data-menu-focus
+        aria-label="Pick a due date"
+        value={target.due ? ymd(target.due) : ""}
+        onchange={(e) => {
+          const [y, m, d] = e.currentTarget.value.split("-").map(Number);
+          if (y && m && d) choose(target, new Date(y, m - 1, d));
         }}
-      >
-        Remove from checklist
-      </button>
-    {/if}
-  </div>
+      />
+    </label>
+  {/snippet}
+  <MenuList
+    label="Task actions"
+    glass
+    {at}
+    ignore=".more"
+    onclose={() => (menuFor = null)}
+    items={[
+      { label: target.openLabel, disabled: !target.canOpen, onselect: () => target.open() },
+      ...(target.canDue
+        ? [
+            { type: "separator" as const },
+            { type: "heading" as const, label: "Due date" },
+            { label: "Today", onselect: () => choose(target, inDays(0)) },
+            { label: "Tomorrow", onselect: () => choose(target, inDays(1)) },
+            { label: "In a week", onselect: () => choose(target, inDays(7)) },
+            { type: "custom" as const, content: pickDate },
+            ...(target.due
+              ? [{ label: "Remove due date", onselect: () => choose(target, null) }]
+              : []),
+          ]
+        : []),
+      ...(target.remove
+        ? [
+            { type: "separator" as const },
+            { label: "Remove from checklist", danger: true, onselect: target.remove },
+          ]
+        : []),
+    ]}
+  />
 {/if}
 
 <style>
@@ -1275,7 +1268,7 @@
     border-radius: var(--radius-md);
   }
   li.lifted {
-    opacity: 0.4;
+    opacity: var(--opacity-quiet);
   }
   /* The line where the row being dragged would land. */
   li.before::before,
@@ -1343,7 +1336,7 @@
     border-color: var(--color-success);
   }
   .tick:disabled {
-    opacity: 0.4;
+    opacity: var(--opacity-quiet);
   }
   .tick.on:disabled {
     opacity: 1;
@@ -1490,20 +1483,7 @@
     color: var(--color-text);
     background: var(--color-glass-hover);
   }
-  .menu {
-    position: fixed;
-    z-index: var(--z-menu);
-    min-width: var(--size-menu-min);
-    padding: var(--space-1);
-    /* Frosted glass, so what is behind the menu is blurred rather than showing through. */
-    background: var(--color-glass-menu);
-    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
-    border: var(--border-width) solid var(--color-glass-edge);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-  }
-  .menu button,
-  .menu .pick {
+  .pick {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1519,36 +1499,13 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  .menu button:hover:not(:disabled),
-  .menu button:focus-visible {
-    background: var(--color-glass-hover);
-  }
-  .menu button:disabled {
-    color: var(--color-text-faint);
-    cursor: default;
-  }
-  .menu .pick input {
+  .pick input {
     font: inherit;
     font-size: var(--font-size-xs);
     color: var(--color-text);
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-sm);
-  }
-  .menu button.danger {
-    color: var(--color-danger);
-  }
-  .menu.filter {
-    max-height: var(--size-menu-max-height);
-    overflow-y: auto;
-  }
-  .scope {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-sm);
-    cursor: pointer;
   }
   .filter-button {
     display: grid;
@@ -1581,17 +1538,6 @@
   /* Something is hidden, so the button says so. */
   .filter-button.active {
     color: var(--color-accent);
-  }
-  .menu hr {
-    margin: var(--space-1) var(--space-0);
-    border: none;
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .menu .label {
-    margin: var(--space-0);
-    padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-faint);
   }
   .link {
     padding: var(--space-0);

@@ -92,6 +92,7 @@ describe("floating chat", () => {
   let failOpen: boolean;
   let readError: ((path: string) => string | undefined) | undefined;
   let vaults: unknown[];
+  let taskTools: unknown[];
   let created: { vault: unknown; name: unknown }[];
   let noteFocus: boolean[];
   let noteOpen: boolean[];
@@ -124,6 +125,7 @@ describe("floating chat", () => {
     failOpen = false;
     readError = undefined;
     vaults = [];
+    taskTools = [];
     created = [];
     noteFocus = [];
     noteOpen = [];
@@ -148,7 +150,7 @@ describe("floating chat", () => {
         else if (cmd === "voice_note_focus") noteFocus.push(args.focused as boolean);
         else if (cmd === "voice_note_open") noteOpen.push(args.open as boolean);
         else if (cmd === "quick_set_height") heights.push(args.height as number);
-        else if (cmd === "floating_sources") return [];
+        else if (cmd === "floating_sources") return taskTools;
         else if (cmd === "search_apps") {
           appQueries.push(args.query as string);
           const q = String(args.query).toLowerCase();
@@ -663,6 +665,27 @@ describe("floating chat", () => {
     await user.click(await screen.findByRole("option", { name: /New note/ }));
     const box = await screen.findByRole("searchbox", { name: "Search notes" });
     await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it("offers Create task in task app from any view, without switching views", async () => {
+    const user = userEvent.setup();
+    taskTools = [{ connection: "Task App", tool: "create_issue", granted: true, available: true }];
+    render(FloatingChat);
+    await screen.findByRole("button", { name: "New chat" });
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.click(await screen.findByRole("option", { name: /Create task in task app/ }));
+    expect(await screen.findByRole("dialog", { name: "Create task" })).toBeTruthy();
+    // Still on the chat view.
+    expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
+  });
+
+  it("does not offer Create task when no task app can make issues", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await screen.findByRole("button", { name: "New chat" });
+    await user.keyboard("{Meta>}k{/Meta}");
+    await screen.findByRole("option", { name: /Go to Notes/ });
+    expect(screen.queryByRole("option", { name: /Create task/ })).toBeNull();
   });
 
   it("has a + button that makes a new chat, note, task or event for the open view", async () => {

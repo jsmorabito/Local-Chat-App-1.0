@@ -9,6 +9,7 @@
   import { createScope } from "./lib/scope";
   import BrowserPane from "./components/BrowserPane.svelte";
   import UpdateDialog from "./components/UpdateDialog.svelte";
+  import ToastHost from "./components/ui/Toast.svelte";
   import {
     checkForUpdate,
     getSettings,
@@ -191,6 +192,7 @@
   <ChatFolderSetup />
 {/if}
 
+<ToastHost />
 {#if found}
   <UpdateDialog initial={found} onClose={laterForUpdate} />
 {/if}

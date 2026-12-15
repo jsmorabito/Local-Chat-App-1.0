@@ -12,6 +12,8 @@
     type WebSettings,
   } from "../lib/backend";
 
+  import SettingRow from "./SettingRow.svelte";
+
   const CUSTOM = "custom";
 
   let web = $state<WebSettings | null>(null);
@@ -74,8 +76,11 @@
 </script>
 
 {#if web}
-  <label class="field">
-    <span>Search engine</span>
+  <SettingRow
+    id="web-engine"
+    title="Search engine"
+    description="Type in the launcher and pick the last row, “Search … for …”, to search with these."
+  >
     {#key refused}
       <select
         id="web-engine"
@@ -88,11 +93,14 @@
         <option value={CUSTOM}>Custom address…</option>
       </select>
     {/key}
-  </label>
-
+  </SettingRow>
   {#if web.engine === CUSTOM}
-    <label class="field wide">
-      <span>Search address</span>
+    <SettingRow
+      wide
+      id="web-address"
+      title="Search address"
+      description={"Put {query} where the words you type should go."}
+    >
       <input
         id="web-address"
         type="text"
@@ -102,12 +110,9 @@
         bind:value={address}
         onchange={() => void save({ customUrl: address })}
       />
-    </label>
-    <p class="hint">Put {"{query}"} where the words you type should go.</p>
+    </SettingRow>
   {/if}
-
-  <label class="field">
-    <span>Open results in</span>
+  <SettingRow id="web-browser" title="Open results in">
     {#key refused}
       <select
         id="web-browser"
@@ -123,44 +128,19 @@
         {/if}
       </select>
     {/key}
-  </label>
-  <p class="hint">
-    Type in the launcher and pick the last row, “Search … for …”, to search with these.
-  </p>
+  </SettingRow>
 {/if}
 {#if error}
-  <p class="hint problem" role="alert">{error}</p>
+  <div class="notice-row"><p class="problem" role="alert">{error}</p></div>
 {/if}
 
 <style>
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    max-width: var(--size-field-max);
-    margin-top: var(--space-3);
-  }
-  .field.wide {
-    max-width: none;
-  }
-  .field span {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  input {
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .hint {
-    margin: var(--space-2) var(--space-0) var(--space-0);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+  .notice-row {
+    padding: var(--space-3) var(--space-4);
   }
   .problem {
+    margin: var(--space-0);
+    font-size: var(--font-size-sm);
     color: var(--color-danger);
   }
 </style>

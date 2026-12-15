@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MenuList from "./ui/MenuList.svelte";
+  import Notice from "./ui/Notice.svelte";
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
   import HorseOrb from "./HorseOrb.svelte";
@@ -79,6 +81,8 @@
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
   import Markdown from "./Markdown.svelte";
+  import NoteEditCard from "./NoteEditCard.svelte";
+  import { parseNoteEdits, type EditResult, type NoteEdit } from "../lib/sideChat";
   import SystemPrompt from "./SystemPrompt.svelte";
   import ChatFolders from "./ChatFolders.svelte";
   import Thinking from "./Thinking.svelte";
@@ -133,6 +137,11 @@
     /** A chat beside another view (the floating window's side chat): laid out like the quick
      *  panel, but it is not the chat the app thinks the window shows. */
     side?: boolean;
+    /** The chat folder new chats go in (a library id); the first chat folder when absent. */
+    saveTo?: string;
+    /** Makes a change to the note the side chat sits over; given, replies show their suggested
+     *  changes as cards with an Apply button. */
+    onNoteEdit?: (edit: NoteEdit) => EditResult;
     /** Extra text for the model on every reply, read fresh each time (what the view beside the
      *  side chat holds). It is sent, not saved in the chat file. */
     context?: () => string;
@@ -157,6 +166,8 @@
     chatId,
     quick = false,
     side = false,
+    saveTo,
+    onNoteEdit,
     context,
     onChatKey,
     newChat,
@@ -1294,7 +1305,7 @@
   /** The open chat, or a new file for it (attachments need a folder next to a chat). */
   async function ensureChat(): Promise<OpenChat | null> {
     if (open) return $state.snapshot(open) as OpenChat;
-    const library = libraries[0];
+    const library = libraries.find((l) => l.id === saveTo) ?? libraries[0];
     if (!library) {
       setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
       return null;
@@ -1420,7 +1431,7 @@
         reply($state.snapshot(open) as OpenChat);
         return true;
       }
-      const library = libraries[0];
+      const library = libraries.find((l) => l.id === saveTo) ?? libraries[0];
       if (!library) {
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
@@ -1471,10 +1482,6 @@
 
   let menuOpen = $state(false);
   /** The menu's "Move to" submenu is open. */
-  let moveOpen = $state(false);
-  $effect(() => {
-    if (!menuOpen) moveOpen = false;
-  });
 
   async function remove() {
     if (!open) return;
@@ -1506,16 +1513,6 @@
     }
   }
 </script>
-
-<!-- The ⋯ menu closes on any press outside it (caught before anything else can stop it, and
-     before a press in the title bar turns into a window drag) and when the window loses focus. -->
-<svelte:window
-  onpointerdowncapture={(e) => {
-    if (menuOpen && !(e.target as Element).closest?.(".menu-wrap")) menuOpen = false;
-  }}
-  onblur={() => (menuOpen = false)}
-  onkeydown={(e) => e.key === "Escape" && (menuOpen = false)}
-/>
 
 <section
   class="chat"
@@ -1566,62 +1563,42 @@
               </svg>
             </button>
             {#if menuOpen}
-              <div class="menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => {
-                    menuOpen = false;
-                    promptOpen = true;
-                  }}
-                  >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
-                >
-                {#if otherLibraries.length > 0}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-haspopup="menu"
-                    aria-expanded={moveOpen}
-                    onclick={() => (moveOpen = !moveOpen)}
-                    >Move to<span class="chevron" class:open={moveOpen} aria-hidden="true">›</span
-                    ></button
-                  >
-                  {#if moveOpen}
-                    <div class="submenu" role="menu" aria-label="Move to library">
-                      {#each otherLibraries as lib (lib.id)}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onclick={() => {
-                            menuOpen = false;
-                            moveTo(lib.id);
-                          }}>{lib.label}</button
-                        >
-                      {/each}
-                    </div>
-                  {/if}
-                {/if}
-                {#if topic}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onclick={() => {
-                      menuOpen = false;
-                      foldersOpen = true;
-                    }}
-                    >Folders…{#if chatFolders}<span class="tag">Limited</span>{/if}</button
-                  >
-                {/if}
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="danger"
-                  onclick={() => {
-                    menuOpen = false;
-                    remove();
-                  }}>Delete chat</button
-                >
-              </div>
+              <MenuList
+                label="Chat actions"
+                placement="below-start"
+                ignore=".menu-wrap"
+                onclose={() => (menuOpen = false)}
+                items={[
+                  {
+                    label: "System prompt…",
+                    tag: hasOwnPrompt ? "Custom" : undefined,
+                    onselect: () => (promptOpen = true),
+                  },
+                  ...(otherLibraries.length > 0
+                    ? [
+                        {
+                          type: "submenu" as const,
+                          label: "Move to",
+                          menuLabel: "Move to library",
+                          items: otherLibraries.map((lib) => ({
+                            label: lib.label,
+                            onselect: () => moveTo(lib.id),
+                          })),
+                        },
+                      ]
+                    : []),
+                  ...(topic
+                    ? [
+                        {
+                          label: "Folders…",
+                          tag: chatFolders ? "Limited" : undefined,
+                          onselect: () => (foldersOpen = true),
+                        },
+                      ]
+                    : []),
+                  { label: "Delete chat", danger: true, onselect: remove },
+                ]}
+              />
             {/if}
           </div>
         {/if}
@@ -1646,7 +1623,7 @@
     </p>
   {/if}
   {#if error}
-    <p class="notice danger" role="alert">{error}</p>
+    <Notice tone="danger">{error}</Notice>
   {/if}
   {#if notice}
     <p class="notice warning" role="status">
@@ -1654,7 +1631,7 @@
       {#if noticeLink === "libraries"}
         <a href={href({ name: "settings", section: "libraries" })}>Open Libraries</a>
       {:else if noticeLink === "providers"}
-        <a href={href({ name: "settings", section: "providers" })}>Open Providers</a>
+        <a href={href({ name: "settings", section: "providers" })}>Open Models</a>
       {/if}
     </p>
   {/if}
@@ -1662,7 +1639,16 @@
   {#if !loading && messages.length === 0 && !quick && !channel}
     <GlyphBackground />
   {/if}
-  <div class="messages" role="log" aria-live="polite" bind:this={list}>
+  <div
+    class="messages"
+    role="log"
+    aria-live="polite"
+    bind:this={list}
+    onscroll={() => {
+      // These windows never scroll sideways; undo a shift left over from an earlier layout.
+      if (quick && list && list.scrollLeft !== 0) list.scrollLeft = 0;
+    }}
+  >
     {#if loading}
       <p class="empty-hint">Loading…</p>
     {:else if messages.length === 0}
@@ -1766,12 +1752,19 @@
               <!-- Each run of tool calls folds into one line between the text. -->
               {#each groupReply(message.parts ?? []) as item (item.key)}
                 {#if item.kind === "text"}
+                  {@const parsed = parseNoteEdits(item.text)}
                   <Markdown
-                    text={item.text}
+                    text={parsed.text}
                     rendering={settings?.rendering}
                     streaming={streaming && i === messages.length - 1}
                     {issues}
                   />
+                  {#if onNoteEdit}
+                    {#each parsed.edits as edit, e (e)}<NoteEditCard
+                        {edit}
+                        onapply={onNoteEdit}
+                      />{/each}
+                  {/if}
                 {:else}
                   <ToolGroup calls={item.calls} />
                   {#each item.calls as call, c (c)}
@@ -1800,12 +1793,19 @@
                 <Thinking />
               {/if}
             {:else if message.role === "assistant"}
+              {@const parsed = parseNoteEdits(messageText(message))}
               <Markdown
-                text={messageText(message)}
+                text={parsed.text}
                 rendering={settings?.rendering}
                 streaming={streaming && i === messages.length - 1}
                 {issues}
               />
+              {#if onNoteEdit}
+                {#each parsed.edits as edit, e (e)}<NoteEditCard
+                    {edit}
+                    onapply={onNoteEdit}
+                  />{/each}
+              {/if}
             {:else if editingIndex === i}
               <form
                 class="edit"
@@ -2167,6 +2167,9 @@
     padding: calc(var(--quick-header-room, var(--size-quick-bar)) + var(--space-3)) var(--space-4)
       calc(var(--size-quick-composer) + var(--space-2));
     overflow-y: auto;
+    /* A wide card inside a message must not make the list scroll sideways, which pushes the
+       messages against the window's edge. */
+    overflow-x: hidden;
     /* The main window's room for the scroll bar on both sides would only narrow these windows. */
     scrollbar-gutter: auto;
     mask-image: var(--size-fade-edges);
@@ -2195,13 +2198,14 @@
     display: flex;
     align-items: flex-end;
     gap: var(--space-1);
-    margin-bottom: var(--space-0);
+    margin-bottom: var(--space-2);
   }
   .chat.quick .turn.user {
     flex-direction: row-reverse;
   }
   .chat.quick .turn .message {
-    margin-inline: var(--space-0);
+    min-width: var(--space-0);
+    margin: var(--space-0);
   }
   .chat.quick .actions {
     flex: none;
@@ -2228,6 +2232,7 @@
      over it, since it has no fill of its own. Its settings are behind a gear inside it. */
   .chat.boxed .messages {
     padding-bottom: var(--space-3);
+    mask-image: var(--size-fade-boxed);
   }
   .chat.boxed .input {
     max-width: none;
@@ -2307,9 +2312,6 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  button.danger {
-    color: var(--color-danger);
-  }
   .menu-wrap {
     position: relative;
   }
@@ -2326,40 +2328,6 @@
   button.icon[aria-expanded="true"] {
     color: var(--color-text);
     background: var(--color-bg-subtle);
-  }
-  .menu {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: var(--z-raised);
-    min-width: var(--size-menu-compact);
-    margin-top: var(--space-1);
-    padding: var(--space-1);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .menu button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    text-align: left;
-    white-space: nowrap;
-    border: none;
-  }
-  /* The libraries under "Move to", indented below it. */
-  .submenu {
-    margin-left: var(--space-3);
-    padding-left: var(--space-1);
-    border-left: var(--border-width) solid var(--color-border);
-  }
-  .chevron {
-    margin-left: var(--space-3);
-    color: var(--color-text-muted);
-  }
-  .chevron.open {
-    transform: rotate(90deg);
   }
   .notice {
     margin: var(--space-2) var(--space-4) var(--space-0);
@@ -2785,9 +2753,6 @@
     background: var(--color-accent-subtle);
     border-radius: var(--radius-sm);
   }
-  .menu .tag {
-    margin-left: var(--space-3);
-  }
   .chat.quick .model-bar {
     justify-content: flex-start;
     margin: var(--space-0) var(--space-0) var(--space-2);
@@ -2850,7 +2815,7 @@
   .model-bar select:disabled,
   .model-bar input:disabled {
     cursor: default;
-    opacity: 0.6;
+    opacity: var(--opacity-soft);
   }
   .model-bar select.mode.bypass {
     color: var(--color-danger);
@@ -2884,7 +2849,7 @@
     background: var(--color-accent-hover);
   }
   .message .sign-in button:disabled {
-    opacity: 0.6;
+    opacity: var(--opacity-soft);
     cursor: default;
   }
   .message .sign-in .note {
