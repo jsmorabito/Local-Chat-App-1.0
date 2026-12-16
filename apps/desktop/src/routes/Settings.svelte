@@ -24,6 +24,7 @@
   import SettingRow from "../components/SettingRow.svelte";
   import SkillsSettings from "../components/SkillsSettings.svelte";
   import UsageSettings from "../components/UsageSettings.svelte";
+  import DoctorSettings from "../components/DoctorSettings.svelte";
   import SettingsCard from "../components/SettingsCard.svelte";
   import IntegrationConnector from "../components/IntegrationConnector.svelte";
   import WidgetsSettings from "../components/WidgetsSettings.svelte";
@@ -755,6 +756,7 @@
             </SettingRow>
           {/each}
         </SettingsCard>
+        <DoctorSettings />
         <p>
           <button type="button" class="secondary" onclick={() => (ask = { kind: "reset-general" })}
             >Reset General to defaults…</button

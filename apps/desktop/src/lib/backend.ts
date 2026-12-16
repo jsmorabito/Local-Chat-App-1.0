@@ -1352,6 +1352,25 @@ export interface ImportResult {
   message: string;
 }
 
+/** What "Check setup" reads from the file system and the OS. Nothing is written. */
+export interface DoctorProbe {
+  appVersion: string;
+  os: string;
+  libraries: {
+    id: string;
+    exists: boolean;
+    isDir: boolean;
+    readable: boolean;
+    writable: boolean;
+  }[];
+  usageLogBytes: number;
+}
+
+export async function doctorProbe(): Promise<DoctorProbe> {
+  if (!inTauri()) return { appVersion: "", os: "", libraries: [], usageLogBytes: 0 };
+  return invoke("doctor_probe");
+}
+
 /** What a model call was for, in the usage log. */
 export type UsagePurpose = "chat" | "scheduled" | "subagent" | "helper" | "compaction";
 

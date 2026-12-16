@@ -210,6 +210,8 @@
   --size-icon-stroke: 1.75;
   /* The model id under the message box: at least this wide while empty. */
   --size-model-min: 5rem;
+  /* The width of the status word ("Needs attention") at the left of a Check setup line. */
+  --size-status-badge: 7.5rem;
   /* Tallest the tool checklist in a provider's settings grows before it scrolls. */
   --size-tool-picker-max: 18rem;
   /* Dialogs over the window: the usual width, and a wider one for reading. */

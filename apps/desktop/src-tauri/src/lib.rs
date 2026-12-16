@@ -14,6 +14,7 @@ pub mod claude_tools;
 pub mod connections;
 pub mod dashboard;
 pub mod device_auth;
+pub mod doctor;
 pub mod float_browser;
 pub mod floating;
 mod fsutil;
@@ -2060,6 +2061,34 @@ async fn import_agent_skills(
     .map_err(|e| e.to_string())?
 }
 
+/// What "Check setup" needs from the file system and the OS: whether each library's folder is
+/// there and can be read and written, the versions, and the usage log's size. Looks only.
+#[tauri::command]
+async fn doctor_probe(app: tauri::AppHandle) -> Result<doctor::Probe, String> {
+    let state = app.state::<AppState>();
+    let libraries: Vec<(String, std::path::PathBuf)> = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .libraries
+        .iter()
+        .map(|l| (l.id.clone(), std::path::PathBuf::from(&l.path)))
+        .collect();
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || doctor::Probe {
+        app_version: version,
+        os: doctor::os_name(),
+        libraries: libraries
+            .iter()
+            .map(|(id, path)| doctor::probe_library(id, path))
+            .collect(),
+        usage_log_bytes: doctor::usage_log_bytes(&dir),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Adds one model call to the local usage log (tokens only; see usage.rs). Failing to log never
 /// matters to the caller.
 #[tauri::command]
@@ -2925,6 +2954,7 @@ pub fn run() {
             scan_agent_import,
             import_agent_skills,
             read_agent_import_memory,
+            doctor_probe,
             record_usage,
             usage_summary,
             set_usage_log,

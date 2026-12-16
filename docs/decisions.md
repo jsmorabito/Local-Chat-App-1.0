@@ -953,3 +953,45 @@ The design:
 - **Built as the smaller version.** Only the file and the approval rule were built: no "Create Persona.md" button and no `SOUL.md` import (the Hermes path was never checked), so you make `Persona.md` yourself in the agent folder, next to `AGENTS.md`. `agentContext` takes `{ persona: true }`, and only the chat view passes it, so helpers, scheduled runs and background calls never read the file. The persona goes after the intro and before the skills, memory and `AGENTS.md`, under a "Persona" heading that says it is about voice and manner and never overrides `AGENTS.md`, permissions or what the user asks. At most 4,000 characters are sent, with a notice when it is cut; an empty or missing file adds nothing. `gate.rs` always asks before a write to any file named `Persona.md`, in every mode, like `SKILL.md` and the memory files.
 
 - **After review.** The always-ask rule covers only a `Persona.md` at the top of a library (where the agent folder's persona is read from), not one in a subfolder such as a writing project, which is an ordinary note. A chat test checks that the persona reaches the reply's system prompt before `AGENTS.md`, and `docs/permissions.md` lists it.
+
+## Check setup (a doctor command)
+
+Hermes has `hermes doctor`, which looks at the setup and says what is wrong. Interfacer's setup
+spans several places (libraries, models and their keys, the agent folder, integrations, search,
+Claude Code, macOS permissions), and a problem in one shows up somewhere else: a chat that
+can't save, a reply that fails, a tool that says it isn't connected. This gathers the answers in one
+list.
+
+- **Where.** Settings › General has a "Check setup" row. It runs the checks and shows a list:
+  each line is OK, Needs attention or Problem, with one plain sentence and a link to the Settings
+  page where it is fixed. Nothing is changed for you: it only looks.
+- **What it checks.** All of it local and read-only:
+  - **Libraries:** each folder exists and can be read; chat folders can be written to.
+  - **Agent folder:** chosen or not; `AGENTS.md`, memory files and `Persona.md` present and within
+    their size limits; skills whose `SKILL.md` has no name or can't be read.
+  - **Models:** at least one is set up; each one that needs a key has one stored; a default model
+    is chosen. A model a schedule or the helper setting names that no longer exists.
+  - **Key storage:** whether keys are in the keychain (or the dev file, in a development build).
+  - **Integrations:** servers that failed to start or need signing in; Claude Code installed and
+    signed in, if a model uses it; Docker running, if SearXNG is the search engine.
+  - **Schedules:** files that can't be read, and ones whose model is gone.
+  - **macOS access:** Calendar, only if a widget uses it.
+  - **App:** its version, whether a newer one was found at the last check (no new request), and
+    the size of the usage log.
+- **Testing models is separate.** A "Test connections" button asks each provider for its model list,
+  which sends that provider the key it already holds, and nothing else. It runs only when you click
+  it, one request per provider, with a short time limit, and reports "reached", "key refused" or
+  "couldn't connect". The checks above never make a network request.
+- **A report to copy.** "Copy report" puts the list on the clipboard as plain text, for a bug
+  report: the app and macOS versions, and each line. It names libraries by their label and
+  providers by their type, never by path, address, key, chat title or file name, so it can be
+  pasted without editing. It is not sent anywhere.
+- **Not built:** fixing things automatically, checking on a schedule or at startup, a command-line
+  `doctor`, and checks of what the assistant did (that is what the usage page and chats show).
+- **Where it goes.** `doctor.rs` runs the local checks and returns lines of `{ id, title, status,
+detail, section }`; the frontend adds the connection tests from the providers code it already
+  has, and renders both in a `DoctorSettings.svelte` card in General.
+
+- **Built as follows, and where it differs from the proposal.** `doctor.rs` has only what the webview can't read itself: for each library whether the folder exists, is a folder, can be listed and has write permission (from its permission bits, since writing a test file into your folder would change it and wake the file watcher), plus the app and macOS versions and the usage log's size. The checks themselves are plain functions in `lib/doctor.ts` over data the app already has (`getSettings`, `hasApiKey`, `secretStorageStatus`, `listMcpServers`, `claudeCodeStatus`, `searxngDockerStatus`, the agent folder's files and its schedule files), so they are easy to test and make no request. The card is `DoctorSettings.svelte` in Settings › General. Not in the first version, though listed in the proposal: the Calendar permission (nothing says whether a widget uses it), skills whose `SKILL.md` has no name (the list doesn't expose that), schedules whose model is gone (a schedule names a model as free text, so there is nothing to compare it with), and "a newer version was found" (the result of the update check isn't kept, and checking again would be a request). "Test connections" asks each provider (not Claude Code) for its model list, once each, with a 10 second limit, and reports reached, key refused, or couldn't connect. The report names libraries and models by label, lists model types (not addresses), and has no paths, keys, chat titles or file names; it is copied only when you click.
+
+- **After review.** The copied report uses its own text for an integration that failed to start, since the server's error often names a command path or an address (it still shows on screen). A folder counts as writable when the system says this process may write in it (`access` with `W_OK`), not from its permission bits. A key lookup that fails is shown as "couldn't check", not as "no key". Connection errors are explained by kind (rate limit, server error, unknown address, network, timeout) instead of one message. A removed agent folder is named as removed, not as "none chosen".
