@@ -135,6 +135,7 @@ export function helperRunnerFor(
           }),
           // The helper's own summaries use the same model as its reply.
           helper,
+          compaction: s.experimental?.compaction === true,
           ...(withTools
             ? {
                 // Like the parent, a provider set to send only some tools, or to load them on

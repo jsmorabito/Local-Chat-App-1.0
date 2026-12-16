@@ -35,6 +35,8 @@
   } from "../lib/schedules";
 
   let agent = $state<Library | null>(null);
+  // Scheduled tasks are experimental: off until turned on in Settings › General.
+  let enabled = $state(true);
   let items = $state<{ schedule: Schedule; text: string }[]>([]);
   let loaded = $state(false);
   let error = $state<string | null>(null);
@@ -45,6 +47,7 @@
   async function load() {
     try {
       const { settings } = await getSettings();
+      enabled = settings.experimental?.schedules === true;
       agent = agentLibrary(settings) ?? null;
       const files = agent ? await listScheduleFiles(agent.id) : [];
       items = files.map((f) => ({ schedule: parseSchedule(f.path, f.text), text: f.text }));
@@ -162,6 +165,13 @@
     it only reads, in <strong>Accept edits</strong> it can also write notes, and anything that would need
     your OK is skipped. If the app was closed at the time, the schedule runs once when it opens.
   </p>
+  {#if loaded && !enabled}
+    <p class="notice" role="status">
+      Scheduled tasks are off, so none of these run. Turn them on in
+      <a href={href({ name: "settings", section: "general" })}>Settings › General › Experimental</a
+      >.
+    </p>
+  {/if}
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
 
@@ -209,7 +219,7 @@
             <Button
               size="sm"
               variant="secondary"
-              disabled={running !== null}
+              disabled={running !== null || !enabled}
               onclick={() => void runNow(s)}>Run now</Button
             >
             <Button size="sm" variant="secondary" onclick={() => (removing = s)}>Delete</Button>

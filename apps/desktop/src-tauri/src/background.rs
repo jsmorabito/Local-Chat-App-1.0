@@ -546,6 +546,12 @@ fn request(input: &Value, env: &ToolEnv) -> Result<Request, String> {
                 .into(),
         );
     }
+    if !env.background_enabled {
+        return Err(
+            "Background commands are turned off. The user can turn them on in Settings › General › Experimental."
+                .into(),
+        );
+    }
     let command = input
         .get("command")
         .and_then(Value::as_str)
@@ -1166,6 +1172,7 @@ mod gate_tests {
                 label: "Lib".into(),
             }],
             shell_enabled: shell,
+            background_enabled: true,
             chat_key: chat.into(),
             ..Default::default()
         }
@@ -1291,6 +1298,22 @@ mod gate_tests {
             assert_eq!(out.status, OutcomeStatus::Error, "{out:?}");
             assert!(out.result.unwrap().contains(want));
         }
+    }
+
+    #[test]
+    fn it_needs_the_experimental_switch_even_with_the_shell_on() {
+        let f = fx();
+        let mut e = env("c", true);
+        e.background_enabled = false;
+        let out = f.rt.block_on(f.gate.call(
+            &f.guard,
+            &e,
+            req("bypass", "c", "process_start", json!({"command": "echo x"})),
+            |_| panic!("asked"),
+        ));
+        assert_eq!(out.status, OutcomeStatus::Error, "{out:?}");
+        assert!(out.result.unwrap().contains("Experimental"));
+        assert!(f.procs.list("c").is_empty());
     }
 
     #[test]

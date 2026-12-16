@@ -82,6 +82,12 @@ export interface StreamOptions {
   projectContext?: () => Promise<{ text: string; notices: string[] }>;
   /** The model that writes the rolling summary; without one, the chat's own model does. */
   helper?: { provider: Provider; model: string } | null;
+  /**
+   * Fold the old part of a long chat into a summary before the model's window fills (Settings ›
+   * General › Experimental). Without it only the long-running threads (the quick chat's and the
+   * sidebar channels), which always have a message limit, are cut down.
+   */
+  compaction?: boolean;
 }
 
 /** The conversation to send: completed messages only (stopped, failed or interrupted replies are left out). */
@@ -129,7 +135,9 @@ export async function streamReply(
   const fixedChars = (system?.length ?? 0) + JSON.stringify(tools).length;
   // A short conversation can't reach the floor, so the provider isn't asked about it yet; a tool
   // loop asks later, once the reply has grown past it.
-  let looked = long || conversationSize(built.messages) + fixedChars > MIN_MESSAGE_CHARS;
+  const compacting = long || options.compaction === true;
+  let looked =
+    compacting && (long || conversationSize(built.messages) + fixedChars > MIN_MESSAGE_CHARS);
   const window = looked
     ? await contextWindowOf(target.provider, target.providerId, target.model)
     : undefined;
@@ -330,6 +338,8 @@ export async function streamReply(
       } catch (e) {
         if (retried || emitted || aborted()) throw e;
         if (!(e instanceof ProviderError) || e.kind !== "context_length") throw e;
+        // Trimming a chat to fit is compaction, so with it off the server's refusal stands.
+        if (!compacting) throw e;
         retried = true;
         const half: WindowLimits = {
           maxMessages: Infinity,
@@ -356,7 +366,12 @@ export async function streamReply(
     for (let step = 0; ; step++) {
       if (step > 0 && host?.dynamic) tools = await host.definitions();
       // The results of the earlier steps can fill the context, so the oldest are cleared again.
-      if (step > 0 && !looked && conversationSize(conversation) + fixedChars > MIN_MESSAGE_CHARS) {
+      if (
+        compacting &&
+        step > 0 &&
+        !looked &&
+        conversationSize(conversation) + fixedChars > MIN_MESSAGE_CHARS
+      ) {
         looked = true;
         loopBudget = budgetFor(
           await contextWindowOf(target.provider, target.providerId, target.model),

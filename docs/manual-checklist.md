@@ -8,6 +8,12 @@ dev build only. Pick a chat folder, a throwaway agent folder (Settings › Libra
 at least one model with a working key. Dev builds keep keys in `secrets.dev.json`, so add the key
 again here if needed. Check each screen once in light and once in dark (Settings › General › Theme).
 
+**Turn on the switches first.** Settings › General › Experimental has a switch for scheduled tasks
+(section 4), helpers (5), summarizing long chats (6), commands that keep running (14, which also
+needs "Let the assistant run commands" in Integrations) and "Always allow" for commands (8). All
+start off, so those features won't appear until you turn them on. Also check the off state: with a
+switch off, the feature is gone (no tool, no button, nothing runs).
+
 ## 1. The agent folder and memory
 
 - [ ] Settings › Libraries › Agent: choose a folder. Without one, a chat says memory and skills are off.
@@ -31,6 +37,7 @@ again here if needed. Check each screen once in light and once in dark (Settings
 
 ## 4. Scheduled tasks
 
+- [ ] Switch off: Schedules says scheduled tasks are off and Run now is disabled. Turn the switch on.
 - [ ] Sidebar › Schedules opens the page. Ask the assistant to add a schedule (every minute is fine for a test). It asks first.
 - [ ] A `Schedules/<name>.md` file appears in the agent folder.
 - [ ] "Run now" makes a normal chat titled with the schedule and date.

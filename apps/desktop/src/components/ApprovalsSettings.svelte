@@ -6,7 +6,9 @@
   import SettingRow from "./SettingRow.svelte";
   import SettingsCard from "./SettingsCard.svelte";
   import Notice from "./ui/Notice.svelte";
+  import { href } from "../lib/router";
   import {
+    getSettings,
     listApprovals,
     removeCommandPattern,
     setMcpTool,
@@ -16,9 +18,14 @@
 
   let given = $state<ApprovalsGiven | null>(null);
   let error = $state<string | null>(null);
+  // "Always allow" for commands is experimental: with it off, saved patterns aren't used.
+  let patternsOn = $state(true);
 
   async function load() {
     try {
+      patternsOn =
+        (await getSettings().catch(() => null))?.settings.experimental?.alwaysAllowCommands !==
+        false;
       given = await listApprovals();
     } catch (e) {
       error = `Couldn't read your approvals: ${e instanceof Error ? e.message : String(e)}`;
@@ -63,6 +70,14 @@
     <SettingRow title="Nothing yet">
       <span class="muted">Always allow and Never allow show up here.</span>
     </SettingRow>
+  {/if}
+  {#if !patternsOn && (given?.commandPatterns.length ?? 0) > 0}
+    <Notice tone="warning">
+      "Always allow" for commands is off, so these patterns aren't used and those commands ask
+      again. Turn it on in <a href={href({ name: "settings", section: "general" })}
+        >Settings › General › Experimental</a
+      >.
+    </Notice>
   {/if}
   {#each given?.commandPatterns ?? [] as pattern (pattern)}
     <SettingRow

@@ -416,6 +416,17 @@ export function checkLines(i: Inputs): Line[] {
           "schedules",
         ),
       );
+    else if (i.schedules.length > 0 && !i.settings.experimental?.schedules)
+      out.push(
+        line(
+          "schedules",
+          "Schedules",
+          "attention",
+          `${plural(i.schedules.length, "schedule")} found, but scheduled tasks are off, so none run.`,
+          "general",
+          "experiment-schedules",
+        ),
+      );
     else if (i.schedules.length > 0)
       out.push(
         line(

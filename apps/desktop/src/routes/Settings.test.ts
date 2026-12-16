@@ -3,7 +3,13 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, resetMemoryBackend, type Settings } from "../lib/backend";
+import {
+  DEFAULT_SETTINGS,
+  NO_EXPERIMENTS,
+  resetMemoryBackend,
+  type Settings,
+} from "../lib/backend";
+import { EXPERIMENTS } from "../lib/experiments";
 import SettingsPage from "./Settings.svelte";
 
 describe("settings page with the Rust backend (mocked IPC)", () => {
@@ -136,7 +142,21 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     const card = screen.getByRole("checkbox", { name: /Suggest a task in Everything/ });
     expect((card as HTMLInputElement).checked).toBe(false);
     await user.click(card);
-    expect(saved.at(-1)?.experimental).toEqual({ suggestionCard: true });
+    expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, suggestionCard: true });
+  });
+
+  it("has a switch for every experiment, each off, and saves only the one turned on", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    for (const item of EXPERIMENTS) {
+      const box = screen.getByRole("checkbox", { name: new RegExp(item.title.slice(0, 12)) });
+      expect((box as HTMLInputElement).checked, item.title).toBe(false);
+    }
+    await user.click(screen.getByRole("checkbox", { name: /Scheduled tasks/ }));
+    expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, schedules: true });
+    await user.click(screen.getByRole("checkbox", { name: /Scheduled tasks/ }));
+    expect(saved.at(-1)?.experimental).toEqual(NO_EXPERIMENTS);
   });
 
   it("saves the default system prompt, and clearing it removes it", async () => {

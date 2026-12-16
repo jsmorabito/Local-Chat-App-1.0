@@ -15,8 +15,10 @@
     removeLibrary,
     type Library,
     type LibraryRole,
+    NO_EXPERIMENTS,
     saveSettings,
     secretStorageStatus,
+    type Experimental,
     type Settings,
     type StorageStatus,
   } from "../lib/backend";
@@ -39,6 +41,7 @@
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import ImportFromTools from "../components/ImportFromTools.svelte";
   import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
+  import { EXPERIMENTS } from "../lib/experiments";
   import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -508,10 +511,10 @@
     }
   }
 
-  async function setSuggestionCard(on: boolean) {
+  async function setExperiment(key: keyof Experimental, on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
-    next.experimental = { ...next.experimental, suggestionCard: on };
+    next.experimental = { ...NO_EXPERIMENTS, ...next.experimental, [key]: on };
     try {
       settings = await persist(next);
     } catch (e) {
@@ -719,22 +722,23 @@
             />
           </SettingRow>
         </SettingsCard>
-        <SettingsCard title="Experimental" description="Features that may change or go away.">
-          <SettingRow
-            id="suggestion-card"
-            title="Suggest a task in Everything"
-            description="When Everything is empty, a card suggests a task from your open issues. Needs a task connector (Linear or the Task App) in Integrations. May change or go away."
-          >
-            <input
-              id="suggestion-card"
-              type="checkbox"
-              class="switch"
-              aria-describedby="suggestion-card-description"
-              checked={settings?.experimental?.suggestionCard ?? false}
-              disabled={!settings}
-              onchange={(e) => setSuggestionCard(e.currentTarget.checked)}
-            />
-          </SettingRow>
+        <SettingsCard
+          title="Experimental"
+          description="Features still being tried out. Each is off until you turn it on, and may change or go away."
+        >
+          {#each EXPERIMENTS as item (item.key)}
+            <SettingRow id={item.id} title={item.title} description={item.description}>
+              <input
+                id={item.id}
+                type="checkbox"
+                class="switch"
+                aria-describedby="{item.id}-description"
+                checked={settings?.experimental?.[item.key] ?? false}
+                disabled={!settings}
+                onchange={(e) => setExperiment(item.key, e.currentTarget.checked)}
+              />
+            </SettingRow>
+          {/each}
         </SettingsCard>
         <SettingsCard title="Instructions" description="Text the assistant gets with every chat.">
           <SettingRow

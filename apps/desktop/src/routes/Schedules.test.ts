@@ -3,7 +3,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, resetMemoryBackend } from "../lib/backend";
+import { DEFAULT_SETTINGS, NO_EXPERIMENTS, resetMemoryBackend } from "../lib/backend";
 import SchedulesPage from "./Schedules.svelte";
 
 const AGENT = { id: "lib-a", label: "Agent Vault", path: "/a", role: "vault" };
@@ -13,11 +13,13 @@ const monday = `---\nname: "Monday summary"\ncron: "0 9 * * 1"\nmode: plan\nenab
 describe("schedules page (mocked IPC)", () => {
   let files: Record<string, string>;
   let withAgent: boolean;
+  let schedulesOn: boolean;
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
   beforeEach(() => {
     files = { "monday-summary": monday };
     withAgent = true;
+    schedulesOn = true;
     calls.length = 0;
     mockIPC(
       (cmd, args) => {
@@ -28,6 +30,7 @@ describe("schedules page (mocked IPC)", () => {
             settings: {
               ...DEFAULT_SETTINGS,
               libraries: [AGENT],
+              experimental: { ...NO_EXPERIMENTS, schedules: schedulesOn },
               ...(withAgent ? { agentLibrary: "lib-a" } : {}),
             },
             warnings: [],
@@ -54,6 +57,18 @@ describe("schedules page (mocked IPC)", () => {
     cleanup();
     clearMocks();
     resetMemoryBackend();
+  });
+
+  it("says scheduled tasks are off, and can't run one, until they are turned on", async () => {
+    schedulesOn = false;
+    render(SchedulesPage, {});
+    expect(await screen.findByText(/Scheduled tasks are off/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Experimental/ })).toBeTruthy();
+    // The list still shows, so a schedule can be read or edited, but Run now does nothing.
+    expect(screen.getByText("Monday summary")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Run now" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 
   it("lists a schedule in words, with its prompt and last run", async () => {

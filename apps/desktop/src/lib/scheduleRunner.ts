@@ -126,17 +126,20 @@ export async function runScheduled(
         redaction: { categories: s.redaction ?? {} },
         maxToolSteps: RUN_MAX_TOOL_STEPS,
         helper: helperProvider(s, deps.makeProvider),
+        compaction: s.experimental?.compaction === true,
         projectContext: async () => ({
           text: [agent.text, unattendedNote(schedule, late)].filter(Boolean).join("\n\n"),
           notices: agent.notices,
         }),
         ...(toolsEnabled(config, model)
           ? {
-              tools: subagentTools(
-                gateHost(key, mode),
-                helperRunnerFor({ parent: open.ref, mode, config, model, settings: s }),
-                { helperModel: pickHelperModel(s) !== null },
-              ),
+              tools: s.experimental?.subagents
+                ? subagentTools(
+                    gateHost(key, mode),
+                    helperRunnerFor({ parent: open.ref, mode, config, model, settings: s }),
+                    { helperModel: pickHelperModel(s) !== null },
+                  )
+                : gateHost(key, mode),
             }
           : {}),
       },
@@ -165,6 +168,8 @@ export const scheduler = new Scheduler({
   now: () => new Date(),
   list: async () => {
     const { settings } = await getSettings();
+    // Off until turned on in Settings › General › Experimental.
+    if (!settings.experimental?.schedules) return null;
     const lib = agentLibrary(settings);
     return lib ? { library: lib.id, files: await listScheduleFiles(lib.id) } : null;
   },

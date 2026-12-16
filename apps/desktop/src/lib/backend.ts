@@ -82,6 +82,31 @@ export interface WebSettings {
   pageCustomUrl: string;
 }
 
+/** Features still being tried out (Settings › General › Experimental); each is off until turned on. */
+export interface Experimental {
+  /** A suggested task in the Everything thread. */
+  suggestionCard: boolean;
+  /** Scheduled tasks run on their own. */
+  schedules: boolean;
+  /** The `delegate` tool, which hands a task to a helper chat. */
+  subagents: boolean;
+  /** Old parts of a long chat are folded into a summary before the model's window fills. */
+  compaction: boolean;
+  /** Long-running commands the assistant starts and stops (needs the shell switch too). */
+  backgroundCommands: boolean;
+  /** "Always allow" on command prompts, and the saved patterns it makes. */
+  alwaysAllowCommands: boolean;
+}
+
+export const NO_EXPERIMENTS: Experimental = {
+  suggestionCard: false,
+  schedules: false,
+  subagents: false,
+  compaction: false,
+  backgroundCommands: false,
+  alwaysAllowCommands: false,
+};
+
 export interface Settings {
   version: number;
   theme: Theme;
@@ -124,7 +149,7 @@ export interface Settings {
   /** The launcher's web search: the engine, and the browser that opens the results. */
   web: WebSettings;
   /** Features still being tried out; each is off until turned on in Settings › General. */
-  experimental: { suggestionCard: boolean };
+  experimental: Experimental;
   /** Where the floating window's Add a task saves: "local" (the checklist) or a task app's name. */
   taskAddTo?: string;
   /** Sources hidden in the floating window's Tasks: a connection's name, or "local" for the checklist. */
@@ -163,7 +188,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkUpdates: true,
   menuBarIcon: true,
   web: { engine: "google", customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
-  experimental: { suggestionCard: false },
+  experimental: { ...NO_EXPERIMENTS },
   tools: {
     shell: false,
     webSearch: false,

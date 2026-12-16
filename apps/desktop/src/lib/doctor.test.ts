@@ -147,6 +147,27 @@ describe("checkLines", () => {
     expect(find(checkLines(inputs({ docker }, { tools: remote })), "search")).toBeUndefined();
   });
 
+  it("says schedule files won't run while scheduled tasks are off, and not when on", () => {
+    const files = [{ path: "a.md", readable: true }];
+    const off = find(checkLines(inputs({ schedules: files })), "schedules");
+    expect(off?.level).toBe("attention");
+    expect(off?.detail).toContain("scheduled tasks are off");
+    const base = inputs();
+    const on = find(
+      checkLines(
+        inputs({
+          schedules: files,
+          settings: {
+            ...base.settings,
+            experimental: { ...base.settings.experimental, schedules: true },
+          },
+        }),
+      ),
+      "schedules",
+    );
+    expect(on?.level).toBe("ok");
+  });
+
   it("reports schedules that can't run and a usage log near its limit", () => {
     const lines = checkLines(
       inputs({

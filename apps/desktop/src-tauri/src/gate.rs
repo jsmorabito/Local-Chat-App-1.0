@@ -75,6 +75,11 @@ pub struct ToolEnv {
     pub agent_library: Option<String>,
     /// Command patterns the user chose "Always allow" for (`command_pattern_for`).
     pub command_patterns: Vec<String>,
+    /// Settings › General › Experimental › "Always allow" for commands: without it no pattern is
+    /// offered and the saved ones don't apply.
+    pub always_allow_commands: bool,
+    /// Settings › General › Experimental › Background commands (needs the shell switch too).
+    pub background_enabled: bool,
     /// The chat the call is for, so background commands belong to one chat (`background.rs`).
     pub chat_key: String,
 }
@@ -836,6 +841,7 @@ impl Gate {
             return true;
         }
         !unattended
+            && env.always_allow_commands
             && req.name == SHELL_TOOL
             && command_text(&req.input)
                 .and_then(|c| command_pattern_for(&c))
@@ -1244,7 +1250,7 @@ impl Gate {
                 let from_mcp = tool.server_id().is_some();
                 let offers = Offers {
                     chat: first_use.is_none() && !touches_memory_note(&action),
-                    pattern: if req.name == SHELL_TOOL {
+                    pattern: if req.name == SHELL_TOOL && env.always_allow_commands {
                         command_text(&req.input).and_then(|c| command_pattern_for(&c))
                     } else {
                         None
@@ -2841,6 +2847,7 @@ mod tests {
         gate.register(Box::new(WriteFile));
         f.gate = Arc::new(gate);
         f.env.command_patterns = patterns.iter().map(|p| p.to_string()).collect();
+        f.env.always_allow_commands = true;
         f
     }
 
@@ -2962,6 +2969,25 @@ mod tests {
             );
             assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
         }
+    }
+
+    #[test]
+    fn without_the_experimental_switch_no_pattern_is_offered_or_trusted() {
+        let mut f = shell_fx(&["git status"]);
+        f.env.always_allow_commands = false;
+        // A saved pattern doesn't apply, so the command asks.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "p1",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            json!({"command": "git status -s"}),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+        // And the prompt doesn't offer "Always allow".
+        assert_eq!(seen.unwrap().command_pattern, None);
     }
 
     #[test]

@@ -19,6 +19,36 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: "Menu bar icon", section: "general", page: "General", words: "tray status" },
   { label: "Suggest a task", section: "general", page: "General", words: "experimental card" },
   {
+    label: "Scheduled tasks",
+    section: "general",
+    page: "General",
+    words: "experimental beta cron",
+  },
+  {
+    label: "Helpers for side tasks",
+    section: "general",
+    page: "General",
+    words: "experimental beta subagents delegate",
+  },
+  {
+    label: "Summarize long chats",
+    section: "general",
+    page: "General",
+    words: "experimental beta compaction context",
+  },
+  {
+    label: "Commands that keep running",
+    section: "general",
+    page: "General",
+    words: "experimental beta background process dev server",
+  },
+  {
+    label: "Always allow for commands",
+    section: "general",
+    page: "General",
+    words: "experimental beta approval pattern",
+  },
+  {
     label: "Default system prompt",
     section: "general",
     page: "General",

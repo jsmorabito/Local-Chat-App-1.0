@@ -4,7 +4,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ProviderConfig } from "../lib/backend";
+import { NO_EXPERIMENTS, type Experimental, type ProviderConfig } from "../lib/backend";
 import type { HttpEvent } from "../lib/rustFetch";
 import { fakeFs } from "../test-support/fake-fs";
 import ChatView from "./ChatView.svelte";
@@ -33,11 +33,21 @@ const sse = `data: ${JSON.stringify({ choices: [{ delta: { content: "ok" }, fini
 
 describe("sending tools", () => {
   let bodies: { model: string; tools?: unknown[] }[];
+  // The settings the fake backend serves, so a test can change one after the window opened.
+  let live: { providers: ProviderConfig[]; experimental: Experimental };
 
-  function setup(provider: Omit<ProviderConfig, "id" | "label">, model: string) {
+  function setup(
+    provider: Omit<ProviderConfig, "id" | "label">,
+    model: string,
+    experimental: Partial<Experimental> = {},
+  ) {
     bodies = [];
+    live = {
+      providers: [{ id: "p-1", label: "Local", defaultModel: model, ...provider }],
+      experimental: { ...NO_EXPERIMENTS, ...experimental },
+    };
     const fs = fakeFs(undefined, {
-      settings: { providers: [{ id: "p-1", label: "Local", defaultModel: model, ...provider }] },
+      settings: live,
       tools: [
         {
           name: "get_weather",
@@ -93,6 +103,7 @@ describe("sending tools", () => {
     setup(
       { preset: "generic", baseUrl: "http://localhost:8080/v1", useTools: true },
       "/models/Ternary-Bonsai-2-9B-PQ2_0.gguf",
+      { subagents: true },
     );
     expect(
       (((await send()).tools ?? []) as { function: { name: string } }[]).map(
@@ -102,12 +113,38 @@ describe("sending tools", () => {
   });
 
   it("sends them to a cloud provider", async () => {
-    setup({ preset: "openai" }, "gpt-4.1");
+    setup({ preset: "openai" }, "gpt-4.1", { subagents: true });
     expect(
       (((await send()).tools ?? []) as { function: { name: string } }[]).map(
         (t) => t.function.name,
       ),
     ).toEqual(["get_weather", "delegate"]);
+  });
+
+  it("picks up a switch turned on in Settings when the window is focused again", async () => {
+    setup({ preset: "openai" }, "gpt-4.1");
+    const user = userEvent.setup();
+    render(ChatView, { chatId: "lib-1/tools.md" });
+    const box = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    live.experimental = { ...live.experimental, subagents: true };
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 50));
+    await user.type(box, "Hi{Enter}");
+    await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+    const names = ((bodies[0]!.tools ?? []) as { function: { name: string } }[]).map(
+      (t) => t.function.name,
+    );
+    expect(names).toEqual(["get_weather", "delegate"]);
+  });
+
+  it("leaves out the delegate tool until helpers are turned on", async () => {
+    setup({ preset: "openai" }, "gpt-4.1");
+    expect(
+      (((await send()).tools ?? []) as { function: { name: string } }[]).map(
+        (t) => t.function.name,
+      ),
+    ).toEqual(["get_weather"]);
   });
 
   it("says so once when you switch to a model that gets no tools", async () => {

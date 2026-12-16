@@ -123,6 +123,16 @@ pub struct Rendering {
 pub struct Experimental {
     /// A suggested task, with Hide and Start, at the bottom of the Everything thread.
     pub suggestion_card: bool,
+    /// Scheduled tasks: files in the agent folder's `Schedules` folder run on their own.
+    pub schedules: bool,
+    /// The `delegate` tool, which hands a task to a helper chat.
+    pub subagents: bool,
+    /// Folding the old part of a long chat into a summary before it fills the model.
+    pub compaction: bool,
+    /// The `process_*` tools (long-running commands). Needs the shell switch as well.
+    pub background_commands: bool,
+    /// The "Always allow" button on command prompts, and the saved patterns it makes.
+    pub always_allow_commands: bool,
 }
 
 /// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken

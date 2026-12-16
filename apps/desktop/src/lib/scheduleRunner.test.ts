@@ -5,7 +5,7 @@ import { fakeFs } from "../test-support/fake-fs";
 import { DEFAULT_SETTINGS, getSettings } from "./backend";
 import type { OpenChat } from "./chats";
 import type { ReplyTarget, StreamOptions } from "./streamReply";
-import { runScheduled, unattendedNote } from "./scheduleRunner";
+import { runScheduled, scheduler, unattendedNote } from "./scheduleRunner";
 import { parseSchedule } from "./schedules";
 
 const schedule = parseSchedule(
@@ -61,6 +61,14 @@ describe("a whole run", () => {
     const toolCalls: unknown[] = [];
     const fs = fakeFs(libs, {
       settings: { providers: [provider], agentLibrary: "a", ...extra } as never,
+      tools: [
+        {
+          name: "get_weather",
+          description: "Weather",
+          inputSchema: { type: "object" },
+          kind: "read",
+        },
+      ],
       extra: (cmd, args) => {
         if (cmd === "list_skills") return [];
         if (cmd === "tool_call") {
@@ -123,6 +131,24 @@ describe("a whole run", () => {
     expect((toolCalls[0] as { chatKey: string }).chatKey).toBe(run.key);
   });
 
+  it("hands the run the delegate tool and compaction only when those are turned on", async () => {
+    const sched = parseSchedule("Schedules/job.md", '---\nname: "Job"\n---\nDo it');
+    const names = async (run: { options: StreamOptions }) =>
+      (await run.options.tools!.definitions()).map((t) => t.name);
+    for (const [experimental, delegate, compaction] of [
+      [{}, false, false],
+      [{ subagents: true, compaction: true }, true, true],
+    ] as const) {
+      prep({ experimental });
+      const { seen, deps } = streamOf("complete");
+      const { settings } = await getSettings();
+      await runScheduled(sched, "a", null, settings, deps);
+      const run = seen[0]!;
+      expect(run.options.compaction === true).toBe(compaction);
+      expect((await names(run)).includes("delegate")).toBe(delegate);
+    }
+  });
+
   it("is a failure when the reply was stopped or did not finish, with the reason", async () => {
     prep();
     const sched = parseSchedule("Schedules/job.md", '---\nname: "Job"\n---\nDo it');
@@ -147,5 +173,22 @@ describe("a whole run", () => {
     const result = await runScheduled(sched, "a", null, settings, streamOf("complete").deps);
     expect(result).toMatchObject({ ok: false, chat: null });
     expect(result.error).toContain('"gone"');
+  });
+});
+
+describe("the scheduler", () => {
+  it("doesn't even read the schedules until scheduled tasks are turned on", async () => {
+    for (const on of [false, true]) {
+      const asked: string[] = [];
+      fakeFs([{ id: "a", label: "Agent", path: "/a", role: "vault" }], {
+        settings: { agentLibrary: "a", experimental: { schedules: on } } as never,
+        extra: (cmd) => {
+          asked.push(cmd);
+          return cmd === "list_schedules" ? [] : undefined;
+        },
+      });
+      await scheduler.tick();
+      expect(asked.includes("list_schedules"), `schedules ${on}`).toBe(on);
+    }
   });
 });

@@ -59,6 +59,7 @@ describe("compacting a chat that isn't long-running", () => {
     });
     const notices: string[][] = [];
     const done = await streamReply(await open(), target(provider, 3000), {
+      compaction: true,
       onNotice: (n) => notices.push(n),
     });
     // The first call writes the summary; the reply carries it and fewer messages.
@@ -76,16 +77,32 @@ describe("compacting a chat that isn't long-running", () => {
     expect(notices.flat().join(" ")).toContain("summarized for the model");
   });
 
+  it("sends a long chat whole, and never asks the window, until compaction is turned on", async () => {
+    fs.files.set(KEY, ordinary(21));
+    const provider = new MockProvider({ scripts: [textReply("Sure.")] });
+    let asked = 0;
+    provider.listModels = async () => {
+      asked++;
+      return [{ id: "mock-model", contextWindow: 3000 }];
+    };
+    const done = await streamReply(await open(), target(provider, 3000), {});
+    expect(asked).toBe(0);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests[0]!.messages).toHaveLength(21);
+    expect(parseChat(fs.files.get(KEY)!).chat.frontmatter.fields.summary).toBeUndefined();
+    expect(done.chat.body.messages.at(-1)!.meta?.status).toBe("complete");
+  });
+
   it("leaves a chat alone when it fits, or when the window isn't known", async () => {
     fs.files.set(KEY, ordinary(21));
     const fits = new MockProvider({ scripts: [textReply("Sure.")] });
-    await streamReply(await open(), target(fits, 200_000));
+    await streamReply(await open(), target(fits, 200_000), { compaction: true });
     expect(fits.requests).toHaveLength(1);
     expect(fits.requests[0]!.messages).toHaveLength(21);
 
     fs.files.set(KEY, ordinary(21));
     const unknown = new MockProvider({ scripts: [textReply("Sure.")] });
-    await streamReply(await open(), target(unknown));
+    await streamReply(await open(), target(unknown), { compaction: true });
     expect(unknown.requests).toHaveLength(1);
     expect(unknown.requests[0]!.messages).toHaveLength(21);
   });
@@ -98,7 +115,7 @@ describe("compacting a chat that isn't long-running", () => {
       asked++;
       return [];
     };
-    await streamReply(await open(), target(provider));
+    await streamReply(await open(), target(provider), { compaction: true });
     expect(asked).toBe(0);
   });
 
@@ -108,7 +125,7 @@ describe("compacting a chat that isn't long-running", () => {
     const provider = new MockProvider({
       scripts: [textReply("Fresh notes."), textReply("Sure.")],
     });
-    await streamReply(await open(), target(provider, 3000));
+    await streamReply(await open(), target(provider, 3000), { compaction: true });
     expect(provider.requests[1]!.system).not.toContain("Old facts");
     expect(provider.requests[1]!.system).toContain("Fresh notes.");
     const saved = parseChat(fs.files.get(KEY)!).chat.frontmatter.fields;
@@ -120,7 +137,7 @@ describe("compacting a chat that isn't long-running", () => {
     const stale = 'summary: "Old facts."\nsummary-through: "m_99999999"\n';
     fs.files.set(KEY, ordinary(3, 20).replace("---\n", `---\n${stale}`));
     const provider = new MockProvider({ scripts: [textReply("Sure.")] });
-    await streamReply(await open(), target(provider));
+    await streamReply(await open(), target(provider), { compaction: true });
     expect(parseChat(fs.files.get(KEY)!).chat.frontmatter.fields.summary).toBeUndefined();
   });
 
@@ -129,7 +146,7 @@ describe("compacting a chat that isn't long-running", () => {
     const chat = ordinary(13).replace("tags:\n  - llm-chats", "tags:\n  - llm-chats\n  - channel");
     fs.files.set(KEY, chat);
     const provider = new MockProvider({ scripts: [textReply("Notes."), textReply("Sure.")] });
-    await streamReply(await open(), target(provider, 3000));
+    await streamReply(await open(), target(provider, 3000), { compaction: true });
     expect(provider.requests).toHaveLength(2);
     expect(provider.requests[1]!.messages.length).toBeLessThan(13);
   });
@@ -144,6 +161,7 @@ describe("compacting a chat that isn't long-running", () => {
     });
     const notices: string[][] = [];
     const done = await streamReply(await open(), target(provider), {
+      compaction: true,
       onNotice: (n) => notices.push(n),
     });
     expect(provider.requests).toHaveLength(2);
@@ -160,6 +178,19 @@ describe("compacting a chat that isn't long-running", () => {
     expect(parseChat(fs.files.get(KEY)!).chat.body.messages).toHaveLength(22);
   });
 
+  it("doesn't trim and retry a too-long request while compaction is off", async () => {
+    fs.files.set(KEY, ordinary(21));
+    const tooLong = new ProviderError("context_length", "p1 returned 400: too long", {
+      provider: "p1",
+    });
+    const provider = new MockProvider({
+      scripts: [[{ type: "error", error: tooLong }], textReply("Sure.")],
+    });
+    const done = await streamReply(await open(), target(provider), {});
+    expect(provider.requests).toHaveLength(1);
+    expect(done.chat.body.messages.at(-1)!.meta?.status).toBe("error");
+  });
+
   it("gives up after one more try, and when there is nothing to shrink", async () => {
     const tooLong = () => [
       {
@@ -169,13 +200,13 @@ describe("compacting a chat that isn't long-running", () => {
     ];
     fs.files.set(KEY, ordinary(21));
     const twice = new MockProvider({ scripts: [tooLong(), tooLong()] });
-    const failed = await streamReply(await open(), target(twice));
+    const failed = await streamReply(await open(), target(twice), { compaction: true });
     expect(twice.requests).toHaveLength(2);
     expect(failed.chat.body.messages.at(-1)!.meta?.status).toBe("error");
 
     fs.files.set(KEY, ordinary(1, 10));
     const tiny = new MockProvider({ scripts: [tooLong()] });
-    const stuck = await streamReply(await open(), target(tiny));
+    const stuck = await streamReply(await open(), target(tiny), { compaction: true });
     expect(tiny.requests).toHaveLength(1);
     expect(stuck.chat.body.messages.at(-1)!.meta?.status).toBe("error");
   });
@@ -194,7 +225,10 @@ describe("compacting a chat that isn't long-running", () => {
     const provider = new MockProvider({
       scripts: [...calls, [{ type: "error", error: tooLong }], textReply("Done.")],
     });
-    const done = await streamReply(await open(), target(provider), { tools: host });
+    const done = await streamReply(await open(), target(provider), {
+      compaction: true,
+      tools: host,
+    });
     expect(done.chat.body.messages.at(-1)!.meta?.status).toBe("complete");
     const refused = provider.requests[5]!.messages;
     const retried = provider.requests[6]!.messages;
@@ -218,7 +252,10 @@ describe("compacting a chat that isn't long-running", () => {
     const provider = new MockProvider({
       scripts: [...calls, [{ type: "error", error: tooLong }], textReply("Done.")],
     });
-    const done = await streamReply(await open(), target(provider), { tools: host });
+    const done = await streamReply(await open(), target(provider), {
+      compaction: true,
+      tools: host,
+    });
     expect(done.chat.body.messages.at(-1)!.meta?.status).toBe("complete");
     const results = provider.requests[6]!.messages.flatMap((m) =>
       m.content.filter((b) => b.type === "tool_result"),
@@ -239,7 +276,10 @@ describe("compacting a chat that isn't long-running", () => {
       toolCallReply([{ id: `c${i}`, name: "read_note", input: {} }]),
     );
     const provider = new MockProvider({ scripts: [...calls, textReply("Done.")] });
-    const done = await streamReply(await open(), target(provider, 3000), { tools: host });
+    const done = await streamReply(await open(), target(provider, 3000), {
+      compaction: true,
+      tools: host,
+    });
     expect(done.chat.body.messages.at(-1)!.meta?.status).toBe("complete");
     const last = provider.requests.at(-1)!;
     const results = last.messages.flatMap((m) =>

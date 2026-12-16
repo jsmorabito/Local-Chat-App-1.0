@@ -1171,6 +1171,19 @@ async fn set_up_searxng_docker(
     Ok(settings)
 }
 
+/// Whether a tool passes the background commands switch. Only `process_*` tools are held back:
+/// starting one needs the switch (and the shell switch), but reading, listing and stopping stay
+/// while the chat has one running, so turning the switch off never strands a command.
+fn process_tool_shown(name: &str, background: bool, running: bool) -> bool {
+    if !name.starts_with("process_") {
+        return true;
+    }
+    if name == background::START_TOOL {
+        return background;
+    }
+    background || running
+}
+
 /// The tools the model may use (the shell only once the user turned it on).
 /// A chat shown in a small window also gets the tool to close that window.
 pub(crate) fn visible_tools<R: tauri::Runtime>(
@@ -1178,17 +1191,23 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     chat_key: Option<&str>,
 ) -> Result<Vec<gate::ToolInfo>, String> {
     let state = app.state::<AppState>();
-    let tools_on = lock(&state.settings)?
+    let loaded = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
-        .settings
-        .tools;
+        .settings;
+    let experimental = loaded.experimental;
+    let tools_on = loaded.tools;
     let shell = tools_on.shell;
+    let background = shell && experimental.background_commands;
+    // With the switch off, a chat that still has a command running keeps the tools to read and
+    // stop it.
+    let running = chat_key.is_some_and(|key| !state.procs.list(key).is_empty());
     let mut tools: Vec<gate::ToolInfo> = state
         .gate
         .list()
         .into_iter()
-        .filter(|t| shell || (t.name != "run_command" && !t.name.starts_with("process_")))
+        .filter(|t| shell || t.name != "run_command")
+        .filter(|t| process_tool_shown(&t.name, background, running))
         .filter(|t| tools_on.web_search || t.name != "web_search")
         .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
@@ -1314,6 +1333,8 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .then(|| settings.tools.searxng_url.clone()),
             browser: browser_program(&settings.tools),
             command_patterns: settings.tools.command_patterns.clone(),
+            always_allow_commands: settings.experimental.always_allow_commands,
+            background_enabled: settings.experimental.background_commands,
             chat_key: String::new(),
             // Chosen in Settings › Libraries; kept with the settings keys this side doesn't model.
             agent_library: settings
@@ -3072,6 +3093,37 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_tools_follow_the_switch_but_stay_while_one_runs() {
+        let shown = process_tool_shown;
+        // Other tools are never held back by this switch.
+        assert!(shown("run_command", false, false));
+        assert!(shown("read_note", false, false));
+        // Switch on (which also needs the shell switch): all four.
+        for tool in [
+            "process_start",
+            "process_read",
+            "process_list",
+            "process_stop",
+        ] {
+            assert!(shown(tool, true, false), "{tool} on");
+        }
+        // Switch off and nothing running: none of them.
+        for tool in [
+            "process_start",
+            "process_read",
+            "process_list",
+            "process_stop",
+        ] {
+            assert!(!shown(tool, false, false), "{tool} off, idle");
+        }
+        // Switch off with one running: it can be read, listed and stopped, but no new one starts.
+        assert!(!shown("process_start", false, true));
+        for tool in ["process_read", "process_list", "process_stop"] {
+            assert!(shown(tool, false, true), "{tool} off, running");
+        }
+    }
 
     #[test]
     fn version_matches_cargo_manifest() {

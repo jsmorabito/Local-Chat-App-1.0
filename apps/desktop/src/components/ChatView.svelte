@@ -576,6 +576,17 @@
   });
   const otherLibraries = $derived(libraries.filter((l) => l.id !== open?.ref.libraryId));
 
+  // A window left open (the floating or quick chat) picks up what Settings changed, such as the
+  // Experimental switches, when you come back to it.
+  $effect(() => {
+    const again = () =>
+      void getSettings()
+        .then((r) => (settings = r.settings))
+        .catch(() => {});
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  });
+
   $effect(() => {
     getSettings()
       .then((r) => (settings = r.settings))
@@ -777,7 +788,7 @@
   /** Adds the `delegate` tool, which hands a task to a helper in its own chat. */
   function withHelpers(host: ToolHost, o: OpenChat, config: ProviderConfig, model: string) {
     // A provider set to send only chosen tools gets just those: its list can't name `delegate`.
-    if (!settings || config.allowedTools) return host;
+    if (!settings?.experimental?.subagents || config.allowedTools) return host;
     return subagentTools(host, helperRunnerFor({ parent: o.ref, mode, config, model, settings }), {
       helperModel: pickHelperModel(settings) !== null,
     });
@@ -857,6 +868,7 @@
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
         // The summary of an old part of a long chat is written by the helper model, when set.
         helper: settings ? helperProvider(settings) : null,
+        compaction: settings?.experimental?.compaction === true,
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;

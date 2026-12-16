@@ -1143,3 +1143,26 @@ Small things that would help, not built: `read_skill` could name the skill's fol
 use it as the working folder without guessing; a skill's front matter could name its script so the
 prompt can say "runs the script from the skill X"; and "Always allow" could cover one specific
 bundled script, once it is read from a skill you installed.
+
+## Switches for new features (built)
+
+The features added from the Hermes list (docs above) are still being tried, so five of them sit
+behind switches in Settings › General › Experimental, off by default: scheduled tasks, helpers
+(`delegate`), compaction, background commands and "Always allow" for commands. They are
+`settings.experimental.*` (`schedules`, `subagents`, `compaction`, `backgroundCommands`,
+`alwaysAllowCommands`), listed once in `lib/experiments.ts`.
+
+- **Off means gone, not hidden.** Schedules: the scheduler reads no schedule files, so nothing runs
+  and Run now does nothing (the page says so). Helpers: `delegate` isn't added to the tools, in
+  chats or scheduled runs. Compaction: `streamReply` doesn't ask the model's window or fold
+  anything; the quick chat and channels, which always had a message limit, keep it. Background
+  commands: `visible_tools` drops `process_*` and `process_start` refuses (the shell switch must be
+  on too); while a chat has one running, `process_read`, `process_list` and `process_stop` stay so
+  turning the switch off never strands it. Compaction also covers the retry after a server says a
+  request is too long: off, that refusal stands. "Always allow": the gate offers no pattern and doesn't trust saved ones, which stay in
+  the list and apply again when it is turned back on.
+- **Not behind a switch:** memory, skills, import, GitHub install, usage, persona, Check setup, the
+  helper model, search and the slash menu. You start each one yourself, or it changes nothing until
+  you do, so a switch would only hide what you want to try.
+- **Later:** once a feature has been tried and trusted, flip its default to on, and drop the switch
+  when nobody wants it off.
