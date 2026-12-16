@@ -17,6 +17,7 @@ import { initialPick } from "./replyTarget";
 import { Scheduler, type RunResult } from "./scheduler";
 import type { Schedule } from "./schedules";
 import { gateHost } from "./gateHost";
+import { helperProvider, pickHelperModel } from "./helperModel";
 import { helperRunnerFor } from "./helperRunner";
 import { subagentTools } from "./subagent";
 import { startStream, stopStream } from "./streams";
@@ -124,6 +125,7 @@ export async function runScheduled(
         defaultSystemPrompt: s.defaultSystemPrompt ?? null,
         redaction: { categories: s.redaction ?? {} },
         maxToolSteps: RUN_MAX_TOOL_STEPS,
+        helper: helperProvider(s, deps.makeProvider),
         projectContext: async () => ({
           text: [agent.text, unattendedNote(schedule, late)].filter(Boolean).join("\n\n"),
           notices: agent.notices,
@@ -133,6 +135,7 @@ export async function runScheduled(
               tools: subagentTools(
                 gateHost(key, mode),
                 helperRunnerFor({ parent: open.ref, mode, config, model, settings: s }),
+                { helperModel: pickHelperModel(s) !== null },
               ),
             }
           : {}),

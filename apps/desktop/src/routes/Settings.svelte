@@ -35,6 +35,7 @@
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import ProviderPage from "../components/ProviderPage.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
+  import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
@@ -861,6 +862,7 @@
         {/if}
         {#if settings}
           <ProviderSettings {settings} onChange={(next) => (settings = next)} />
+          <HelperModelSettings {settings} onChange={(next) => (settings = next)} />
         {/if}
       {:else if section === "skills"}
         {#if settings}

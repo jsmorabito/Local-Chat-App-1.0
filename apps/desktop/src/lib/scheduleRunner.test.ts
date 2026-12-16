@@ -106,6 +106,8 @@ describe("a whole run", () => {
     expect(run.key).toBe(result.chat);
     expect(run.target.model).toBe("big");
     expect(run.options.maxToolSteps).toBe(15);
+    // No helper model is set here, so summaries stay with the run's own model.
+    expect(run.options.helper).toBeNull();
     const context = await run.options.projectContext!();
     expect(context.text).toContain("scheduled run");
     expect(context.text).toContain("read and write notes");

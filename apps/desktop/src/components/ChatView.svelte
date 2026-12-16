@@ -66,6 +66,7 @@
     messageText,
   } from "../lib/messageParts";
   import { isPathModel, modelDisplayName } from "../lib/modelName";
+  import { helperProvider, pickHelperModel } from "../lib/helperModel";
   import { helperRunnerFor } from "../lib/helperRunner";
   import { subagentTools } from "../lib/subagent";
   import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
@@ -773,7 +774,9 @@
   function withHelpers(host: ToolHost, o: OpenChat, config: ProviderConfig, model: string) {
     // A provider set to send only chosen tools gets just those: its list can't name `delegate`.
     if (!settings || config.allowedTools) return host;
-    return subagentTools(host, helperRunnerFor({ parent: o.ref, mode, config, model, settings }));
+    return subagentTools(host, helperRunnerFor({ parent: o.ref, mode, config, model, settings }), {
+      helperModel: pickHelperModel(settings) !== null,
+    });
   }
   /** The tools loaded so far in each chat, by chat key. */
   const loadedTools = new Map<string, Set<string>>();
@@ -846,6 +849,8 @@
             }
           : {}),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
+        // The summary of an old part of a long chat is written by the helper model, when set.
+        helper: settings ? helperProvider(settings) : null,
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;

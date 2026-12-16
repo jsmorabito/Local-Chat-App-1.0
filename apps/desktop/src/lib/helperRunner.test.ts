@@ -299,6 +299,67 @@ describe("running a helper", () => {
     expect(fs.files.size).toBe(before);
   });
 
+  it("uses the helper model from Settings, with its own tool rules", async () => {
+    const { settings, config, parent } = await setup();
+    const cheap = { id: "h", label: "Cheap", preset: "openai", defaultModel: "tiny" };
+    const withHelper = {
+      ...settings,
+      providers: [...settings.providers, cheap],
+      helperModel: { providerId: "h", model: "tiny" },
+    };
+    const { seen, deps } = streamOf("complete");
+    const made: string[] = [];
+    const tracked = {
+      ...deps,
+      makeProvider: ((c: { id: string }) => (made.push(c.id), {})) as never,
+    };
+    await helperRunnerFor(
+      { parent, mode: "manual", config, model: "small", settings: withHelper },
+      tracked,
+    )("task");
+    expect(seen[0]!.target).toMatchObject({ providerId: "h", model: "tiny" });
+    expect(made).toContain("h");
+    // Its own summaries use it too.
+    expect(seen[0]!.options.helper?.model).toBe("tiny");
+    // A provider set to send no tools gets none, and the helper is told.
+    const noTools = {
+      ...withHelper,
+      providers: [...settings.providers, { ...cheap, useTools: false }],
+    };
+    const s2 = streamOf("complete");
+    await helperRunnerFor(
+      { parent, mode: "manual", config, model: "small", settings: noTools },
+      s2.deps,
+    )("task");
+    expect(s2.seen[0]!.options.tools).toBeUndefined();
+    expect((await s2.seen[0]!.options.projectContext!()).text).toContain("You have no tools");
+  });
+
+  it("uses the chat's own model when the helper model can't be built", async () => {
+    const { settings, config, parent } = await setup();
+    const broken = {
+      ...settings,
+      providers: [
+        ...settings.providers,
+        { id: "h", label: "Cheap", preset: "openai", defaultModel: "tiny" },
+      ],
+      helperModel: { providerId: "h", model: "tiny" },
+    };
+    const { seen, deps } = streamOf("complete");
+    const failing = {
+      ...deps,
+      makeProvider: ((c: { id: string }) => {
+        if (c.id === "h") throw new Error("no key");
+        return {};
+      }) as never,
+    };
+    await helperRunnerFor(
+      { parent, mode: "manual", config, model: "small", settings: broken },
+      failing,
+    )("task");
+    expect(seen[0]!.target).toMatchObject({ providerId: config.id, model: "small" });
+  });
+
   it("tells the helper what it can do", () => {
     expect(helperNote("unattended:plan")).toContain("only read");
     expect(helperNote("unattended:accept-edits")).toContain("write notes");

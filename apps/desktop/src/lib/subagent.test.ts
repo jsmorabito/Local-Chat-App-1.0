@@ -138,6 +138,17 @@ describe("the delegate tool", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it("tells the model the helper may be weaker when a helper model is set", async () => {
+    const host = inner();
+    const plain = (await subagentTools(host, vi.fn()).definitions()).at(-1)!;
+    const withModel = (await subagentTools(host, vi.fn(), { helperModel: true }).definitions()).at(
+      -1,
+    )!;
+    expect(plain.description).not.toContain("smaller model");
+    expect(withModel.description).toContain("usually smaller model");
+    expect(withModel.description).toContain("doesn't see this conversation");
+  });
+
   it("has a description that tells the model the helper can't see the chat", () => {
     expect(delegateDefinition.description).toContain("doesn't see this conversation");
   });

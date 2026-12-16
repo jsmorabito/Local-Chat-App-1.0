@@ -133,6 +133,8 @@ export interface Settings {
   sideChatSave?: string;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
+  /** The model for background work (summaries, `delegate` helpers); unset uses the chat's model. */
+  helperModel?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
 }
 

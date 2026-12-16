@@ -4,8 +4,10 @@
 // parent's (`helperMode`), and it has no `delegate` of its own, so helpers don't nest.
 import { agentContext } from "./agentFolder";
 import { shareApprovals, type ProviderConfig, type Settings } from "./backend";
+import type { ToolHost } from "./tools";
 import { createChatFile, keyOf, openChatFile, type ChatRef } from "./chats";
 import { gateHost } from "./gateHost";
+import { helperProvider, pickHelperModel } from "./helperModel";
 import { onDemandTools } from "./toolCatalog";
 import { messageText } from "./messageParts";
 import { createProvider } from "./providerFactory";
@@ -18,7 +20,7 @@ import {
   type HelperRunner,
 } from "./subagent";
 import { startStream, stopStream } from "./streams";
-import { toolsEnabled } from "./toolPolicy";
+import { restrictTools, toolsEnabled } from "./toolPolicy";
 
 export interface HelperContext {
   /** The chat that is delegating. */
@@ -38,13 +40,20 @@ export interface HelperDeps {
   stop?: typeof stopStream;
 }
 
-export function helperNote(mode: ReturnType<typeof helperMode>): string {
+export function helperNote(mode: ReturnType<typeof helperMode>, tools = true): string {
+  if (!tools)
+    return "You are a helper: another assistant handed you one task, and you can't talk to the user or to it. You have no tools in this run, so work from the task text alone and say in your reply what you couldn't do without them. Put everything it asked for in your final reply, which is all it will see.";
   return [
     "You are a helper: another assistant handed you one task, and you can't talk to the user or to it. Do the task and put everything it asked for in your final reply, which is all it will see.",
     mode === "unattended:accept-edits"
       ? "You can read and write notes. Anything that needs approval is refused; say in your reply what you couldn't do."
       : "You can only read: any change is refused, so say in your reply what you would change instead.",
   ].join(" ");
+}
+
+function helperTools(host: ToolHost, config: ProviderConfig): ToolHost {
+  const chosen = config.allowedTools ? restrictTools(host, config.allowedTools) : host;
+  return config.lazyTools ? onDemandTools(chosen, new Set()) : chosen;
 }
 
 const first = (text: string, max = 40) => {
@@ -57,8 +66,15 @@ export function helperRunnerFor(
   deps: HelperDeps = { makeProvider: createProvider, stream: startStream },
 ): HelperRunner {
   return async (task, signal): Promise<HelperResult> => {
-    const { config, model, settings: s } = ctx;
+    const { settings: s } = ctx;
     const mode = helperMode(ctx.mode);
+    // The helper model from Settings when one is set and can be built, else the chat's own.
+    const picked = pickHelperModel(s);
+    const helper = picked ? helperProvider(s, deps.makeProvider) : null;
+    const usable = picked && helper ? picked : null;
+    const config = usable?.config ?? ctx.config;
+    const model = usable?.model ?? ctx.model;
+    const withTools = toolsEnabled(config, model);
     // Stopped before anything was made: no chat file is left behind.
     if (signal?.aborted)
       return { ok: false, text: "The helper was stopped before it started.", chat: null };
@@ -114,15 +130,16 @@ export function helperRunnerFor(
             if (notices.some((n) => n.includes("tool steps"))) ranOutOfSteps = true;
           },
           projectContext: async () => ({
-            text: [agent.text, helperNote(mode)].filter(Boolean).join("\n\n"),
+            text: [agent.text, helperNote(mode, withTools)].filter(Boolean).join("\n\n"),
             notices: agent.notices,
           }),
-          ...(toolsEnabled(config, model)
+          // The helper's own summaries use the same model as its reply.
+          helper,
+          ...(withTools
             ? {
-                // Like the parent, a provider set to load tools on demand loads them for the helper.
-                tools: config.lazyTools
-                  ? onDemandTools(gateHost(key, mode), new Set())
-                  : gateHost(key, mode),
+                // Like the parent, a provider set to send only some tools, or to load them on
+                // demand, does so for the helper too.
+                tools: helperTools(gateHost(key, mode), config),
               }
             : {}),
         },

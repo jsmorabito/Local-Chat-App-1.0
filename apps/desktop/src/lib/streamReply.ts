@@ -80,6 +80,8 @@ export interface StreamOptions {
    * starts and placed before the chat's own system prompt.
    */
   projectContext?: () => Promise<{ text: string; notices: string[] }>;
+  /** The model that writes the rolling summary; without one, the chat's own model does. */
+  helper?: { provider: Provider; model: string } | null;
 }
 
 /** The conversation to send: completed messages only (stopped, failed or interrupted replies are left out). */
@@ -181,13 +183,22 @@ export async function streamReply(
           { model: target.model, messages: toFold },
           options.redaction,
         );
-        const next = await foldSummary(
-          target.provider,
-          target.model,
+        let next = await foldSummary(
+          options.helper?.provider ?? target.provider,
+          options.helper?.model ?? target.model,
           fields.summary ?? "",
           folded.messages,
           options.signal,
         );
+        // A small helper model sometimes answers with nothing; the chat's own model then tries.
+        if (!next && options.helper)
+          next = await foldSummary(
+            target.provider,
+            target.model,
+            fields.summary ?? "",
+            folded.messages,
+            options.signal,
+          );
         if (next) {
           fields.summary = next;
           fields.summaryThrough = lastDropped;

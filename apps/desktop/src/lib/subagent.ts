@@ -39,6 +39,16 @@ export function helperMode(parentMode: string): "unattended:plan" | "unattended:
     : "unattended:plan";
 }
 
+/** The tool as the model sees it; with a helper model set, it is told the helper may be weaker. */
+export function delegateDefinitionFor(helperModel: boolean): ToolDefinition {
+  return {
+    ...delegateDefinition,
+    description: helperModel
+      ? `${delegateDefinition.description} The helper runs on a separate, usually smaller model that may have fewer tools, so keep the task simple and say exactly what to report.`
+      : delegateDefinition.description,
+  };
+}
+
 export const delegateDefinition: ToolDefinition = {
   name: DELEGATE,
   description:
@@ -66,14 +76,19 @@ function cut(text: string): string {
 }
 
 /** Adds `delegate` to a tool host. One helper runs at a time per host. */
-export function subagentTools(host: ToolHost, run: HelperRunner): ToolHost {
+export function subagentTools(
+  host: ToolHost,
+  run: HelperRunner,
+  options: { helperModel?: boolean } = {},
+): ToolHost {
   let busy = false;
+  const definition = delegateDefinitionFor(options.helperModel === true);
   return {
     ...(host.dynamic ? { dynamic: true } : {}),
     definitions: async () => {
       const base = await host.definitions();
       // A helper with no tools could do nothing, so without tools there is nothing to delegate.
-      return base.length > 0 ? [...base, delegateDefinition] : base;
+      return base.length > 0 ? [...base, definition] : base;
     },
     execute: async (call: ToolCallRequest, signal?: AbortSignal): Promise<ToolOutcome> => {
       if (call.name !== DELEGATE) return host.execute(call, signal);
