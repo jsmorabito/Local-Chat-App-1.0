@@ -34,6 +34,7 @@ describe("quick chats", () => {
 
   it("tells the assistant how to search, and shows the older memory note as read-only", () => {
     const text = quickSystem("- prefers metric units");
+    expect(text).toContain("search_chats");
     expect(text).toContain("search_notes");
     expect(text).toContain(MEMORY_PATH);
     expect(text).toContain("prefers metric units");
@@ -83,7 +84,7 @@ describe("quick chats", () => {
     const without = await quickContext("lib-1", undefined, undefined, async () => {
       throw new Error("missing");
     });
-    expect(without).toContain("search_notes");
+    expect(without).toContain("search_chats");
     expect(without).not.toContain("Older notes");
   });
 

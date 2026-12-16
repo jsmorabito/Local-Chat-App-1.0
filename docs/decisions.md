@@ -773,3 +773,10 @@ view goes.
 
 **Not done:** keyboard shortcuts don't reach the window while the page has the keyboard; the Safari user
 agent's version is fixed; Linux and Windows place the page below the bar with no blur or tint.
+
+## Searching past chats (`search_chats`)
+
+- The model gets its own chat search tool, apart from `search_notes`. `search_notes` reads every note in a library on each call and matches the file's metadata too; `search_chats` uses the in-memory index behind the search box (`search.rs`), so it ranks by title and body, takes `since` and `until` dates, and leaves metadata out.
+- It is a read tool that targets each chat folder the chat may use (`ToolEnv.libraries`), so a chat limited to some folders cannot search others through it.
+- The index is built on first use. `lib.rs` builds it before the gate call, taking the locks in the search command's order (settings, folders, index), because the gate holds the folders while a tool runs. Taking the settings lock inside the tool could deadlock against that command.
+- Only chat folders are indexed (the watcher keeps them current); vault notes still go through `search_notes`.

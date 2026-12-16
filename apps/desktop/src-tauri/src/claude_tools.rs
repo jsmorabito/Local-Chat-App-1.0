@@ -348,6 +348,12 @@ mod tests {
         std::fs::create_dir_all(library.join(".obsidian")).unwrap();
         std::fs::write(library.join("Launch.md"), "The launch code is ALPHA-9.").unwrap();
         std::fs::write(library.join(".obsidian/app.json"), "{}").unwrap();
+        std::fs::create_dir_all(library.join("LLM Chats")).unwrap();
+        std::fs::write(
+            library.join("LLM Chats/rome.md"),
+            "---\ntype: Chat\ntitle: \"Rome trip\"\nupdated: \"2026-10-16T09:00:00Z\"\n---\n\n## User\n\nWhere should we eat near the Pantheon?\n",
+        )
+        .unwrap();
         let store = SettingsStore::new(&config);
         let mut settings = Settings::default();
         settings.libraries.push(Library {
@@ -360,11 +366,14 @@ mod tests {
         let mut guard = PathGuard::new(vec![config.clone()]);
         guard.add_root("v", &library).unwrap();
         let mcp = McpManager::new();
+        // Not built yet: the first `search_chats` call has to build it.
+        let search: std::sync::Arc<Mutex<crate::search::SearchIndex>> = Default::default();
         let mut gate = gate::Gate::default();
         gate.set_dynamic(mcp.clone());
         for tool in crate::vault_tools::vault_tools() {
             gate.register(tool);
         }
+        gate.register(Box::new(crate::chat_search::SearchChats(search.clone())));
         let app = mock_app();
         app.manage(AppState {
             settings: Mutex::new(store),
@@ -378,7 +387,7 @@ mod tests {
             browser: crate::browser::BrowserHost::new(&config),
             mcp,
             mcp_found: Mutex::new(Default::default()),
-            search: Mutex::new(Default::default()),
+            search,
             requests: Mutex::new(Default::default()),
             voice: crate::voice::VoiceState::default(),
             redactions: Mutex::new(Default::default()),
@@ -435,6 +444,23 @@ mod tests {
             );
         }
         assert!(!names.contains(&"run_command".to_string()));
+    }
+
+    #[tokio::test]
+    async fn search_chats_builds_the_index_on_its_first_call() {
+        let w = world();
+        window_redacts(&w, "never-present");
+        assert!(!w.app.state::<AppState>().search.lock().unwrap().is_built());
+        let reply = backend(&w, "manual")
+            .call("search_chats", json!({"query": "pantheon"}))
+            .await;
+        assert!(!reply.is_error, "{}", reply.text);
+        assert!(reply.text.contains("Rome trip"), "{}", reply.text);
+        // Only chats: the vault's plain note is not in it.
+        let none = backend(&w, "manual")
+            .call("search_chats", json!({"query": "ALPHA-9"}))
+            .await;
+        assert!(none.text.starts_with("No chats match"), "{}", none.text);
     }
 
     #[tokio::test]

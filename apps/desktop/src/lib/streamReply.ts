@@ -155,7 +155,7 @@ export async function streamReply(
       }
       if (fields.summary) notes.push(summaryBlock(fields.summary));
       notes.push(
-        `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_notes or open with read_note.`,
+        `This is a long conversation: the ${windowed.dropped} oldest messages are not shown here. They are saved in the chat file "${ref.path}" in the user's library, which you can search with search_chats or open with read_note.`,
       );
     }
     if (trimmed.cleared > 0 || windowed.dropped > 0) {

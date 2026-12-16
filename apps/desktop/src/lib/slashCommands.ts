@@ -40,8 +40,8 @@ export function commandLength(text: string, commands: SlashCommand[], menuOpen: 
 
 export type Expansion =
   | { kind: "none" }
-  /** A command with nothing after it yet: not ready to send. `name` is the command. */
-  | { kind: "incomplete"; name: string }
+  /** A command with nothing after it yet: not ready to send. */
+  | { kind: "incomplete" }
   | { kind: "expanded"; text: string };
 
 /**
@@ -56,9 +56,7 @@ export function expandCommand(text: string, commands: SlashCommand[]): Expansion
   const command = commands.find((c) => c.name === name && c.insert !== undefined);
   if (!command || command.insert === undefined) return { kind: "none" };
   const rest = (m[2] ?? "").trim();
-  return rest
-    ? { kind: "expanded", text: `${command.insert}${rest}` }
-    : { kind: "incomplete", name };
+  return rest ? { kind: "expanded", text: `${command.insert}${rest}` } : { kind: "incomplete" };
 }
 
 /** Commands whose name starts with the query, then those that contain it in name or description. */

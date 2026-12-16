@@ -210,7 +210,7 @@
         active = (active + (event.key === "ArrowDown" ? 1 : n - 1)) % n;
         return;
       }
-      if ((event.key === "Enter" && !event.shiftKey && !event.altKey) || event.key === "Tab") {
+      if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         const picked = matches[active];
         if (picked) choose(picked);
@@ -510,8 +510,10 @@
   .cmd {
     color: var(--color-accent);
   }
-  textarea.has-cmd {
+  textarea.has-cmd,
+  textarea.has-cmd:disabled {
     color: transparent;
+    -webkit-text-fill-color: transparent;
     caret-color: var(--color-text);
   }
   textarea {

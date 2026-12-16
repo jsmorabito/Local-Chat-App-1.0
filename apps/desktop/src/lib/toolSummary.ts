@@ -57,6 +57,24 @@ export function describeCall(call: ToolPart, underWay = false): string {
         typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
       );
     }
+    case "search_chats": {
+      const query = field(input, "query");
+      return say(
+        "Searching past chats",
+        "Searched past chats",
+        typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
+      );
+    }
+    case "memory":
+      return say("Updating memory", "Updated memory");
+    case "save_skill": {
+      const name = field(input, "name");
+      return say(
+        "Saving the skill",
+        "Saved the skill",
+        typeof name === "string" && name.trim() ? `“${short(name, 32)}”` : "",
+      );
+    }
     case "read_note":
       return say("Reading", "Read", noteName(field(input, "path")));
     case "list_notes": {

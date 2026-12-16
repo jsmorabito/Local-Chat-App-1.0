@@ -51,7 +51,7 @@ export function quickSystem(memory: string | null, options: QuickSystemOptions =
     options.action
       ? "You are a quick-action assistant. The user speaks a short request and expects it done now. Do it with your tools (changes are shown to the user for approval, so go ahead and call them). Keep replies to a sentence or two: say what you did, or the one thing you need. If the request is unclear, ask one short question."
       : "You are a general-purpose assistant in a small always-available chat window, used by voice and keyboard. Answer briefly and conversationally, and carry on from earlier messages.",
-    `Earlier conversations are saved as Markdown chat files in the user's library. When the user refers to something from before that you can't see here, find it with search_notes (and read_note for the file) instead of guessing.`,
+    `Earlier conversations are saved as Markdown chat files in the user's library. When the user refers to something from before that you can't see here, find it with search_chats (and read_note for the file) instead of guessing; use search_notes for notes that aren't chats.`,
   ];
   const instructions = options.instructions?.trim();
   if (instructions) {

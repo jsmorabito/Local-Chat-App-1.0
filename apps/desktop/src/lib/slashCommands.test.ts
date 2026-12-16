@@ -71,8 +71,8 @@ describe("slash commands", () => {
       kind: "expanded",
       text: "Remember that a\nb",
     });
-    expect(expandCommand("/remember", all)).toEqual({ kind: "incomplete", name: "remember" });
-    expect(expandCommand("/remember   ", all)).toEqual({ kind: "incomplete", name: "remember" });
+    expect(expandCommand("/remember", all)).toEqual({ kind: "incomplete" });
+    expect(expandCommand("/remember   ", all)).toEqual({ kind: "incomplete" });
     // Not a command with words to add: sent as written.
     for (const no of [
       "hello",

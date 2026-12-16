@@ -1022,7 +1022,7 @@
         description: "Look through your past chats and notes",
         insert: "Search my past chats and notes for ",
       });
-    if (canSaveSkill && agentFolder)
+    if (canSaveSkill && agentFolder && !streaming && !readOnly)
       own.push({
         name: "save-skill",
         description: "Turn this chat into a skill",

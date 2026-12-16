@@ -48,6 +48,14 @@ describe("saying what a call did", () => {
       "Moved One to Two",
     );
     expect(describeCall(call("list_notes", {}))).toBe("Listed notes");
+    expect(describeCall(call("search_chats", { query: "trip to Rome" }))).toBe(
+      "Searched past chats for “trip to Rome”",
+    );
+    expect(describeCall(call("search_chats", {}), true)).toBe("Searching past chats");
+    expect(describeCall(call("memory", { action: "add" }), true)).toBe("Updating memory");
+    expect(describeCall(call("save_skill", { name: "Weekly report" }))).toBe(
+      "Saved the skill “Weekly report”",
+    );
     expect(describeCall(call("close_window", {}))).toBe("Closed the window");
   });
 

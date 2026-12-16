@@ -62,10 +62,17 @@ describe("slash menu", () => {
 
   it("runs an action command and clears the box", async () => {
     const { box, user, ran, onSend } = setup();
-    await user.type(box, "/pro{Tab}");
+    await user.type(box, "/pro{Enter}");
     expect(ran).toHaveBeenCalledOnce();
     expect(box.value).toBe("");
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("leaves Tab to move focus and does not pick", async () => {
+    const { box, user, ran } = setup();
+    await user.type(box, "/pro{Tab}");
+    expect(ran).not.toHaveBeenCalled();
+    expect(box.value).toBe("/pro");
   });
 
   it("picks with a click", async () => {

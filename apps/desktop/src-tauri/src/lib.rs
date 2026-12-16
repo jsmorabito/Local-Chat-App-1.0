@@ -6,6 +6,7 @@ pub mod attachments;
 pub mod browser;
 pub mod calendar_access;
 pub mod canvas;
+pub mod chat_search;
 pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
@@ -84,7 +85,7 @@ pub struct AppState {
     /// the user picks which to import (task 6.2).
     mcp_found: Mutex<std::collections::BTreeMap<String, mcp_import::Found>>,
     /// Full-text index of every chat, built on the first search.
-    search: Mutex<search::SearchIndex>,
+    search: Arc<Mutex<search::SearchIndex>>,
     /// Provider requests in flight, by request id, for cancelling.
     requests: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// Hold-to-talk and the floating quick-chat panel.
@@ -1205,6 +1206,18 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
         } else {
             connections::offer(&view, &state.offers, &request.chat_key, &request.input)
         });
+    }
+    // The chat search tool reads the in-memory index, which is built on first use. Build it
+    // here, in the same lock order as the search command, before the gate holds the folders.
+    if request.name == chat_search::NAME {
+        let store = lock(&state.settings)?;
+        let mut guard = lock(&state.guard)?;
+        let mut index = lock(&state.search)?;
+        if !index.is_built() {
+            guard.reopen_all();
+            let settings = store.load().map_err(|e| e.to_string())?.settings;
+            index.rebuild(&settings, &guard);
+        }
     }
     // A chat can limit its tools to some folders (its `folders` list); that is read from the
     // chat's own file here, never taken from the webview.
@@ -2386,6 +2399,7 @@ pub fn run() {
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
             obsidian::sync(&current.obsidian, &mut guard);
+            let search_index = Arc::new(Mutex::new(search::SearchIndex::default()));
             let mcp_manager = mcp::McpManager::new();
             mcp_manager.set_secret_access(Arc::new(AppSecrets(app.handle().clone())));
             app.manage(AppState {
@@ -2401,7 +2415,7 @@ pub fn run() {
                 redactions: Mutex::new(HashMap::new()),
                 offers: connections::Offers::default(),
                 device: Mutex::new(HashMap::new()),
-                search: Mutex::new(search::SearchIndex::default()),
+                search: search_index.clone(),
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
                 browser: browser_host.clone(),
@@ -2411,6 +2425,7 @@ pub fn run() {
                     for tool in vault_tools::vault_tools() {
                         gate.register(tool);
                     }
+                    gate.register(Box::new(chat_search::SearchChats(search_index.clone())));
                     gate.register(Box::new(shell_tool::RunCommand));
                     gate.register(Box::new(web_search::WebSearch));
                     let handle = browser::Handle {
