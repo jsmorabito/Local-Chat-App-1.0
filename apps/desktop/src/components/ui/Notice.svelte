@@ -6,13 +6,23 @@
   let {
     tone = "info",
     children,
+    actions,
   }: {
     tone?: "info" | "success" | "warning" | "danger";
     children: Snippet;
+    /** What you can do about it, shown after the message (a retry button, a link). */
+    actions?: Snippet;
   } = $props();
 </script>
 
-<p class="notice {tone}" role={tone === "danger" ? "alert" : "status"}>{@render children()}</p>
+<p class="notice {tone}" class:with-actions={actions} role={tone === "danger" ? "alert" : "status"}>
+  {#if actions}
+    <span class="message">{@render children()}</span>
+    <span class="actions">{@render actions()}</span>
+  {:else}
+    {@render children()}
+  {/if}
+</p>
 
 <style>
   .notice {
@@ -22,6 +32,18 @@
     color: var(--color-text);
     background: var(--color-bg-subtle);
     border-radius: var(--radius-md);
+  }
+  .with-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   .success {
     color: var(--color-success);

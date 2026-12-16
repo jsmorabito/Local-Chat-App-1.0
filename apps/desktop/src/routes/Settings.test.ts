@@ -14,8 +14,10 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let widgets: unknown[] = [];
   let program: string | null = null;
   let agentFileText: string | null = null;
+  let listFails = false;
 
   beforeEach(() => {
+    listFails = false;
     saved = [];
     more = {};
     connectors = [];
@@ -62,6 +64,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
         }
         if (cmd === "list_widgets") return { widgets, problems: [] };
         if (cmd === "provider_request") {
+          if (listFails) throw new Error("Couldn't connect: llama.cpp server");
           const channel = (args as { onEvent: { onmessage: (e: unknown) => void } }).onEvent;
           const body = JSON.stringify({ data: [{ id: "qwen3:8b" }, { id: "llama3" }] });
           const events = [
@@ -382,6 +385,35 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await waitFor(() =>
       expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-2", model: "qwen3:8b" }),
     );
+  });
+
+  it("flags Models, not the page banner, when the reviewer's server can't be reached", async () => {
+    listFails = true;
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "llama3" },
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "general" });
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    await within(nav).findByRole("img", { name: "1 needs attention" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    listFails = false;
+    await user.click(within(nav).getByRole("link", { name: /Models/ }));
+  });
+
+  it("explains the failure on the Models page, with a way to retry", async () => {
+    listFails = true;
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "llama3" },
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "providers" });
+    await screen.findByText(/reviewer can't reach Local/);
+    listFails = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/reviewer can't reach Local/)).toBeNull());
   });
 
   it("takes the first listed model when the reviewer has none", async () => {

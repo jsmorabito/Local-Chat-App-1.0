@@ -442,11 +442,23 @@
   const reviewerProvider = $derived(
     settings?.providers.find((p) => p.id === settings?.reviewer?.providerId),
   );
+  /**
+   * Why the reviewer's provider couldn't list its models. It is kept apart from the page banner:
+   * the list is asked for as soon as Settings opens, on any page, so a server that is off would
+   * otherwise show a red bar over General. The Models and Permissions pages show it instead.
+   */
+  let reviewerModelsFailure = $state<{ providerId: string; reason: string } | null>(null);
+  const reviewerProblem = $derived(
+    reviewerProvider && reviewerModelsFailure?.providerId === reviewerProvider.id
+      ? { provider: reviewerProvider, reason: reviewerModelsFailure.reason }
+      : null,
+  );
 
   async function listReviewerModels() {
     const p = reviewerProvider;
     if (!p) return;
     listingReviewerModels = true;
+    reviewerModelsFailure = null;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 5000);
     try {
@@ -457,7 +469,8 @@
       const r = settings?.reviewer;
       if (r?.providerId === p.id && !r.model.trim() && ids[0]) await setReviewer(p.id, ids[0]);
     } catch (e) {
-      error = `Couldn't list models: ${e instanceof Error ? e.message : String(e)}`;
+      const reason = (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "").trim();
+      reviewerModelsFailure = { providerId: p.id, reason };
     } finally {
       clearTimeout(timer);
       listingReviewerModels = false;
@@ -596,7 +609,9 @@
                   {#each ICONS[s.id] ?? [] as d (d)}<path {d} />{/each}
                 </svg>
                 {s.label}
-                {#if s.id === "integrations" && attention > 0}
+                {#if s.id === "providers" && reviewerProblem}
+                  <span class="count" role="img" aria-label="1 needs attention">1</span>
+                {:else if s.id === "integrations" && attention > 0}
                   <span class="count" role="img" aria-label={`${attention} need attention`}
                     >{attention}</span
                   >
@@ -885,6 +900,25 @@
           {#if storage.warning}
             <Notice tone="warning">{storage.warning}</Notice>
           {/if}
+        {/if}
+        {#if reviewerProblem}
+          {@const { provider, reason } = reviewerProblem}
+          <Notice tone="warning">
+            Auto mode's reviewer can't reach {provider.label}. {reason}
+            {#snippet actions()}
+              <Button size="sm" loading={listingReviewerModels} onclick={listReviewerModels}
+                >Try again</Button
+              >
+              <Button
+                size="sm"
+                href={href({ name: "settings", section: "providers", item: provider.id })}
+                >Open {provider.label}</Button
+              >
+              <Button size="sm" href={href({ name: "settings", section: "permissions" })}
+                >Change reviewer</Button
+              >
+            {/snippet}
+          </Notice>
         {/if}
         {#if settings}
           <ProviderSettings {settings} onChange={(next) => (settings = next)} />
@@ -1214,6 +1248,21 @@
                 {listingReviewerModels ? "Looking…" : "List models"}
               </Button>
             </SettingRow>
+            {#if reviewerProblem}
+              <Notice tone="warning">
+                Couldn't list models from {reviewerProblem.provider.label}. {reviewerProblem.reason}
+                {#snippet actions()}
+                  <Button
+                    size="sm"
+                    href={href({
+                      name: "settings",
+                      section: "providers",
+                      item: reviewerProblem.provider.id,
+                    })}>Open {reviewerProblem.provider.label}</Button
+                  >
+                {/snippet}
+              </Notice>
+            {/if}
           {/if}
         </SettingsCard>
       {:else}
