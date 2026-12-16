@@ -25,6 +25,7 @@ pub mod mcp_bridge;
 pub mod mcp_http;
 pub mod mcp_import;
 pub mod mcp_oauth;
+pub mod memory;
 pub mod obsidian;
 pub mod pathguard;
 pub mod process;

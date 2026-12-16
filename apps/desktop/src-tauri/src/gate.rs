@@ -285,9 +285,17 @@ pub fn decide_trusted(mode: Mode, action: &Action, guard: &PathGuard, trusted: b
 pub const MEMORY_NOTE: &str = "Quick chat memory.md";
 
 fn is_memory_note(path: &str) -> bool {
-    path.rsplit('/')
+    let mut parts = path.rsplit('/');
+    let name = parts.next().unwrap_or("");
+    // The agent folder's memory files (`memory.rs`) are sent with every reply too.
+    let in_memory_folder = parts
         .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case(MEMORY_NOTE))
+        .is_some_and(|dir| dir.eq_ignore_ascii_case(crate::memory::FOLDER));
+    name.eq_ignore_ascii_case(MEMORY_NOTE)
+        || (in_memory_folder
+            && crate::memory::FILES
+                .iter()
+                .any(|f| name.eq_ignore_ascii_case(f)))
 }
 
 pub fn decide_call(
@@ -1897,6 +1905,21 @@ mod tests {
             decide_call(Mode::AcceptEdits, &memory, &g, false, false),
             Decision::Ask
         );
+        // The agent folder's memory files are asked about too, and only those.
+        for path in ["Memory/MEMORY.md", "memory/user.md"] {
+            assert_eq!(
+                decide_call(Mode::AcceptEdits, &write_to(path), &g, false, false),
+                Decision::Ask,
+                "{path}"
+            );
+        }
+        for path in ["Notes/MEMORY.md", "Memory/other.md"] {
+            assert_eq!(
+                decide_call(Mode::AcceptEdits, &write_to(path), &g, false, false),
+                Decision::Allow,
+                "{path}"
+            );
+        }
         // The same in any folder, whatever the case.
         assert_eq!(
             decide_call(

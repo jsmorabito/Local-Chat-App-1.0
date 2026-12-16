@@ -762,7 +762,7 @@
         </p>
         <SettingsCard
           title="Agent"
-          description={`The folder every model starts from. Its ${AGENT_FILE} is sent as instructions with every reply, and the model saves the reports it makes in the reports folder inside it.`}
+          description={`The folder every model starts from. Its ${AGENT_FILE} is sent as instructions with every reply, the model saves the reports it makes in the reports folder inside it, and what it learns about the work and about you is kept in its Memory folder. Without an agent folder, nothing is remembered between chats.`}
         >
           <SettingRow
             id="agent-folder"

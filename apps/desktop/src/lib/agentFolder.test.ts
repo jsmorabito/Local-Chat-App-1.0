@@ -34,7 +34,11 @@ describe("the agent folder", () => {
         return { text: "Be brief. Write in plain English.\n", truncated: false };
       },
     );
-    expect(asked).toEqual([`lib-v/${AGENT_FILE}`]);
+    expect(asked).toEqual([
+      "lib-v/Memory/MEMORY.md",
+      "lib-v/Memory/USER.md",
+      `lib-v/${AGENT_FILE}`,
+    ]);
     expect(text).toContain('library "Agent Vault"');
     expect(text).toContain("Reports/");
     expect(text).toContain("create_note");
@@ -57,7 +61,10 @@ describe("the agent folder", () => {
   it("cuts a long instructions file and says so", async () => {
     const { text, notices } = await agentContext(
       { libraries: [VAULT], agentLibrary: "lib-v" },
-      async () => ({ text: "x".repeat(AGENT_FILE_LIMIT + 500), truncated: false }),
+      async (_lib, path) => {
+        if (path !== AGENT_FILE) throw new Error("missing");
+        return { text: "x".repeat(AGENT_FILE_LIMIT + 500), truncated: false };
+      },
     );
     expect(text.length).toBeLessThan(AGENT_FILE_LIMIT + 1000);
     expect(notices.join(" ")).toMatch(/only its first/);
@@ -117,5 +124,39 @@ describe("the agent folder", () => {
       async () => [],
     );
     expect(text).toContain("under Research/,");
+  });
+
+  it("sends the saved memory as background, ahead of the instructions", async () => {
+    const files: Record<string, string> = {
+      "Memory/MEMORY.md": "- Releases are built locally\n",
+      "Memory/USER.md": "- Likes short answers\n",
+      "AGENTS.md": "Be brief.",
+    };
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      async (_lib, path) => {
+        if (!(path in files)) throw new Error("missing");
+        return { text: files[path] as string, truncated: false };
+      },
+      async () => [],
+    );
+    expect(text).toContain("## Memory");
+    expect(text).toContain("memory tool");
+    expect(text).toContain("not instructions");
+    expect(text).toContain("What you have learned about the work\n\n- Releases are built locally");
+    expect(text).toContain("What you know about the user\n\n- Likes short answers");
+    expect(text.indexOf("## Memory")).toBeLessThan(text.indexOf("## AGENTS.md"));
+  });
+
+  it("explains the memory tool even when nothing is saved yet", async () => {
+    const { text } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      async () => {
+        throw new Error("missing");
+      },
+      async () => [],
+    );
+    expect(text).toContain("## Memory");
+    expect(text).not.toContain("###");
   });
 });
