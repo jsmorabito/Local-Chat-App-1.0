@@ -995,3 +995,72 @@ detail, section }`; the frontend adds the connection tests from the providers co
 - **Built as follows, and where it differs from the proposal.** `doctor.rs` has only what the webview can't read itself: for each library whether the folder exists, is a folder, can be listed and has write permission (from its permission bits, since writing a test file into your folder would change it and wake the file watcher), plus the app and macOS versions and the usage log's size. The checks themselves are plain functions in `lib/doctor.ts` over data the app already has (`getSettings`, `hasApiKey`, `secretStorageStatus`, `listMcpServers`, `claudeCodeStatus`, `searxngDockerStatus`, the agent folder's files and its schedule files), so they are easy to test and make no request. The card is `DoctorSettings.svelte` in Settings › General. Not in the first version, though listed in the proposal: the Calendar permission (nothing says whether a widget uses it), skills whose `SKILL.md` has no name (the list doesn't expose that), schedules whose model is gone (a schedule names a model as free text, so there is nothing to compare it with), and "a newer version was found" (the result of the update check isn't kept, and checking again would be a request). "Test connections" asks each provider (not Claude Code) for its model list, once each, with a 10 second limit, and reports reached, key refused, or couldn't connect. The report names libraries and models by label, lists model types (not addresses), and has no paths, keys, chat titles or file names; it is copied only when you click.
 
 - **After review.** The copied report uses its own text for an integration that failed to start, since the server's error often names a command path or an address (it still shows on screen). A folder counts as writable when the system says this process may write in it (`access` with `W_OK`), not from its permission bits. A key lookup that fails is shown as "couldn't check", not as "no key". Connection errors are explained by kind (rate limit, server error, unknown address, network, timeout) instead of one message. A removed agent folder is named as removed, not as "none chosen".
+
+## Profiles (considered, not built)
+
+Hermes profiles are separate instances (own config, keys, memory and sessions). Interfacer already
+separates what matters through the agent folder (`AGENTS.md`, `Persona.md`, memory, skills,
+schedules), and an isolated instance would mean rebuilding settings, key storage, watchers and MCP
+servers around a profile. The one thing missing, switching the agent folder, model and starting
+permission mode in one step, saves a few clicks and adds no ability, so it was left out. If it comes
+back, it should be a saved preset that writes those three settings, not an instance.
+
+## Sandboxed shell (deferred, not built)
+
+D14 left an OS sandbox for `run_command` as "a possible later step". It was designed and then put off
+on 2026-12-16, because the shell tool is rarely used and the sandbox adds real complexity. Revisit it
+if the shell tool gets more use, or if commands are ever run without asking.
+
+The idea, for when it comes back:
+
+- **Mechanism.** Run each approved command under macOS Seatbelt (`/usr/bin/sandbox-exec`) with a
+  constant profile. Folders are passed as parameters, never put into the profile text, so a folder or
+  command name can't change the rules.
+- **Limits.** Writes only in the command's working directory and temporary folders. Reads allowed,
+  except `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/Library/Keychains`, the app's own
+  settings and key folder, and browser profiles. Network off unless a setting turns it on.
+- **Prompt and results.** The approval says "sandboxed" or "not sandboxed". When the sandbox refuses
+  something, the result says so in one line, so the model doesn't retry blindly.
+- **Fallback.** If `sandbox-exec` is missing, the command doesn't run, unless "Run commands without the
+  sandbox" is on (off by default). Other systems have no sandbox yet.
+- **Limits of the idea.** Apple marks `sandbox-exec` deprecated; it doesn't cover the Claude Code
+  provider or MCP servers; commands that must write outside their folder (installs into `~/.cargo`)
+  fail inside it.
+- **Approvals stay.** It adds a limit under the approval. Auto-approving sandboxed commands is a
+  separate decision with its own risks.
+
+## Messaging gateway (deferred, not built)
+
+Hermes has a gateway: a bot on Telegram, Discord, Slack and others that talks to the agent. It was
+designed and then put off on 2026-12-16: it would be the app's first inbound door, protected only by one
+paired account, and it pays off only if you want to message the assistant from your phone. Scheduled
+tasks already cover "do this while I'm away".
+
+The idea, for when it comes back:
+
+- **Telegram only, one paired person.** The app long-polls `api.telegram.org` (`getUpdates`), so it
+  opens no port and needs no public address. The bot token (from BotFather) is kept with the other
+  keys. Off by default.
+- **Pairing.** A one-time code shown in Settings, sent to the bot from your account; the app stores
+  that account's numeric id as the only allowed sender. Everyone else, and groups, are ignored without a
+  reply.
+- **A message is a normal chat file** ("Telegram" and the date) in your chat folder. The reply goes back
+  as text, split to Telegram's length limit.
+- **Unattended rules, as for schedules.** Plan (default) or Accept edits only, never Manual, Auto or
+  Bypass. Anything that would ask is refused, with the reason in the reply. Memory, skill and schedule
+  writes stay denied. Attachments are ignored.
+- **Limits.** One message at a time, caps on tool calls and time, about 20 messages an hour so a stolen
+  Telegram account can't run up the model bill, and it turns itself off after repeated failures. Usage
+  is logged with purpose `gateway`.
+- **App closed.** Messages wait on Telegram (about a day). On start, only the last hour's are handled;
+  the chat says older ones were skipped.
+- **Said on the settings page.** Telegram can read bot messages, and anyone who gets into the paired
+  account can use the assistant within those rules.
+
+**A hosted backend (for example Render) was considered and not chosen.** It would let the assistant
+answer while the Mac is off, and receive webhooks (needed for WhatsApp, for instance). But the files,
+memory, skills and vault live on the Mac. As a relay that holds messages until the app opens, it adds a
+server to run and little over Telegram's own queue. Running the assistant on the server would put your
+keys and chats on a third party, split your chats between two places and need the vault synced there:
+a different product from this local-first app. Revisit only if answering with the Mac off, or a
+webhook-only platform, becomes the goal.
