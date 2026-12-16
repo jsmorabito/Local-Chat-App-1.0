@@ -102,6 +102,7 @@ describe("project context in the chat view", () => {
       [
         "# Project Instructions: Apollo research\n\nAnswer as a careful space historian. Cite note names when you use them.",
         "# Pinned Project Notes\n\n### Apollo Program\nPath: `Notes/Apollo Program.md`\n\nApollo 11 landed in 1969.",
+        '# Artifacts for this project\n\nThis chat belongs to the project "Apollo research". When you make an artifact with create_artifact, pass project "Apollo research" so the page is saved in the project\'s folder.',
         "Be brief.",
       ].join("\n\n---\n\n"),
     );

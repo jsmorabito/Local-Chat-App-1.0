@@ -11,6 +11,7 @@
   import {
     chatsChanged,
     getSettings,
+    listArtifacts,
     listChats,
     onChatFileChanged,
     readChat,
@@ -123,7 +124,8 @@
   import type { ReviewHandler } from "../lib/reviews";
   import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
   import { screenResult } from "../lib/injection";
-  import { chatProject, projectContext } from "../lib/projectContext";
+  import { artifactsIn, legacyArtifactsIn, setRelated } from "../lib/sidePanel.svelte";
+  import { artifactNote, chatProject, projectContext, SECTION_BREAK } from "../lib/projectContext";
   import { projectFolderOf } from "@local-chat/chat-format";
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import type { ResultScreen, ToolHost } from "../lib/tools";
@@ -474,6 +476,31 @@
   let streamStarts = $state(0);
 
   const messages = $derived(open?.chat.body.messages ?? []);
+  // The side panel lists the artifacts this chat made (the small windows have no panel).
+  $effect(() => {
+    if (quick || side) return;
+    const key = open ? keyOf(open.ref) : null;
+    const parts = messages.flatMap((m) => (m.role === "assistant" ? (m.parts ?? []) : []));
+    const made = artifactsIn(parts);
+    setRelated(key, made);
+    // Older results don't say which library the page is in: look it up by its path.
+    const legacy = legacyArtifactsIn(parts);
+    if (key === null || legacy.length === 0) return;
+    let stale = false;
+    void listArtifacts()
+      .then((all) => {
+        if (stale) return;
+        const more = legacy.flatMap((l) => {
+          const hit = all.find((a) => a.path === l.path);
+          return hit ? [{ libraryId: hit.libraryId, path: hit.path, title: l.title }] : [];
+        });
+        if (more.length > 0) setRelated(key, [...more, ...made]);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
   /** The agent folder, where a chat's "Save as skill" puts the skill. */
   const agentFolder = $derived(settings ? agentLibrary(settings) : undefined);
   /**
@@ -948,7 +975,11 @@
             }
           : { text: "", notices: [] };
       }
-      return await projectContext(project);
+      const context = await projectContext(project);
+      return {
+        ...context,
+        text: [context.text, artifactNote(project)].filter(Boolean).join(SECTION_BREAK),
+      };
     } catch (e) {
       return { text: "", notices: [`The project couldn't be read: ${String(e)}`] };
     }
@@ -1798,7 +1829,7 @@
     <GlyphBackground />
   {/if}
   <div
-    class="messages"
+    class="messages autohide-scroll"
     role="log"
     aria-live="polite"
     bind:this={list}

@@ -59,6 +59,14 @@ export async function projectContext(
   return { text: parts.join(SECTION_BREAK), notices };
 }
 
+/**
+ * Tells the model which project the chat is in, so an HTML page it makes with `create_artifact`
+ * is saved in the project's folder. A separate note, not part of the plugin's blocks above.
+ */
+export function artifactNote(project: Pick<LoadedProject, "name">): string {
+  return `# Artifacts for this project\n\nThis chat belongs to the project "${project.name}". When you make an artifact with create_artifact, pass project "${project.name}" so the page is saved in the project's folder.`;
+}
+
 /** The whole system prompt: the project's part, then the chat's own (or the default). */
 export function combineSystem(project: string, chat: string | undefined): string | undefined {
   const all = [project.trim(), chat?.trim() ?? ""].filter((s) => s !== "");

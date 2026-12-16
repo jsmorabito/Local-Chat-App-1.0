@@ -1166,3 +1166,43 @@ behind switches in Settings › General › Experimental, off by default: schedu
   you do, so a switch would only hide what you want to try.
 - **Later:** once a feature has been tried and trusted, flip its default to on, and drop the switch
   when nobody wants it off.
+
+## D31 — Artifacts are HTML files in an `Artifacts` folder, shown with no network (2026-12-16)
+
+**Decision:** the assistant can make an artifact (a page, chart, mock-up or a view of your design
+system) with `create_artifact`, and replace one with `update_artifact`. An artifact is one `.html` file.
+With a `project` it goes in `<project folder>/Artifacts/`, otherwise in the agent folder's `Artifacts/`.
+The Artifacts page (sidebar) lists them all, shows each in a frame, and moves one to `.trash` on Delete.
+
+**Options considered:**
+
+1. _A new folder or database outside the libraries._ Not found by Obsidian, and not in the project's
+   own files. Rejected: your files stay yours, in the vault.
+2. _Files in the `Reports` folder with `create_note`._ `create_note` only writes `.md` and `.txt`, so it
+   can't make a page, and widening it would let any note tool write scripts.
+3. _`Artifacts/` beside the project's `PROJECT.md`_ (chosen). A project's pages travel with the project,
+   and a page for no project has one fixed home.
+
+**How a page is shown.** Rust serves it over an `artifact://` scheme (`http://artifact.localhost` on
+Windows) with its own CSP: `default-src 'none'`, inline script and style, and `data:` images and fonts, so
+the page can run but can't fetch anything or send anything out. The frame is `sandbox="allow-scripts"`
+with no `allow-same-origin`, so it has an opaque origin and can't reach this app's window, storage or IPC.
+`srcdoc` wasn't an option: a `srcdoc` frame inherits the app's CSP (`default-src 'self'`), which blocks
+inline script. The cost is that a page can't load a library or font from a CDN; the tool's description tells
+the model to write everything inline.
+
+**Where the project comes from.** The model passes the project's name. A chat inside a project is told the
+name in its system prompt (`artifactNote`). `ToolEnv.projects` is filled only for `create_artifact`, because
+the gate plans a call from the environment alone and scanning every library for projects on every tool call
+would be slow. An unknown name is an error that lists the projects there are, so nothing lands in the wrong
+folder. The same permission rules as any note write apply (Manual asks, Accept edits and Bypass allow, Auto's reviewer
+decides, Plan refuses), and a chat limited to some folders can write only in them.
+
+**Opening it.** A tool has no window to talk to, so `create_artifact` and `update_artifact` leave a note in
+`artifacts::CREATED` and `run_tool_call` (the one place both the webview's tool loop and Claude Code's bridge
+pass through) emits `artifact-created` after an OK result. The window opens the pane only when the chat it
+names is the one on screen.
+
+**Not done:** artifacts can't call tools or read your notes (a widget can, with grants, D18); there is no
+"Show in Finder" button (the main window has no opener permission), so the page offers Copy path; the page
+doesn't refresh while it is open, only on Refresh or when the window gets focus.

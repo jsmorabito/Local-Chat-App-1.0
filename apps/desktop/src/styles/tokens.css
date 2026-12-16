@@ -153,6 +153,12 @@
   --size-content-max: 760px;
   /* The narrowest a project card gets before the grid drops a column. */
   --size-card-min: 220px;
+  /* Height of the live preview on an Artifacts card; the page inside is drawn four times as big and scaled down to a quarter. */
+  --size-artifact-preview: 11rem;
+  /* How much bigger than its card the page in a preview is drawn (scaled down by the inverse). */
+  --size-artifact-zoom: 400%;
+  /* The widest a tab in the side panel gets before its name is cut short. */
+  --size-panel-tab-max: 12rem;
   /* The width of a short form in a dialog (New project). */
   --size-dialog-form: 360px;
   /* The marker before a project's status, and the width of a board column. */
@@ -193,6 +199,8 @@
   --size-icon: 16px;
   /* The Latest button's pulsing dots while a reply is being written. */
   --size-latest-dot: 4px;
+  /* The dot beside a chat in the sidebar that is replying or has a reply you haven't seen. */
+  --size-activity-dot: 8px;
   /* Scroll bars: a thin rounded thumb on a clear track, like Linear's. */
   --size-scrollbar: 10px;
   --size-control: 32px;

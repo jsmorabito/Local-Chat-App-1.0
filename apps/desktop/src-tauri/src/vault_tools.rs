@@ -986,7 +986,7 @@ impl Tool for DeleteNote {
 
 /// The vault tools, for registering with the gate.
 pub fn vault_tools() -> Vec<Box<dyn Tool>> {
-    vec![
+    let mut tools: Vec<Box<dyn Tool>> = vec![
         Box::new(ListNotes),
         Box::new(ReadNote),
         Box::new(crate::skills::ReadSkill),
@@ -998,7 +998,9 @@ pub fn vault_tools() -> Vec<Box<dyn Tool>> {
         Box::new(crate::schedules::AddSchedule),
         Box::new(MoveNote),
         Box::new(DeleteNote),
-    ]
+    ];
+    tools.extend(crate::artifacts::artifact_tools());
+    tools
 }
 
 #[cfg(test)]

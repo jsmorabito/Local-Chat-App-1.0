@@ -107,8 +107,13 @@ fn check_slug(slug: &str) -> Result<(), String> {
 
 /// Every project in every library, and where each library puts new ones.
 pub fn list_projects(settings: &Settings, guard: &PathGuard) -> ProjectList {
+    list_in(&settings.libraries, guard)
+}
+
+/// Every project in these libraries (`list_projects` for a chosen few).
+pub fn list_in(libraries: &[Library], guard: &PathGuard) -> ProjectList {
     let mut out = ProjectList::default();
-    for lib in &settings.libraries {
+    for lib in libraries {
         let mut found = Vec::new();
         let mut folders = Vec::new();
         if let Err(e) = scan(guard, lib, PathBuf::new(), 0, &mut found, &mut folders) {

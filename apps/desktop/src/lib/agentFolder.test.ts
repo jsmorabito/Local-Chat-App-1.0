@@ -113,7 +113,7 @@ describe("the agent folder", () => {
         return { text: "x".repeat(AGENT_FILE_LIMIT + 500), truncated: false };
       },
     );
-    expect(text.length).toBeLessThan(AGENT_FILE_LIMIT + 1000);
+    expect(text.length).toBeLessThan(AGENT_FILE_LIMIT + 1500);
     expect(notices.join(" ")).toMatch(/only its first/);
   });
 

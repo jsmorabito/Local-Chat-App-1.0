@@ -6,6 +6,8 @@ export type Route =
   | { name: "settings"; section?: string; item?: string }
   /** `project` is `<library id>/<project folder>`, for example `lib-1/AI/Projects/apollo`. */
   | { name: "projects"; project?: string }
+  /** What the assistant made as HTML pages. `artifact` is `<library id>/<path>`. */
+  | { name: "artifacts"; artifact?: string }
   /** The skills in your libraries. `skill` is `<library id>/<skill folder>`. */
   | { name: "skills"; skill?: string }
   /** Scheduled tasks, run by the app while it is open. */
@@ -42,6 +44,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "launcher" && parts.length === 1) return { name: "launcher" };
   if (parts[0] === "skills" && parts.length <= 2)
     return parts[1] ? { name: "skills", skill: parts[1] } : { name: "skills" };
+  if (parts[0] === "artifacts" && parts.length <= 2)
+    return parts[1] ? { name: "artifacts", artifact: parts[1] } : { name: "artifacts" };
   if (parts[0] === "projects" && parts.length <= 2)
     return parts[1] ? { name: "projects", project: parts[1] } : { name: "projects" };
   return { name: "not-found", hash };
@@ -70,6 +74,8 @@ export function href(route: Route): string {
       return "#/schedules";
     case "skills":
       return route.skill ? `#/skills/${encodeURIComponent(route.skill)}` : "#/skills";
+    case "artifacts":
+      return route.artifact ? `#/artifacts/${encodeURIComponent(route.artifact)}` : "#/artifacts";
     case "projects":
       return route.project ? `#/projects/${encodeURIComponent(route.project)}` : "#/projects";
     case "not-found":

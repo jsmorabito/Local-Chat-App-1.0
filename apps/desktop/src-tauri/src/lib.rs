@@ -3,6 +3,7 @@
 
 pub mod agent_import;
 pub mod apps;
+pub mod artifacts;
 pub mod attachments;
 pub mod background;
 pub mod browser;
@@ -982,6 +983,26 @@ fn remove_attachment(
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
+/// Every artifact the assistant made: in the agent folder and in projects.
+#[tauri::command]
+fn list_artifacts(state: tauri::State<'_, AppState>) -> Result<artifacts::ArtifactList, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    Ok(artifacts::list(&*lock(&state.guard)?, &settings.libraries))
+}
+
+/// Takes an artifact off the Artifacts page: it moves to the library's `.trash`.
+#[tauri::command]
+fn trash_artifact(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<String, String> {
+    artifacts::trash(&*lock(&state.guard)?, &library, &path)
+}
+
 /// The floating canvas (a JSON Canvas file), or nothing when no image has been put on it yet.
 #[tauri::command]
 fn canvas_read(
@@ -1315,11 +1336,22 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     let env = {
         let store = lock(&state.settings)?;
         let settings = store.load().map_err(|e| e.to_string())?.settings;
+        let usable: Vec<settings::Library> = settings
+            .libraries
+            .iter()
+            .filter(|l| folders.as_ref().is_none_or(|f| f.contains(&l.id)))
+            .cloned()
+            .collect();
+        // Only the tool that puts a page in a project's folder needs to know the projects.
+        let projects = if request.name == artifacts::CREATE_TOOL {
+            artifacts::project_refs(&usable, &*lock(&state.guard)?)
+        } else {
+            Vec::new()
+        };
         gate::ToolEnv {
-            libraries: settings
-                .libraries
+            projects,
+            libraries: usable
                 .iter()
-                .filter(|l| folders.as_ref().is_none_or(|f| f.contains(&l.id)))
                 .map(|l| gate::LibraryRef {
                     id: l.id.clone(),
                     label: l.label.clone(),
@@ -1349,7 +1381,8 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     env.chat_key = request.chat_key.clone();
     let approval_app = app.clone();
     let review_app = app.clone();
-    Ok(state
+    let chat_key = env.chat_key.clone();
+    let outcome = state
         .gate
         .call_reviewed(
             &state.guard,
@@ -1362,7 +1395,14 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 let _ = review_app.emit(TOOL_REVIEW_REQUESTED, review);
             }),
         )
-        .await)
+        .await;
+    // A page the assistant just made opens beside the chat (the window decides whether to).
+    if let Some(made) = artifacts::take_created(&chat_key) {
+        if outcome.status == gate::OutcomeStatus::Ok {
+            let _ = app.emit(artifacts::CREATED_EVENT, made);
+        }
+    }
+    Ok(outcome)
 }
 
 /// Run one tool call through the permission gate (the webview's tool loop).
@@ -2731,6 +2771,24 @@ pub fn run() {
             }
             response.body(served.body).unwrap_or_default()
         })
+        .register_uri_scheme_protocol(artifacts::SCHEME, |ctx, request| {
+            let state = ctx.app_handle().state::<AppState>();
+            let served = match state.guard.lock() {
+                Ok(guard) => artifacts::serve(&guard, request.uri().path()),
+                Err(_) => widgets::Served {
+                    status: 500,
+                    content_type: "text/plain; charset=utf-8",
+                    body: Vec::new(),
+                },
+            };
+            let mut response = tauri::http::Response::builder()
+                .status(served.status)
+                .header("Content-Type", served.content_type);
+            for (name, value) in artifacts::headers() {
+                response = response.header(name, value);
+            }
+            response.body(served.body).unwrap_or_default()
+        })
         .on_window_event(|window, event| {
             // The quick-chat panel goes away when you click elsewhere, like Raycast's window.
             // Coming back to the app (say, after allowing it in System Settings) is the moment to
@@ -2977,6 +3035,8 @@ pub fn run() {
             canvas_add_image,
             canvas_read_image,
             canvas_remove_image,
+            list_artifacts,
+            trash_artifact,
             read_attachment,
             remove_attachment,
             list_tools,

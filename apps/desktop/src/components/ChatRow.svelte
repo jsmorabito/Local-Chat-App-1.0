@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ChatActivity } from "../lib/activity";
   import { href } from "../lib/router";
   import type { SidebarItem } from "../lib/chatList";
   import {
@@ -33,12 +34,23 @@
     /** A channel row: a # icon, and a branch count only when there is more than one. */
     nested?: boolean;
     active: boolean;
+    /** A reply is being written (pulsing dot) or finished while the chat wasn't open (still dot). */
+    activity?: ChatActivity;
     /** Libraries a chat can be moved to (every library, with its label). */
     libraries: { id: string; label: string }[];
     onChanged: (change: ChatChange) => void;
     onError: (message: string) => void;
   }
-  let { item, label, nested = false, active, libraries, onChanged, onError }: Props = $props();
+  let {
+    item,
+    label,
+    nested = false,
+    active,
+    activity = null,
+    libraries,
+    onChanged,
+    onError,
+  }: Props = $props();
 
   let menuOpen = $state(false);
   let at = $state({ x: 0, y: 0 });
@@ -227,6 +239,14 @@
         </svg>
       {/if}
       <span class="title" class:unreadable={item.unreadable}>{label ?? item.title}</span>
+      {#if activity}
+        <span
+          class="activity"
+          class:running={activity === "running"}
+          role="img"
+          aria-label={activity === "running" ? "Replying" : "New reply"}
+        ></span>
+      {/if}
       <!-- No library tag: every chat is on this computer for now (until there are cloud chats). -->
       {#if item.branchCount > 1}<span class="meta"
           ><span class="branches">{item.branchCount} branches</span></span
@@ -301,6 +321,45 @@
   .title.unreadable {
     color: var(--color-text-faint);
     font-style: italic;
+  }
+  .row a:has(.activity) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .row a:has(.activity) .title {
+    flex: 1;
+    min-width: 0;
+  }
+  .activity {
+    flex: none;
+    width: var(--size-activity-dot);
+    height: var(--size-activity-dot);
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
+  }
+  .activity.running {
+    animation: activity-pulse var(--duration-pulse) ease-in-out infinite;
+  }
+  /* The ⋯ button takes this spot while you point at the row. */
+  .row:hover .activity,
+  .row:focus-within .activity,
+  .row.open .activity {
+    visibility: hidden;
+  }
+  @keyframes activity-pulse {
+    0%,
+    100% {
+      opacity: 0.3;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .activity.running {
+      animation: none;
+    }
   }
   .row.nested a {
     display: flex;

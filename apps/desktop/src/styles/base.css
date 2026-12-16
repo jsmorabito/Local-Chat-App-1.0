@@ -41,8 +41,8 @@ kbd {
   background-color: var(--color-text-muted);
 }
 
-/* Scroll bars that show only while their list scrolls: the sidebar's list and everything in the
-   floating windows. The real bar is hidden there. lib/scrollbars.ts draws .scroll-thumb over
+/* Scroll bars that show only while their list scrolls: the sidebar's list, the chat's messages and
+   everything in the floating windows. The real bar is hidden there. lib/scrollbars.ts draws .scroll-thumb over
    whatever is scrolling and fades it out a moment after it stops. */
 .autohide-scroll,
 :root.quick-window * {

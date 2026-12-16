@@ -156,7 +156,9 @@ export async function agentContext(
     `# Agent folder\n\nYour agent folder is the library "${lib.label}". Your standing instructions ` +
     `are in its ${AGENT_FILE}. Save every report, summary or other file you make in this folder, ` +
     `under ${reportsFolder(settings)}/, using create_note with library "${lib.label}", and look there first ` +
-    `for the information you need. When the user asks you to keep what you did as a reusable procedure, ` +
+    `for the information you need. When the user asks for something to look at or use rather than read ` +
+    `(a web page, chart, mock-up or a view of a design system), make it with create_artifact; it is saved ` +
+    `in this folder's Artifacts folder unless it is for a project. When the user asks you to keep what you did as a reusable procedure, ` +
     `save it with save_skill (library "${lib.label}").`;
   const skillList = await skills(lib.id).then(
     (list) => skillsText(lib, list),

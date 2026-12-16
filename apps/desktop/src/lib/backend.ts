@@ -1664,6 +1664,57 @@ export async function listProjects(): Promise<ProjectList> {
   return invoke("list_projects");
 }
 
+// ── Artifacts ──────────────────────────────────────────────────────────────────────────
+
+/** An HTML page the assistant made: in a project's Artifacts folder or the agent folder's. */
+export interface ArtifactListing {
+  libraryId: string;
+  libraryLabel: string;
+  /** Relative to the library, for example `AI/Projects/apollo/Artifacts/plan.html`. */
+  path: string;
+  title: string;
+  /** The project it belongs to; null for one in the agent folder's own Artifacts folder. */
+  project: string | null;
+  modifiedMs: number | null;
+}
+
+/** Every artifact, newest first. */
+export async function listArtifacts(): Promise<ArtifactListing[]> {
+  if (!inTauri()) return [];
+  const found = await invoke<{ artifacts: ArtifactListing[] }>("list_artifacts");
+  return found.artifacts;
+}
+
+/** Take an artifact off the page: Rust moves it to the library's `.trash`. */
+export async function trashArtifact(library: string, path: string): Promise<void> {
+  await invoke("trash_artifact", { library, path });
+}
+
+/** An artifact the assistant just saved, in the chat with this key. */
+export interface ArtifactCreated {
+  chatKey: string;
+  libraryId: string;
+  path: string;
+  title: string;
+}
+
+export async function onArtifactCreated(
+  handler: (made: ArtifactCreated) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<ArtifactCreated>("artifact-created", (e) => handler(e.payload));
+}
+
+/** Where a page is served (Rust's `artifact://` scheme; Windows uses an http form). */
+export function artifactUrl(
+  library: string,
+  path: string,
+  windows = /Windows/.test(navigator.userAgent),
+): string {
+  const rest = [library, ...path.split("/")].map(encodeURIComponent).join("/");
+  return windows ? `http://artifact.localhost/${rest}` : `artifact://localhost/${rest}`;
+}
+
 export async function readProjectFile(library: string, path: string): Promise<ChatFileData> {
   return invoke("read_project", { library, path });
 }

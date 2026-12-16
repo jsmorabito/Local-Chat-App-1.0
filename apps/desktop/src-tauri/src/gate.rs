@@ -57,6 +57,18 @@ pub struct LibraryRef {
     pub label: String,
 }
 
+/// A project, as the artifact tool looks it up by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectRef {
+    pub name: String,
+    pub id: String,
+    /// The project's folder name.
+    pub slug: String,
+    pub library_id: String,
+    /// The project's folder, relative to its library.
+    pub folder: String,
+}
+
 /// What a tool knows while planning and running, besides its input.
 #[derive(Debug, Clone, Default)]
 pub struct ToolEnv {
@@ -82,6 +94,9 @@ pub struct ToolEnv {
     pub background_enabled: bool,
     /// The chat the call is for, so background commands belong to one chat (`background.rs`).
     pub chat_key: String,
+    /// The projects in `libraries`. Filled only for `create_artifact`, which puts a page in its
+    /// project's folder; scanning for them on every call would be wasted work.
+    pub projects: Vec<ProjectRef>,
 }
 
 impl ToolEnv {

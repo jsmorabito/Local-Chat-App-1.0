@@ -16,6 +16,7 @@
   import { splitChats } from "../lib/chatActions";
   import { MAIN_TAG, TOPIC_TAG } from "../lib/quickThread";
   import { createChatFile, keyOf } from "../lib/chats";
+  import { activityOf, onActivity, setViewing } from "../lib/activity";
   import ChatRow, { type ChatChange } from "./ChatRow.svelte";
   import SearchPanel from "./SearchPanel.svelte";
 
@@ -98,6 +99,10 @@
   });
 
   const activeKey = $derived(route.name === "chat" ? route.chatId : undefined);
+  // The dots beside chats that are replying or have finished since you last looked.
+  let activityTick = $state(0);
+  $effect(() => onActivity(() => activityTick++));
+  $effect(() => setViewing(activeKey));
   let searching = $state(false);
   let searchOpen = $state(false);
   const libraryOptions = $derived(
@@ -195,6 +200,16 @@
         </svg>
         Projects
       </a>
+      <a
+        class="nav-item"
+        href={href({ name: "artifacts" })}
+        aria-current={route.name === "artifacts" ? "page" : undefined}
+      >
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" />
+        </svg>
+        Artifacts
+      </a>
       {#if showSchedules}
         <a
           class="nav-item"
@@ -259,6 +274,7 @@
           {label}
           {nested}
           active={activeKey === item.key}
+          activity={activityTick >= 0 && activeKey !== item.key ? activityOf(item.key) : null}
           libraries={allLibraries}
           onChanged={changed}
           onError={(message) => (error = message)}
