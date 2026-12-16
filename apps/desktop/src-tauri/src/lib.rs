@@ -1311,6 +1311,25 @@ async fn tool_call(
     run_tool_call(&app, request).await
 }
 
+/// A helper's chat takes on what its parent chat approved for internet tools.
+#[tauri::command]
+fn share_approvals(
+    state: tauri::State<'_, AppState>,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    // Only a helper's chat next to the one it came from takes on approvals.
+    let is_helper = {
+        let guard = lock(&state.guard)?;
+        libraries::is_helper_of(&guard, &from, &to)
+    };
+    if !is_helper {
+        return Err("That chat isn't a helper of this one.".into());
+    }
+    state.gate.inherit_first_use(&from, &to);
+    Ok(())
+}
+
 /// The user's answer to an approval prompt.
 #[tauri::command]
 fn answer_tool_approval(
@@ -2611,6 +2630,7 @@ pub fn run() {
             read_reference_file,
             list_skills,
             list_schedules,
+            share_approvals,
             write_schedule,
             delete_schedule,
             create_skill,

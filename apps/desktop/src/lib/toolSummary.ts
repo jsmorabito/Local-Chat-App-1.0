@@ -65,6 +65,14 @@ export function describeCall(call: ToolPart, underWay = false): string {
         typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
       );
     }
+    case "delegate": {
+      const task = field(input, "task");
+      return say(
+        "Handing a task to a helper",
+        "Had a helper work on",
+        typeof task === "string" && task.trim() ? `“${short(task, 40)}”` : "a task",
+      );
+    }
     case "add_schedule": {
       const name = field(input, "name");
       return say(

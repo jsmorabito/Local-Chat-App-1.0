@@ -624,6 +624,19 @@ fn check_invocation_id(id: &str) -> Result<(), String> {
 }
 
 impl Gate {
+    /// A helper's chat shares what its parent chat has already approved for internet tools, since
+    /// a helper can't ask for itself.
+    pub fn inherit_first_use(&self, from: &str, to: &str) {
+        if let Ok(mut granted) = self.first_use.lock() {
+            let prefix = format!("{from}\0");
+            let add: Vec<String> = granted
+                .iter()
+                .filter_map(|k| k.strip_prefix(&prefix).map(|g| format!("{to}\0{g}")))
+                .collect();
+            granted.extend(add);
+        }
+    }
+
     /// The mode a call really runs in: Bypass only for a chat confirmed this session.
     pub fn effective_mode(&self, chat_key: &str, requested: &str) -> Mode {
         match Mode::parse(requested) {
@@ -1836,6 +1849,21 @@ mod tests {
         assert!(out.reason.unwrap().contains("Plan mode"));
         let (out, asked) = outcome_and_asked(&f, "manual", "a");
         assert_eq!((out.status, asked), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    fn a_helper_chat_inherits_what_its_parent_approved() {
+        let f = fx();
+        {
+            let mut g = f.gate.first_use.lock().unwrap();
+            g.insert("lib/chat.md\0web".into());
+            g.insert("lib/other.md\0browser".into());
+        }
+        f.gate.inherit_first_use("lib/chat.md", "lib/helper.md");
+        let g = f.gate.first_use.lock().unwrap();
+        assert!(g.contains("lib/helper.md\0web"));
+        // Only what that parent approved.
+        assert!(!g.contains("lib/helper.md\0browser"));
     }
 
     #[test]

@@ -101,6 +101,7 @@
   const grouped = $derived(groupByProject(sections.rest, projects));
   const channelGroups = $derived(groupByProject(sections.channels, projects));
   let showArchived = $state(false);
+  let showHelpers = $state(false);
 
   // Making a channel: a name typed in place, then a new chat file tagged as a channel.
   let naming = $state(false);
@@ -357,6 +358,23 @@
           {#if showArchived}
             <ul aria-label="Archived chats">
               {#each sections.archived as item (item.key)}
+                {@render chatItem(item)}
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+        {#if sections.helpers.length > 0}
+          <button
+            type="button"
+            class="archived-toggle"
+            aria-expanded={showHelpers}
+            onclick={() => (showHelpers = !showHelpers)}
+          >
+            {showHelpers ? "Hide" : "Show"} helper chats ({sections.helpers.length})
+          </button>
+          {#if showHelpers}
+            <ul aria-label="Helper chats">
+              {#each sections.helpers as item (item.key)}
                 {@render chatItem(item)}
               {/each}
             </ul>

@@ -677,6 +677,11 @@ export async function onChatFileChanged(
   return listen<ChatFileChange>("chat-file-changed", (event) => handler(event.payload));
 }
 
+/** A helper's chat takes on what its parent chat approved for internet tools (web search, browser). */
+export async function shareApprovals(from: string, to: string): Promise<void> {
+  if (inTauri()) await invoke("share_approvals", { from, to });
+}
+
 /** Every 30 seconds from the app itself, to wake the scheduler even if the window is hidden. */
 export async function onScheduleTick(handler: () => void): Promise<() => void> {
   if (!inTauri()) return () => {};

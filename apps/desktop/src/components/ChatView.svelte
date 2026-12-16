@@ -39,6 +39,7 @@
     type ApprovalRequest,
     type AttachmentInfo,
     type Library,
+    type ProviderConfig,
     type Settings,
     type SkillInfo,
   } from "../lib/backend";
@@ -65,6 +66,8 @@
     messageText,
   } from "../lib/messageParts";
   import { isPathModel, modelDisplayName } from "../lib/modelName";
+  import { helperRunnerFor } from "../lib/helperRunner";
+  import { subagentTools } from "../lib/subagent";
   import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { onDemandTools } from "../lib/toolCatalog";
   import { agentContext, agentLibrary } from "../lib/agentFolder";
@@ -766,6 +769,12 @@
     if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
     return onDemandTools(chosen, loaded);
   }
+  /** Adds the `delegate` tool, which hands a task to a helper in its own chat. */
+  function withHelpers(host: ToolHost, o: OpenChat, config: ProviderConfig, model: string) {
+    // A provider set to send only chosen tools gets just those: its list can't name `delegate`.
+    if (!settings || config.allowedTools) return host;
+    return subagentTools(host, helperRunnerFor({ parent: o.ref, mode, config, model, settings }));
+  }
   /** The tools loaded so far in each chat, by chat key. */
   const loadedTools = new Map<string, Set<string>>();
 
@@ -823,11 +832,16 @@
         },
         ...(toolsEnabled(config, model)
           ? {
-              tools: withSelection(
-                gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
-                config.allowedTools,
-                config.lazyTools,
-                keyOf(o.ref),
+              tools: withHelpers(
+                withSelection(
+                  gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
+                  config.allowedTools,
+                  config.lazyTools,
+                  keyOf(o.ref),
+                ),
+                o,
+                config,
+                model,
               ),
             }
           : {}),

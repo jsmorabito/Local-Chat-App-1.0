@@ -88,6 +88,8 @@ export async function createChatFile(
     permissionMode?: string;
     /** Tags added after the plugin's own `llm-chats`. */
     tags?: string[];
+    /** The app's folders this chat's tools may use; absent means every folder. */
+    folders?: string[];
     /** The project it belongs to (chat-format.md §7): its id, and its name for the plugin. */
     project?: { id: string; name: string };
   } = {},
@@ -110,6 +112,7 @@ export async function createChatFile(
         : "manual",
   });
   if (options.systemPrompt) chat.frontmatter.fields.systemPrompt = options.systemPrompt;
+  if (options.folders) chat.frontmatter.fields.folders = [...options.folders];
   if (options.project) {
     chat.frontmatter.fields.projectId = options.project.id;
     chat.frontmatter.fields.project = options.project.name;

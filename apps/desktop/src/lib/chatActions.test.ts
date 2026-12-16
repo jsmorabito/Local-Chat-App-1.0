@@ -37,6 +37,13 @@ describe("chat sections", () => {
     expect(out.archived.map((i) => i.key)).toEqual(["three", "four"]);
   });
 
+  it("keeps a helper's chat in its own group", () => {
+    const out = splitChats([item("one"), item("two", ["llm-chats", "subagent"])]);
+    expect(out.rest.map((i) => i.key)).toEqual(["one"]);
+    expect(out.helpers.map((i) => i.key)).toEqual(["two"]);
+    expect(out.archived).toEqual([]);
+  });
+
   it("puts channels in their own group, apart from independent chats", () => {
     const out = splitChats([
       item("one"),

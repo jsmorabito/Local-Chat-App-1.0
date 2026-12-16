@@ -94,12 +94,20 @@ describe("sending tools", () => {
       { preset: "generic", baseUrl: "http://localhost:8080/v1", useTools: true },
       "/models/Ternary-Bonsai-2-9B-PQ2_0.gguf",
     );
-    expect(((await send()).tools ?? []).length).toBe(1);
+    expect(
+      (((await send()).tools ?? []) as { function: { name: string } }[]).map(
+        (t) => t.function.name,
+      ),
+    ).toEqual(["get_weather", "delegate"]);
   });
 
   it("sends them to a cloud provider", async () => {
     setup({ preset: "openai" }, "gpt-4.1");
-    expect(((await send()).tools ?? []).length).toBe(1);
+    expect(
+      (((await send()).tools ?? []) as { function: { name: string } }[]).map(
+        (t) => t.function.name,
+      ),
+    ).toEqual(["get_weather", "delegate"]);
   });
 
   it("says so once when you switch to a model that gets no tools", async () => {

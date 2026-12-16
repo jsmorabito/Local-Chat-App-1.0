@@ -144,6 +144,7 @@ impl Tool for SearchChats {
                 from_ms: period(input)?.0,
                 to_ms: period(input)?.1,
                 limit: Some(limit),
+                skip_helpers: true,
                 ..Default::default()
             })
         };
@@ -228,6 +229,12 @@ mod tests {
         )
         .unwrap();
         fs::write(a.join("note.md"), "---\ntype: Note\n---\nSaturn rings\n").unwrap();
+        // A helper's chat: the assistant's own search leaves it out.
+        fs::write(
+            a.join("LLM Chats/helper.md"),
+            "---\ntype: Chat\ntitle: \"Helper: saturn\"\nupdated: \"2026-10-18T09:00:00Z\"\ntags:\n  - llm-chats\n  - subagent\n---\n\n## User\n\nLook up Saturn\n",
+        )
+        .unwrap();
         fs::write(
             b.join("other.md"),
             chat("Other", "2026-10-17T09:00:00Z", "## User\n\nSaturn in B\n"),
@@ -305,6 +312,7 @@ mod tests {
         assert!(out.contains("A / LLM Chats/saturn.md"));
         assert!(out.contains("How many stages did the Saturn V have?"));
         assert!(!out.contains("note.md"));
+        assert!(!out.contains("Helper: saturn"), "{out}");
         assert!(!out.contains("Saturn rings"));
     }
 

@@ -17,6 +17,8 @@ import { initialPick } from "./replyTarget";
 import { Scheduler, type RunResult } from "./scheduler";
 import type { Schedule } from "./schedules";
 import { gateHost } from "./gateHost";
+import { helperRunnerFor } from "./helperRunner";
+import { subagentTools } from "./subagent";
 import { startStream, stopStream } from "./streams";
 import { toolsEnabled } from "./toolPolicy";
 
@@ -126,7 +128,14 @@ export async function runScheduled(
           text: [agent.text, unattendedNote(schedule, late)].filter(Boolean).join("\n\n"),
           notices: agent.notices,
         }),
-        ...(toolsEnabled(config, model) ? { tools: gateHost(key, mode) } : {}),
+        ...(toolsEnabled(config, model)
+          ? {
+              tools: subagentTools(
+                gateHost(key, mode),
+                helperRunnerFor({ parent: open.ref, mode, config, model, settings: s }),
+              ),
+            }
+          : {}),
       },
     );
     const reply = [...final.chat.body.messages].reverse().find((m) => m.role === "assistant");

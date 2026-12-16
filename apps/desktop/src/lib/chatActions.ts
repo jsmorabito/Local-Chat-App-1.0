@@ -13,6 +13,7 @@ import {
   type ChatRef,
 } from "./chats";
 import { CHANNEL_TAG, MAIN_TAG, TOPIC_TAG } from "./quickThread";
+import { SUBAGENT_TAG } from "./subagent";
 
 export const PIN_TAG = "pinned";
 export const ARCHIVE_TAG = "archived";
@@ -34,6 +35,8 @@ export interface ChatSections {
   channels: SidebarItem[];
   /** Pinned chats that aren't archived. */
   pinned: SidebarItem[];
+  /** Chats helpers made (tagged `subagent`), apart from the rest. */
+  helpers: SidebarItem[];
   /** Everything else that isn't archived. */
   rest: SidebarItem[];
   archived: SidebarItem[];
@@ -44,9 +47,11 @@ export interface ChatSections {
  * the channels group even when pinned; an archived chat is never pinned or a channel here.
  */
 export function splitChats(items: SidebarItem[]): ChatSections {
-  const out: ChatSections = { channels: [], pinned: [], rest: [], archived: [] };
+  const out: ChatSections = { channels: [], pinned: [], rest: [], archived: [], helpers: [] };
   for (const item of items) {
-    if (isArchived(item)) out.archived.push(item);
+    // A helper's chat is kept out of the main list so it doesn't bury yours.
+    if (item.tags?.includes(SUBAGENT_TAG)) out.helpers.push(item);
+    else if (isArchived(item)) out.archived.push(item);
     else if (isMain(item) && !out.main) out.main = item;
     else if (isChannel(item)) out.channels.push(item);
     else if (isPinned(item)) out.pinned.push(item);
