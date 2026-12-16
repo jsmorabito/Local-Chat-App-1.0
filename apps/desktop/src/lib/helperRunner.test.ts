@@ -309,9 +309,15 @@ describe("running a helper", () => {
     };
     const { seen, deps } = streamOf("complete");
     const made: string[] = [];
+    const purposes: string[] = [];
     const tracked = {
       ...deps,
-      makeProvider: ((c: { id: string }) => (made.push(c.id), {})) as never,
+      makeProvider: ((
+        c: { id: string },
+        _d: unknown,
+        _r: unknown,
+        extras: { purpose?: string },
+      ) => (made.push(c.id), purposes.push(extras.purpose ?? ""), {})) as never,
     };
     await helperRunnerFor(
       { parent, mode: "manual", config, model: "small", settings: withHelper },
@@ -319,6 +325,8 @@ describe("running a helper", () => {
     )("task");
     expect(seen[0]!.target).toMatchObject({ providerId: "h", model: "tiny" });
     expect(made).toContain("h");
+    // A helper's calls are counted as subagent calls in the usage log.
+    expect(purposes).toContain("subagent");
     // Its own summaries use it too.
     expect(seen[0]!.options.helper?.model).toBe("tiny");
     // A provider set to send no tools gets none, and the helper is told.

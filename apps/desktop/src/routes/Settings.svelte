@@ -23,6 +23,7 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import SettingRow from "../components/SettingRow.svelte";
   import SkillsSettings from "../components/SkillsSettings.svelte";
+  import UsageSettings from "../components/UsageSettings.svelte";
   import SettingsCard from "../components/SettingsCard.svelte";
   import IntegrationConnector from "../components/IntegrationConnector.svelte";
   import WidgetsSettings from "../components/WidgetsSettings.svelte";
@@ -67,6 +68,7 @@
       sections: [
         { id: "general", label: "General" },
         { id: "libraries", label: "Libraries" },
+        { id: "usage", label: "Usage" },
       ],
     },
     {
@@ -96,6 +98,7 @@
     general: ["M4 7h9M17 7h3M4 17h3M11 17h9", circle(15, 7, 2), circle(9, 17, 2)],
     libraries: ["M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"],
     providers: ["M7 7h10v10H7z", "M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"],
+    usage: ["M5 20V10M12 20V4M19 20v-7"],
     skills: ["m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16v4M17 18h4"],
     permissions: ["M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"],
     integrations: ["M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z", "M12 17v4"],
@@ -885,6 +888,8 @@
           <ProviderSettings {settings} onChange={(next) => (settings = next)} />
           <HelperModelSettings {settings} onChange={(next) => (settings = next)} />
         {/if}
+      {:else if section === "usage"}
+        <UsageSettings />
       {:else if section === "skills"}
         {#if settings}
           <SkillsSettings {settings} creating={item === "new"} onSaved={flashSaved} />

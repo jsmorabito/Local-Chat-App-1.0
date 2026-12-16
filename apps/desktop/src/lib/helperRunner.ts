@@ -106,7 +106,7 @@ export function helperRunnerFor(
       config,
       undefined,
       { categories: s.redaction ?? {} },
-      { toolContext: () => ({ chatKey: key, mode }) },
+      { toolContext: () => ({ chatKey: key, mode }), purpose: "subagent" },
     );
     const stop = () => (deps.stop ?? stopStream)(key);
     signal?.addEventListener("abort", stop, { once: true });

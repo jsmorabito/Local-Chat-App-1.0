@@ -47,6 +47,7 @@ pub mod skill_hub;
 pub mod skills;
 pub mod tray;
 pub mod updates;
+pub mod usage;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
@@ -2059,6 +2060,49 @@ async fn import_agent_skills(
     .map_err(|e| e.to_string())?
 }
 
+/// Adds one model call to the local usage log (tokens only; see usage.rs). Failing to log never
+/// matters to the caller.
+#[tauri::command]
+fn record_usage(
+    app: tauri::AppHandle,
+    provider: String,
+    model: String,
+    input: Option<u64>,
+    output: Option<u64>,
+    purpose: String,
+) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    usage::record(&dir, now, &provider, &model, input, output, &purpose)
+}
+
+/// Totals for today, the last 7 and 30 days, and each of the last 30 days. `starts` are the
+/// page's local midnights (31 of them), so days end at the user's midnight.
+#[tauri::command]
+async fn usage_summary(app: tauri::AppHandle, starts: Vec<u64>) -> Result<usage::Summary, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || usage::summary(&dir, &starts))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Turn the usage log on or off.
+#[tauri::command]
+fn set_usage_log(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    usage::set_enabled(&dir, on)
+}
+
+/// Delete everything in the usage log.
+#[tauri::command]
+fn clear_usage_log(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    usage::clear(&dir)
+}
+
 /// The skills in a GitHub repository or folder the user pasted. Only lists them.
 #[tauri::command]
 async fn skill_hub_find(app: tauri::AppHandle, input: String) -> Result<skill_hub::Found, String> {
@@ -2881,6 +2925,10 @@ pub fn run() {
             scan_agent_import,
             import_agent_skills,
             read_agent_import_memory,
+            record_usage,
+            usage_summary,
+            set_usage_log,
+            clear_usage_log,
             skill_hub_find,
             skill_hub_text,
             skill_hub_install,

@@ -1352,6 +1352,80 @@ export interface ImportResult {
   message: string;
 }
 
+/** What a model call was for, in the usage log. */
+export type UsagePurpose = "chat" | "scheduled" | "subagent" | "helper" | "compaction";
+
+export interface UsageTotals {
+  calls: number;
+  input: number;
+  output: number;
+  /** Calls whose provider reported no tokens. */
+  unknown: number;
+}
+export interface UsageRow extends UsageTotals {
+  name: string;
+}
+export interface UsagePeriod extends UsageTotals {
+  byModel: UsageRow[];
+  byPurpose: UsageRow[];
+}
+export interface UsageSummary {
+  enabled: boolean;
+  today: UsagePeriod;
+  week: UsagePeriod;
+  month: UsagePeriod;
+  /** The last 30 days, oldest first. */
+  days: (UsageTotals & { start: number; day: string })[];
+}
+
+/** Count one model call in the local usage log. Tokens only; never text. */
+export async function recordUsage(
+  provider: string,
+  model: string,
+  input: number | undefined,
+  output: number | undefined,
+  purpose: UsagePurpose,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("record_usage", { provider, model, input, output, purpose });
+}
+
+export async function usageSummary(): Promise<UsageSummary> {
+  const empty = { calls: 0, input: 0, output: 0, unknown: 0, byModel: [], byPurpose: [] };
+  if (!inTauri()) return { enabled: true, today: empty, week: empty, month: empty, days: [] };
+  // Each day's own midnight, worked out here, so a 23 or 25 hour day (daylight saving) ends at
+  // your midnight and no day is shifted by an hour: 30 days, then the start of tomorrow.
+  const now = new Date();
+  const starts = Array.from({ length: 31 }, (_, i) =>
+    Math.floor(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + i).getTime() / 1000,
+    ),
+  );
+  const found = await invoke<Omit<UsageSummary, "days"> & { days: { start: number }[] }>(
+    "usage_summary",
+    { starts },
+  );
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    ...found,
+    days: (found.days as UsageSummary["days"]).map((d) => {
+      const date = new Date(d.start * 1000);
+      return {
+        ...d,
+        day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+      };
+    }),
+  };
+}
+
+export async function setUsageLog(on: boolean): Promise<void> {
+  if (inTauri()) await invoke("set_usage_log", { on });
+}
+
+export async function clearUsageLog(): Promise<void> {
+  if (inTauri()) await invoke("clear_usage_log");
+}
+
 /** A skill in a GitHub repository, before it is installed. */
 export interface HubSkill {
   /** The skill's folder in the repository (empty for the root); also its id. */

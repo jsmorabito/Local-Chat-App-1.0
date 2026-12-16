@@ -88,12 +88,14 @@ describe("a whole run", () => {
       });
       return open;
     }) as never;
-    return { seen, deps: { makeProvider: (() => ({})) as never, stream } };
+    const extras: unknown[] = [];
+    const makeProvider = ((...args: unknown[]) => (extras.push(args[3]), {})) as never;
+    return { seen, extras, deps: { makeProvider, stream } };
   };
 
   it("makes a tagged chat in the chat folder and runs it with the unattended tools and limits", async () => {
     const { toolCalls } = prep();
-    const { seen, deps } = streamOf("complete");
+    const { seen, deps, extras } = streamOf("complete");
     const sched = parseSchedule(
       "Schedules/job.md",
       '---\nname: "Job"\nmode: accept-edits\nmodel: big\n---\nDo it',
@@ -106,6 +108,8 @@ describe("a whole run", () => {
     expect(run.key).toBe(result.chat);
     expect(run.target.model).toBe("big");
     expect(run.options.maxToolSteps).toBe(15);
+    // Its model calls are counted as scheduled ones in the usage log.
+    expect(extras[0]).toMatchObject({ purpose: "scheduled" });
     // No helper model is set here, so summaries stay with the run's own model.
     expect(run.options.helper).toBeNull();
     const context = await run.options.projectContext!();

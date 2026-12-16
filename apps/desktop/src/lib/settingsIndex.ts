@@ -37,6 +37,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: "Providers", section: "providers", page: "Models", words: "api key model openai" },
   { label: "API keys", section: "providers", page: "Models", words: "keychain secret" },
   {
+    label: "Usage",
+    section: "usage",
+    page: "Usage",
+    words: "tokens calls insights spend log statistics",
+  },
+  {
     label: "Skills",
     section: "skills",
     page: "Skills",

@@ -946,7 +946,12 @@
     if (!config || !model) return null;
     try {
       return {
-        provider: createProvider(config, undefined, { categories: settings?.redaction ?? {} }),
+        provider: createProvider(
+          config,
+          undefined,
+          { categories: settings?.redaction ?? {} },
+          { purpose: "helper" },
+        ),
         model,
       };
     } catch {

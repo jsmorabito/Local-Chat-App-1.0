@@ -883,3 +883,34 @@ Proposal:
 - **Built as follows.** `skill_hub.rs` does the work and the dialog is `SkillHubDialog.svelte`, opened from Settings › Skills. `parse_source` accepts only `github.com/owner/repo`, optionally with `.git`, a scheme, or `/tree/<branch>/<folder>` (a branch with a slash isn't supported, since it can't be told from the folder). Requests go to `api.github.com` (the commit, then the recursive tree) and `raw.githubusercontent.com` (the files, by commit); the HTTP client follows no redirects, so a request can't leave those two hosts, and its user agent is just "Interfacer". A repository whose tree GitHub cuts off is refused. Skill folders are found at the given folder, or directly inside it, `skills/`, `.claude/skills/` or `.agents/skills/`; at most 100 are listed, and only their `SKILL.md` is downloaded for the listing. Install takes the repository and the commit the listing showed, fetches that tree again, downloads all files of a skill before touching the disk, and then checks the name and folder again under the path guard's lock (the same checks and 50 MB limit as item 9, and the same copy code). `.source.json` holds the repository, branch, commit, the skill's folder in the repository and a SHA-256 of every file. Update downloads the new version first, checks again under the lock that nothing was changed, writes it to a hidden `.update-<name>` folder beside the skill, swaps the two with renames and removes the old one, so a failure leaves the old skill. The source line and the update buttons are on the skill's page (`SkillSource.svelte`), only for skills in `Skills/`. Skills installed elsewhere in a library, or copied from another tool, have no source. Not checked against live GitHub in tests: the network calls, which are small and sit behind the pure functions the tests cover.
 
 - **After review.** Update now asks you to read the new `SKILL.md` first (the button appears once it is on screen, and it says when the new version has scripts), and it carries the commit you were shown: if the branch moved again, it refuses and asks you to check again. `.DS_Store`, `Thumbs.db` and `desktop.ini` don't count as edits. A listing says how many skills couldn't be read, and fails outright if none could. Looking again after an install can't turn a good install into an error. The network code is tested against a local server (a test-only hook points both GitHub hosts at it), including a 404, a 429, and a redirect that must not be followed.
+
+## Insights and usage
+
+The providers already report input and output tokens for each call (`usage` in
+`packages/providers`), but nothing keeps them, so you can't see what the app spends. Hermes has an
+insights view; this is a small local version.
+
+- **What is recorded.** One line per model call, appended to `usage.jsonl` in the app's config
+  folder (not in a library, and not in the chat files, so the shared chat format doesn't change):
+  time, provider, model, input tokens, output tokens, and what the call was for: `chat`,
+  `scheduled`, `subagent`, `helper` (titles, summaries, the reviewer) or `compaction`. Never the
+  chat's name, its text or the library, so the file says how much was used, not what about. A call
+  with no `usage` from the provider (some local servers) is counted as a call with unknown tokens.
+- **What you see.** Settings › Usage: tokens and calls for today, the last 7 days and the last 30,
+  each split by model and by what the call was for, plus a small bar per day. A note says that
+  tokens are what the provider reported, that it isn't a bill, and that calls made outside the app
+  (Claude Code, other tools) aren't counted. No prices: they change, and a wrong dollar figure is
+  worse than none.
+- **Control.** A switch, "Keep a usage log" (on by default, since it is local and holds no text),
+  and a "Clear usage log" button. Nothing is sent anywhere. The file is capped at about 10 MB: the
+  oldest lines are dropped when it passes that.
+- **The assistant can't read it.** It lives outside the libraries, so no tool reaches it.
+- **Not built:** cost estimates, per-chat breakdowns, budgets or limits, exporting.
+- **Where it goes.** The chat code that already receives the `usage` event reports it through one
+  function in `lib/usage.ts`, which calls a `record_usage` command; Rust appends the line, reads
+  the file for the page (`usage_summary`, summed there so the page gets a few numbers, not the
+  file), trims and clears it.
+
+- **Built as follows.** `usage.rs` appends and reads `usage.jsonl` (times are seconds since 1970; the summary takes the browser's time-zone offset so a day ends at your midnight). `lib/usage.ts` wraps every provider `createProvider` builds, so a call is counted wherever it starts, once, when its `usage` event arrives, or without tokens when the stream ends with none (a call that failed or was stopped counts the same way). The purpose comes from `createProvider`'s `extras.purpose`: `scheduled` (schedule runs), `subagent` (helpers), `helper` (the helper model, the reviewer, the injection check) and `chat` otherwise; `forPurpose` re-labels the same provider for `compaction`, without counting twice. The on/off switch is a marker file (`usage.off`) next to the log, so Rust needs no setting. Names are stripped of control characters and cut at 100 characters, and a purpose outside the five is refused, so nothing but those fields can be written. Titles and other helper calls made with the chat's own model (no helper model chosen) are counted as chat.
+
+- **After review.** The log is created readable by you only (mode 0600). The page sends the start of each of the 30 days (its own local midnights, worked out one by one) instead of one time-zone offset, so a 23 or 25 hour day around a clock change ends at your midnight. The page looks again when the window gains focus and after you switch the log. Tests check the purpose each background call is counted under: scheduled runs, subagents, the helper model (and the injection check), and compaction.

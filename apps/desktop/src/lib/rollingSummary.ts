@@ -8,6 +8,7 @@ import {
   type ChatMessage,
   type Provider,
 } from "@local-chat/providers";
+import { forPurpose } from "./usage";
 
 /** The summary is rewritten once at least this many messages have fallen out since the last one. */
 export const FOLD_AT_LEAST = 8;
@@ -76,7 +77,7 @@ export async function foldSummary(
   if (signal?.aborted) controller.abort();
   try {
     const response = await collect(
-      provider.stream({
+      forPurpose(provider, "compaction").stream({
         ...buildSummaryRequest(model, earlier, messages),
         signal: controller.signal,
       }),

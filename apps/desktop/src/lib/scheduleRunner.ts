@@ -112,7 +112,7 @@ export async function runScheduled(
     config,
     undefined,
     { categories: s.redaction ?? {} },
-    { toolContext: () => ({ chatKey: key, mode }) },
+    { toolContext: () => ({ chatKey: key, mode }), purpose: "scheduled" },
   );
   const timer = setTimeout(() => stopStream(key), RUN_TIMEOUT_MS);
   try {

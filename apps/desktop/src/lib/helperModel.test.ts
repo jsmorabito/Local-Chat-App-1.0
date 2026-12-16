@@ -49,7 +49,12 @@ describe("the helper model setting", () => {
       make,
     );
     expect(out).toEqual({ provider: built, model: "tiny" });
-    expect(make).toHaveBeenCalledWith(providers[1], undefined, { categories: redaction });
+    expect(make).toHaveBeenCalledWith(
+      providers[1],
+      undefined,
+      { categories: redaction },
+      { purpose: "helper" },
+    );
     expect(
       helperProvider(
         { providers, redaction, helperModel: { providerId: "b", model: "tiny" } },

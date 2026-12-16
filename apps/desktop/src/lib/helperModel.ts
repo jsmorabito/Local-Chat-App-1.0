@@ -36,7 +36,12 @@ export function helperProvider(
   if (!pick) return null;
   try {
     return {
-      provider: make(pick.config, undefined, { categories: settings.redaction ?? {} }),
+      provider: make(
+        pick.config,
+        undefined,
+        { categories: settings.redaction ?? {} },
+        { purpose: "helper" },
+      ),
       model: pick.model,
     };
   } catch {
