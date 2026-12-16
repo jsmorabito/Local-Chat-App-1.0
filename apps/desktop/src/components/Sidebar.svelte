@@ -166,7 +166,7 @@
 </script>
 
 <nav class="sidebar" aria-label="Chats">
-  <div class="scroll">
+  <div class="scroll autohide-scroll">
     <div class="nav">
       <button type="button" class="nav-item" onclick={onNewChat}>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>

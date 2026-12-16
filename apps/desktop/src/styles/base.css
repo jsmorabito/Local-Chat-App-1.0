@@ -41,6 +41,31 @@ kbd {
   background-color: var(--color-text-muted);
 }
 
+/* Scroll bars that show only while their list scrolls: the sidebar's list and everything in the
+   floating windows. The real bar is hidden there. lib/scrollbars.ts draws .scroll-thumb over
+   whatever is scrolling and fades it out a moment after it stops. */
+.autohide-scroll,
+:root.quick-window * {
+  scrollbar-width: none;
+}
+.autohide-scroll::-webkit-scrollbar,
+:root.quick-window *::-webkit-scrollbar {
+  display: none;
+}
+.scroll-thumb {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: calc(var(--size-scrollbar) - var(--border-width-strong) * 2);
+  border-radius: var(--radius-full);
+  background: var(--color-border-strong);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-normal);
+}
+.scroll-thumb[data-visible] {
+  opacity: 1;
+}
+
 ::selection {
   background: var(--color-selection);
 }

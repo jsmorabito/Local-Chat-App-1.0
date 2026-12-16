@@ -443,21 +443,21 @@
    macOS blurs what is behind them, so their own background is only a light tint, and each
    message is a soft translucent bubble. Kept last so it wins over the dark themes. */
 :root.quick-window {
-  --color-panel-glass: rgb(246 246 248 / 0.25);
+  --color-panel-glass: rgb(246 246 248 / 0.4);
   --color-orb-glass: rgb(246 246 248 / 0.62);
   --color-message-assistant: rgb(120 120 128 / 0.16);
   --color-message-user: rgb(120 130 255 / 0.18);
   --radius-card: 14px;
 }
 :root.quick-window[data-theme="dark"] {
-  --color-panel-glass: rgb(28 28 36 / 0.3);
+  --color-panel-glass: rgb(28 28 36 / 0.42);
   --color-orb-glass: rgb(44 44 54 / 0.6);
   --color-message-assistant: rgb(255 255 255 / 0.08);
   --color-message-user: rgb(110 120 255 / 0.22);
 }
 @media (prefers-color-scheme: dark) {
   :root.quick-window:not([data-theme="light"]) {
-    --color-panel-glass: rgb(28 28 36 / 0.3);
+    --color-panel-glass: rgb(28 28 36 / 0.42);
     --color-orb-glass: rgb(44 44 54 / 0.6);
     --color-message-assistant: rgb(255 255 255 / 0.08);
     --color-message-user: rgb(110 120 255 / 0.22);
