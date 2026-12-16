@@ -1113,3 +1113,33 @@ and the new parts are a process table, the four actions and the strip.
 - **Built as follows, and where it differs from the proposal.** Four tools instead of one with four actions, because the gate decides by a tool's kind: `process_start` is an execute tool (it asks, Plan and unattended runs refuse it), and `process_read`, `process_list` and `process_stop` are read tools with no targets, so they never ask. `process_stop` is marked as a read on purpose: it only ends something you approved. All four are hidden until the shell switch is on. `background.rs` holds the table (`Procs`), kept in memory and shared with the tools; a process belongs to one chat, and every lookup checks the chat's key (`ToolEnv.chat_key`, set from the call, not from the model's input). The command is built by `process::build_command`, the same function `run_command` uses, so the clean environment, no stdin and own process group are shared. A watcher task per process waits for it to end, for the time limit or for a stop, and then kills the whole group. Output is the last 256 KB; `process_read` says how many bytes were dropped, and holds back the first bytes of a character that was cut between two chunks. At most 3 running per chat and 5 in all; finished ones are kept (10 per chat) until the chat closes. The strip is `ProcessStrip.svelte`, under the message box, and shows only running ones. The webview ends a chat's processes when its view closes or switches to another chat, and when you press Stop on the reply (as proposed); the app kills every group on quit. "Allow for this chat" on a background start covers that exact command in that folder, not the folder (the gate scopes it by command, as for `run_command`); "Always allow" patterns don't apply to it. Not as proposed, or noticed while building: a chat shown in two windows at once ends its processes when either view closes; and `process_read` with a wait can't be cancelled before the wait ends, only dropped when the reply stops.
 
 - **After review.** A chat's key is its path, so renaming or moving a chat re-keys its background commands (`move_chat_processes`, called from `chatKeyChanged` beside the approvals follow) instead of ending them. Leaving a chat (opening another in the same view) ends its commands too, not only closing it; the prompt, changelog and permissions page now say "leave or close". A closed chat's commands are dropped from the table once they end, not kept as finished entries. After a timeout or cancel, `run_command` reaps the shell before the kill-until-empty loop, so it doesn't wait on a zombie. A normal quit kills every group; a force quit or crash can leave one running until its time limit, since dropping the shell kills only the shell.
+
+## Code execution tool (not built; scripts go in skills)
+
+Hermes has `execute_code`: the model writes a Python script that calls the agent's tools and prints only
+a result, so 30 tool calls become one. It was looked at on 2026-12-16 and not built. Without a bridge to
+the tools it is `run_command` with Python, which exists. With the bridge (a read-only one was designed:
+a private socket, every call through the gate in Plan mode), approved code can touch everything your
+account can, and the sandbox that would contain it is deferred (see "Sandboxed shell"). A smaller
+bulk-read tool (`read_notes`, a list of paths or a query, short extracts) was also considered and left
+out for now.
+
+**The approach instead: a script bundled with a skill.** A skill is a folder, so it can hold a script
+next to its `SKILL.md` (`Skills/<name>/scripts/report.py`). The `SKILL.md` says when and how to run it.
+The script is written and tested once by a person, and reviewed when the skill is added, so running it
+is easier to trust than code the model writes each time, and the AI no longer does the counting that a
+script does the same way every time. This is the pattern in Jake Van Clief's ICM method (folder
+structure as agent architecture), where plain-text prompts carry the judgement and small local scripts
+do the deterministic work (fetching, moving, counting, formatting). I could not read his course, only
+the public paper and a member's post; whether he recommends scripts bundled inside a skill folder
+specifically is not confirmed.
+
+What already works: the assistant reads a skill's other files with `read_skill`'s `file` option, and
+runs a command with `run_command` in a folder of a library, which includes the agent folder. Each run
+asks, and the prompt shows the exact command. The skill importer and the GitHub installer already mark
+a skill that has scripts, and never run them.
+
+Small things that would help, not built: `read_skill` could name the skill's folder, so the model can
+use it as the working folder without guessing; a skill's front matter could name its script so the
+prompt can say "runs the script from the skill X"; and "Always allow" could cover one specific
+bundled script, once it is read from a skill you installed.
