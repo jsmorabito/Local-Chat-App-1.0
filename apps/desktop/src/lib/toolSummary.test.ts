@@ -65,6 +65,20 @@ describe("saying what a call did", () => {
     expect(describeCall(call("close_window", {}))).toBe("Closed the window");
   });
 
+  it("says what a background command did", () => {
+    expect(describeCall(call("process_start", { command: "npm run dev" }), true)).toBe(
+      "Starting in the background “npm run dev”",
+    );
+    expect(describeCall(call("process_start", { command: "npm run dev" }))).toBe(
+      "Started in the background “npm run dev”",
+    );
+    expect(describeCall(call("process_read", { id: "p1" }))).toBe("Read a background command");
+    expect(describeCall(call("process_list", {}))).toBe("Listed background commands");
+    expect(describeCall(call("process_stop", { id: "p1" }), true)).toBe(
+      "Stopping a background command",
+    );
+  });
+
   it("names a tool it doesn't know by its name, in words", () => {
     expect(describeCall(call("create_issue", { title: "x" }))).toBe("Used create issue");
   });

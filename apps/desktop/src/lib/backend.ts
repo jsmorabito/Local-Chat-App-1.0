@@ -1026,6 +1026,42 @@ export interface GateOutcome {
 export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
 export const TOOL_REVIEW_REQUESTED = "tool-review-requested";
 
+/** A command the assistant started in the background (the strip under the message box). */
+export interface BackgroundProcess {
+  id: string;
+  name: string;
+  command: string;
+  running: boolean;
+  /** "running", "exited with code 0", "stopped" or "stopped at the time limit". */
+  status: string;
+  seconds: number;
+}
+
+export async function listProcesses(chatKey: string): Promise<BackgroundProcess[]> {
+  if (!inTauri()) return [];
+  return (await invoke<BackgroundProcess[] | null>("list_processes", { chatKey })) ?? [];
+}
+
+export async function stopProcess(chatKey: string, id: string): Promise<void> {
+  if (inTauri()) await invoke("stop_process", { chatKey, id });
+}
+
+/** The chat was closed or its reply stopped: its background commands end. */
+export async function endChatProcesses(chatKey: string): Promise<void> {
+  if (inTauri()) await invoke("end_chat_processes", { chatKey });
+}
+
+/** The chat's file was renamed or moved, so its key changed: its background commands follow. */
+export async function moveChatProcesses(from: string, to: string): Promise<void> {
+  if (inTauri()) await invoke("move_chat_processes", { from, to });
+}
+
+/** A background command started, wrote nothing new but ended, or was stopped. */
+export async function onProcessesChanged(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("processes-changed", () => handler());
+}
+
 /** The tools the model may use in this chat (a chat in a small window can also close it). */
 export async function listTools(chatKey?: string): Promise<ToolInfo[]> {
   if (!inTauri()) return [];

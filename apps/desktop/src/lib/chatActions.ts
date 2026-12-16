@@ -1,7 +1,7 @@
 // What the sidebar's "⋯" menu does to a chat: pin, archive, rename, move, delete. Pin and archive
 // are tags in the chat's frontmatter, so they travel with the file and show in Obsidian too.
 import { autoChats } from "./modes";
-import { listChats } from "./backend";
+import { listChats, moveChatProcesses } from "./backend";
 import { toItem, type SidebarItem } from "./chatList";
 import {
   deleteChatFile,
@@ -104,16 +104,23 @@ export async function setArchived(ref: ChatRef, archived: boolean): Promise<void
   await saveChatFile(open, false);
 }
 
+/** A chat's key changed (it was renamed or moved): what is kept per key follows it. Approvals and
+ *  the commands it started in the background would otherwise be left under the old key. */
+export async function chatKeyChanged(from: string, to: string): Promise<void> {
+  autoChats.follow(from, to);
+  await moveChatProcesses(from, to).catch(() => {});
+}
+
 /** Renames the chat (its title and its file). Returns where it is now. */
 export async function renameChat(ref: ChatRef, title: string): Promise<ChatRef> {
   const renamed = await renameChatFile(await openChatFile(ref), title);
-  autoChats.follow(keyOf(ref), keyOf(renamed.ref));
+  await chatKeyChanged(keyOf(ref), keyOf(renamed.ref));
   return renamed.ref;
 }
 
 export async function moveChat(ref: ChatRef, libraryId: string): Promise<ChatRef> {
   const moved = await moveChatFile(await openChatFile(ref), libraryId);
-  autoChats.follow(keyOf(ref), keyOf(moved.ref));
+  await chatKeyChanged(keyOf(ref), keyOf(moved.ref));
   return moved.ref;
 }
 

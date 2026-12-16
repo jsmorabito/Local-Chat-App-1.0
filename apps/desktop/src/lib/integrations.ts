@@ -74,7 +74,7 @@ export const INTEGRATIONS: Integration[] = [
     name: "Shell commands",
     summary: "Let the assistant run commands you approve",
     about:
-      "The assistant can run shell commands in one of your library folders. Each command is shown to you and runs only after you allow it.",
+      "The assistant can run shell commands in one of your library folders. Each command is shown to you and runs only after you allow it. It can also start one in the background, such as a dev server, which you can stop from the chat.",
     icon: "terminal",
     enabled: (s) => s.tools?.shell ?? false,
   },

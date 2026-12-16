@@ -117,6 +117,20 @@ export function describeCall(call: ToolPart, underWay = false): string {
       const command = field(input, "command");
       return say("Running", "Ran", typeof command === "string" ? `“${short(command)}”` : "");
     }
+    case "process_start": {
+      const command = field(input, "command");
+      return say(
+        "Starting in the background",
+        "Started in the background",
+        typeof command === "string" ? `“${short(command)}”` : "",
+      );
+    }
+    case "process_read":
+      return say("Reading a background command", "Read a background command");
+    case "process_list":
+      return say("Listing background commands", "Listed background commands");
+    case "process_stop":
+      return say("Stopping a background command", "Stopped a background command");
     case "web_search": {
       const query = field(input, "query");
       return say(

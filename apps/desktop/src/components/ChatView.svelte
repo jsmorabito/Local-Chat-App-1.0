@@ -27,6 +27,7 @@
     chatLibraries,
     claudeCodeSignIn,
     listSkills,
+    endChatProcesses,
     onVoiceLevel,
     onVoiceMainKey,
     voiceMainInputFocus,
@@ -88,6 +89,8 @@
   import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
+  import ProcessStrip from "./ProcessStrip.svelte";
+  import { chatKeyChanged } from "../lib/chatActions";
   import Markdown from "./Markdown.svelte";
   import NoteEditCard from "./NoteEditCard.svelte";
   import { parseNoteEdits, type EditResult, type NoteEdit } from "../lib/sideChat";
@@ -1164,8 +1167,18 @@
   }
 
   function stop() {
-    if (open) stopStream(keyOf(open.ref));
+    if (!open) return;
+    stopStream(keyOf(open.ref));
+    // Stopping the reply also ends any command it started in the background.
+    void endChatProcesses(keyOf(open.ref)).catch(() => {});
   }
+
+  // Closing the chat (or switching this view to another) ends its background commands.
+  $effect(() => {
+    const key = openKey;
+    if (!key) return;
+    return () => void endChatProcesses(key).catch(() => {});
+  });
 
   // ── Tool approvals (task 5.2) ─────────────────────────────────────────────────────────
   let approvals = $state<ApprovalRequest[]>([]);
@@ -1570,7 +1583,7 @@
     if (!open || next.trim() === title || !next.trim()) return;
     try {
       const renamed = await renameChatFile($state.snapshot(open) as OpenChat, next);
-      autoChats.follow(keyOf(open.ref), keyOf(renamed.ref));
+      await chatKeyChanged(keyOf(open.ref), keyOf(renamed.ref));
       chatsChanged();
       go(keyOf(renamed.ref));
     } catch (e) {
@@ -1582,7 +1595,7 @@
     if (!open || !libraryId) return;
     try {
       const moved = await moveChatFile($state.snapshot(open) as OpenChat, libraryId);
-      autoChats.follow(keyOf(open.ref), keyOf(moved.ref));
+      await chatKeyChanged(keyOf(open.ref), keyOf(moved.ref));
       chatsChanged();
       go(keyOf(moved.ref));
     } catch (e) {
@@ -2071,6 +2084,7 @@
     <!-- The quick window keeps these above its floating pill; the main window puts them under
          the message box as quiet text, like the Claude app. -->
     {#if quick && !boxed}{@render modelBar()}{/if}
+    {#if openKey}<ProcessStrip chatKey={openKey} />{/if}
     <Composer
       bind:this={composer}
       onSend={send}

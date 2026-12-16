@@ -75,6 +75,8 @@ pub struct ToolEnv {
     pub agent_library: Option<String>,
     /// Command patterns the user chose "Always allow" for (`command_pattern_for`).
     pub command_patterns: Vec<String>,
+    /// The chat the call is for, so background commands belong to one chat (`background.rs`).
+    pub chat_key: String,
 }
 
 impl ToolEnv {
@@ -379,6 +381,18 @@ pub fn command_pattern_for(command: &str) -> Option<String> {
 fn chat_allow_key(req: &CallRequest, action: &Action) -> String {
     let scope = if req.name == SHELL_TOOL {
         command_text(&req.input).unwrap_or_default()
+    } else if req.name == crate::background::START_TOOL {
+        // A background command is the command and where it runs, not just the folder.
+        let place = action
+            .targets
+            .iter()
+            .map(|t| format!("{}:{}", t.library_id.as_deref().unwrap_or(""), t.path))
+            .collect::<Vec<_>>()
+            .join("\u{1}");
+        format!(
+            "{}\u{1}{place}",
+            command_text(&req.input).unwrap_or_default()
+        )
     } else if !action.targets.is_empty() {
         action
             .targets

@@ -94,7 +94,9 @@ Auto is never saved as confirmed: a chat file set to Auto opens in Manual until 
 
 The assistant can't run commands until you turn on Settings › Integrations › "Let the assistant
 run shell commands". Even then, every command asks first in every mode except Bypass, and Plan
-refuses them, unless you chose "Allow for this chat" for that exact command (until you quit the
+refuses them (the same goes for starting a command in the background, which keeps running until you
+stop it, you stop the reply, you leave or close the chat or you quit the app; reading its output, listing and
+stopping don't ask, since they only look at or end what you approved), unless you chose "Allow for this chat" for that exact command (until you quit the
 app) or "Always allow" for a command pattern. A command runs in one of your library folders with a time limit, without your API
 keys in its environment, and stops when you press Stop.
 

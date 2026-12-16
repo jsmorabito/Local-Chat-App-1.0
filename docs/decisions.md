@@ -1064,3 +1064,52 @@ server to run and little over Telegram's own queue. Running the assistant on the
 keys and chats on a third party, split your chats between two places and need the vault synced there:
 a different product from this local-first app. Revisit only if answering with the Mac off, or a
 webhook-only platform, becomes the goal.
+
+## Process tool
+
+Hermes has a `process` tool for background work: start a dev server or a long build, check on it later,
+read its output, stop it. Here `run_command` runs one command to the end: it waits (60 s by default, 600
+s at most), returns the output, and kills the whole process group when it finishes, so nothing survives
+a call. That is safe and simple, but it can't do "start the dev server, then test the page", and a build
+that takes 15 minutes can't run at all.
+
+The proposal is a second tool, `process`, with four actions, built on the same runner and rules as
+`run_command` (same off-by-default setting, clean environment, working directory inside a library):
+
+- **`start`** (command, library, cwd, optional name): starts the command in the background and returns
+  an id at once. It is an execute action, so it asks every time in Manual and Accept edits, is refused
+  in Plan, and the prompt shows the exact command and says it keeps running after you approve it.
+- **`read`** (id, optional wait up to 30 s): returns the output since the last read (stdout and stderr
+  together) and whether it is still running or its exit code. It never asks: it only shows what a
+  command you approved wrote. The kept output is the last 256 KB; if more was dropped, the result says
+  how much.
+- **`list`**: the running and finished processes of this chat, with how long each has run.
+- **`stop`** (id): ends the process group. It never asks, since it only ends something you approved.
+- **Writing to the process (stdin) is not offered.** Without it the assistant can't answer a prompt or
+  drive an interactive program, which is the part that is hard to approve safely. A command that waits
+  for input gets none and is told so.
+- **Limits.** At most 3 running per chat and 5 across the app. Each stops itself after an hour unless
+  `start` asks for less (never more). Output is kept in memory only, never written to disk.
+- **When they end.** The process group is killed when you stop the reply or close the chat, when the app
+  quits, and at the time limit. Nothing is left running after the app closes. A finished process's last
+  output stays readable until the chat closes.
+- **What you see.** A strip under the message box lists a chat's running processes (name, time, Stop),
+  so a server never runs without you being able to see and end it. The chat shows each `start`, `read`
+  and `stop` like any tool call.
+- **Unattended runs.** Schedules and helpers can't start background processes: `start` is refused there,
+  as every approval-needing action is.
+- **What it does not do.** It does not make a command safer: a process runs with your account's access,
+  as D14 says, and a server it starts may listen on a port other computers on your network can reach.
+  The prompt says that it keeps running, but can't confine where it listens. An OS sandbox, which would
+  help most here, is deferred (see "Sandboxed shell").
+- **Not built:** stdin, a pseudo-terminal (colors, progress bars, interactive programs), processes that
+  survive the app closing, restarting a crashed process, and watching for a pattern in the output.
+
+**My view.** It is a real capability for coding work (a dev server plus a browser check, a slow test
+suite), but it extends the shell tool, which is off by default and which you haven't said you use. If you
+don't run commands through the assistant, skip it. If you do, it is a modest build: the runner exists,
+and the new parts are a process table, the four actions and the strip.
+
+- **Built as follows, and where it differs from the proposal.** Four tools instead of one with four actions, because the gate decides by a tool's kind: `process_start` is an execute tool (it asks, Plan and unattended runs refuse it), and `process_read`, `process_list` and `process_stop` are read tools with no targets, so they never ask. `process_stop` is marked as a read on purpose: it only ends something you approved. All four are hidden until the shell switch is on. `background.rs` holds the table (`Procs`), kept in memory and shared with the tools; a process belongs to one chat, and every lookup checks the chat's key (`ToolEnv.chat_key`, set from the call, not from the model's input). The command is built by `process::build_command`, the same function `run_command` uses, so the clean environment, no stdin and own process group are shared. A watcher task per process waits for it to end, for the time limit or for a stop, and then kills the whole group. Output is the last 256 KB; `process_read` says how many bytes were dropped, and holds back the first bytes of a character that was cut between two chunks. At most 3 running per chat and 5 in all; finished ones are kept (10 per chat) until the chat closes. The strip is `ProcessStrip.svelte`, under the message box, and shows only running ones. The webview ends a chat's processes when its view closes or switches to another chat, and when you press Stop on the reply (as proposed); the app kills every group on quit. "Allow for this chat" on a background start covers that exact command in that folder, not the folder (the gate scopes it by command, as for `run_command`); "Always allow" patterns don't apply to it. Not as proposed, or noticed while building: a chat shown in two windows at once ends its processes when either view closes; and `process_read` with a wait can't be cancelled before the wait ends, only dropped when the reply stops.
+
+- **After review.** A chat's key is its path, so renaming or moving a chat re-keys its background commands (`move_chat_processes`, called from `chatKeyChanged` beside the approvals follow) instead of ending them. Leaving a chat (opening another in the same view) ends its commands too, not only closing it; the prompt, changelog and permissions page now say "leave or close". A closed chat's commands are dropped from the table once they end, not kept as finished entries. After a timeout or cancel, `run_command` reaps the shell before the kill-until-empty loop, so it doesn't wait on a zombie. A normal quit kills every group; a force quit or crash can leave one running until its time limit, since dropping the shell kills only the shell.

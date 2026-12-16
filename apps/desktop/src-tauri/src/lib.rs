@@ -4,6 +4,7 @@
 pub mod agent_import;
 pub mod apps;
 pub mod attachments;
+pub mod background;
 pub mod browser;
 pub mod calendar_access;
 pub mod canvas;
@@ -86,6 +87,8 @@ pub struct AppState {
     browser: Arc<browser::BrowserHost>,
     /// Running MCP servers; their tools reach the model only through the gate.
     mcp: Arc<mcp::McpManager>,
+    /// Commands the assistant started in the background; all are killed when the app quits.
+    procs: background::Procs,
     /// Servers found in other apps' configs by the last scan, with their secret values, until
     /// the user picks which to import (task 6.2).
     mcp_found: Mutex<std::collections::BTreeMap<String, mcp_import::Found>>,
@@ -1185,7 +1188,7 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
         .gate
         .list()
         .into_iter()
-        .filter(|t| shell || t.name != "run_command")
+        .filter(|t| shell || (t.name != "run_command" && !t.name.starts_with("process_")))
         .filter(|t| tools_on.web_search || t.name != "web_search")
         .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
@@ -1195,6 +1198,37 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     tools.extend(connections::tools());
     tools.push(replies::tool());
     Ok(tools)
+}
+
+/// The background commands a chat started (the strip under its message box).
+#[tauri::command]
+fn list_processes(
+    state: tauri::State<'_, AppState>,
+    chat_key: String,
+) -> Vec<background::ProcessInfo> {
+    state.procs.list(&chat_key)
+}
+
+/// The Stop button on the strip.
+#[tauri::command]
+fn stop_process(
+    state: tauri::State<'_, AppState>,
+    chat_key: String,
+    id: String,
+) -> Result<String, String> {
+    state.procs.stop(&chat_key, &id)
+}
+
+/// The chat's file was renamed or moved: its background commands follow its new key.
+#[tauri::command]
+fn move_chat_processes(state: tauri::State<'_, AppState>, from: String, to: String) {
+    state.procs.rekey(&from, &to);
+}
+
+/// The chat was closed: its background commands end and are forgotten.
+#[tauri::command]
+fn end_chat_processes(state: tauri::State<'_, AppState>, chat_key: String) {
+    state.procs.end_chat(&chat_key);
 }
 
 /// The tools the model may use in this chat (each call still goes through the gate).
@@ -1280,6 +1314,7 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .then(|| settings.tools.searxng_url.clone()),
             browser: browser_program(&settings.tools),
             command_patterns: settings.tools.command_patterns.clone(),
+            chat_key: String::new(),
             // Chosen in Settings › Libraries; kept with the settings keys this side doesn't model.
             agent_library: settings
                 .extra
@@ -1289,6 +1324,8 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .map(str::to_string),
         }
     };
+    let mut env = env;
+    env.chat_key = request.chat_key.clone();
     let approval_app = app.clone();
     let review_app = app.clone();
     Ok(state
@@ -2711,6 +2748,13 @@ pub fn run() {
         .setup(|app| {
             add_reload_item(app);
             let config_dir = app.path().app_config_dir()?;
+            let procs = background::Procs::default();
+            {
+                let handle = app.handle().clone();
+                procs.set_on_change(move || {
+                    let _ = handle.emit("processes-changed", ());
+                });
+            }
             let browser_host = browser::BrowserHost::new(&config_dir);
             // The built-in browser answers on its own loopback port, in a window made on demand.
             // If the port can't be bound, the tools say the built-in browser isn't ready.
@@ -2758,6 +2802,7 @@ pub fn run() {
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
                 browser: browser_host.clone(),
+                procs: procs.clone(),
                 gate: {
                     let mut gate = gate::Gate::default();
                     gate.set_dynamic(mcp_manager.clone());
@@ -2766,6 +2811,10 @@ pub fn run() {
                     }
                     gate.register(Box::new(chat_search::SearchChats(search_index.clone())));
                     gate.register(Box::new(shell_tool::RunCommand));
+                    gate.register(Box::new(background::ProcessStart(procs.clone())));
+                    gate.register(Box::new(background::ProcessRead(procs.clone())));
+                    gate.register(Box::new(background::ProcessList(procs.clone())));
+                    gate.register(Box::new(background::ProcessStop(procs.clone())));
                     gate.register(Box::new(web_search::WebSearch));
                     let handle = browser::Handle {
                         host: browser_host.clone(),
@@ -2910,6 +2959,10 @@ pub fn run() {
             read_attachment,
             remove_attachment,
             list_tools,
+            list_processes,
+            stop_process,
+            end_chat_processes,
+            move_chat_processes,
             tool_call,
             answer_tool_approval,
             answer_tool_review,
@@ -3000,6 +3053,7 @@ pub fn run() {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.mcp.shutdown_all();
                     state.browser.kill_now();
+                    state.procs.kill_all();
                 }
             }
             // Clicking the Dock icon brings the main window back when it was closed, or when

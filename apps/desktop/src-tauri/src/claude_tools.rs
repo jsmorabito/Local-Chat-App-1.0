@@ -393,6 +393,7 @@ mod tests {
             redactions: Mutex::new(Default::default()),
             offers: Default::default(),
             device: Default::default(),
+            procs: Default::default(),
         });
         World { app, tmp, library }
     }
