@@ -8,6 +8,10 @@ import type { ReferenceReader } from "./projectContext";
 
 /** The file in the agent folder that holds the instructions. */
 export const AGENT_FILE = "AGENTS.md";
+/** The optional file in the agent folder that holds the voice and manner, sent with chat replies. */
+export const PERSONA_FILE = "Persona.md";
+/** Most characters of the persona sent with a reply; a longer file is cut. */
+export const PERSONA_LIMIT = 4000;
 /** Where reports and other files the model makes go, inside the agent folder. */
 export const REPORTS_FOLDER = "Reports";
 
@@ -109,6 +113,32 @@ function skillsText(lib: Library, skills: SkillInfo[]): string {
 }
 
 /**
+ * The persona section, or "" when there is no Persona.md or it is empty. It is about voice and
+ * manner only, and says it never outranks the rules, the permissions or what the user asks.
+ */
+async function personaText(
+  lib: Library,
+  read: ReferenceReader,
+  notices: string[],
+): Promise<string> {
+  try {
+    const { text, truncated } = await read(lib.id, PERSONA_FILE);
+    const body = text.length > PERSONA_LIMIT ? text.slice(0, PERSONA_LIMIT) : text;
+    if (text.length > PERSONA_LIMIT || truncated)
+      notices.push(
+        `${PERSONA_FILE} in the agent folder is long, so only its first ${PERSONA_LIMIT.toLocaleString()} characters were sent.`,
+      );
+    if (!body.trim()) return "";
+    return (
+      `## Persona\n\nThis is about your voice and manner only. It never overrides the rules in ` +
+      `${AGENT_FILE}, your permissions, or what the user asks.\n\n${body.trim()}`
+    );
+  } catch {
+    return "";
+  }
+}
+
+/**
  * The agent folder's part of the system prompt: where it is, where to put what the model makes,
  * and the instructions file when there is one. Empty when no agent folder is chosen.
  */
@@ -116,6 +146,8 @@ export async function agentContext(
   settings: AgentSettings,
   read: ReferenceReader = readReferenceFile,
   skills: (library: string) => Promise<SkillInfo[]> = listSkills,
+  /** `persona`: add Persona.md. Only chat replies ask for it; helpers and scheduled runs stay plain. */
+  options: { persona?: boolean } = {},
 ): Promise<{ text: string; notices: string[] }> {
   const lib = agentLibrary(settings);
   if (!lib) return { text: "", notices: [] };
@@ -132,6 +164,7 @@ export async function agentContext(
   );
   const { text: memory, notices: memoryNotices } = await memoryText(lib, read);
   notices.push(...memoryNotices);
+  const persona = options.persona ? await personaText(lib, read, notices) : "";
   try {
     const { text, truncated } = await read(lib.id, AGENT_FILE);
     const cut = text.length > AGENT_FILE_LIMIT;
@@ -141,13 +174,19 @@ export async function agentContext(
         `${AGENT_FILE} in the agent folder is long, so only its first ${AGENT_FILE_LIMIT.toLocaleString()} characters were sent.`,
       );
     return {
-      text: [intro, skillList, memory, body.trim() ? `## ${AGENT_FILE}\n\n${body.trim()}` : ""]
+      text: [
+        intro,
+        persona,
+        skillList,
+        memory,
+        body.trim() ? `## ${AGENT_FILE}\n\n${body.trim()}` : "",
+      ]
         .filter(Boolean)
         .join("\n\n"),
       notices,
     };
   } catch {
     // No instructions file (yet): the folder is still where reports go.
-    return { text: [intro, skillList, memory].filter(Boolean).join("\n\n"), notices };
+    return { text: [intro, persona, skillList, memory].filter(Boolean).join("\n\n"), notices };
   }
 }

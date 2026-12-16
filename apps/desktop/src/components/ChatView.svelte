@@ -826,7 +826,9 @@
         projectContext: async () => {
           const project = await projectContextFor(o);
           // The agent folder's instructions come first, then the project's.
-          const agent = settings ? await agentContext(settings) : { text: "", notices: [] };
+          const agent = settings
+            ? await agentContext(settings, undefined, undefined, { persona: true })
+            : { text: "", notices: [] };
           const base = {
             text: [agent.text, project.text].filter(Boolean).join("\n\n"),
             notices: [...agent.notices, ...project.notices],

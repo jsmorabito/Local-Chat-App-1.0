@@ -180,7 +180,8 @@ A prompt can offer more than Allow and Deny:
 - **Allow for this chat.** The same call doesn't ask again in this chat until you quit the app. For
   a shell command "the same" means the exact command text; for an edit, the same file; for any
   other call, the same input. It is not offered for notes the
-  assistant learns from (memory, skills, schedules), and Plan still refuses.
+  assistant learns from (memory, skills, schedules, and the agent folder's top-level
+  `Persona.md`), and Plan still refuses.
 - **Always allow `git status`.** Offered for a shell command that only reads, from a short fixed
   list (`git status`, `git diff`, `git log`, `git show`, `ls`, `pwd`, `date`, `whoami`). Commands that run the project's own code
   (`pnpm test`, `cargo build`) are not on it, since the assistant could have edited that code

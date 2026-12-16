@@ -462,6 +462,9 @@ fn is_memory_note(path: &str) -> bool {
     in_schedules
         || name.eq_ignore_ascii_case(MEMORY_NOTE)
         || name.eq_ignore_ascii_case("SKILL.md")
+        // The persona is sent with every chat reply, so a change to it counts too. It is read
+        // from the top of the agent folder, so only a file there counts, not one in a project.
+        || (!path.contains('/') && name.eq_ignore_ascii_case("Persona.md"))
         || (in_memory_folder
             && crate::memory::FILES
                 .iter()
@@ -2294,7 +2297,16 @@ mod tests {
             ),
             Decision::Ask
         );
-        for path in ["Notes/MEMORY.md", "Memory/other.md"] {
+        // And the persona, which is sent with every chat reply.
+        for path in ["Persona.md", "persona.md"] {
+            assert_eq!(
+                decide_call(Mode::Auto, &write_to(path), &g, false, false),
+                Decision::Ask,
+                "{path}"
+            );
+        }
+        // A Persona.md inside a folder isn't the agent folder's, so it is an ordinary note.
+        for path in ["Projects/Persona.md", "Notes/MEMORY.md", "Memory/other.md"] {
             assert_eq!(
                 decide_call(Mode::AcceptEdits, &write_to(path), &g, false, false),
                 Decision::Allow,

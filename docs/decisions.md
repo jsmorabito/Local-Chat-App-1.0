@@ -914,3 +914,42 @@ insights view; this is a small local version.
 - **Built as follows.** `usage.rs` appends and reads `usage.jsonl` (times are seconds since 1970; the summary takes the browser's time-zone offset so a day ends at your midnight). `lib/usage.ts` wraps every provider `createProvider` builds, so a call is counted wherever it starts, once, when its `usage` event arrives, or without tokens when the stream ends with none (a call that failed or was stopped counts the same way). The purpose comes from `createProvider`'s `extras.purpose`: `scheduled` (schedule runs), `subagent` (helpers), `helper` (the helper model, the reviewer, the injection check) and `chat` otherwise; `forPurpose` re-labels the same provider for `compaction`, without counting twice. The on/off switch is a marker file (`usage.off`) next to the log, so Rust needs no setting. Names are stripped of control characters and cut at 100 characters, and a purpose outside the five is refused, so nothing but those fields can be written. Titles and other helper calls made with the chat's own model (no helper model chosen) are counted as chat.
 
 - **After review.** The log is created readable by you only (mode 0600). The page sends the start of each of the 30 days (its own local midnights, worked out one by one) instead of one time-zone offset, so a 23 or 25 hour day around a clock change ends at your midnight. The page looks again when the window gains focus and after you switch the log. Tests check the purpose each background call is counted under: scheduled runs, subagents, the helper model (and the injection check), and compaction.
+
+## Persona file
+
+Hermes keeps who the assistant is (its voice and manner) in `SOUL.md`, apart from the rules for the
+work. Interfacer's agent folder already has `AGENTS.md`, sent with every reply, so a persona file
+only earns its place if it does something `AGENTS.md` doesn't. Two things it does:
+
+- **`AGENTS.md` is shared.** Other tools (Codex, and others) read a file with that name, so a voice
+  written for Interfacer doesn't belong in it, and rules for the work shouldn't be mixed into a
+  voice you tune often.
+- **It can be left out where it would get in the way.** A subagent or a scheduled report should
+  be plain and on task, not in character.
+
+The design:
+
+- **The file.** An optional `Persona.md` in the agent folder, next to `AGENTS.md`. When it exists,
+  its text is sent in the agent folder's part of the system prompt, right after the intro and
+  before `AGENTS.md`, under a `## Persona` heading that says it is about voice and manner only:
+  it never overrides the rules in `AGENTS.md`, the permission system, or what the user asks. Cut
+  at 4,000 characters, with a notice in the chat when it is cut, like `AGENTS.md`.
+- **Where it applies.** Chat replies (the main window, the floating window and quick actions).
+  Not subagents and not scheduled runs: `agentContext` takes an option for it, off for those.
+  Titles, summaries and the reviewer never get it either, since they don't get `AGENTS.md`.
+- **Making one.** Settings › Libraries › Agent has a "Persona" row: "Create Persona.md" writes a
+  short starter (a few plain lines to edit: how to address you, how long answers should be, what
+  tone) and opens it; once it exists the row says so and shows "Open". It never overwrites an
+  existing file.
+- **Changes by the assistant ask first.** Like `AGENTS.md`'s neighbours, memory and schedules, a
+  write to `Persona.md` always asks for approval, since it is sent with every reply and a change
+  could steer everything after it. `is_memory_note` in `gate.rs` gets the name.
+- **Importing.** Hermes's `SOUL.md` (at `~/.hermes/SOUL.md`; the path is from its docs and not
+  checked) is offered in the import dialog as a source: choosing it copies its text into a new
+  `Persona.md` if there is none, and says so if there is one. Nothing is merged.
+- **Not built:** several personas to switch between (that is what profiles, item 14, would cover),
+  a persona per chat, and editing the persona from the chat.
+
+- **Built as the smaller version.** Only the file and the approval rule were built: no "Create Persona.md" button and no `SOUL.md` import (the Hermes path was never checked), so you make `Persona.md` yourself in the agent folder, next to `AGENTS.md`. `agentContext` takes `{ persona: true }`, and only the chat view passes it, so helpers, scheduled runs and background calls never read the file. The persona goes after the intro and before the skills, memory and `AGENTS.md`, under a "Persona" heading that says it is about voice and manner and never overrides `AGENTS.md`, permissions or what the user asks. At most 4,000 characters are sent, with a notice when it is cut; an empty or missing file adds nothing. `gate.rs` always asks before a write to any file named `Persona.md`, in every mode, like `SKILL.md` and the memory files.
+
+- **After review.** The always-ask rule covers only a `Persona.md` at the top of a library (where the agent folder's persona is read from), not one in a subfolder such as a writing project, which is an ordinary note. A chat test checks that the persona reaches the reply's system prompt before `AGENTS.md`, and `docs/permissions.md` lists it.

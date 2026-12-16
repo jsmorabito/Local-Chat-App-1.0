@@ -4,6 +4,8 @@ import {
   AGENT_FILE,
   AGENT_FILE_LIMIT,
   MEMORY_FILE_LIMIT,
+  PERSONA_FILE,
+  PERSONA_LIMIT,
   agentContext,
   agentLibrary,
   reportsFolder,
@@ -46,6 +48,49 @@ describe("the agent folder", () => {
     expect(text).toContain("save_skill");
     expect(text).toContain("Be brief. Write in plain English.");
     expect(notices).toEqual([]);
+  });
+
+  it("adds the persona for chat replies only, before the instructions", async () => {
+    const read = async (_lib: string, path: string) => {
+      if (path === PERSONA_FILE) return { text: "Warm and brief.\n", truncated: false };
+      if (path === AGENT_FILE) return { text: "Rules.", truncated: false };
+      throw new Error("missing");
+    };
+    const settings = { libraries: [VAULT], agentLibrary: "lib-v" };
+    const chat = await agentContext(settings, read, undefined, { persona: true });
+    expect(chat.text).toContain("## Persona");
+    expect(chat.text).toContain("Warm and brief.");
+    expect(chat.text).toContain("never overrides the rules");
+    expect(chat.text.indexOf("Warm and brief.")).toBeLessThan(chat.text.indexOf("Rules."));
+    // Helpers and scheduled runs ask without it, and the file isn't even read.
+    const asked: string[] = [];
+    const plain = await agentContext(settings, async (l, p) => (asked.push(p), read(l, p)));
+    expect(plain.text).not.toContain("Warm and brief.");
+    expect(asked).not.toContain(PERSONA_FILE);
+  });
+
+  it("cuts a long persona, says so, and ignores an empty or missing one", async () => {
+    const settings = { libraries: [VAULT], agentLibrary: "lib-v" };
+    const long = await agentContext(
+      settings,
+      async (_l, p) => {
+        if (p !== PERSONA_FILE) throw new Error("missing");
+        return { text: "Q".repeat(PERSONA_LIMIT + 50), truncated: false };
+      },
+      undefined,
+      { persona: true },
+    );
+    expect(long.text.match(/Q+/)![0]).toHaveLength(PERSONA_LIMIT);
+    expect(long.notices.join(" ")).toContain(`${PERSONA_FILE} in the agent folder is long`);
+    for (const read of [
+      async () => ({ text: " \n", truncated: false }),
+      async () => {
+        throw new Error("missing");
+      },
+    ]) {
+      const out = await agentContext(settings, read, undefined, { persona: true });
+      expect(out.text).not.toContain("## Persona");
+    }
   });
 
   it("still names the folder when there is no instructions file", async () => {
