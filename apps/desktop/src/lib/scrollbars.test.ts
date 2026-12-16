@@ -27,7 +27,7 @@ describe("watchScrolling", () => {
     expect(thumb.hasAttribute("data-visible")).toBe(true);
     expect(thumb.style.height).toBe("25px");
     expect(thumb.style.top).toBe(`${10 + 0.5 * 75}px`);
-    vi.advanceTimersByTime(900);
+    vi.advanceTimersByTime(600);
     expect(thumb.hasAttribute("data-visible")).toBe(false);
     stop();
     expect(document.querySelector(".scroll-thumb")).toBeNull();

@@ -2,7 +2,7 @@
 // The note editor draws Markdown styled while the text stays plain.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { continueList, createNoteEditor, type NoteEditor } from "./noteEditor";
-import { applyMove } from "./noteDrag";
+import { applyMove, handlesPlugin } from "./noteDrag";
 import { moveItem } from "./listDrag";
 
 describe("note editor", () => {
@@ -131,13 +131,26 @@ describe("note editor", () => {
       onChange: () => {},
     });
     const handle = parent.querySelector<HTMLElement>(".note-drag-handle");
+    const grips = editor.view.plugin(handlesPlugin);
+    grips?.place(0);
+    expect(handle?.hidden).toBe(false);
+    grips?.place(3);
+    expect(handle?.hidden).toBe(true);
+  });
+
+  it("hides the grip when the pointer leaves the text, even with the cursor on a bullet", () => {
+    const handle = parent.querySelector<HTMLElement>(".note-drag-handle");
+    const grips = editor.view.plugin(handlesPlugin);
     editor.view.focus();
-    editor.view.dispatch({ selection: { anchor: 0 } });
-    return Promise.resolve().then(() => {
-      expect(handle?.hidden).toBe(false);
-      editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(4).from } });
-      return Promise.resolve().then(() => expect(handle?.hidden).toBe(true));
-    });
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(3).from } });
+    grips?.pointer(0);
+    grips?.place(2);
+    expect(handle?.hidden).toBe(false);
+    grips?.pointer(null);
+    expect(handle?.hidden).toBe(true);
+    // Typing or moving the cursor doesn't bring it back.
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(3).to } });
+    return Promise.resolve().then(() => expect(handle?.hidden).toBe(true));
   });
 
   it("draws a link to an issue as a chip, and shows the words when the cursor is on its line", () => {

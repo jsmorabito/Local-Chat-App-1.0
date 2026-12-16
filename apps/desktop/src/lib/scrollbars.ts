@@ -2,7 +2,7 @@
 // stops. The real bar is hidden in these lists (see base.css), because the webview doesn't redraw
 // it when only a class changes, so it stayed hidden while the wheel turned over the items.
 // Applies to `.autohide-scroll` lists and to every list in a floating window.
-const HIDE_AFTER_MS = 800;
+const HIDE_AFTER_MS = 550;
 const MIN_THUMB_PX = 24;
 
 function inScope(el: Element): boolean {

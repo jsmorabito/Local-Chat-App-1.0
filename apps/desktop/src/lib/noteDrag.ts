@@ -83,20 +83,14 @@ export const handlesPlugin = ViewPlugin.fromClass(
       }
     }
 
-    /** Puts the grip back beside the line under the pointer, or the cursor's line: the text
-     *  moved (typing, scrolling), so where it was drawn is out of date. */
+    /** Puts the grip back beside the line under the pointer: the text moved (typing,
+     *  scrolling), so where it was drawn is out of date. */
     reposition = () => {
       if (this.gone || this.dragging) return;
       this.line = -1;
       if (this.hovering && this.lastY !== null) this.pointer(this.lastY);
-      else this.followCursor();
+      else this.hide();
     };
-
-    followCursor() {
-      const { state } = this.view;
-      if (!this.view.hasFocus || !state.facet(EditorView.editable)) return this.hide();
-      this.place(state.doc.lineAt(state.selection.main.head).number - 1);
-    }
 
     /** The bullet's dot is drawn a little off the middle of its line (how far depends on the
      *  font), so the grip is moved by the same amount to sit level with it. */
@@ -160,7 +154,7 @@ export const handlesPlugin = ViewPlugin.fromClass(
       // Moving onto the grip itself is still inside the editor.
       if (this.dragging || this.view.dom.contains(event.relatedTarget as Node | null)) return;
       this.hovering = false;
-      this.followCursor();
+      this.hide();
     };
 
     /** The line under a pointer height, and whether the pointer is in its lower half. */
@@ -184,9 +178,9 @@ export const handlesPlugin = ViewPlugin.fromClass(
       this.lastY = clientY;
       const height = clientY === null ? -1 : clientY - view.documentTop;
       if (height < 0 || height > view.contentHeight) {
-        // Not over the text: the grip goes back to the cursor's line.
+        // Not over the text: the grip goes away, even with the cursor on a bullet.
         this.hovering = false;
-        this.followCursor();
+        this.hide();
         return;
       }
       this.hovering = true;

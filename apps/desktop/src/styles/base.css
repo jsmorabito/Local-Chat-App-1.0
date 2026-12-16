@@ -60,7 +60,7 @@ kbd {
   background: var(--color-border-strong);
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--duration-normal);
+  transition: opacity var(--duration-fade);
 }
 .scroll-thumb[data-visible] {
   opacity: 1;

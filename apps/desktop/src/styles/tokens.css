@@ -315,6 +315,8 @@
   /* Motion */
   --duration-fast: 120ms;
   --duration-normal: 200ms;
+  /* Scroll bars fading out. */
+  --duration-fade: 350ms;
   --duration-pulse: 1000ms;
   --duration-pulse-fast: 600ms;
   --duration-slide: 150ms;
