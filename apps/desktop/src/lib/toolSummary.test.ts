@@ -53,6 +53,9 @@ describe("saying what a call did", () => {
     );
     expect(describeCall(call("search_chats", {}), true)).toBe("Searching past chats");
     expect(describeCall(call("memory", { action: "add" }), true)).toBe("Updating memory");
+    expect(describeCall(call("add_schedule", { name: "Monday summary" }))).toBe(
+      "Added a schedule “Monday summary”",
+    );
     expect(describeCall(call("save_skill", { name: "Weekly report" }))).toBe(
       "Saved the skill “Weekly report”",
     );

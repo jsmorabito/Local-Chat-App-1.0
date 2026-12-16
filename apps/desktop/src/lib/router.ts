@@ -8,6 +8,8 @@ export type Route =
   | { name: "projects"; project?: string }
   /** The skills in your libraries. `skill` is `<library id>/<skill folder>`. */
   | { name: "skills"; skill?: string }
+  /** Scheduled tasks, run by the app while it is open. */
+  | { name: "schedules" }
   /** The hub of widgets (it was the Widgets page; #/widgets still opens it). */
   | { name: "dashboard" }
   | { name: "styleguide" }
@@ -33,6 +35,7 @@ export function parseRoute(hash: string): Route {
   }
   if ((parts[0] === "dashboard" || parts[0] === "widgets") && parts.length === 1)
     return { name: "dashboard" };
+  if (parts[0] === "schedules" && parts.length === 1) return { name: "schedules" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
   if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
   if (parts[0] === "action" && parts.length === 1) return { name: "action" };
@@ -63,6 +66,8 @@ export function href(route: Route): string {
       return "#/action";
     case "launcher":
       return "#/launcher";
+    case "schedules":
+      return "#/schedules";
     case "skills":
       return route.skill ? `#/skills/${encodeURIComponent(route.skill)}` : "#/skills";
     case "projects":

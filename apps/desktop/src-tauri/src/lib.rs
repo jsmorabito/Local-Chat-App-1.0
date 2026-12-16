@@ -35,6 +35,7 @@ pub mod provider_http;
 pub mod providers;
 pub mod replies;
 pub mod rules;
+pub mod schedules;
 pub mod search;
 pub mod searxng_docker;
 pub mod secrets;
@@ -415,6 +416,35 @@ fn list_library_notes(
     library: String,
 ) -> Result<Vec<String>, String> {
     Ok(vault_tools::walk(&*lock(&state.guard)?, &library, ""))
+}
+
+/// The scheduled tasks in a library's `Schedules` folder.
+#[tauri::command]
+fn list_schedules(
+    state: tauri::State<'_, AppState>,
+    library: String,
+) -> Result<Vec<schedules::ScheduleFile>, String> {
+    schedules::list(&*lock(&state.guard)?, &library)
+}
+
+/// Saves a schedule (a new one, or a changed one) as `Schedules/<name>.md`.
+#[tauri::command]
+fn write_schedule(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+    text: String,
+) -> Result<String, String> {
+    schedules::write(&*lock(&state.guard)?, &library, &name, &text)
+}
+
+#[tauri::command]
+fn delete_schedule(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+) -> Result<(), String> {
+    schedules::delete(&*lock(&state.guard)?, &library, &name)
 }
 
 /// The skills in a library (`.claude/skills`, `.agents/skills`), for the Skills view.
@@ -2444,6 +2474,13 @@ pub fn run() {
                 eprintln!("{e}");
             }
             voice::init(app.handle());
+            // Scheduled tasks: a hidden window's timers can be throttled, a thread's are not, so
+            // the app wakes the scheduler itself.
+            let ticker = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                let _ = ticker.emit("schedule-tick", ());
+            });
             if let Err(e) = launcher::create(app.handle()) {
                 eprintln!("{e}");
             }
@@ -2573,6 +2610,9 @@ pub fn run() {
             create_project,
             read_reference_file,
             list_skills,
+            list_schedules,
+            write_schedule,
+            delete_schedule,
             create_skill,
             read_skill,
             read_skill_file,

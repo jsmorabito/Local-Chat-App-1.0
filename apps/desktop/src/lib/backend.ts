@@ -677,6 +677,12 @@ export async function onChatFileChanged(
   return listen<ChatFileChange>("chat-file-changed", (event) => handler(event.payload));
 }
 
+/** Every 30 seconds from the app itself, to wake the scheduler even if the window is hidden. */
+export async function onScheduleTick(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("schedule-tick", () => handler());
+}
+
 /** Hide the launcher window (it hides itself when it loses the keyboard, too). */
 export async function launcherHide(): Promise<void> {
   if (inTauri()) await invoke("launcher_hide");
@@ -1340,6 +1346,30 @@ export interface SkillInfo {
 export async function listSkills(library: string): Promise<SkillInfo[]> {
   if (!inTauri()) return [];
   return invoke("list_skills", { library });
+}
+
+/** A scheduled task's file in a library's `Schedules` folder, as written. */
+export interface ScheduleFile {
+  path: string;
+  text: string;
+}
+
+export async function listScheduleFiles(library: string): Promise<ScheduleFile[]> {
+  if (!inTauri()) return [];
+  return invoke("list_schedules", { library });
+}
+
+/** Saves `Schedules/<name>.md`, replacing the file of that name. `name` is a plain slug. */
+export async function writeScheduleFile(
+  library: string,
+  name: string,
+  text: string,
+): Promise<string> {
+  return invoke("write_schedule", { library, name, text });
+}
+
+export async function deleteScheduleFile(library: string, name: string): Promise<void> {
+  return invoke("delete_schedule", { library, name });
 }
 
 /** Makes a skill in a library's `Skills` folder; refused when the name is taken. */

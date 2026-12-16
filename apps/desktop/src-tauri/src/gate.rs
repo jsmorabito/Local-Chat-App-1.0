@@ -237,6 +237,22 @@ pub trait Tool: Send + Sync {
     fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String>;
 }
 
+/// What a scheduled run tells the model when a call would have asked the user.
+pub const UNATTENDED_REFUSAL: &str =
+    "This is a scheduled run and no one is here to approve this, so it was skipped. Say in your reply that you couldn't do it.";
+
+/// A scheduled run sends its mode as `unattended:plan` or `unattended:accept-edits`. Returns the
+/// mode to use, or None for an ordinary call. Only those two are honoured: anything else after
+/// the prefix is Plan, so a schedule can never run as Auto or Bypass.
+pub fn unattended_mode(mode: &str) -> Option<&'static str> {
+    let rest = mode.strip_prefix("unattended:")?;
+    Some(if rest == "accept-edits" {
+        "accept-edits"
+    } else {
+        "plan"
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Manual,
@@ -293,8 +309,15 @@ fn is_memory_note(path: &str) -> bool {
     let in_memory_folder = parts
         .next()
         .is_some_and(|dir| dir.eq_ignore_ascii_case(crate::memory::FOLDER));
+    // A schedule is a prompt the app runs unattended, so a change to one always asks too.
+    let in_schedules = path.rsplit_once('/').is_some_and(|(dir, _)| {
+        dir.rsplit('/')
+            .next()
+            .is_some_and(|d| d.eq_ignore_ascii_case(crate::schedules::FOLDER))
+    }) && name.to_ascii_lowercase().ends_with(".md");
     // A skill's SKILL.md is read as instructions in later chats, so it counts too.
-    name.eq_ignore_ascii_case(MEMORY_NOTE)
+    in_schedules
+        || name.eq_ignore_ascii_case(MEMORY_NOTE)
         || name.eq_ignore_ascii_case("SKILL.md")
         || (in_memory_folder
             && crate::memory::FILES
@@ -810,12 +833,20 @@ impl Gate {
         &self,
         guard: &Mutex<PathGuard>,
         env: &ToolEnv,
-        req: CallRequest,
+        mut req: CallRequest,
         ask: impl FnOnce(ApprovalRequest),
         review: Option<impl FnOnce(ReviewRequest)>,
         note: &mut Option<ReviewNote>,
         fallback: &mut bool,
     ) -> Outcome {
+        // A scheduled run has no one to ask: whatever would ask is refused instead.
+        let unattended = match unattended_mode(&req.mode) {
+            Some(mode) => {
+                req.mode = mode.into();
+                true
+            }
+            None => false,
+        };
         if let Err(e) = check_invocation_id(&req.invocation_id) {
             return Outcome::of(OutcomeStatus::Error, Some(e), None);
         }
@@ -963,6 +994,9 @@ impl Gate {
             }
             Decision::Allow => {}
             Decision::Review(_) => unreachable!("settled above"),
+            Decision::Ask if unattended => {
+                return Outcome::of(OutcomeStatus::Denied, None, Some(UNATTENDED_REFUSAL.into()))
+            }
             Decision::Ask => {
                 let (tx, rx) = oneshot::channel();
                 {
@@ -1802,6 +1836,60 @@ mod tests {
         assert!(out.reason.unwrap().contains("Plan mode"));
         let (out, asked) = outcome_and_asked(&f, "manual", "a");
         assert_eq!((out.status, asked), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    fn schedule_files_count_as_notes_that_always_ask() {
+        assert!(is_memory_note("Schedules/weekly.md"));
+        assert!(is_memory_note("Agent/schedules/weekly.md"));
+        assert!(!is_memory_note("Schedules/sub/weekly.txt"));
+        assert!(!is_memory_note("Notes/weekly.md"));
+    }
+
+    #[test]
+    fn a_scheduled_run_never_asks_and_never_runs_above_accept_edits() {
+        assert_eq!(unattended_mode("manual"), None);
+        assert_eq!(
+            unattended_mode("unattended:accept-edits"),
+            Some("accept-edits")
+        );
+        // Anything else after the prefix is Plan, never Auto or Bypass.
+        for m in [
+            "unattended:plan",
+            "unattended:bypass",
+            "unattended:auto",
+            "unattended:",
+        ] {
+            assert_eq!(unattended_mode(m), Some("plan"), "{m}");
+        }
+        let f = fx();
+        // Accept edits still writes, without asking.
+        let (out, asked) = outcome_and_asked(&f, "unattended:accept-edits", "a");
+        assert_eq!((out.status, asked), (OutcomeStatus::Ok, false));
+        // A bypass request is Plan: the write is refused, nobody is asked.
+        f.gate.confirm_bypass("a");
+        let (out, asked) = outcome_and_asked(&f, "unattended:bypass", "a");
+        assert_eq!((out.status, asked), (OutcomeStatus::Denied, false));
+        // A call that would ask in Accept edits is refused with the scheduled-run reason.
+        let mut f = fx();
+        Arc::get_mut(&mut f.gate)
+            .unwrap()
+            .register(Box::new(FakeMcp { touches: None }));
+        let mut asked = false;
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req(
+                "u1",
+                "unattended:accept-edits",
+                "mcp__tasks__list_projects",
+                json!({}),
+            ),
+            |_| asked = true,
+        ));
+        assert!(!asked);
+        assert_eq!(out.status, OutcomeStatus::Denied);
+        assert_eq!(out.reason.as_deref(), Some(UNATTENDED_REFUSAL));
     }
 
     #[test]

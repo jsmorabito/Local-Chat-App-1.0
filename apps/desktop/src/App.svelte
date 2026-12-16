@@ -24,6 +24,8 @@
   import Settings from "./routes/Settings.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
   import Skills from "./routes/Skills.svelte";
+  import Schedules from "./routes/Schedules.svelte";
+  import { startScheduler } from "./lib/scheduleRunner";
   import StyleGuide from "./StyleGuide.svelte";
 
   // Paint with the last-known theme, then apply the one in the settings file.
@@ -82,6 +84,12 @@
       : null;
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
+
+  // Scheduled tasks run from the main window only, while the app is open.
+  $effect(() => {
+    if (smallWindowHash) return;
+    return startScheduler();
+  });
 
   // The quick-chat panel asks the main window to show one of its chats. The event reaches every
   // window, so the small ones leave it to the main one.
@@ -256,6 +264,8 @@
       <Projects project={route.project} />
     {:else if route.name === "skills"}
       <Skills skill={route.skill} />
+    {:else if route.name === "schedules"}
+      <Schedules />
     {:else if route.name === "dashboard"}
       <Dashboard />
     {:else}

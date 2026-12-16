@@ -995,6 +995,7 @@ pub fn vault_tools() -> Vec<Box<dyn Tool>> {
         Box::new(CreateNote),
         Box::new(EditNote),
         Box::new(crate::memory::MemoryTool),
+        Box::new(crate::schedules::AddSchedule),
         Box::new(MoveNote),
         Box::new(DeleteNote),
     ]

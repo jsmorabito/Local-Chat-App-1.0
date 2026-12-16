@@ -65,6 +65,14 @@ export function describeCall(call: ToolPart, underWay = false): string {
         typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
       );
     }
+    case "add_schedule": {
+      const name = field(input, "name");
+      return say(
+        "Adding a schedule",
+        "Added a schedule",
+        typeof name === "string" && name.trim() ? `“${short(name, 32)}”` : "",
+      );
+    }
     case "memory":
       return say("Updating memory", "Updated memory");
     case "save_skill": {
