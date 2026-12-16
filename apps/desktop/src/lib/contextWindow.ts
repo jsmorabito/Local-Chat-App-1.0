@@ -16,6 +16,10 @@ function size(m: ChatMessage): number {
   return m.content.reduce((n, b) => n + JSON.stringify(b).length, 0);
 }
 
+/** Rough size of a conversation, in characters. */
+export const conversationSize = (messages: ChatMessage[]): number =>
+  messages.reduce((n, m) => n + size(m), 0);
+
 const hasToolResult = (blocks: ContentBlock[]) => blocks.some((b) => b.type === "tool_result");
 
 export interface Windowed {
@@ -47,6 +51,42 @@ export function windowConversation(messages: ChatMessage[], limits: WindowLimits
   // Everything left was assistant or tool turns: fall back to the whole conversation.
   if (start >= messages.length) return { messages, dropped: 0 };
   return { messages: messages.slice(start), dropped: start };
+}
+
+/**
+ * Inside one reply: leaves out the oldest tool rounds (a call and its result) after the latest
+ * plain user message until what is left fits, keeping the newest round. The conversation still
+ * alternates, so it stays valid; what was dropped is in the chat file.
+ */
+export function dropOldestToolRounds(
+  messages: ChatMessage[],
+  limits: WindowLimits,
+): { messages: ChatMessage[]; dropped: number } {
+  let last = -1;
+  messages.forEach((m, i) => {
+    if (m.role === "user" && !hasToolResult(m.content)) last = i;
+  });
+  if (last < 0) return { messages, dropped: 0 };
+  let total = conversationSize(messages);
+  let rounds = 0;
+  let at = last + 1;
+  // Rounds come in twos: the assistant's call, then the user turn holding the results.
+  while (
+    at + 1 < messages.length &&
+    messages[at]!.role === "assistant" &&
+    hasToolResult(messages[at + 1]!.content)
+  ) {
+    rounds++;
+    at += 2;
+  }
+  let drop = 0;
+  while (total > limits.maxChars && rounds - drop > 1) {
+    total -= size(messages[last + 1 + drop * 2]!) + size(messages[last + 2 + drop * 2]!);
+    drop++;
+  }
+  if (drop === 0) return { messages, dropped: 0 };
+  const cut = last + 1 + drop * 2;
+  return { messages: [...messages.slice(0, last + 1), ...messages.slice(cut)], dropped: drop };
 }
 
 /** The newest tool results are always kept whole, so the model can still read what it just did. */

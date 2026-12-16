@@ -13,6 +13,7 @@ import {
   type Provider,
   type RedactionOptions,
   type SecretCategory,
+  type StreamEvent,
 } from "@local-chat/providers";
 import { buildProviderMessages, type AttachmentLoader } from "./attachmentContent";
 import { readAttachment } from "./backend";
@@ -20,7 +21,15 @@ import { newMessageId, saveChatFile, type OpenChat } from "./chats";
 import { messageText } from "./messageParts";
 import { hasTextToolCall, TEXT_TOOL_CALL_ERROR } from "./textToolCall";
 import { combineSystem } from "./projectContext";
-import { QUICK_LIMITS, clearOldToolResults, windowConversation } from "./contextWindow";
+import {
+  QUICK_LIMITS,
+  clearOldToolResults,
+  conversationSize,
+  dropOldestToolRounds,
+  windowConversation,
+  type WindowLimits,
+} from "./contextWindow";
+import { MIN_MESSAGE_CHARS, budgetFor, contextWindowOf } from "./modelLimits";
 import { isLongRunning } from "./quickThread";
 import { contextErrorMessage } from "./toolPolicy";
 import { FOLD_AT_LEAST, foldSummary, summaryBlock } from "./rollingSummary";
@@ -100,6 +109,9 @@ export async function streamReply(
     fields.systemPrompt ?? options.defaultSystemPrompt ?? undefined,
   );
   const ref = open.ref;
+  // The tools are part of every request, so what they take is left out of the room for messages.
+  const host = options.tools;
+  let tools = host ? await host.definitions() : [];
   const built = await buildProviderMessages(open.chat, {
     images: target.provider.capabilities(target.model).images,
     model: target.model,
@@ -107,13 +119,38 @@ export async function streamReply(
       options.loadAttachment ??
       ((link, folderId) => readAttachment(ref.libraryId, ref.path, folderId, link)),
   });
-  // Long-running threads (the quick chat's and sidebar channels) keep every message in the file
-  // but send only the newest ones; the model is told, and where the rest is, so it can look
-  // things up.
-  if (isLongRunning(fields.tags)) {
+  // A chat that would fill the model's context keeps every message in the file but sends only the
+  // newest ones, with a summary of the rest; the model is told, and where the rest is, so it can
+  // look things up. Long-running threads (the quick chat's and sidebar channels) always have a
+  // message limit; any chat is compacted when the model's window is known and would be filled.
+  const long = isLongRunning(fields.tags);
+  const fixedChars = (system?.length ?? 0) + JSON.stringify(tools).length;
+  // A short conversation can't reach the floor, so the provider isn't asked about it yet; a tool
+  // loop asks later, once the reply has grown past it.
+  let looked = long || conversationSize(built.messages) + fixedChars > MIN_MESSAGE_CHARS;
+  const window = looked
+    ? await contextWindowOf(target.provider, target.providerId, target.model)
+    : undefined;
+  const budget = budgetFor(window, fixedChars);
+  const limits: WindowLimits | null = long
+    ? { ...QUICK_LIMITS, maxChars: Math.min(QUICK_LIMITS.maxChars, budget ?? Infinity) }
+    : budget === null
+      ? null
+      : { maxMessages: Infinity, maxChars: budget };
+  let compactNotice: string | null = null;
+  // A summary whose last message is no longer in the chat (deleted, or the chat was branched
+  // before it) covers nothing (chat-format.md §2.7), so it isn't sent and is written again.
+  if (
+    fields.summaryThrough &&
+    !open.chat.body.messages.some((m) => m.meta?.id === fields.summaryThrough)
+  ) {
+    delete fields.summary;
+    delete fields.summaryThrough;
+  }
+  if (limits) {
     // Old tool results go first, so fewer messages have to be dropped.
-    const trimmed = clearOldToolResults(built.messages, QUICK_LIMITS);
-    const windowed = windowConversation(trimmed.messages, QUICK_LIMITS);
+    const trimmed = clearOldToolResults(built.messages, limits);
+    const windowed = windowConversation(trimmed.messages, limits);
     const notes: string[] = [];
     if (trimmed.cleared > 0) {
       notes.push(
@@ -121,6 +158,9 @@ export async function streamReply(
       );
     }
     if (windowed.dropped > 0) {
+      if (!long)
+        compactNotice =
+          "Earlier messages in this chat are summarized for the model. They are all still in the file.";
       // The messages that fell out since the summary was last written are folded into it, once
       // enough have; until then the earlier summary stands. The next save writes it to the file.
       const chat = open.chat.body.messages;
@@ -164,7 +204,11 @@ export async function streamReply(
       system = system ? `${system}\n\n${note}` : note;
     }
   }
-  const notices = [...(project?.notices ?? []), ...built.notices];
+  const notices = [
+    ...(project?.notices ?? []),
+    ...built.notices,
+    ...(compactNotice ? [compactNotice] : []),
+  ];
   if (notices.length > 0) options.onNotice?.(notices);
   const { request, redactor } = redactRequest(
     { model: target.model, messages: built.messages, ...(system ? { system } : {}) },
@@ -234,24 +278,87 @@ export async function streamReply(
 
   let status: "complete" | "cancelled" | "error" = "complete";
   let error: string | undefined;
-  const host = options.tools;
-  let tools = host ? await host.definitions() : [];
   const maxSteps = options.maxToolSteps ?? DEFAULT_MAX_TOOL_STEPS;
-  const conversation = [...request.messages];
+  let conversation = [...request.messages];
   const aborted = () => options.signal?.aborted === true;
+  // Room for messages inside one reply: the same budget, less what tools loaded since the start
+  // add to every request.
+  const toolCharsAtStart = JSON.stringify(tools).length;
+  let loopBase = limits;
+  let loopBudget = budget;
+  const loopLimitsFor = (): WindowLimits | null =>
+    loopBase && loopBudget !== null
+      ? {
+          ...loopBase,
+          maxChars: Math.max(
+            MIN_MESSAGE_CHARS,
+            loopBase.maxChars - (JSON.stringify(tools).length - toolCharsAtStart),
+          ),
+        }
+      : loopBase;
+  /**
+   * The model events for one step. When the server says the request is too long before anything
+   * has come back, the conversation is shrunk once (old tool results cleared harder, then the
+   * oldest messages left out) and the step is tried again.
+   */
+  async function* modelEvents(): AsyncGenerator<StreamEvent> {
+    let retried = false;
+    for (;;) {
+      let emitted = false;
+      try {
+        for await (const event of target.provider.stream({
+          ...request,
+          messages: conversation,
+          ...(tools.length > 0 ? { tools, system: withToolNote(request.system) } : {}),
+          ...(options.signal ? { signal: options.signal } : {}),
+        })) {
+          emitted = true;
+          yield event;
+        }
+        return;
+      } catch (e) {
+        if (retried || emitted || aborted()) throw e;
+        if (!(e instanceof ProviderError) || e.kind !== "context_length") throw e;
+        retried = true;
+        const half: WindowLimits = {
+          maxMessages: Infinity,
+          maxChars: Math.max(MIN_MESSAGE_CHARS, Math.floor(conversationSize(conversation) / 2)),
+        };
+        const cleared = clearOldToolResults(conversation, half, 1);
+        const windowed = windowConversation(cleared.messages, half);
+        // A reply that is mostly tool calls has no earlier user message to start a window at, so
+        // its oldest tool rounds are left out instead.
+        const rounds =
+          windowed.dropped === 0
+            ? dropOldestToolRounds(windowed.messages, half)
+            : { messages: windowed.messages, dropped: 0 };
+        if (cleared.cleared === 0 && windowed.dropped === 0 && rounds.dropped === 0) throw e;
+        conversation = rounds.messages;
+        options.onNotice?.([
+          "The conversation was too long for the model, so older messages were left out of this reply.",
+        ]);
+      }
+    }
+  }
 
   try {
     for (let step = 0; ; step++) {
       if (step > 0 && host?.dynamic) tools = await host.definitions();
+      // The results of the earlier steps can fill the context, so the oldest are cleared again.
+      if (step > 0 && !looked && conversationSize(conversation) + fixedChars > MIN_MESSAGE_CHARS) {
+        looked = true;
+        loopBudget = budgetFor(
+          await contextWindowOf(target.provider, target.providerId, target.model),
+          fixedChars,
+        );
+        if (loopBudget !== null) loopBase = { maxMessages: Infinity, maxChars: loopBudget };
+      }
+      const loopLimits = step > 0 ? loopLimitsFor() : null;
+      if (loopLimits) conversation = clearOldToolResults(conversation, loopLimits).messages;
       let stepText = "";
       const calls: ToolCallBlock[] = [];
       let stopReason: string | undefined;
-      for await (const event of target.provider.stream({
-        ...request,
-        messages: conversation,
-        ...(tools.length > 0 ? { tools, system: withToolNote(request.system) } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
-      })) {
+      for await (const event of modelEvents()) {
         if (event.type === "text") {
           stepText += event.text;
           appendText(event.text);
