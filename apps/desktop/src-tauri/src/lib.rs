@@ -43,6 +43,7 @@ pub mod secrets;
 pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
+pub mod skill_hub;
 pub mod skills;
 pub mod tray;
 pub mod updates;
@@ -2058,6 +2059,79 @@ async fn import_agent_skills(
     .map_err(|e| e.to_string())?
 }
 
+/// The skills in a GitHub repository or folder the user pasted. Only lists them.
+#[tauri::command]
+async fn skill_hub_find(app: tauri::AppHandle, input: String) -> Result<skill_hub::Found, String> {
+    let state = app.state::<AppState>();
+    let library = agent_library_id(&state)?;
+    skill_hub::find(&input, &state.guard, &library).await
+}
+
+/// A skill's SKILL.md as it would be installed, for the preview.
+#[tauri::command]
+async fn skill_hub_text(
+    repository: String,
+    commit: String,
+    path: String,
+) -> Result<String, String> {
+    skill_hub::skill_text(&repository, &commit, &path).await
+}
+
+/// Install the skills the user picked from the last listing, at the commit it showed.
+#[tauri::command]
+async fn skill_hub_install(
+    app: tauri::AppHandle,
+    repository: String,
+    git_ref: Option<String>,
+    commit: String,
+    paths: Vec<String>,
+) -> Result<Vec<agent_import::Imported>, String> {
+    let state = app.state::<AppState>();
+    let library = agent_library_id(&state)?;
+    skill_hub::install(
+        &repository,
+        git_ref,
+        &commit,
+        &paths,
+        &state.guard,
+        &library,
+    )
+    .await
+}
+
+/// Where an installed skill came from, when it was installed from GitHub.
+#[tauri::command]
+fn skill_hub_source(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    folder: String,
+) -> Result<Option<skill_hub::SourceInfo>, String> {
+    skill_hub::source_info(&*lock(&state.guard)?, &library, &folder)
+}
+
+/// Ask GitHub whether an installed skill has a newer version, and whether it was changed here.
+#[tauri::command]
+async fn skill_hub_check(
+    app: tauri::AppHandle,
+    library: String,
+    folder: String,
+) -> Result<skill_hub::UpdateStatus, String> {
+    let state = app.state::<AppState>();
+    skill_hub::check_update(&state.guard, &library, &folder).await
+}
+
+/// Replace an installed skill with the newest version, if nothing in it was changed here.
+#[tauri::command]
+async fn skill_hub_update(
+    app: tauri::AppHandle,
+    library: String,
+    folder: String,
+    commit: String,
+) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    skill_hub::update(&state.guard, &library, &folder, &commit).await
+}
+
 /// The text of a memory file from the scan, for the assistant to merge into its memory.
 #[tauri::command]
 async fn read_agent_import_memory(id: String) -> Result<agent_import::MemoryText, String> {
@@ -2807,6 +2881,12 @@ pub fn run() {
             scan_agent_import,
             import_agent_skills,
             read_agent_import_memory,
+            skill_hub_find,
+            skill_hub_text,
+            skill_hub_install,
+            skill_hub_source,
+            skill_hub_check,
+            skill_hub_update,
             import_mcp_servers,
             set_mcp_tool,
             voice::voice_status,

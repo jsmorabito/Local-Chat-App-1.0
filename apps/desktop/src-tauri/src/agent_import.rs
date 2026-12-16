@@ -33,19 +33,19 @@ const MEMORY_SOURCES: &[(&str, &str)] = &[
 ];
 
 const MAX_SKILLS: usize = 300;
-const MAX_FILES: usize = 200;
-const MAX_DEPTH: usize = 4;
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
-const MAX_TOTAL_BYTES: u64 = 10 * 1024 * 1024;
+pub(crate) const MAX_FILES: usize = 200;
+pub(crate) const MAX_DEPTH: usize = 4;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_TOTAL_BYTES: u64 = 10 * 1024 * 1024;
 /// The most one import copies in all, so a big pick can't fill the disk or run for long.
-const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
+pub(crate) const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
 /// The most of a memory file that is read.
 const MAX_MEMORY_BYTES: usize = 64 * 1024;
 /// How many skipped files are named in a report.
-const MAX_SKIPPED_LISTED: usize = 12;
+pub(crate) const MAX_SKIPPED_LISTED: usize = 12;
 const SKILL_FILE: &str = "SKILL.md";
 /// File types that run when asked to: copying them doesn't, but the skill is marked.
-const SCRIPT_EXTENSIONS: &[&str] = &[
+pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &[
     "sh", "bash", "zsh", "py", "js", "mjs", "ts", "rb", "pl", "ps1",
 ];
 
@@ -245,7 +245,7 @@ fn disk_skills(home: &Path) -> Vec<Disk> {
 }
 
 /// Whether the agent folder already has a skill with this name, or a folder where this one would go.
-fn is_taken(guard: &PathGuard, library: &str, name: &str, folder: &str) -> bool {
+pub(crate) fn is_taken(guard: &PathGuard, library: &str, name: &str, folder: &str) -> bool {
     let named = skills::list(guard, library)
         .unwrap_or_default()
         .iter()
@@ -392,7 +392,7 @@ fn read_files(d: &Disk) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
 
 /// Writes a skill's files into a new folder. Fails, without touching anything, if it exists. The
 /// error says whether this call had made the folder by then.
-fn copy_skill(
+pub(crate) fn copy_skill(
     guard: &PathGuard,
     library: &str,
     dest: &str,

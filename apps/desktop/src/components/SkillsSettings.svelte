@@ -16,6 +16,7 @@
   import Button from "./ui/Button.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import LinkRow from "./LinkRow.svelte";
+  import SkillHubDialog from "./SkillHubDialog.svelte";
   import SettingRow from "./SettingRow.svelte";
   import SettingsCard from "./SettingsCard.svelte";
 
@@ -55,6 +56,7 @@
   });
 
   const agent = $derived(agentLibrary(settings));
+  let adding = $state(false);
   let name = $state("");
   let description = $state("");
   let instructions = $state("");
@@ -155,6 +157,20 @@
     your libraries, so you can edit them anywhere.
   </p>
   {#if error}<Notice tone="danger">{error}</Notice>{/if}
+  <SettingsCard
+    title="Add from GitHub"
+    description="Install a skill, or a bundle of them, from a public GitHub repository. You read each one before it is copied into your agent folder."
+  >
+    <SettingRow
+      title="Add skills from GitHub"
+      description={agent ? undefined : "Choose an agent folder in Settings › Libraries first."}
+    >
+      <Button size="sm" disabled={!agent} onclick={() => (adding = true)}>Add from GitHub…</Button>
+    </SettingRow>
+  </SettingsCard>
+  {#if adding}
+    <SkillHubDialog onClose={() => (adding = false)} onInstalled={() => void load()} />
+  {/if}
   <SettingsCard
     title={loaded && entries.length > 0
       ? `${entries.length} ${entries.length === 1 ? "skill" : "skills"}`

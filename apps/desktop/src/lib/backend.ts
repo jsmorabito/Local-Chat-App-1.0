@@ -1352,6 +1352,96 @@ export interface ImportResult {
   message: string;
 }
 
+/** A skill in a GitHub repository, before it is installed. */
+export interface HubSkill {
+  /** The skill's folder in the repository (empty for the root); also its id. */
+  path: string;
+  folder: string;
+  name: string;
+  description: string;
+  files: number;
+  bytes: number;
+  skipped: string[];
+  scripts: boolean;
+  /** A skill with this name or folder is already in the agent folder. */
+  exists: boolean;
+}
+
+export interface HubFound {
+  repository: string;
+  gitRef: string | null;
+  commit: string;
+  skills: HubSkill[];
+  /** More skills than are listed. */
+  more: number;
+  /** Skills whose SKILL.md couldn't be downloaded, so they aren't listed. */
+  unread: number;
+}
+
+export interface HubUpdateStatus {
+  repository: string;
+  commit: string;
+  latest: string;
+  status: "current" | "available";
+  /** Files changed here since the install; an update would erase them. */
+  modified: string[];
+  /** The skill's folder in the repository, for reading its new SKILL.md. */
+  path: string;
+  /** The new version has files that run. */
+  scripts: boolean;
+}
+
+/** List the skills in a GitHub repository or folder link. Downloads only each SKILL.md. */
+export async function skillHubFind(input: string): Promise<HubFound> {
+  if (!inTauri()) throw new Error("Skills can only be added in the desktop app");
+  return invoke("skill_hub_find", { input });
+}
+
+/** A skill's SKILL.md at the commit the listing showed. */
+export async function skillHubText(
+  repository: string,
+  commit: string,
+  path: string,
+): Promise<string> {
+  if (!inTauri()) throw new Error("Skills can only be added in the desktop app");
+  return invoke("skill_hub_text", { repository, commit, path });
+}
+
+/** Install the picked skills (their folder paths) into the agent folder. */
+export async function skillHubInstall(found: HubFound, paths: string[]): Promise<ImportResult[]> {
+  if (!inTauri()) throw new Error("Skills can only be added in the desktop app");
+  return invoke("skill_hub_install", {
+    repository: found.repository,
+    gitRef: found.gitRef,
+    commit: found.commit,
+    paths,
+  });
+}
+
+/** Where an installed skill came from, or null when it wasn't installed from GitHub. */
+export async function skillHubSource(
+  library: string,
+  folder: string,
+): Promise<{ repository: string; commit: string } | null> {
+  if (!inTauri()) return null;
+  return invoke("skill_hub_source", { library, folder });
+}
+
+export async function skillHubCheck(library: string, folder: string): Promise<HubUpdateStatus> {
+  if (!inTauri()) throw new Error("Skills can only be updated in the desktop app");
+  return invoke("skill_hub_check", { library, folder });
+}
+
+/** Replace the skill with `commit`, the version you were shown; refused if it was changed here or the branch moved on. Returns the commit. */
+export async function skillHubUpdate(
+  library: string,
+  folder: string,
+  commit: string,
+): Promise<string> {
+  if (!inTauri()) throw new Error("Skills can only be updated in the desktop app");
+  return invoke("skill_hub_update", { library, folder, commit });
+}
+
 /** List the skills and memory files other tools keep under the home folder. Copies nothing. */
 export async function scanAgentImport(): Promise<ImportScan> {
   if (!inTauri()) return { skills: [], memory: [] };

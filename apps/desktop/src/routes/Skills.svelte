@@ -3,6 +3,7 @@
   // The agent folder's skills come first. The model reads them with the read_skill tool; here you
   // can read them too. Skills are plain files, so you add one by putting a folder there.
   import Markdown from "../components/Markdown.svelte";
+  import SkillSource from "../components/SkillSource.svelte";
   import {
     getSettings,
     listSkills,
@@ -147,6 +148,13 @@
       {#if open}
         <h2>{open.name}</h2>
         <p class="hint">{open.library.label} · {open.folder}</p>
+        {#if open.folder.startsWith("Skills/")}
+          <SkillSource
+            library={open.library.id}
+            folder={open.folder.slice("Skills/".length)}
+            onUpdated={() => void load()}
+          />
+        {/if}
         {#if readError}<p class="notice" role="alert">{readError}</p>{/if}
         {#if body}
           {#if body.files.length > 0}

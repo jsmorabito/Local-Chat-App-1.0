@@ -156,7 +156,7 @@ pub fn list(guard: &PathGuard, library: &str) -> Result<Vec<SkillInfo>, String> 
 const MAX_NEW_BYTES: usize = 100 * 1024;
 
 /// A folder name for a skill: lowercase letters and digits, joined by single dashes.
-fn slug_of(name: &str) -> String {
+pub(crate) fn slug_of(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         if c.is_ascii_alphanumeric() {
