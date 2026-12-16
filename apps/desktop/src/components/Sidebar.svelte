@@ -2,6 +2,7 @@
   import HelpMenu from "./HelpMenu.svelte";
   import {
     CHATS_CHANGED,
+    EXPERIMENTS_CHANGED,
     LIBRARIES_CHANGED,
     chatLibraries,
     getSettings,
@@ -33,19 +34,26 @@
   /** Every library, with or without chats, for "Move to" in a chat's menu. */
   let allLibraries = $state<{ id: string; label: string }[]>([]);
 
+  /** The Dashboard, Channels and scheduled tasks switches (Settings › General › Experimental); all start off. */
+  let showSchedules = $state(false);
+  let showDashboard = $state(false);
+  let showChannels = $state(false);
+
   async function refresh() {
     // Projects are only for grouping: without them, the list still works.
     void loadProjects()
       .then((r) => (projects = r.projects))
       .catch(() => (projects = []));
     void getSettings()
-      .then(
-        (r) =>
-          (allLibraries = chatLibraries(r.settings.libraries).map((l) => ({
-            id: l.id,
-            label: l.label,
-          }))),
-      )
+      .then((r) => {
+        allLibraries = chatLibraries(r.settings.libraries).map((l) => ({
+          id: l.id,
+          label: l.label,
+        }));
+        showSchedules = r.settings.experimental?.schedules === true;
+        showDashboard = r.settings.experimental?.dashboard === true;
+        showChannels = r.settings.experimental?.channels === true;
+      })
       .catch(() => {});
     try {
       const list = await listChats();
@@ -65,6 +73,7 @@
     // window regains focus.
     window.addEventListener(LIBRARIES_CHANGED, refresh);
     window.addEventListener(CHATS_CHANGED, refresh);
+    window.addEventListener(EXPERIMENTS_CHANGED, refresh);
     // Outside edits (titles, new or deleted chats): refresh, coalescing bursts.
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopWatching: (() => void) | undefined;
@@ -83,6 +92,7 @@
       stopWatching?.();
       window.removeEventListener(LIBRARIES_CHANGED, refresh);
       window.removeEventListener(CHATS_CHANGED, refresh);
+      window.removeEventListener(EXPERIMENTS_CHANGED, refresh);
       window.removeEventListener("focus", refresh);
     };
   });
@@ -185,39 +195,43 @@
         </svg>
         Projects
       </a>
-      <a
-        class="nav-item"
-        href={href({ name: "schedules" })}
-        aria-current={route.name === "schedules" ? "page" : undefined}
-      >
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
-        </svg>
-        Schedules
-      </a>
-      <a
-        class="nav-item"
-        href={href({ name: "dashboard" })}
-        aria-current={route.name === "dashboard" ? "page" : undefined}
-      >
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="7" rx="1" /><rect
-            x="14"
-            y="3"
-            width="7"
-            height="7"
-            rx="1"
-          />
-          <rect x="3" y="14" width="7" height="7" rx="1" /><rect
-            x="14"
-            y="14"
-            width="7"
-            height="7"
-            rx="1"
-          />
-        </svg>
-        Dashboard
-      </a>
+      {#if showSchedules}
+        <a
+          class="nav-item"
+          href={href({ name: "schedules" })}
+          aria-current={route.name === "schedules" ? "page" : undefined}
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+          </svg>
+          Schedules
+        </a>
+      {/if}
+      {#if showDashboard}
+        <a
+          class="nav-item"
+          href={href({ name: "dashboard" })}
+          aria-current={route.name === "dashboard" ? "page" : undefined}
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1" /><rect
+              x="14"
+              y="3"
+              width="7"
+              height="7"
+              rx="1"
+            />
+            <rect x="3" y="14" width="7" height="7" rx="1" /><rect
+              x="14"
+              y="14"
+              width="7"
+              height="7"
+              rx="1"
+            />
+          </svg>
+          Dashboard
+        </a>
+      {/if}
     </div>
 
     {#if searchOpen}
@@ -252,67 +266,69 @@
       {/snippet}
       <!-- Like Claude Duet: "Everything" is the main thread, with channels nested under it and
            project folders holding their own channels. -->
-      <details class="group duet" open>
-        <summary><span class="group-name">Channels</span></summary>
-        {#if sections.main}
-          <ul class="everything" aria-label="Everything">
-            {@render chatItem(sections.main, "Everything", true)}
-          </ul>
-        {:else}
-          <button type="button" class="nav-item everything-start" onclick={openMain}>
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" />
-            </svg>
-            Everything
-          </button>
-        {/if}
-        <ul class="nested-list" aria-label="Channels">
-          {#each channelGroups.rest as item (item.key)}
-            {@render chatItem(item, undefined, true)}
-          {/each}
-        </ul>
-        {#each channelGroups.groups as g (g.key)}
-          <details class="folder" open>
-            <summary>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
-                />
-              </svg>
-              <span class="folder-name">{g.project.name}</span>
-            </summary>
-            <ul class="nested-list" aria-label={`Channels in ${g.project.name}`}>
-              {#each g.items as item (item.key)}
-                {@render chatItem(item, undefined, true)}
-              {/each}
+      {#if showChannels}
+        <details class="group duet" open>
+          <summary><span class="group-name">Channels</span></summary>
+          {#if sections.main}
+            <ul class="everything" aria-label="Everything">
+              {@render chatItem(sections.main, "Everything", true)}
             </ul>
-          </details>
-        {/each}
-        {#if naming}
-          <input
-            class="channel-name"
-            aria-label="Channel name"
-            placeholder="Channel name"
-            bind:this={nameField}
-            bind:value={channelName}
-            onblur={createChannel}
-            onkeydown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              else if (e.key === "Escape") {
-                channelName = "";
-                e.currentTarget.blur();
-              }
-            }}
-          />
-        {:else}
-          <button type="button" class="nav-item new-channel" onclick={() => (naming = true)}>
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
-              ><path d="M12 5v14M5 12h14" /></svg
-            >
-            Add channel
-          </button>
-        {/if}
-      </details>
+          {:else}
+            <button type="button" class="nav-item everything-start" onclick={openMain}>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" />
+              </svg>
+              Everything
+            </button>
+          {/if}
+          <ul class="nested-list" aria-label="Channels">
+            {#each channelGroups.rest as item (item.key)}
+              {@render chatItem(item, undefined, true)}
+            {/each}
+          </ul>
+          {#each channelGroups.groups as g (g.key)}
+            <details class="folder" open>
+              <summary>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
+                  />
+                </svg>
+                <span class="folder-name">{g.project.name}</span>
+              </summary>
+              <ul class="nested-list" aria-label={`Channels in ${g.project.name}`}>
+                {#each g.items as item (item.key)}
+                  {@render chatItem(item, undefined, true)}
+                {/each}
+              </ul>
+            </details>
+          {/each}
+          {#if naming}
+            <input
+              class="channel-name"
+              aria-label="Channel name"
+              placeholder="Channel name"
+              bind:this={nameField}
+              bind:value={channelName}
+              onblur={createChannel}
+              onkeydown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                else if (e.key === "Escape") {
+                  channelName = "";
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+          {:else}
+            <button type="button" class="nav-item new-channel" onclick={() => (naming = true)}>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
+                ><path d="M12 5v14M5 12h14" /></svg
+              >
+              Add channel
+            </button>
+          {/if}
+        </details>
+      {/if}
       <details class="group" open>
         <summary><span class="group-name">Chats</span></summary>
         {#if sections.pinned.length > 0}

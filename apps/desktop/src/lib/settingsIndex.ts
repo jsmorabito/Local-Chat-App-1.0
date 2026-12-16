@@ -48,6 +48,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: "General",
     words: "experimental beta approval pattern",
   },
+  { label: "Dashboard", section: "general", page: "General", words: "experimental widgets hide" },
+  {
+    label: "Channels",
+    section: "general",
+    page: "General",
+    words: "experimental everything hide sidebar",
+  },
   {
     label: "Default system prompt",
     section: "general",

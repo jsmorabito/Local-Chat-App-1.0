@@ -19,6 +19,8 @@ const ISSUES: &[&str] = &[
     "update_issue",
     "save_issue",
     "list_teams",
+    // A read, for the Projects page: a task app's projects, linked to the vault's.
+    "list_projects",
 ];
 
 /// The one tool taken from a connector named GitHub: a search for the issues assigned to you.
@@ -150,6 +152,14 @@ mod tests {
         assert!(resolve(&servers, "Task App", "delete_issue").is_err());
         assert!(resolve(&servers, "Linear", "list_issues").is_err());
         assert!(resolve(&servers, "Nope", "list_issues").is_err());
+    }
+
+    #[test]
+    fn lists_projects_only_on_a_task_app() {
+        assert!(supports("Task App", "list_projects"));
+        assert!(supports("Linear (Fielder)", "list_projects"));
+        assert!(!supports("GitHub", "list_projects"));
+        assert!(!supports("Notion", "list_projects"));
     }
 
     #[test]

@@ -157,6 +157,8 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, schedules: true });
     await user.click(screen.getByRole("checkbox", { name: /Scheduled tasks/ }));
     expect(saved.at(-1)?.experimental).toEqual(NO_EXPERIMENTS);
+    await user.click(screen.getByRole("checkbox", { name: /Channels/ }));
+    expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, channels: true });
   });
 
   it("saves the default system prompt, and clearing it removes it", async () => {

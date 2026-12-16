@@ -151,6 +151,13 @@
   /* The browser pane beside the chat, when the assistant has opened a page. */
   --size-browser-pane: 640px;
   --size-content-max: 760px;
+  /* The narrowest a project card gets before the grid drops a column. */
+  --size-card-min: 220px;
+  /* The width of a short form in a dialog (New project). */
+  --size-dialog-form: 360px;
+  /* The marker before a project's status, and the width of a board column. */
+  --size-status-dot: 10px;
+  --size-board-column: 230px;
   /* The message box's width inside that column (it has side padding). */
   --size-input-max: calc(var(--size-content-max) - 2 * var(--space-4));
   /* The messages are a little narrower than the box, so it reads as the widest thing in the

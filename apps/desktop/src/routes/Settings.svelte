@@ -15,6 +15,7 @@
     removeLibrary,
     type Library,
     type LibraryRole,
+    EXPERIMENTS_CHANGED,
     NO_EXPERIMENTS,
     saveSettings,
     secretStorageStatus,
@@ -517,6 +518,7 @@
     next.experimental = { ...NO_EXPERIMENTS, ...next.experimental, [key]: on };
     try {
       settings = await persist(next);
+      window.dispatchEvent(new Event(EXPERIMENTS_CHANGED));
     } catch (e) {
       error = failed(e);
     }
@@ -733,7 +735,7 @@
                 type="checkbox"
                 class="switch"
                 aria-describedby="{item.id}-description"
-                checked={settings?.experimental?.[item.key] ?? false}
+                checked={settings?.experimental?.[item.key] ?? NO_EXPERIMENTS[item.key]}
                 disabled={!settings}
                 onchange={(e) => setExperiment(item.key, e.currentTarget.checked)}
               />

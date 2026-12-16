@@ -96,8 +96,13 @@ export interface Experimental {
   backgroundCommands: boolean;
   /** "Always allow" on command prompts, and the saved patterns it makes. */
   alwaysAllowCommands: boolean;
+  /** The Dashboard page and its sidebar link. */
+  dashboard: boolean;
+  /** The sidebar's Channels section. */
+  channels: boolean;
 }
 
+/** Every switch at its starting value: off. */
 export const NO_EXPERIMENTS: Experimental = {
   suggestionCard: false,
   schedules: false,
@@ -105,6 +110,8 @@ export const NO_EXPERIMENTS: Experimental = {
   compaction: false,
   backgroundCommands: false,
   alwaysAllowCommands: false,
+  dashboard: false,
+  channels: false,
 };
 
 export interface Settings {
@@ -437,6 +444,8 @@ export function resetMemoryBackend(): void {
 
 /** Fired on window when libraries change, so the sidebar reloads its list. */
 export const LIBRARIES_CHANGED = "local-chat:libraries-changed";
+/** Fired on `window` when a switch in Settings › General › Experimental changes, so the sidebar follows. */
+export const EXPERIMENTS_CHANGED = "local-chat:experiments-changed";
 /** Fired on window when a chat file is created, renamed, moved or deleted. */
 export const CHATS_CHANGED = "local-chat:chats-changed";
 

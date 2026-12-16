@@ -1,5 +1,12 @@
 <script lang="ts">
+  import Modal from "../components/Modal.svelte";
+  import Badge from "../components/ui/Badge.svelte";
+  import Button from "../components/ui/Button.svelte";
+  import EmptyState from "../components/ui/EmptyState.svelte";
   import Notice from "../components/ui/Notice.svelte";
+  import SegmentedControl from "../components/ui/SegmentedControl.svelte";
+  import Select from "../components/ui/Select.svelte";
+  import TextField from "../components/ui/TextField.svelte";
   // Projects (task 8.2b, chat-format.md §7): every project in every library; create one; edit
   // its name, description, shared instructions and reference files. The files are the
   // plugin's PROJECT.md, so Obsidian sees the same projects.
@@ -15,6 +22,15 @@
   import { chatProject } from "../lib/projectContext";
   import { href } from "../lib/router";
   import { createProject, loadProjects, saveProject, type LoadedProject } from "../lib/projects";
+  import {
+    STATUSES,
+    loadTaskProjects,
+    showTargetDate,
+    vaultStatus,
+    type ProjectStatus,
+    type TaskProject,
+    type TaskProjects,
+  } from "../lib/taskApp";
 
   interface Props {
     /** `<library id>/<project folder>` of the open project. */
@@ -35,7 +51,12 @@
 
   let chats = $state<SidebarItem[]>([]);
 
+  let task = $state<TaskProjects>({ connection: null, connections: [], projects: [] });
   async function reload() {
+    // The task app is slower and optional: show the vault's projects first, then add its.
+    void loadTaskProjects()
+      .then((t) => (task = t))
+      .catch(() => (task = { connection: null, connections: [], projects: [] }));
     try {
       const [list, s, chatList] = await Promise.all([
         loadProjects(),
@@ -59,11 +80,114 @@
     void reload();
   });
 
+  // ── Views ─────────────────────────────────────────────────────────────────────────────
+  type View = "list" | "board";
+  type Filter = "all" | "active" | "task-only";
+  const savedView = (): View => {
+    try {
+      return localStorage.getItem("projects-view") === "board" ? "board" : "list";
+    } catch {
+      return "list";
+    }
+  };
+  let view = $state<View>(savedView());
+  let filter = $state<Filter>("all");
+  function chooseView(v: string) {
+    view = v === "board" ? "board" : "list";
+    try {
+      localStorage.setItem("projects-view", view);
+    } catch {
+      // The choice just isn't remembered.
+    }
+  }
+
+  /** One project as the list and the board show it: a vault project, or a task app's alone. */
+  interface Row {
+    key: string;
+    name: string;
+    description: string;
+    status: ProjectStatus;
+    /** The vault project, when there is one. */
+    vault?: LoadedProject;
+    task?: TaskProject;
+    targetDate?: string;
+    progress?: number;
+  }
+
+  const taskById = $derived(new Map(task.projects.map((t) => [t.id, t])));
+  const linkedIds = $derived(new Set(projects.map((p) => p.taskAppProject).filter(Boolean)));
+
+  const allRows = $derived.by((): Row[] => {
+    const rows: Row[] = projects.map((p) => {
+      const t = p.taskAppProject ? taskById.get(p.taskAppProject) : undefined;
+      return {
+        key: keyOf(p),
+        name: p.name,
+        description: t?.goal ?? p.description,
+        // The task app's status wins for a linked project; a vault note's own `status:` otherwise.
+        status: t?.status ?? vaultStatus(p.text) ?? "started",
+        vault: p,
+        ...(t ? { task: t } : {}),
+        ...(t?.targetDate ? { targetDate: t.targetDate } : {}),
+        ...(t?.progress !== undefined ? { progress: t.progress } : {}),
+      };
+    });
+    for (const t of task.projects)
+      if (!linkedIds.has(t.id))
+        rows.push({
+          key: `task/${t.id}`,
+          name: t.name,
+          description: t.goal ?? "",
+          status: t.status,
+          task: t,
+          ...(t.targetDate ? { targetDate: t.targetDate } : {}),
+          ...(t.progress !== undefined ? { progress: t.progress } : {}),
+        });
+    return rows;
+  });
+  const rows = $derived(
+    allRows.filter((r) =>
+      filter === "active"
+        ? r.status !== "completed" && r.status !== "canceled"
+        : filter === "task-only"
+          ? !r.vault
+          : true,
+    ),
+  );
+  const groups = $derived(
+    STATUSES.map((s) => ({ ...s, rows: rows.filter((r) => r.status === s.id) })),
+  );
+  const hasTaskOnly = $derived(allRows.some((r) => !r.vault));
+
+  /** The Task App projects a vault project can be linked to: not already taken by another. */
+  const linkChoices = $derived(
+    task.projects.filter((t) => t.id === open?.taskAppProject || !linkedIds.has(t.id)),
+  );
+
+  /** How many chats each project has, by project key. */
+  const chatCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const c of chats) {
+      const p = chatProject(
+        {
+          ...(c.projectId ? { projectId: c.projectId } : {}),
+          ...(c.projectName ? { project: c.projectName } : {}),
+        },
+        c.libraryId,
+        c.path,
+        projects,
+      );
+      if (p) counts.set(keyOf(p), (counts.get(keyOf(p)) ?? 0) + 1);
+    }
+    return counts;
+  });
+
   // ── Creating ──────────────────────────────────────────────────────────────────────────
   let newName = $state("");
   let newDescription = $state("");
   let newLibrary = $state("");
   let creating = $state(false);
+  let adding = $state(false);
   $effect(() => {
     if (!newLibrary && libraries.length > 0) newLibrary = libraries[0]!.id;
   });
@@ -81,6 +205,7 @@
       );
       newName = "";
       newDescription = "";
+      adding = false;
       await reload();
       location.hash = href({ name: "projects", project: `${newLibrary}/${made.folder}` });
     } catch (e) {
@@ -223,6 +348,10 @@
     void save({ pinnedNotes: [...open.pinnedNotes, path] });
   }
 
+  const linkedTask = $derived(open?.taskAppProject ? taskById.get(open.taskAppProject) : undefined);
+  const statusLabel = (id: ProjectStatus) => STATUSES.find((x) => x.id === id)!.label;
+  const countOf = (r: Row) => (r.vault ? (chatCounts.get(r.key) ?? 0) : undefined);
+
   function removeReference(path: string) {
     if (!open) return;
     void save({ pinnedNotes: open.pinnedNotes.filter((p) => p !== path) });
@@ -230,65 +359,137 @@
 </script>
 
 <main class="projects">
-  <h1>Projects</h1>
+  <div class="top">
+    <h1>Projects</h1>
+    {#if libraries.length > 0}
+      <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
+    {/if}
+  </div>
   <p class="hint">
-    A project shares instructions and reference files with every chat in it. Projects are folders
-    with a <code>PROJECT.md</code>, the same ones the Obsidian plugin uses.
+    A project shares instructions and reference files with every chat in it. It is a folder under
+    <code>Projects</code> with a <code>PROJECT.md</code> or a home note named after the folder (<code
+      >Apollo/Apollo.md</code
+    >).
   </p>
   {#if error}<Notice tone="danger">{error}</Notice>{/if}
   {#each problems as problem, i (i)}
     <Notice tone="warning">{problem}</Notice>
   {/each}
 
-  <div class="layout">
+  <div class="layout" class:split={!!openKey} class:wide={!openKey && view === "board"}>
     <section aria-label="All projects">
-      {#if loaded && projects.length === 0}
-        <p class="hint">No projects yet.</p>
-      {/if}
-      <ul class="list">
-        {#each projects as p (keyOf(p))}
-          <li>
-            <a
-              href={href({ name: "projects", project: keyOf(p) })}
-              aria-current={keyOf(p) === openKey ? "page" : undefined}
+      {#if !openKey && allRows.length > 0}
+        <div class="toolbar">
+          <div class="pills" role="group" aria-label="Show">
+            <button type="button" class:on={filter === "all"} onclick={() => (filter = "all")}
+              >All projects</button
             >
-              <span class="name">{p.name}</span>
-              <span class="where">{p.libraryLabel}</span>
-            </a>
-          </li>
-        {/each}
-      </ul>
-
-      <form class="card" onsubmit={create} aria-label="New project">
-        <h2>New project</h2>
-        {#if libraries.length === 0 && loaded}
-          <p class="hint">
+            <button type="button" class:on={filter === "active"} onclick={() => (filter = "active")}
+              >Active</button
+            >
+            {#if hasTaskOnly}
+              <button
+                type="button"
+                class:on={filter === "task-only"}
+                onclick={() => (filter = "task-only")}>Not in your vault</button
+              >
+            {/if}
+          </div>
+          <SegmentedControl
+            label="View"
+            value={view}
+            options={[
+              { value: "list", label: "List" },
+              { value: "board", label: "Board" },
+            ]}
+            onchange={chooseView}
+          />
+        </div>
+      {/if}
+      {#if task.error}
+        <Notice tone="warning">Couldn't read projects from {task.connection}: {task.error}</Notice>
+      {:else if loaded && !task.connection && allRows.length > 0 && !openKey}
+        <p class="hint">
+          Connect the Task App in <a href={href({ name: "settings", section: "integrations" })}
+            >Settings › Integrations</a
+          > to see its projects, status and dates here.
+        </p>
+      {/if}
+      {#if loaded && allRows.length === 0}
+        <EmptyState title="No projects yet">
+          {#if libraries.length === 0}
             Add a chat folder in <a href={href({ name: "settings", section: "libraries" })}
               >Settings › Libraries</a
             > first.
-          </p>
-        {:else}
-          <label>
-            <span>Name</span>
-            <input bind:value={newName} maxlength="120" required />
-          </label>
-          <label>
-            <span>Description</span>
-            <input bind:value={newDescription} maxlength="300" />
-          </label>
-          {#if libraries.length > 1}
-            <label>
-              <span>Library</span>
-              <select bind:value={newLibrary}>
-                {#each libraries as lib (lib.id)}
-                  <option value={lib.id}>{lib.label}</option>
-                {/each}
-              </select>
-            </label>
+          {:else}
+            A project keeps instructions and reference notes for a set of chats.
           {/if}
-          <button type="submit" disabled={creating || !newName.trim()}>Create project</button>
-        {/if}
-      </form>
+          {#snippet action()}
+            {#if libraries.length > 0}
+              <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
+            {/if}
+          {/snippet}
+        </EmptyState>
+      {:else if openKey}
+        <ul class="cards">
+          {#each allRows.filter((r) => r.vault) as r (r.key)}
+            <li>
+              <a
+                class="project-card"
+                href={href({ name: "projects", project: r.key })}
+                aria-current={r.key === openKey ? "page" : undefined}
+              >
+                <span class="name">{@render dot(r.status)}{r.name}</span>
+                <span class="meta">
+                  <Badge>{r.vault!.libraryLabel}</Badge>
+                </span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {:else if rows.length === 0}
+        <p class="hint">Nothing matches.</p>
+      {:else if view === "list"}
+        {#each groups.filter((g) => g.rows.length > 0) as g (g.id)}
+          <section class="group" aria-label={g.label}>
+            <h2 class="group-head">{@render dot(g.id)}{g.label} <span>{g.rows.length}</span></h2>
+            <ul class="lines">
+              {#each g.rows as r (r.key)}
+                <li>
+                  {#if r.vault}
+                    <a class="line" href={href({ name: "projects", project: r.key })}>
+                      {@render lineBody(r)}
+                    </a>
+                  {:else}
+                    <div class="line" title="Not in your vault yet">
+                      {@render lineBody(r)}
+                    </div>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/each}
+      {:else}
+        <div class="board">
+          {#each groups as g (g.id)}
+            <section class="column" aria-label={g.label}>
+              <h2 class="group-head">{@render dot(g.id)}{g.label} <span>{g.rows.length}</span></h2>
+              {#each g.rows as r (r.key)}
+                {#if r.vault}
+                  <a class="project-card" href={href({ name: "projects", project: r.key })}>
+                    {@render cardBody(r)}
+                  </a>
+                {:else}
+                  <div class="project-card" title="Not in your vault yet">
+                    {@render cardBody(r)}
+                  </div>
+                {/if}
+              {/each}
+            </section>
+          {/each}
+        </div>
+      {/if}
     </section>
 
     {#if open}
@@ -297,24 +498,71 @@
         <form class="card" onsubmit={saveForm}>
           <label>
             <span>Name</span>
-            <input bind:value={form.name} maxlength="120" />
+            <TextField bind:value={form.name} maxlength={120} />
           </label>
           <label>
             <span>Description</span>
-            <input bind:value={form.description} maxlength="300" />
+            <TextField bind:value={form.description} maxlength={300} />
           </label>
           <label>
             <span>Shared instructions</span>
-            <textarea bind:value={form.instructions} rows="8"></textarea>
+            <TextField bind:value={form.instructions} rows={8} />
           </label>
           <p class="hint">
             Sent before each chat's own system prompt, in every chat in this project.
           </p>
-          <button type="submit" disabled={!dirty || saving}>Save</button>
+          <div class="actions">
+            <Button variant="primary" type="submit" disabled={!dirty || saving}>Save</Button>
+          </div>
         </form>
 
+        {#if task.connection}
+          <div class="card">
+            <h2>{linkedTask?.connection ?? task.connection}</h2>
+            {#if linkedTask}
+              <p class="facts">
+                {@render dot(linkedTask.status)}{statusLabel(linkedTask.status)}
+                {#if linkedTask.targetDate}· Target {showTargetDate(linkedTask.targetDate)}{/if}
+                {#if linkedTask.progress !== undefined}· {linkedTask.progress}%{/if}
+              </p>
+              {#if linkedTask.goal}<p class="hint">{linkedTask.goal}</p>{/if}
+            {:else if open.taskAppProject}
+              <p class="hint">The linked project wasn't found in {task.connection}.</p>
+            {/if}
+            <label>
+              <span>Linked project</span>
+              <Select
+                value={open.taskAppProject ?? ""}
+                disabled={saving}
+                options={[
+                  { value: "", label: "Not linked" },
+                  ...(open.taskAppProject && !linkedTask
+                    ? [{ value: open.taskAppProject, label: "A project that wasn't found" }]
+                    : []),
+                  ...linkChoices.map((t) => ({
+                    value: t.id,
+                    label:
+                      task.connections.length > 1 && t.connection
+                        ? `${t.name} (${t.connection})`
+                        : t.name,
+                  })),
+                ]}
+                onchange={(v) => void save({ taskAppProject: v || undefined })}
+              />
+            </label>
+            <p class="hint">
+              Its status, target date and progress show on the project cards. Nothing is changed in
+              {task.connection}.
+            </p>
+          </div>
+        {/if}
+
         <div class="card">
-          <h2>Chats</h2>
+          <div class="card-head">
+            <h2>Chats</h2>
+            <Button size="sm" disabled={starting} onclick={newChat}>New chat in this project</Button
+            >
+          </div>
           {#if members.length > 0}
             <ul class="chats" aria-label="Chats in this project">
               {#each members as c (c.key)}
@@ -328,9 +576,6 @@
           {:else}
             <p class="hint">No chats in this project yet.</p>
           {/if}
-          <button type="button" disabled={starting} onclick={newChat}
-            >New chat in this project</button
-          >
         </div>
 
         <div class="card">
@@ -343,32 +588,26 @@
               {#each open.pinnedNotes as path (path)}
                 <li>
                   <code>{path}</code>
-                  <button
-                    type="button"
-                    class="secondary"
-                    disabled={saving}
-                    onclick={() => removeReference(path)}>Remove</button
+                  <Button size="sm" disabled={saving} onclick={() => removeReference(path)}
+                    >Remove</Button
                   >
                 </li>
               {/each}
             </ul>
           {/if}
           <form class="add" onsubmit={addReference}>
-            <label>
-              <span class="visually-hidden">Note to add</span>
-              <input
-                bind:value={pick}
-                list="project-notes"
-                placeholder="Notes/Some note.md"
-                aria-label="Note to add"
-              />
-            </label>
+            <TextField
+              bind:value={pick}
+              list="project-notes"
+              placeholder="Notes/Some note.md"
+              aria-label="Note to add"
+            />
             <datalist id="project-notes">
               {#each choices as n (n)}
                 <option value={n}></option>
               {/each}
             </datalist>
-            <button type="submit" disabled={saving || !pick.trim()}>Add</button>
+            <Button type="submit" disabled={saving || !pick.trim()}>Add</Button>
           </form>
         </div>
         <p class="hint where">Stored in {open.libraryLabel}: <code>{open.path}</code></p>
@@ -381,14 +620,90 @@
   </div>
 </main>
 
+{#snippet dot(status: ProjectStatus)}
+  <span class="dot s-{status}" role="img" aria-label={statusLabel(status)}></span>
+{/snippet}
+
+{#snippet lineBody(r: Row)}
+  {@render dot(r.status)}
+  <span class="name">{r.name}</span>
+  {#if r.description}<span class="desc">{r.description}</span>{/if}
+  <span class="spacer"></span>
+  {#if r.vault}<span class="fact">{r.vault.libraryLabel}</span>{:else}<Badge>Task App only</Badge
+    >{/if}
+  {#if r.targetDate}<span class="fact">{showTargetDate(r.targetDate)}</span>{/if}
+  {#if r.progress !== undefined}<span class="fact">{r.progress}%</span>{/if}
+  {#if countOf(r) !== undefined}
+    <span class="fact">{countOf(r) === 1 ? "1 chat" : `${countOf(r)} chats`}</span>
+  {/if}
+{/snippet}
+
+{#snippet cardBody(r: Row)}
+  <span class="name">{r.name}</span>
+  {#if r.description}<span class="desc">{r.description}</span>{/if}
+  <span class="meta">
+    {#if r.vault}<Badge>{r.vault.libraryLabel}</Badge>{:else}<Badge>Task App only</Badge>{/if}
+    {#if r.targetDate}<span class="fact">{showTargetDate(r.targetDate)}</span>{/if}
+    {#if r.progress !== undefined}<span class="fact">{r.progress}%</span>{/if}
+    {#if countOf(r) !== undefined}
+      <span class="fact">{countOf(r) === 1 ? "1 chat" : `${countOf(r)} chats`}</span>
+    {/if}
+  </span>
+{/snippet}
+
+{#if adding}
+  <Modal title="New project" onClose={() => (adding = false)}>
+    <form class="form" onsubmit={create} aria-label="New project">
+      {#if libraries.length === 0}
+        <p class="hint">
+          Add a chat folder in <a href={href({ name: "settings", section: "libraries" })}
+            >Settings › Libraries</a
+          > first.
+        </p>
+      {:else}
+        <label>
+          <span>Name</span>
+          <TextField bind:value={newName} maxlength={120} required />
+        </label>
+        <label>
+          <span>Description</span>
+          <TextField bind:value={newDescription} maxlength={300} />
+        </label>
+        {#if libraries.length > 1}
+          <label>
+            <span>Library</span>
+            <Select
+              bind:value={newLibrary}
+              options={libraries.map((l) => ({ value: l.id, label: l.label }))}
+            />
+          </label>
+        {/if}
+        <div class="actions">
+          <Button onclick={() => (adding = false)}>Cancel</Button>
+          <Button variant="primary" type="submit" loading={creating} disabled={!newName.trim()}
+            >Create project</Button
+          >
+        </div>
+      {/if}
+    </form>
+  </Modal>
+{/if}
+
 <style>
   .projects {
     padding: var(--space-8);
     padding-top: calc(var(--size-titlebar) + var(--space-8));
     overflow-y: auto;
   }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    max-width: var(--size-content-max);
+  }
   h1 {
-    margin-top: var(--space-0);
+    margin: var(--space-0);
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
   }
@@ -398,32 +713,213 @@
     font-weight: var(--font-weight-semibold);
   }
   .hint {
+    max-width: var(--size-content-max);
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
   }
   .layout {
+    max-width: var(--size-content-max);
+    margin-top: var(--space-4);
+  }
+  /* The board uses the whole width: five columns don't fit in a reading column. */
+  .layout.wide {
+    max-width: none;
+  }
+  /* With a project open, the list narrows to a column beside it. */
+  .layout.split {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     gap: var(--space-6);
-    max-width: var(--size-content-max);
+    align-items: start;
   }
-  .list {
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .pills button {
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .pills button:hover {
+    background: var(--color-bg-subtle);
+  }
+  .pills button.on {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+    border-color: var(--color-border-strong);
+  }
+  .dot {
+    display: inline-block;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--size-status-dot);
+    height: var(--size-status-dot);
+    margin-right: var(--space-2);
+    border: calc(var(--border-width) * 2) solid var(--marker, var(--color-text-faint));
+    border-radius: var(--radius-full);
+  }
+  .s-started {
+    --marker: var(--color-accent);
+  }
+  .s-paused {
+    --marker: var(--color-warning);
+  }
+  .s-completed {
+    --marker: var(--color-success);
+    background: var(--marker);
+  }
+  .s-canceled {
+    background: var(--color-text-faint);
+  }
+  .group {
+    margin-bottom: var(--space-4);
+  }
+  .group-head {
+    display: flex;
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    background: var(--color-bg-subtle);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+  }
+  .group-head span:last-child {
+    margin-left: var(--space-2);
+    color: var(--color-text-muted);
+    font-weight: var(--font-weight-regular);
+  }
+  .lines {
     list-style: none;
-    margin: var(--space-0) var(--space-0) var(--space-4);
+    margin: var(--space-1) var(--space-0) var(--space-0);
     padding: var(--space-0);
   }
-  .list a {
+  .line {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-sm);
+    padding: var(--space-2) var(--space-3);
     color: var(--color-text);
     text-decoration: none;
+    border-radius: var(--radius-md);
   }
-  .list a[aria-current="page"] {
+  a.line:hover {
+    background: var(--color-bg-subtle);
+  }
+  .line .desc {
+    display: block;
+    min-width: var(--space-0);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .fact {
+    flex: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .facts {
+    display: flex;
+    align-items: center;
+    margin: var(--space-0);
+    font-size: var(--font-size-sm);
+  }
+  .board {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: var(--size-board-column);
+    gap: var(--space-3);
+    align-items: start;
+    overflow-x: auto;
+    padding-bottom: var(--space-2);
+  }
+  .column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--size-card-min), 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    margin: var(--space-0);
+    padding: var(--space-0);
+  }
+  .split .cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+  .project-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    height: 100%;
+    padding: var(--space-3) var(--space-4);
+    color: var(--color-text);
+    text-decoration: none;
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    transition: border-color var(--duration-fast);
+  }
+  .project-card:hover {
+    border-color: var(--color-border-strong);
+  }
+  .project-card[aria-current="page"] {
     background: var(--color-accent-subtle);
+    border-color: var(--color-accent);
   }
+  .name {
+    display: flex;
+    align-items: center;
+    font-weight: var(--font-weight-semibold);
+  }
+  .line .name {
+    flex: none;
+  }
+  .desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
+  /* The list beside an open project stays short: names only. */
+  .split .desc {
+    display: none;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-top: auto;
+    padding-top: var(--space-2);
+  }
+  .meta :global(.badge) {
+    white-space: nowrap;
+  }
+  .count,
   .where {
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
@@ -437,9 +933,22 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-4);
+    background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: var(--size-dialog-form);
   }
   label {
     display: flex;
@@ -448,38 +957,22 @@
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
   }
-  input,
-  select,
-  textarea {
-    padding: var(--space-1) var(--space-2);
-    font: inherit;
-    font-weight: var(--font-weight-regular);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
   }
-  textarea {
-    resize: vertical;
-    line-height: var(--line-height-normal);
-  }
-  .chats {
-    list-style: none;
-    margin: var(--space-0);
-    padding: var(--space-0);
-    display: grid;
-    gap: var(--space-1);
-  }
-  .chats a {
-    color: var(--color-accent);
-    text-decoration: none;
-  }
+  .chats,
   .refs {
     list-style: none;
     margin: var(--space-0);
     padding: var(--space-0);
     display: grid;
     gap: var(--space-2);
+  }
+  .chats a {
+    color: var(--color-accent);
+    text-decoration: none;
   }
   .refs li {
     display: flex;
@@ -495,35 +988,7 @@
     display: flex;
     gap: var(--space-2);
   }
-  .add label {
+  .add :global(.ui-input) {
     flex: 1;
-  }
-  button {
-    align-self: flex-start;
-    padding: var(--space-1) var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-on-accent);
-    background: var(--color-accent);
-    border: none;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  button:disabled {
-    background: var(--color-border-strong);
-    cursor: default;
-  }
-  button.secondary {
-    color: var(--color-text);
-    background: transparent;
-    border: var(--border-width) solid var(--color-border);
-  }
-  .visually-hidden {
-    position: absolute;
-    width: var(--border-width);
-    height: var(--border-width);
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 </style>

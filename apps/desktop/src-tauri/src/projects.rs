@@ -59,11 +59,13 @@ fn to_slash(p: &Path) -> String {
     p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-/// A `PROJECT.md` path: `…/Projects/<slug>/PROJECT.md` (or `.md.md`), nothing hidden in it.
+/// A project file path: `…/Projects/<slug>/PROJECT.md` (or `.md.md`), or the folder's home note
+/// `…/Projects/<slug>/<slug>.md`. Nothing hidden in it.
 pub fn check_project_path(path: &str) -> Result<(), String> {
     let parts: Vec<&str> = path.split('/').collect();
     let ok = parts.len() >= 3
-        && matches!(parts[parts.len() - 1], "PROJECT.md" | "PROJECT.md.md")
+        && (matches!(parts[parts.len() - 1], "PROJECT.md" | "PROJECT.md.md")
+            || parts[parts.len() - 1] == format!("{}.md", parts[parts.len() - 2]))
         && parts[parts.len() - 3] == PROJECTS
         && parts
             .iter()
@@ -71,7 +73,7 @@ pub fn check_project_path(path: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err("That isn't a project file (…/Projects/<name>/PROJECT.md)".into())
+        Err("That isn't a project file (…/Projects/<name>/PROJECT.md or <name>.md)".into())
     }
 }
 
@@ -182,7 +184,8 @@ fn read_projects(
             continue;
         }
         let folder = projects.join(&entry.name);
-        for name in ["PROJECT.md", "PROJECT.md.md"] {
+        let home = format!("{}.md", entry.name);
+        for name in ["PROJECT.md", "PROJECT.md.md", home.as_str()] {
             let path = to_slash(&folder.join(name));
             let Ok(file) = guard.resolve(Some(&lib.id), &path) else {
                 continue;
@@ -417,6 +420,30 @@ mod tests {
             .collect();
         // The vault's existing folder, and the app library's default.
         assert_eq!(folders, vec!["AI/Projects", "Projects"]);
+    }
+
+    #[test]
+    fn finds_projects_whose_home_note_is_named_after_the_folder() {
+        let f = fx();
+        let dir = f.vault.join("AI/Projects/Task App");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Task App.md"), "---\ntype: index\n---\nHome\n").unwrap();
+        // Other notes in the folder don't make a project.
+        fs::write(dir.join("CONTEXT.md"), "x").unwrap();
+        fs::create_dir_all(f.vault.join("AI/Projects/Loose")).unwrap();
+        fs::write(f.vault.join("AI/Projects/Loose/Other.md"), "x").unwrap();
+        let list = list_projects(&f.settings, &f.guard);
+        let paths: Vec<_> = list.projects.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            vec![
+                "AI/Projects/Task App/Task App.md",
+                "AI/Projects/apollo-research/PROJECT.md"
+            ]
+        );
+        let v = lib(&f, "Dev Vault");
+        assert!(read_project(&f.guard, &v, "AI/Projects/Task App/Task App.md").is_ok());
+        assert!(read_project(&f.guard, &v, "AI/Projects/Task App/CONTEXT.md").is_err());
     }
 
     #[test]

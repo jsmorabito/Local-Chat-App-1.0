@@ -117,7 +117,8 @@ pub struct Rendering {
     pub diagrams: bool,
 }
 
-/// Features still being tried out; each is off until turned on in Settings › General.
+/// Features still being tried out; each is off until turned on in Settings › General. That
+/// includes the Dashboard and Channels, which are hidden until you turn them on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Experimental {
@@ -133,6 +134,10 @@ pub struct Experimental {
     pub background_commands: bool,
     /// The "Always allow" button on command prompts, and the saved patterns it makes.
     pub always_allow_commands: bool,
+    /// The Dashboard page and its link in the sidebar.
+    pub dashboard: bool,
+    /// The sidebar's Channels section (Everything and your channels).
+    pub channels: bool,
 }
 
 /// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken
@@ -803,6 +808,20 @@ mod tests {
             from_value_lenient(serde_json::json!({ "experimental": { "suggestionCard": true } }));
         assert!(s.experimental.suggestion_card && w.is_empty());
         assert!(s.extra.get("experimental").is_none());
+    }
+
+    #[test]
+    fn the_dashboard_and_channels_are_off_until_turned_on() {
+        let d = Settings::default().experimental;
+        assert!(!d.dashboard && !d.channels);
+        // Saved settings from before the switches existed have both off.
+        let (s, w) =
+            from_value_lenient(serde_json::json!({ "experimental": { "suggestionCard": true } }));
+        assert!(!s.experimental.dashboard && !s.experimental.channels && w.is_empty());
+        let (s, _) = from_value_lenient(
+            serde_json::json!({ "experimental": { "dashboard": true, "channels": true } }),
+        );
+        assert!(s.experimental.dashboard && s.experimental.channels);
     }
 
     #[test]

@@ -126,7 +126,6 @@
   import { chatProject, projectContext } from "../lib/projectContext";
   import { projectFolderOf } from "@local-chat/chat-format";
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
-  import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen, ToolHost } from "../lib/tools";
   import { toast } from "../lib/toast.svelte";
   import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
@@ -1092,32 +1091,52 @@
       .catch(() => (projectList = []))
       .finally(() => (projectsLoaded = true));
   });
+  /** The project picked before the chat has a file; it goes into the file when it's created. */
+  let pendingProject = $state<LoadedProject | null>(null);
   const currentProject = $derived(
     open
       ? chatProject(open.chat.frontmatter.fields, open.ref.libraryId, open.ref.path, projectList)
-      : undefined,
+      : (pendingProject ?? undefined),
   );
+
+  /** A plugin or vault project has no id yet: give it one, so a chat can point to it. */
+  async function withProjectId(project: LoadedProject): Promise<LoadedProject | null> {
+    if (project.id) return project;
+    const r = await saveProject(project, {});
+    if (r.status === "conflict") {
+      error = "That project was changed outside Interfacer. Try again.";
+      projectList = (await loadProjects()).projects;
+      return null;
+    }
+    const saved = r.project;
+    projectList = projectList.map((x) =>
+      x.path === saved.path && x.libraryId === saved.libraryId ? saved : x,
+    );
+    return saved;
+  }
+
+  /** The new chat's project for `createChatFile`, once any id it needs is written. */
+  async function pendingProjectRef(): Promise<{ project?: { id: string; name: string } }> {
+    if (!pendingProject) return {};
+    const p = await withProjectId(pendingProject);
+    if (!p) throw new Error("The project changed outside Interfacer. Pick it again.");
+    return { project: { id: p.id!, name: p.name } };
+  }
 
   /** Put the chat in a project (its id and name go in the chat file), or take it out. */
   async function chooseProject(project: LoadedProject | null) {
-    if (!open) return;
+    // A new chat has no file yet: remember the pick for when it's created.
+    if (!open) {
+      pendingProject = project;
+      return;
+    }
     error = null;
     saving = true;
     try {
       let p = project;
-      // A plugin project has no id yet: give it one, so the chat can point to it.
-      if (p && !p.id) {
-        const r = await saveProject(p, {});
-        if (r.status === "conflict") {
-          error = "That project was changed outside Interfacer. Try again.";
-          projectList = (await loadProjects()).projects;
-          return;
-        }
-        const saved = r.project;
-        projectList = projectList.map((x) =>
-          x.path === saved.path && x.libraryId === saved.libraryId ? saved : x,
-        );
-        p = saved;
+      if (p) {
+        p = await withProjectId(p);
+        if (!p) return;
       }
       const next = $state.snapshot(open) as OpenChat;
       const fields = next.chat.frontmatter.fields;
@@ -1448,8 +1467,10 @@
     const created = await createChatFile(library.id, {
       permissionMode: mode,
       ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
+      ...(await pendingProjectRef()),
     });
     pendingPrompt = null;
+    pendingProject = null;
     if (mode === "auto") autoChats.add(keyOf(created.ref));
     chatsChanged();
     return created;
@@ -1571,6 +1592,8 @@
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
+      // Before the draft is cleared: a project that changed on disk stops the send with it intact.
+      const projectRef = await pendingProjectRef();
       if (!clicked) clearDraft(draftKey);
       const created = await createChatFile(library.id, {
         permissionMode: mode,
@@ -1578,8 +1601,10 @@
         ...(newChat?.title ? { title: newChat.title } : {}),
         ...(newChat?.tags ? { tags: newChat.tags } : {}),
         ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
+        ...projectRef,
       });
       pendingPrompt = null;
+      pendingProject = null;
       if (mode === "auto") autoChats.add(keyOf(created.ref));
       chatsChanged();
       reply(created);
@@ -1747,16 +1772,6 @@
         {/if}
       </div>
     </header>
-  {/if}
-
-  {#if !quick}
-    <ProjectPicker
-      projects={projectList}
-      current={currentProject}
-      missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
-      disabled={!open || readOnly || streaming || loading}
-      onChange={chooseProject}
-    />
   {/if}
 
   {#if readOnly}
@@ -2159,7 +2174,10 @@
   {@const showPick = providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
   <!-- A new chat has no ⋯ menu yet, so its system prompt is set from here. -->
   {@const showPrompt = !quick && !action && !open && !readOnly}
-  {#if showPrompt || showPick}
+  {@const missingProject =
+    !!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
+  {@const showProject = !quick && (projectList.length > 0 || !!currentProject || missingProject)}
+  {#if showPrompt || showPick || showProject}
     <div class="model-bar">
       {#if showPrompt}
         <button
@@ -2176,6 +2194,43 @@
           >System prompt{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
         >
         <span class="bar-gap"></span>
+      {/if}
+      {#if showProject}
+        <span class="pick">
+          <select
+            aria-label="Project"
+            class="project"
+            value={currentProject
+              ? `${currentProject.libraryId}/${currentProject.folder}`
+              : missingProject
+                ? "missing"
+                : ""}
+            disabled={readOnly || streaming || loading}
+            onchange={(e) => {
+              const key = e.currentTarget.value;
+              if (key === "missing") return;
+              void chooseProject(
+                projectList.find((p) => `${p.libraryId}/${p.folder}` === key) ?? null,
+              );
+            }}
+          >
+            <option value="">No project</option>
+            {#if missingProject}<option value="missing" disabled>A project that wasn't found</option
+              >{/if}
+            {#each projectList as p (`${p.libraryId}/${p.folder}`)}
+              <option value={`${p.libraryId}/${p.folder}`}>{p.name}</option>
+            {/each}
+          </select>
+        </span>
+        {#if currentProject}
+          <a
+            class="project-link"
+            href={href({
+              name: "projects",
+              project: `${currentProject.libraryId}/${currentProject.folder}`,
+            })}>Open project</a
+          >
+        {/if}
       {/if}
       {#if showPick && pick}
         <span class="pick">
@@ -2943,6 +2998,7 @@
     padding-right: calc(var(--space-2) + var(--size-chevron) + var(--space-1));
     cursor: pointer;
   }
+  .model-bar select.project,
   .model-bar select.provider,
   .model-bar select.model {
     color: var(--color-text-muted);
@@ -2965,6 +3021,12 @@
   .model-bar input:disabled {
     cursor: default;
     opacity: var(--opacity-soft);
+  }
+  .model-bar a.project-link {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    text-decoration: none;
   }
   .model-bar select.mode.bypass {
     color: var(--color-danger);

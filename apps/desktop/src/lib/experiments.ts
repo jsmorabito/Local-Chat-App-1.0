@@ -53,4 +53,18 @@ export const EXPERIMENTS: ExperimentSwitch[] = [
     description:
       "A command prompt can offer to allow commands that start the same way, in every chat. Off, there is no such button, and patterns you saved earlier ask again.",
   },
+  {
+    key: "dashboard",
+    id: "experiment-dashboard",
+    title: "Dashboard",
+    description:
+      "The Dashboard page and its link in the sidebar. Off, the link is hidden and the page says it is off; your widgets and layout are kept.",
+  },
+  {
+    key: "channels",
+    id: "experiment-channels",
+    title: "Channels",
+    description:
+      "The Channels section in the sidebar, with Everything and your channels. Off, the section is hidden; the chats stay in your folder and in Search.",
+  },
 ];
