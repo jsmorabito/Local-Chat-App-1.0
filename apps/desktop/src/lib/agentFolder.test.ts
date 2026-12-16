@@ -3,6 +3,7 @@ import type { Library } from "./backend";
 import {
   AGENT_FILE,
   AGENT_FILE_LIMIT,
+  MEMORY_FILE_LIMIT,
   agentContext,
   agentLibrary,
   reportsFolder,
@@ -42,6 +43,7 @@ describe("the agent folder", () => {
     expect(text).toContain('library "Agent Vault"');
     expect(text).toContain("Reports/");
     expect(text).toContain("create_note");
+    expect(text).toContain("save_skill");
     expect(text).toContain("Be brief. Write in plain English.");
     expect(notices).toEqual([]);
   });
@@ -158,5 +160,19 @@ describe("the agent folder", () => {
     );
     expect(text).toContain("## Memory");
     expect(text).not.toContain("###");
+  });
+
+  it("cuts a long memory file and says so", async () => {
+    const { text, notices } = await agentContext(
+      { libraries: [VAULT], agentLibrary: "lib-v" },
+      async (_lib, path) => {
+        if (path !== "Memory/USER.md") throw new Error("missing");
+        return { text: "u".repeat(MEMORY_FILE_LIMIT + 3000), truncated: false };
+      },
+      async () => [],
+    );
+    expect(text.length).toBeLessThan(MEMORY_FILE_LIMIT + 1500);
+    expect(notices.join(" ")).toContain("Memory/USER.md");
+    expect(notices.join(" ")).toMatch(/only its first/);
   });
 });

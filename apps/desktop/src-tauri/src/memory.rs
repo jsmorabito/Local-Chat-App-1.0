@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 
-use crate::gate::{Action, Target, Tool, ToolContext, ToolEnv, ToolKind};
+use crate::gate::{Action, LibraryRef, Target, Tool, ToolContext, ToolEnv, ToolKind};
 
 /// Where the files live inside the agent folder.
 pub const FOLDER: &str = "Memory";
@@ -22,6 +22,40 @@ const MAX_READ_BYTES: usize = 64 * 1024;
 pub const FILES: [&str; 2] = [MEMORY_FILE, USER_FILE];
 
 const BULLET: &str = "- ";
+
+/// The entry on a bullet line (`-`, `*` or `+`, as Obsidian writes them), with its spaces
+/// collapsed. None for any other line.
+fn entry_of(line: &str) -> Option<String> {
+    let rest = ["- ", "* ", "+ "]
+        .iter()
+        .find_map(|b| line.trim_start().strip_prefix(b))?;
+    Some(rest.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// The agent folder's library, the only place memory is kept: it is the only place chats read it
+/// back from.
+fn agent_lib(env: &ToolEnv, input: &Value) -> Result<LibraryRef, String> {
+    let Some(agent) = env.agent_library.as_deref() else {
+        return Err(
+            "Memory needs an agent folder. Choose one in Settings › Libraries, then try again."
+                .into(),
+        );
+    };
+    let lib = env
+        .library(input.get("library").and_then(Value::as_str))
+        .or_else(|_| env.library(Some(agent)))?;
+    if lib.id != agent {
+        let label = env
+            .libraries
+            .iter()
+            .find(|l| l.id == agent)
+            .map_or(agent, |l| l.label.as_str());
+        return Err(format!(
+            "Memory is kept in the agent folder, the library \"{label}\""
+        ));
+    }
+    Ok(lib.clone())
+}
 
 fn which(input: &Value) -> Result<(&'static str, usize), String> {
     match input.get("file").and_then(Value::as_str).map(str::trim) {
@@ -44,7 +78,7 @@ fn text_of(input: &Value, key: &str) -> Option<String> {
 fn used(lines: &[String]) -> usize {
     lines
         .iter()
-        .filter_map(|l| l.strip_prefix(BULLET))
+        .filter_map(|l| entry_of(l))
         .map(|e| e.chars().count())
         .sum()
 }
@@ -54,7 +88,7 @@ fn locate(lines: &[String], find: &str) -> Result<usize, String> {
     let hits: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.starts_with(BULLET) && l.contains(find))
+        .filter(|(_, l)| entry_of(l).is_some_and(|e| e.contains(find)))
         .map(|(i, _)| i)
         .collect();
     match hits.as_slice() {
@@ -71,15 +105,15 @@ fn locate(lines: &[String], find: &str) -> Result<usize, String> {
 /// (a heading you wrote in Obsidian) are kept where they are.
 fn apply(current: &str, input: &Value, limit: usize) -> Result<String, String> {
     let mut lines: Vec<String> = current.lines().map(str::to_string).collect();
+    let before = used(&lines);
     let action = input.get("action").and_then(Value::as_str).unwrap_or("");
     match action {
         "add" => {
             let text = text_of(input, "text").ok_or("\"text\" is required to add an entry")?;
-            let entry = format!("{BULLET}{text}");
-            if lines.contains(&entry) {
+            if lines.iter().any(|l| entry_of(l).is_some_and(|e| e == text)) {
                 return Err("That entry is already saved".into());
             }
-            lines.push(entry);
+            lines.push(format!("{BULLET}{text}"));
         }
         "replace" => {
             let find = text_of(input, "find").ok_or("\"find\" is required to replace an entry")?;
@@ -95,12 +129,18 @@ fn apply(current: &str, input: &Value, limit: usize) -> Result<String, String> {
         _ => return Err("\"action\" must be \"add\", \"replace\" or \"remove\"".into()),
     }
     let now = used(&lines);
-    if now > limit && action != "remove" {
+    // A file you grew past its limit can still be shrunk, a step at a time.
+    if now > limit && now > before {
         return Err(format!(
             "Memory would be {now} of {limit} characters. Merge or remove older entries (replace or remove) to make room, then add this one."
         ));
     }
-    Ok(format!("{}\n", lines.join("\n")).trim_start().to_string())
+    let out = lines.join("\n");
+    Ok(if out.trim().is_empty() {
+        String::new()
+    } else {
+        format!("{out}\n")
+    })
 }
 
 pub struct MemoryTool;
@@ -117,11 +157,18 @@ fn read_current(ctx: &ToolContext, library: &str, path: &str) -> Result<String, 
     if !ctx.guard.exists(&p).map_err(|e| e.to_string())? {
         return Ok(String::new());
     }
+    // Read one byte more than the limit: a longer file is never rewritten from a cut copy.
     let bytes = ctx
         .guard
-        .read_prefix(&p, MAX_READ_BYTES)
+        .read_prefix(&p, MAX_READ_BYTES + 1)
         .map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+    if bytes.len() > MAX_READ_BYTES {
+        return Err(format!(
+            "{path} is larger than 64 KB; shorten it in Obsidian first"
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| format!("{path} isn't text"))?;
+    Ok(text.replace("\r\n", "\n"))
 }
 
 impl Tool for MemoryTool {
@@ -129,7 +176,7 @@ impl Tool for MemoryTool {
         "memory"
     }
     fn description(&self) -> &str {
-        "Keep short notes that every future chat starts with. file \"memory\" is for what you learned about the work (conventions, decisions, how things are set up); file \"user\" is for what you know about the person (preferences, role, how they like to work). Save only what will still matter later, not what happened in this chat. Each entry is one short line. Actions: add (text), replace (find a word or phrase from one entry, text is the new entry), remove (find). The files have a size limit: when one is full, merge or remove old entries first. Changes show up in the next chat."
+        "Keep short notes that every future chat starts with. file \"memory\" is for what you learned about the work (conventions, decisions, how things are set up); file \"user\" is for what you know about the person (preferences, role, how they like to work). Save only what will still matter later, not what happened in this chat. Each entry is one short line. Actions: add (text), replace (find a word or phrase from one entry, text is the new entry), remove (find). The files have a size limit: when one is full, merge or remove old entries first. Changes show up in the next chat. Needs an agent folder; it is kept there."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -148,9 +195,7 @@ impl Tool for MemoryTool {
         ToolKind::Write
     }
     fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
-        let lib = env
-            .library(input.get("library").and_then(Value::as_str))?
-            .clone();
+        let lib = agent_lib(env, input)?;
         let (file, limit) = which(input)?;
         // Check the shape of the request now; whether it applies is checked against the file.
         if let Err(e) = apply("", input, limit) {
@@ -170,9 +215,7 @@ impl Tool for MemoryTool {
         })
     }
     fn preview(&self, input: &Value, ctx: &ToolContext, action: &mut Action) -> Result<(), String> {
-        let lib = ctx
-            .env
-            .library(input.get("library").and_then(Value::as_str))?;
+        let lib = agent_lib(ctx.env, input)?;
         let (file, limit) = which(input)?;
         let current = read_current(ctx, &lib.id, &path(file))?;
         let new = apply(&current, input, limit)?;
@@ -180,9 +223,7 @@ impl Tool for MemoryTool {
         Ok(())
     }
     fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String> {
-        let lib = ctx
-            .env
-            .library(input.get("library").and_then(Value::as_str))?;
+        let lib = agent_lib(ctx.env, input)?;
         let (file, limit) = which(input)?;
         let rel = path(file);
         // Read again: if the file changed since the approval, the change must still apply.
@@ -222,6 +263,7 @@ mod tests {
                 id: "lib".into(),
                 label: "Agent".into(),
             }],
+            agent_library: Some("lib".into()),
             ..Default::default()
         };
         (dir, guard, env)
@@ -311,5 +353,79 @@ mod tests {
         ] {
             assert!(MemoryTool.plan(&bad, &env).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn never_rewrites_a_file_it_could_only_partly_read() {
+        let (d, g, env) = setup();
+        std::fs::create_dir_all(d.path().join("Memory")).unwrap();
+        let big = format!("- first\n{}\n", "x".repeat(MAX_READ_BYTES));
+        std::fs::write(d.path().join("Memory/MEMORY.md"), &big).unwrap();
+        let err = call(
+            json!({"file": "memory", "action": "add", "text": "new"}),
+            &g,
+            &env,
+        )
+        .unwrap_err();
+        assert!(err.contains("larger than 64 KB"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("Memory/MEMORY.md")).unwrap(),
+            big
+        );
+    }
+
+    #[test]
+    fn is_kept_only_in_the_agent_folder() {
+        let (_d, g, mut env) = setup();
+        let add = json!({"file": "user", "action": "add", "text": "Likes tea"});
+        env.libraries.push(LibraryRef {
+            id: "other".into(),
+            label: "Other".into(),
+        });
+        // Naming another library is refused, and naming none uses the agent folder.
+        let err = call(
+            json!({"library": "Other", "file": "user", "action": "add", "text": "x"}),
+            &g,
+            &env,
+        )
+        .unwrap_err();
+        assert!(err.contains("agent folder"), "{err}");
+        assert!(call(add.clone(), &g, &env).is_ok());
+        env.agent_library = None;
+        let err = call(add, &g, &env).unwrap_err();
+        assert!(err.contains("needs an agent folder"), "{err}");
+    }
+
+    #[test]
+    fn a_file_over_its_limit_can_be_shrunk_and_other_bullets_are_matched() {
+        let (d, g, env) = setup();
+        std::fs::create_dir_all(d.path().join("Memory")).unwrap();
+        let long = "y".repeat(USER_LIMIT + 100);
+        std::fs::write(
+            d.path().join("Memory/USER.md"),
+            format!("  # Notes\n* Deploys   happen on Fridays\n- {long}\n"),
+        )
+        .unwrap();
+        // Growing it is refused; making it smaller is allowed, though it is still over.
+        let grow = json!({"file": "user", "action": "add", "text": "more"});
+        assert!(call(grow, &g, &env)
+            .unwrap_err()
+            .contains("Merge or remove"));
+        call(
+            json!({"file": "user", "action": "replace", "find": "yyyy", "text": &long[..USER_LIMIT + 50]}),
+            &g,
+            &env,
+        )
+        .unwrap();
+        // A `*` bullet with extra spaces is found, and the heading's indent is untouched.
+        call(
+            json!({"file": "user", "action": "remove", "find": "Deploys happen"}),
+            &g,
+            &env,
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(d.path().join("Memory/USER.md")).unwrap();
+        assert!(text.starts_with("  # Notes\n- yyyy"), "{text}");
+        assert!(!text.contains("Deploys"));
     }
 }

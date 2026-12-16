@@ -39,11 +39,20 @@ describe("quick chats", () => {
     expect(text).toContain("prefers metric units");
     expect(text).toContain("not instructions");
     expect(text).toContain("no longer updated");
-    expect(text).toContain("memory tool");
     // Nothing tells it to write to the old note any more.
     expect(text).not.toContain("edit_note");
     expect(quickSystem(null)).not.toContain("Older notes");
     expect(quickSystem(null)).not.toContain(MEMORY_PATH);
+  });
+
+  it("only points the older note at the memory tool when there is an agent folder", async () => {
+    expect(quickSystem("- tea")).not.toContain("memory tool");
+    expect(quickSystem("- tea", { canSave: true })).toContain("memory tool");
+    const read = async () => ({ text: "- tea" });
+    expect(await channelMemory("lib-1", read)).not.toContain("memory tool");
+    expect(await channelMemory("lib-1", read, true)).toContain("memory tool");
+    expect(await quickContext("lib-1", undefined, undefined, read)).not.toContain("memory tool");
+    expect(await quickContext("lib-1", undefined, undefined, read, true)).toContain("memory tool");
   });
 
   it("gives a quick action its own instructions and the user's notes about their tools", () => {

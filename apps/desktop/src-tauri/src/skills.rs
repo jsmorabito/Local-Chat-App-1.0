@@ -440,6 +440,84 @@ impl Tool for ReadSkill {
     }
 }
 
+// ── save_skill (for the model) ───────────────────────────────────────────────────────────
+
+/// Lets the model write a new skill from what it just did. A skill is read as instructions in
+/// later chats, so the call is always shown to you first (the gate asks even in Accept edits and
+/// Auto) with the full text of the skill. It makes a new skill only; it never changes one.
+pub struct SaveSkill;
+
+fn skill_fields(input: &Value) -> Result<(String, String, String), String> {
+    let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
+    let name = one_line(field("name"));
+    if slug_of(&name).is_empty() {
+        return Err("Give the skill a name".into());
+    }
+    let description = one_line(field("description"));
+    if description.is_empty() {
+        return Err("Say in one line when to use the skill".into());
+    }
+    let instructions = field("instructions").trim().to_string();
+    if instructions.is_empty() {
+        return Err("Add instructions for the skill".into());
+    }
+    Ok((name, description, instructions))
+}
+
+impl Tool for SaveSkill {
+    fn name(&self) -> &str {
+        "save_skill"
+    }
+    fn description(&self) -> &str {
+        "Save a new skill: written instructions for a kind of task, kept in a library so later chats can read them with read_skill. Use it only when the user asks you to keep what you did as a skill. Write steps someone could follow without this chat, leave out details that belong to this one conversation, and never include secrets. It makes a new skill and never changes an existing one."
+    }
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "library": {"type": "string", "description": "The agent folder's library"},
+                "name": {"type": "string", "description": "A short name, such as \"Weekly report\""},
+                "description": {"type": "string", "description": "One line on when to use the skill"},
+                "instructions": {"type": "string", "description": "The skill's steps, in Markdown"}
+            },
+            "required": ["name", "description", "instructions"]
+        })
+    }
+    fn kind(&self) -> ToolKind {
+        ToolKind::Write
+    }
+    fn plan(&self, input: &Value, env: &ToolEnv) -> Result<Action, String> {
+        let lib = env
+            .library(input.get("library").and_then(Value::as_str))?
+            .clone();
+        let (name, description, instructions) = skill_fields(input)?;
+        if instructions.len() > MAX_NEW_BYTES {
+            return Err("Those instructions are too long".into());
+        }
+        Ok(Action {
+            kind: ToolKind::Write,
+            summary: format!("Save the skill \"{name}\" in {}", lib.label),
+            details: format!("{description}\n\n{instructions}"),
+            targets: vec![Target {
+                library_id: Some(lib.id),
+                path: format!("{}/{}/{SKILL_FILE}", ROOTS[0], slug_of(&name)),
+            }],
+        })
+    }
+    fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String> {
+        let lib = ctx
+            .env
+            .library(input.get("library").and_then(Value::as_str))?;
+        let (name, description, instructions) = skill_fields(input)?;
+        // `create` refuses a name that is taken, even one made since the approval.
+        let made = create(ctx.guard, &lib.id, &name, &description, &instructions)?;
+        Ok(format!(
+            "Saved the skill \"{}\" in {} ({})",
+            made.name, lib.label, made.folder
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,5 +682,48 @@ mod tests {
         assert!(file.ends_with("core text"));
         let missing = ReadSkill.run(&json!({"name": "nope"}), &ctx).unwrap_err();
         assert!(missing.contains("log-change, plain"));
+    }
+
+    #[test]
+    fn save_skill_makes_a_new_skill_and_never_replaces_one() {
+        let (_d, g) = vault();
+        let env = ToolEnv {
+            libraries: vec![LibraryRef {
+                id: "lib".into(),
+                label: "Agent Vault".into(),
+            }],
+            ..Default::default()
+        };
+        let ctx = ToolContext {
+            guard: &g,
+            env: &env,
+        };
+        let input = json!({
+            "name": "Weekly report",
+            "description": "Write the weekly report.",
+            "instructions": "1. Collect the week's notes.\n2. Summarize."
+        });
+        let action = SaveSkill.plan(&input, &env).unwrap();
+        assert_eq!(action.targets[0].path, "Skills/weekly-report/SKILL.md");
+        assert!(action.details.contains("Collect the week's notes"));
+        let out = SaveSkill.run(&input, &ctx).unwrap();
+        assert!(out.contains("Skills/weekly-report"));
+        let read = ReadSkill
+            .run(&json!({"name": "Weekly report"}), &ctx)
+            .unwrap();
+        assert!(read.contains("Summarize."));
+        // The same name again is refused, and the first skill is untouched.
+        assert!(SaveSkill
+            .run(&input, &ctx)
+            .unwrap_err()
+            .contains("already exists"));
+        // A request with no name, description or instructions is refused before asking.
+        for bad in [
+            json!({"name": "", "description": "d", "instructions": "i"}),
+            json!({"name": "n", "description": " ", "instructions": "i"}),
+            json!({"name": "n", "description": "d", "instructions": ""}),
+        ] {
+            assert!(SaveSkill.plan(&bad, &env).is_err(), "{bad}");
+        }
     }
 }

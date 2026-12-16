@@ -26,6 +26,7 @@
     inTauri,
     chatLibraries,
     claudeCodeSignIn,
+    listSkills,
     onVoiceLevel,
     onVoiceMainKey,
     voiceMainInputFocus,
@@ -39,6 +40,7 @@
     type AttachmentInfo,
     type Library,
     type Settings,
+    type SkillInfo,
   } from "../lib/backend";
   import { toItem } from "../lib/chatList";
   import {
@@ -65,7 +67,9 @@
   import { isPathModel, modelDisplayName } from "../lib/modelName";
   import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { onDemandTools } from "../lib/toolCatalog";
-  import { agentContext } from "../lib/agentFolder";
+  import { agentContext, agentLibrary } from "../lib/agentFolder";
+  import { saveSkillPrompt } from "../lib/skillPrompt";
+  import { skillCommands, type SlashCommand } from "../lib/slashCommands";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import {
@@ -463,6 +467,8 @@
   let streamStarts = $state(0);
 
   const messages = $derived(open?.chat.body.messages ?? []);
+  /** The agent folder, where a chat's "Save as skill" puts the skill. */
+  const agentFolder = $derived(settings ? agentLibrary(settings) : undefined);
   /**
    * Issues the chat's tool results mention, for issue chips. Rebuilt only when a result changes
    * (`issuesKey`), so the chips don't redraw on every token of a reply being written.
@@ -873,7 +879,7 @@
     const base = folders ? { ...own, text: [own.text, folders].filter(Boolean).join("\n\n") } : own;
     // A channel keeps its own project context and also shares the quick chat's memory note.
     if (!isTopicChannel(o.chat.frontmatter.fields.tags)) return base;
-    const memory = await channelMemory(o.ref.libraryId);
+    const memory = await channelMemory(o.ref.libraryId, undefined, !!agentFolder);
     return memory ? { ...base, text: [base.text, memory].filter(Boolean).join("\n\n") } : base;
   }
 
@@ -882,7 +888,13 @@
     // The quick chat's threads carry its assistant instructions and memory note.
     if (isQuickChat(fields.tags)) {
       return {
-        text: await quickContext(o.ref.libraryId, fields.tags, settings?.voice.actionPrompt),
+        text: await quickContext(
+          o.ref.libraryId,
+          fields.tags,
+          settings?.voice.actionPrompt,
+          undefined,
+          !!agentFolder,
+        ),
         notices: [],
       };
     }
@@ -953,6 +965,77 @@
   /** The channel's Folders dialog (which folders its tools may use). */
   let foldersOpen = $state(false);
   const chatFolders = $derived(open?.chat.frontmatter.fields.folders);
+  /**
+   * "Save as skill" only shows when it can work: an agent folder the chat may use, and a model
+   * that is given tools (the assistant saves the skill with a tool).
+   */
+  const toolsOn = $derived(
+    !!pickedProvider && toolsEnabled(pickedProvider, pick?.model.trim() ?? ""),
+  );
+  const canSaveSkill = $derived(
+    !!agentFolder &&
+      messages.length > 0 &&
+      toolsOn &&
+      (!chatFolders || chatFolders.includes(agentFolder.id)),
+  );
+  /** Whether the chat may use the agent folder (a chat limited to some folders may not). */
+  const agentUsable = $derived(
+    !!agentFolder && toolsOn && (!chatFolders || chatFolders.includes(agentFolder.id)),
+  );
+
+  // The agent folder's skills, for the slash menu. Read again when a reply ends, since the
+  // assistant may have saved one.
+  let skills = $state<SkillInfo[]>([]);
+  $effect(() => {
+    void streaming;
+    const id = agentUsable ? agentFolder?.id : undefined;
+    if (!id) {
+      skills = [];
+      return;
+    }
+    let stale = false;
+    listSkills(id).then(
+      (list) => {
+        if (!stale) skills = list;
+      },
+      () => {
+        if (!stale) skills = [];
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  });
+
+  /** What "/" offers in the message box: the app's own commands, then the agent folder's skills. */
+  const slashCommands = $derived.by((): SlashCommand[] => {
+    const own: SlashCommand[] = [];
+    if (agentUsable)
+      own.push({
+        name: "remember",
+        description: "Keep something in memory for every chat",
+        insert: "Remember that ",
+      });
+    if (toolsOn)
+      own.push({
+        name: "search",
+        description: "Look through your past chats and notes",
+        insert: "Search my past chats and notes for ",
+      });
+    if (canSaveSkill && agentFolder)
+      own.push({
+        name: "save-skill",
+        description: "Turn this chat into a skill",
+        run: () => void send(saveSkillPrompt(agentFolder.label), true),
+      });
+    if (open && !quick && !readOnly)
+      own.push({
+        name: "prompt",
+        description: "Edit this chat's system prompt",
+        run: () => (promptOpen = true),
+      });
+    return [...own, ...skillCommands(skills, own)];
+  });
   const chatPrompt = $derived(
     open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
   );
@@ -1574,6 +1657,14 @@
                     tag: hasOwnPrompt ? "Custom" : undefined,
                     onselect: () => (promptOpen = true),
                   },
+                  ...(agentFolder && canSaveSkill
+                    ? [
+                        {
+                          label: "Save as skill",
+                          onselect: () => void send(saveSkillPrompt(agentFolder.label), true),
+                        },
+                      ]
+                    : []),
                   ...(otherLibraries.length > 0
                     ? [
                         {
@@ -1962,6 +2053,7 @@
       onPasteFiles={readOnly ? undefined : pasteFiles}
       onRemoveAttachment={removePending}
       {attaching}
+      commands={slashCommands}
       plain={boxed}
       tools={boxed ? modelBar : undefined}
       redaction={{ categories: settings?.redaction ?? {} }}

@@ -71,6 +71,8 @@ pub struct ToolEnv {
     pub web_search: Option<String>,
     /// Settings › Integrations › Browser: the Ladybird WebDriver program, when the tool is on.
     pub browser: Option<std::path::PathBuf>,
+    /// The agent folder's library id, when one is chosen. Memory is kept only there.
+    pub agent_library: Option<String>,
 }
 
 impl ToolEnv {
@@ -291,7 +293,9 @@ fn is_memory_note(path: &str) -> bool {
     let in_memory_folder = parts
         .next()
         .is_some_and(|dir| dir.eq_ignore_ascii_case(crate::memory::FOLDER));
+    // A skill's SKILL.md is read as instructions in later chats, so it counts too.
     name.eq_ignore_ascii_case(MEMORY_NOTE)
+        || name.eq_ignore_ascii_case("SKILL.md")
         || (in_memory_folder
             && crate::memory::FILES
                 .iter()
@@ -1913,6 +1917,17 @@ mod tests {
                 "{path}"
             );
         }
+        // So is any skill's SKILL.md, which later chats read as instructions.
+        assert_eq!(
+            decide_call(
+                Mode::Auto,
+                &write_to("Skills/weekly/SKILL.md"),
+                &g,
+                false,
+                false
+            ),
+            Decision::Ask
+        );
         for path in ["Notes/MEMORY.md", "Memory/other.md"] {
             assert_eq!(
                 decide_call(Mode::AcceptEdits, &write_to(path), &g, false, false),

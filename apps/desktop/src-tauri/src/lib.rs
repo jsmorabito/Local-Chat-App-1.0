@@ -1232,6 +1232,13 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .web_search
                 .then(|| settings.tools.searxng_url.clone()),
             browser: browser_program(&settings.tools),
+            // Chosen in Settings › Libraries; kept with the settings keys this side doesn't model.
+            agent_library: settings
+                .extra
+                .get("agentLibrary")
+                .and_then(|v| v.as_str())
+                .filter(|id| settings.libraries.iter().any(|l| l.id == *id))
+                .map(str::to_string),
         }
     };
     let approval_app = app.clone();

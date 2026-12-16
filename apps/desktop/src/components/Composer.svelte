@@ -5,6 +5,14 @@
   import { redactText, type RedactionOptions } from "@local-chat/providers";
   import { formatSize } from "../lib/messageParts";
   import { countFindings, describeCounts } from "../lib/redaction";
+  import {
+    commandLength,
+    expandCommand,
+    filterCommands,
+    slashQuery,
+    type SlashCommand,
+  } from "../lib/slashCommands";
+  import SlashMenu from "./SlashMenu.svelte";
 
   interface Props {
     /** Controls shown inside the box, between attach and send (the side chat's model pickers). */
@@ -44,6 +52,8 @@
     /** Told when the box gains or loses the keyboard. Dictating hides the box without
      *  counting as losing it, and the box takes the keyboard back when dictation ends. */
     onFocusChange?: (focused: boolean) => void;
+    /** Commands for the slash menu: type "/" in the empty box to pick one. None, no menu. */
+    commands?: SlashCommand[];
   }
   let {
     onSend,
@@ -67,7 +77,9 @@
     onFocusChange,
     tools,
     plain = false,
+    commands = [],
   }: Props = $props();
+  const uid = $props.id();
   /** Dictating: the box shows the live transcript instead of the editable text. */
   const dictating = $derived(voiceLevels !== null || voiceText !== null);
 
@@ -105,10 +117,43 @@
       ? describeCounts(countFindings(redactText(text, redaction).findings))
       : "",
   );
-  const hasContent = $derived(sendableText(text) !== null || attachments.length > 0);
+  // A command that needs words after it ("/remember") isn't ready to send yet.
+  const expansion = $derived(expandCommand(text, commands));
+  const hasContent = $derived(
+    expansion.kind !== "incomplete" && (sendableText(text) !== null || attachments.length > 0),
+  );
   let canSend = $derived(!disabled && !sending && !busy && !attaching && hasContent);
 
   let field: HTMLTextAreaElement | undefined = $state(undefined);
+
+  // The slash menu: open while the box holds just "/" and a word that some command matches.
+  let dismissed = $state(false);
+  let active = $state(0);
+  const matches = $derived.by(() => {
+    const query = dismissed || dictating ? null : slashQuery(text);
+    return query === null || commands.length === 0 ? [] : filterCommands(commands, query);
+  });
+  const menuOpen = $derived(matches.length > 0);
+  const menuId = `slash-${uid}`;
+  // The command at the start of the text, drawn in the accent colour. A text box can't colour part
+  // of its text, so while there is one an identical copy sits behind the box, and the box's own
+  // letters are hidden (its cursor and selection still show).
+  const cmdLen = $derived(dictating ? 0 : commandLength(text, commands, menuOpen));
+  let mirror: HTMLDivElement | undefined = $state(undefined);
+  // A new word starts at the top of the list.
+  $effect(() => {
+    void matches;
+    active = 0;
+  });
+
+  /** Do the command: an action runs at once; otherwise "/name " stays in the box to add words to. */
+  function choose(command: SlashCommand) {
+    text = command.insert !== undefined ? `/${command.name} ` : "";
+    onTextChange?.(text);
+    field?.focus();
+    queueMicrotask(() => field?.setSelectionRange(text.length, text.length));
+    command.run?.();
+  }
   /** The newest levels that fit across the box. */
   const SPECTRUM_BARS = 40;
 
@@ -143,7 +188,8 @@
 
   async function send() {
     if (!canSend) return;
-    const value = sendableText(text) ?? "";
+    const typed = sendableText(text) ?? "";
+    const value = expansion.kind === "expanded" ? expansion.text : typed;
     sending = true;
     try {
       const ok = await onSend(value);
@@ -157,6 +203,27 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
+    if (menuOpen && !event.isComposing) {
+      const n = matches.length;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        active = (active + (event.key === "ArrowDown" ? 1 : n - 1)) % n;
+        return;
+      }
+      if ((event.key === "Enter" && !event.shiftKey && !event.altKey) || event.key === "Tab") {
+        event.preventDefault();
+        const picked = matches[active];
+        if (picked) choose(picked);
+        return;
+      }
+      if (event.key === "Escape") {
+        // Closes the list, not the window behind it.
+        event.preventDefault();
+        event.stopPropagation();
+        dismissed = true;
+        return;
+      }
+    }
     if (shouldSend(event)) {
       event.preventDefault();
       send();
@@ -207,6 +274,15 @@
   {#if willHide}
     <p class="will-hide" role="status">Hidden from the model when sent: {willHide}</p>
   {/if}
+  {#if menuOpen}
+    <SlashMenu
+      id={menuId}
+      commands={matches}
+      {active}
+      onpick={choose}
+      onhover={(i) => (active = i)}
+    />
+  {/if}
   <div class="field">
     {#if dictating}
       <!-- What you typed stays as it is; what's being said follows in italics until it's final.
@@ -219,21 +295,40 @@
         </p>
       </div>
     {/if}
-    <textarea
-      hidden={dictating}
-      bind:this={field}
-      bind:value={text}
-      {onkeydown}
-      {onpaste}
-      onfocus={() => setFocused(true)}
-      onblur={() => {
-        if (!dictating) setFocused(false);
-      }}
-      oninput={() => onTextChange?.(text)}
-      rows="1"
-      {placeholder}
-      aria-label="Message"
-      {disabled}></textarea>
+    <div class="input" hidden={dictating}>
+      {#if cmdLen > 0}
+        <div class="mirror" aria-hidden="true" bind:this={mirror}>
+          <span class="cmd">{text.slice(0, cmdLen)}</span>{text.slice(cmdLen)}{"\u200b"}
+        </div>
+      {/if}
+      <textarea
+        class:has-cmd={cmdLen > 0}
+        onscroll={() => {
+          if (mirror && field) mirror.scrollTop = field.scrollTop;
+        }}
+        hidden={dictating}
+        bind:this={field}
+        bind:value={text}
+        {onkeydown}
+        {onpaste}
+        onfocus={() => setFocused(true)}
+        onblur={() => {
+          if (!dictating) setFocused(false);
+        }}
+        oninput={() => {
+          dismissed = false;
+          onTextChange?.(text);
+        }}
+        role={menuOpen ? "combobox" : undefined}
+        aria-expanded={menuOpen ? true : undefined}
+        aria-controls={menuOpen ? menuId : undefined}
+        aria-autocomplete={menuOpen ? "list" : undefined}
+        aria-activedescendant={menuOpen ? `${menuId}-${active}` : undefined}
+        rows="1"
+        {placeholder}
+        aria-label="Message"
+        {disabled}></textarea>
+    </div>
   </div>
   <!-- Under the text: attach on the left, the one filled button (send, or stop) on the right. -->
   <div class="row">
@@ -329,6 +424,7 @@
 
 <style>
   .composer {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -388,6 +484,35 @@
   }
   .spacer {
     flex: 1;
+  }
+  /* The box and, when a command is typed, its coloured copy, stacked in one cell. */
+  .input {
+    display: grid;
+    flex: 1;
+    min-width: var(--space-0);
+  }
+  .input[hidden] {
+    display: none;
+  }
+  .input > * {
+    grid-area: 1 / 1;
+  }
+  .mirror {
+    max-height: var(--size-composer-max);
+    padding: var(--space-1) var(--space-2);
+    overflow: hidden;
+    font: inherit;
+    color: var(--color-text);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    pointer-events: none;
+  }
+  .cmd {
+    color: var(--color-accent);
+  }
+  textarea.has-cmd {
+    color: transparent;
+    caret-color: var(--color-text);
   }
   textarea {
     flex: 1;
