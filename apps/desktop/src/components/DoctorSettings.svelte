@@ -70,7 +70,7 @@
   title="Check setup"
   description="Looks over your libraries, models, agent folder and integrations, and says what needs attention. It only looks: it changes nothing and sends nothing."
 >
-  <SettingRow title="Check setup" description="Takes a moment. Nothing leaves your Mac.">
+  <SettingRow title="Run the check" description="Takes a moment. Nothing leaves your Mac.">
     <Button size="sm" loading={running} onclick={run}>{lines ? "Check again" : "Check"}</Button>
   </SettingRow>
   {#if error}<Notice tone="danger">{error}</Notice>{/if}
@@ -91,7 +91,11 @@
             <span class="detail">{l.detail}</span>
           </span>
           {#if l.section && l.level !== "ok"}
-            <a href={href({ name: "settings", section: l.section, item: l.item })}>Open</a>
+            <Button
+              variant="link"
+              size="sm"
+              href={href({ name: "settings", section: l.section, item: l.item })}>Open</Button
+            >
           {/if}
         </li>
       {/each}

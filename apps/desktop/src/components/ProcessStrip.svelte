@@ -67,7 +67,7 @@
 
 <style>
   .strip {
-    margin: var(--space-0) var(--space-0) var(--space-2);
+    margin: var(--space-0) var(--space-0) var(--space-3);
     padding: var(--space-0);
     list-style: none;
     background: var(--color-surface);
