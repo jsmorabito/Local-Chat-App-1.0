@@ -1,6 +1,7 @@
 //! Tauri backend for Interfacer. Every file access and tool call will go through the Rust
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
+pub mod agent_import;
 pub mod apps;
 pub mod attachments;
 pub mod browser;
@@ -2004,6 +2005,67 @@ fn scan_mcp_imports(state: tauri::State<'_, AppState>) -> Result<mcp_import::Sca
     Ok(scan)
 }
 
+/// The agent folder's library id: the chosen one, if it is still a library.
+fn agent_library_id(state: &AppState) -> Result<String, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    settings
+        .extra
+        .get("agentLibrary")
+        .and_then(|v| v.as_str())
+        .filter(|id| settings.libraries.iter().any(|l| l.id == *id))
+        .map(str::to_string)
+        .ok_or_else(|| "Choose an agent folder first".to_string())
+}
+
+fn home_folder() -> Result<std::path::PathBuf, String> {
+    std::env::var("HOME")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| "No home folder".to_string())
+}
+
+/// Skills and memory other tools have, to import into the agent folder. Only lists them.
+#[tauri::command]
+async fn scan_agent_import(app: tauri::AppHandle) -> Result<agent_import::Scan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let library = agent_library_id(&state)?;
+        Ok(agent_import::scan(&home_folder()?, &state.guard, &library))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Copy the skills the user picked (by id from the scan) into the agent folder.
+#[tauri::command]
+async fn import_agent_skills(
+    app: tauri::AppHandle,
+    ids: Vec<String>,
+) -> Result<Vec<agent_import::Imported>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let library = agent_library_id(&state)?;
+        Ok(agent_import::import_skills(
+            &home_folder()?,
+            &state.guard,
+            &library,
+            &ids,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The text of a memory file from the scan, for the assistant to merge into its memory.
+#[tauri::command]
+async fn read_agent_import_memory(id: String) -> Result<agent_import::MemoryText, String> {
+    tauri::async_runtime::spawn_blocking(move || agent_import::read_memory(&home_folder()?, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Add the servers the user picked on the confirmation screen, and start them.
 #[tauri::command]
 async fn import_mcp_servers(
@@ -2742,6 +2804,9 @@ pub fn run() {
             device_sign_in_cancel,
             pick_connection_folder,
             scan_mcp_imports,
+            scan_agent_import,
+            import_agent_skills,
+            read_agent_import_memory,
             import_mcp_servers,
             set_mcp_tool,
             voice::voice_status,

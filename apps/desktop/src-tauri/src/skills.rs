@@ -108,7 +108,7 @@ fn unquote(v: &str) -> &str {
 }
 
 /// A folder name that is a single, plain path segment.
-fn plain_segment(s: &str) -> bool {
+pub(crate) fn plain_segment(s: &str) -> bool {
     !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']) && !s.starts_with('.')
 }
 

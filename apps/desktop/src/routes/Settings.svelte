@@ -35,6 +35,7 @@
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import ProviderPage from "../components/ProviderPage.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
+  import ImportFromTools from "../components/ImportFromTools.svelte";
   import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
   import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
@@ -273,6 +274,7 @@
   const vaults = $derived((settings?.libraries ?? []).filter((l) => l.role === "vault"));
 
   const agent = $derived(settings ? agentLibrary(settings) : undefined);
+  let importing = $state(false);
   /** Whether the agent folder has its instructions file yet. */
   let agentFile = $state<"found" | "missing" | null>(null);
   $effect(() => {
@@ -798,6 +800,21 @@
             >
           </SettingRow>
           <SettingRow
+            id="import-from-tools"
+            title="Import from other tools"
+            description={agent
+              ? "Copy skills, and merge memory, from Claude Code, Codex, Cursor or Hermes. Nothing is copied until you pick it."
+              : "Choose an agent folder first."}
+          >
+            <button
+              type="button"
+              id="import-from-tools"
+              class="secondary small"
+              disabled={!agent}
+              onclick={() => (importing = true)}>Import…</button
+            >
+          </SettingRow>
+          <SettingRow
             id="reports-folder"
             title="Reports folder"
             description={agent
@@ -814,6 +831,9 @@
             />
           </SettingRow>
         </SettingsCard>
+        {#if importing}
+          <ImportFromTools onClose={() => (importing = false)} />
+        {/if}
         {#if settings}
           <SettingsCard
             title="Chat folders"

@@ -1314,6 +1314,64 @@ export interface McpImportScan {
   problems: { app: string; file: string; problem: string }[];
 }
 
+/** A skill another tool has, that can be copied into the agent folder. */
+export interface ImportSkill {
+  id: string;
+  tool: string;
+  name: string;
+  description: string;
+  /** Where it is, with the home folder written as `~`. */
+  path: string;
+  files: number;
+  /** Files that would be left out, and why. */
+  skipped: string[];
+  /** It has files that run (`.sh`, `.py`, …). */
+  scripts: boolean;
+  /** A skill with this name or folder is already in the agent folder. */
+  exists: boolean;
+}
+
+/** A file of instructions or memory another tool has. */
+export interface ImportMemory {
+  id: string;
+  tool: string;
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface ImportScan {
+  skills: ImportSkill[];
+  memory: ImportMemory[];
+}
+
+export interface ImportResult {
+  id: string;
+  name: string;
+  status: "copied" | "skipped" | "failed";
+  message: string;
+}
+
+/** List the skills and memory files other tools keep under the home folder. Copies nothing. */
+export async function scanAgentImport(): Promise<ImportScan> {
+  if (!inTauri()) return { skills: [], memory: [] };
+  return invoke("scan_agent_import");
+}
+
+/** Copy the picked skills (ids from the scan) into the agent folder's `Skills`. */
+export async function importAgentSkills(ids: string[]): Promise<ImportResult[]> {
+  if (!inTauri()) throw new Error("Skills can only be imported in the desktop app");
+  return invoke("import_agent_skills", { ids });
+}
+
+/** The text of a memory file from the scan (the first 64 KB). */
+export async function readAgentImportMemory(
+  id: string,
+): Promise<{ name: string; text: string; truncated: boolean }> {
+  if (!inTauri()) throw new Error("Memory can only be imported in the desktop app");
+  return invoke("read_agent_import_memory", { id });
+}
+
 /** Look in Claude Desktop, Claude Code, Cursor, Windsurf and VS Code for MCP servers. */
 export async function scanMcpImports(): Promise<McpImportScan> {
   if (!inTauri()) return { candidates: [], problems: [] };
