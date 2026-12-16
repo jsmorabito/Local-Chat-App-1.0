@@ -35,6 +35,7 @@
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import ProviderPage from "../components/ProviderPage.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
+  import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
   import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
@@ -1128,6 +1129,7 @@
             >
           </p>
         {/if}
+        <ApprovalsSettings />
         <SettingsCard
           title="Auto mode reviewer"
           description="In Auto, reads in your libraries run, anything outside them is blocked, and everything else is first shown to this model with the last few messages. It can allow, deny or leave it to you. Without a reviewer, Auto asks you like Manual."

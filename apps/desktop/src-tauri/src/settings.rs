@@ -279,6 +279,10 @@ pub struct ToolSettings {
     pub browser_engine: BrowserEngine,
     /// The built-in browser asks for phone layouts, which suit its narrow pane.
     pub browser_mobile: bool,
+    /// Shell command patterns the user chose "Always allow" for (`gate::command_pattern_for`).
+    /// They let a command run without asking, so only the approval answer and its own command
+    /// change them, never a plain settings update.
+    pub command_patterns: Vec<String>,
 }
 
 /// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
@@ -301,6 +305,7 @@ impl Default for ToolSettings {
             browser_path: None,
             browser_engine: BrowserEngine::default(),
             browser_mobile: false,
+            command_patterns: Vec::new(),
         }
     }
 }
@@ -528,6 +533,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.connection_suggestions_off = stored.connection_suggestions_off.clone();
     // The browser program is one the app starts: only its own command can change it.
     incoming.tools.browser_path = stored.tools.browser_path.clone();
+    // Trusted command patterns let commands run unasked: only the approval answer adds one.
+    incoming.tools.command_patterns = stored.tools.command_patterns.clone();
     // Approving a vault opens a folder to the app: only its own command does that.
     incoming.obsidian.vaults = stored.obsidian.vaults.clone();
     // The browser for web search is an app the app starts: only its own command changes it.
@@ -722,6 +729,19 @@ mod tests {
         let merged = merge_ui_update(&stored, incoming);
         assert!(merged.tools.browser);
         assert_eq!(merged.tools.browser_path, stored.tools.browser_path);
+    }
+
+    #[test]
+    fn a_plain_update_cannot_trust_command_patterns() {
+        let mut stored = Settings::default();
+        stored.tools.command_patterns = vec!["git status".into()];
+        let mut incoming = stored.clone();
+        incoming.tools.command_patterns = vec!["rm".into()];
+        let merged = merge_ui_update(&stored, incoming);
+        assert_eq!(
+            merged.tools.command_patterns,
+            vec!["git status".to_string()]
+        );
     }
 
     #[test]

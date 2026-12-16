@@ -110,6 +110,8 @@ export interface Settings {
     browserEngine: "ladybird" | "builtin";
     /** The built-in browser asks sites for their phone layouts, which suit its narrow pane. */
     browserMobile: boolean;
+    /** Shell command patterns you chose "Always allow" for; changed only by the prompt. */
+    commandPatterns: string[];
   };
   /** Obsidian vaults in the floating note; off until turned on. */
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
@@ -170,6 +172,7 @@ export const DEFAULT_SETTINGS: Settings = {
     browserPath: null,
     browserEngine: "ladybird",
     browserMobile: false,
+    commandPatterns: [],
   },
   voice: {
     enabled: false,
@@ -990,6 +993,12 @@ export interface ApprovalRequest {
   action: ToolAction;
   /** The prompt may offer "always allow this tool in Accept edits" (MCP tools, task 6.3). */
   canAlways?: boolean;
+  /** The prompt may offer "Allow for this chat". */
+  canChat?: boolean;
+  /** For a shell command a pattern can trust: the pattern "Always allow" would save. */
+  commandPattern?: string;
+  /** The prompt may offer "Never allow this tool" (MCP tools). */
+  canNever?: boolean;
   /** Why Auto's reviewer left this call to the user (task 7.2). */
   reviewReason?: string;
 }
@@ -1034,14 +1043,47 @@ export async function toolCall(request: {
   return invoke("tool_call", { request });
 }
 
+/** What to remember about an answer: "chat" (don't ask again in this chat), "always" (a command
+ * pattern, or an MCP tool in Accept edits) or "never" (turn an MCP tool off). Only what the
+ * request offered is accepted. */
+export type Remember = "chat" | "always" | "never";
+
 export async function answerToolApproval(
   invocationId: string,
   allow: boolean,
   reason?: string,
-  /** Also always allow this MCP tool in Accept edits (only when the request offered it). */
-  always = false,
+  remember?: Remember,
 ): Promise<void> {
-  await invoke("answer_tool_approval", { invocationId, allow, reason: reason ?? null, always });
+  await invoke("answer_tool_approval", {
+    invocationId,
+    allow,
+    reason: reason ?? null,
+    remember: remember ?? null,
+  });
+}
+
+/** An MCP tool named in the approvals list. */
+export interface McpToolRef {
+  serverId: string;
+  serverName: string;
+  tool: string;
+}
+
+/** What you trusted or turned off for good, for Settings › Permissions. */
+export interface ApprovalsGiven {
+  commandPatterns: string[];
+  mcpAlways: McpToolRef[];
+  mcpNever: McpToolRef[];
+}
+
+export async function listApprovals(): Promise<ApprovalsGiven> {
+  if (!inTauri()) return { commandPatterns: [], mcpAlways: [], mcpNever: [] };
+  return invoke("list_approvals");
+}
+
+export async function removeCommandPattern(pattern: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("remove_command_pattern", { pattern });
 }
 
 /** Turn one MCP tool on or off, or give or take back "always allow in Accept edits". */

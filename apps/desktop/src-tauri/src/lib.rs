@@ -1275,6 +1275,7 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .web_search
                 .then(|| settings.tools.searxng_url.clone()),
             browser: browser_program(&settings.tools),
+            command_patterns: settings.tools.command_patterns.clone(),
             // Chosen in Settings › Libraries; kept with the settings keys this side doesn't model.
             agent_library: settings
                 .extra
@@ -1337,24 +1338,104 @@ fn answer_tool_approval(
     invocation_id: String,
     allow: bool,
     reason: Option<String>,
-    always: Option<bool>,
+    remember: Option<String>,
 ) -> Result<(), String> {
-    // "Always allow this tool in Accept edits" (MCP tools, task 6.3): remember it, then allow.
-    if allow && always == Some(true) {
-        if let Some((server_id, tool)) = state
+    // What the prompt offered is read here, never taken from the webview, so an answer can't ask
+    // for more than the prompt showed.
+    let offers = state
+        .gate
+        .pending_offers(&invocation_id)
+        .unwrap_or_default();
+    let mcp_tool = || {
+        state
             .gate
             .pending_tool(&invocation_id)
             .and_then(|name| state.mcp.find(&name))
-        {
+    };
+    let (answer, remembered) = gate::parse_answer(&offers, allow, remember.as_deref(), reason)?;
+    match remembered {
+        gate::Remembered::Nothing => {}
+        // A command pattern the gate offered for this command.
+        gate::Remembered::Pattern(pattern) => add_command_pattern(&state, &pattern)?,
+        // "Always allow this tool in Accept edits" (MCP tools, task 6.3).
+        gate::Remembered::AlwaysTool => {
+            let (server_id, tool) = mcp_tool().ok_or("That tool isn't available any more")?;
             set_tool_pref(&state, &server_id, &tool, None, Some(true))?;
         }
+        // Turn the MCP tool off, which Settings › Permissions undoes.
+        gate::Remembered::NeverTool => {
+            let (server_id, tool) = mcp_tool().ok_or("That tool isn't available any more")?;
+            set_tool_pref(&state, &server_id, &tool, Some(false), Some(false))?;
+        }
     }
-    let answer = if allow {
-        gate::Answer::Allow
-    } else {
-        gate::Answer::Deny(reason.filter(|r| !r.trim().is_empty()))
-    };
     state.gate.answer(&invocation_id, answer)
+}
+
+/// Saves a command pattern the user chose "Always allow" for. Only the patterns the gate can
+/// trust (`gate::command_pattern_for`) are ever offered, and none else is saved.
+fn add_command_pattern(state: &AppState, pattern: &str) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if !settings.tools.command_patterns.iter().any(|p| p == pattern) {
+        settings.tools.command_patterns.push(pattern.to_string());
+        store.save(&settings)?;
+    }
+    Ok(())
+}
+
+/// What the user trusted or turned off for good, for Settings › Permissions.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalsGiven {
+    command_patterns: Vec<String>,
+    mcp_always: Vec<McpToolRef>,
+    mcp_never: Vec<McpToolRef>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpToolRef {
+    server_id: String,
+    server_name: String,
+    tool: String,
+}
+
+#[tauri::command]
+fn list_approvals(state: tauri::State<'_, AppState>) -> Result<ApprovalsGiven, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    let refs = |pick: fn(&settings::McpServerConfig) -> &Vec<String>| {
+        settings
+            .mcp_servers
+            .iter()
+            .flat_map(|s| {
+                pick(s).iter().map(|tool| McpToolRef {
+                    server_id: s.id.clone(),
+                    server_name: s.name.clone(),
+                    tool: tool.clone(),
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(ApprovalsGiven {
+        command_patterns: settings.tools.command_patterns.clone(),
+        mcp_always: refs(|s| &s.trusted_tools),
+        mcp_never: refs(|s| &s.disabled_tools),
+    })
+}
+
+/// Takes back a command pattern.
+#[tauri::command]
+fn remove_command_pattern(
+    state: tauri::State<'_, AppState>,
+    pattern: String,
+) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.command_patterns.retain(|p| *p != pattern);
+    store.save(&settings)
 }
 
 /// The AI reviewer's verdict for a call waiting on review (Auto, task 7.2): "allow", "deny" or
@@ -2631,6 +2712,8 @@ pub fn run() {
             list_skills,
             list_schedules,
             share_approvals,
+            list_approvals,
+            remove_command_pattern,
             write_schedule,
             delete_schedule,
             create_skill,

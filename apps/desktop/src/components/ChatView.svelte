@@ -125,6 +125,7 @@
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen, ToolHost } from "../lib/tools";
+  import { toast } from "../lib/toast.svelte";
   import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
@@ -2052,8 +2053,12 @@
     {#each approvals as request (request.invocationId)}
       <ApprovalPrompt
         {request}
-        onAnswer={(allow, reason, always) =>
-          void answerApproval(request.invocationId, allow, reason, always)}
+        onAnswer={(allow, reason, remember) =>
+          void answerApproval(request.invocationId, allow, reason, remember).catch((e) =>
+            toast(`Couldn't answer: ${e instanceof Error ? e.message : String(e)}`, {
+              tone: "danger",
+            }),
+          )}
       />
     {/each}
     <!-- The quick window keeps these above its floating pill; the main window puts them under

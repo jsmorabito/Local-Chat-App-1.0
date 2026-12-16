@@ -3,6 +3,7 @@
 // being re-created (a new chat or branch opening mid-reply) and only the right chat shows it.
 import {
   answerToolApproval,
+  type Remember,
   cancelToolCall,
   onToolApproval,
   type ApprovalRequest,
@@ -53,11 +54,21 @@ export async function answer(
   invocationId: string,
   allow: boolean,
   reason?: string,
-  always = false,
+  remember?: Remember,
 ): Promise<void> {
+  const request = pending.get(invocationId);
   pending.delete(invocationId);
   notify();
-  await answerToolApproval(invocationId, allow, reason, always);
+  try {
+    await answerToolApproval(invocationId, allow, reason, remember);
+  } catch (e) {
+    // Rust refused the answer (or couldn't save the choice) and still waits: show the prompt again.
+    if (request) {
+      pending.set(invocationId, request);
+      notify();
+    }
+    throw e;
+  }
 }
 
 /** The call ended (answered, cancelled, or the reply stopped): drop its prompt. */
