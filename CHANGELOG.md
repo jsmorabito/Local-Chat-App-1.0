@@ -5,6 +5,13 @@ Changelog.
 
 ## Unreleased
 
+- **A slash menu in the floating note.** Type `/` at the start of a line (or after a space) to pick a heading, bold, italic, strikethrough, code, a link, a bulleted, numbered or to-do list, a quote, a code block or a divider. Keep typing to narrow the list, use the arrows and Enter (or click) to pick, and Esc to close it. It writes ordinary Markdown.
+- **To-do lists in the note.** `- [ ]` lines are drawn as a box you can click to tick; a ticked item is dimmed and crossed out. The "To-do list" command in the slash menu starts one, and Enter continues it.
+- **Fold headings in the note.** Each heading that has something under it has an arrow in the left margin: click it to hide everything down to the next heading of the same or a higher level, and again to show it. A heading's `#` is no longer shown when your cursor is on it; Backspace at the start of its words turns it back into plain text.
+- **Dictation goes only to the window you are in.** With the floating note focused, the main window's message box no longer also showed "Listening…".
+- **The floating note is called Notepad** in the note list and the title. Its file is still `Notes/Floating note.md`.
+- **The note's dictation pill matches the new pill.** While you dictate into the floating note, a small frosted pill with a waveform (then dots while your words are written) shows at the bottom, like the one shown over other apps.
+
 ## 0.13.0 — 2026-12-17
 
 - **A small pill while you dictate into another app's text field.** When the talk key finds a text field to type into, a small pill with a waveform shows in the lower right of the screen instead of the quick action window, so nothing covers what you are writing. It shows dots while your words are written out and a tick once they are typed. When there is no field (or the Accessibility permission is off), the quick action window opens as before. Choose where the pill shows in Settings › Voice (any corner or the top or bottom middle), or drag it: it remembers where you dropped it.

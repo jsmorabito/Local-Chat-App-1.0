@@ -4,7 +4,14 @@
 // never changed by the styling, so the file stays ordinary Markdown.
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { syntaxTree } from "@codemirror/language";
+import {
+  codeFolding,
+  foldEffect,
+  foldService,
+  foldedRanges,
+  syntaxTree,
+  unfoldEffect,
+} from "@codemirror/language";
 import {
   Annotation,
   Compartment,
@@ -26,6 +33,7 @@ import {
 import { openLink } from "./backend";
 import { stateIcon, type Issue } from "./issues";
 import { dragHandles, handlesPlugin, inCode } from "./noteDrag";
+import { findSlash, slashEdit, type NoteCommand, type SlashTrigger } from "./noteSlash";
 
 /** Issues made from the note this session, so their chips show a status. After a restart a chip
  *  shows the plain icon, with the identifier and title kept in the link's own words. */
@@ -111,21 +119,63 @@ function depthOf(blank: string): number {
 /** A bullet drawn in place of the blank space, the "-", "*" or "+" and the space after it. It
  *  has a fixed width, so a line that wraps can start under its text rather than under the dot. */
 class Bullet extends WidgetType {
-  constructor(readonly depth: number) {
+  /** `checked` is null for a plain bullet, else the state of the to-do's box. */
+  constructor(
+    readonly depth: number,
+    readonly checked: boolean | null = null,
+  ) {
     super();
   }
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const gutter = document.createElement("span");
     gutter.className = "note-bullet-gutter";
     gutter.style.setProperty("--note-depth", String(this.depth));
-    const dot = document.createElement("span");
-    dot.className = "note-bullet";
-    dot.textContent = this.depth > 0 ? "◦" : "•";
-    gutter.append(dot);
+    if (this.checked === null) {
+      const dot = document.createElement("span");
+      dot.className = this.depth > 0 ? "note-bullet note-bullet-nested" : "note-bullet";
+      gutter.append(dot);
+      return gutter;
+    }
+    const box = document.createElement("span");
+    box.className = this.checked ? "note-check note-check-on" : "note-check";
+    box.setAttribute("role", "checkbox");
+    box.setAttribute("aria-checked", String(this.checked));
+    box.setAttribute("aria-label", "Done");
+    // Pressing it must not move the cursor or take the keyboard.
+    box.addEventListener("mousedown", (e) => e.preventDefault());
+    box.addEventListener("click", () => toggleTodo(view, view.posAtDOM(gutter)));
+    gutter.append(box);
     return gutter;
   }
   eq(other: Bullet): boolean {
-    return other.depth === this.depth;
+    return other.depth === this.depth && other.checked === this.checked;
+  }
+  /** The box handles its own clicks; the editor leaves them alone. */
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** Ticks or unticks the to-do on the line at `pos`. */
+function toggleTodo(view: EditorView, pos: number): void {
+  const line = view.state.doc.lineAt(pos);
+  const m = /^(\s*[-*+]\s+\[)([ xX])(\])/.exec(line.text);
+  if (!m) return;
+  const at = line.from + (m[1] as string).length;
+  view.dispatch({
+    changes: { from: at, to: at + 1, insert: m[2] === " " ? "x" : " " },
+    userEvent: "input",
+  });
+}
+/** A divider ("---" on a line of its own), drawn as a thin line across the note. */
+class Rule extends WidgetType {
+  toDOM(): HTMLElement {
+    const rule = document.createElement("span");
+    rule.className = "note-rule";
+    return rule;
+  }
+  eq(): boolean {
+    return true;
   }
 }
 const HIDDEN = Decoration.replace({});
@@ -186,6 +236,130 @@ export function continueList(view: EditorView): boolean {
   return true;
 }
 
+const HEADING = /^(#{1,6})\s/;
+
+/** What folding the heading on `line` hides: everything under it up to the next heading of the
+ *  same or a higher level, without the blank lines before that. Null when nothing is under it. */
+function headingFold(
+  state: EditorState,
+  line: { number: number; from: number; to: number; text: string },
+): { from: number; to: number } | null {
+  const m = HEADING.exec(line.text);
+  if (!m || inCode(state, line.from)) return null;
+  const level = (m[1] as string).length;
+  const { doc } = state;
+  let last = line.number;
+  for (let n = line.number + 1; n <= doc.lines; n++) {
+    const l = doc.line(n);
+    const h = HEADING.exec(l.text);
+    if (h && (h[1] as string).length <= level && !inCode(state, l.from)) break;
+    if (l.text.trim() !== "") last = n;
+  }
+  return last === line.number ? null : { from: line.to, to: doc.line(last).to };
+}
+
+/** The folded range that starts at the end of `line`, if the heading there is folded. */
+function foldedAt(state: EditorState, lineTo: number): { from: number; to: number } | null {
+  let found: { from: number; to: number } | null = null;
+  foldedRanges(state).between(lineTo, lineTo, (from, to) => {
+    if (from === lineTo) found = { from, to };
+  });
+  return found;
+}
+
+/** Folds or unfolds the heading whose line holds `pos`. */
+function toggleFold(view: EditorView, pos: number): void {
+  const line = view.state.doc.lineAt(pos);
+  const folded = foldedAt(view.state, line.to);
+  if (folded) {
+    view.dispatch({ effects: unfoldEffect.of(folded) });
+    return;
+  }
+  const range = headingFold(view.state, line);
+  if (!range) return;
+  // A cursor inside the lines about to be hidden moves to the end of the heading, so typing
+  // can't change text you can't see.
+  const { anchor, head } = view.state.selection.main;
+  const inside = (pos: number) => pos > range.from && pos <= range.to;
+  view.dispatch({
+    effects: foldEffect.of(range),
+    ...(inside(anchor) || inside(head) ? { selection: { anchor: range.from } } : {}),
+  });
+}
+
+/** The arrow in the margin beside a heading that folds or unfolds what is under it. */
+class FoldToggle extends WidgetType {
+  constructor(readonly folded: boolean) {
+    super();
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "note-fold";
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", this.folded ? "Expand section" : "Collapse section");
+    el.setAttribute("aria-expanded", String(!this.folded));
+    el.textContent = this.folded ? "▸" : "▾";
+    // Pressing it must not move the cursor or take the keyboard.
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    el.addEventListener("click", () => toggleFold(view, view.posAtDOM(el)));
+    return el;
+  }
+  eq(other: FoldToggle): boolean {
+    return other.folded === this.folded;
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** What stands in for the lines a folded heading hides: nothing. The arrow shows it is folded. */
+function foldedDots(): HTMLElement {
+  return document.createElement("span");
+}
+
+/** The "# " of a heading is never shown, so the cursor can't stop inside it. */
+const headingMarks = EditorView.atomicRanges.of((view) => {
+  const builder = new RangeSetBuilder<Decoration>();
+  syntaxTree(view.state).iterate({
+    enter: (node) => {
+      if (node.name !== "HeaderMark" || node.to <= node.from) return;
+      if (!node.node.parent?.name.startsWith("ATXHeading")) return;
+      const line = view.state.doc.lineAt(node.from);
+      builder.add(node.from, Math.min(node.to + 1, line.to), HIDDEN);
+    },
+  });
+  return builder.finish();
+});
+
+/** A cursor placed before a heading's hidden "# " (Home, a click left of the text) moves to just
+ *  after it, so typing can't land in front of the "#" and quietly undo the heading. */
+const keepAfterMark = EditorState.transactionFilter.of((tr) => {
+  if (tr.docChanged || !tr.selection || !tr.selection.main.empty) return tr;
+  const head = tr.selection.main.head;
+  const line = tr.newDoc.lineAt(head);
+  const m = HEADING.exec(line.text);
+  if (!m || head !== line.from || line.text.length <= m[0].length || inCode(tr.state, line.from)) {
+    return tr;
+  }
+  return [tr, { selection: { anchor: line.from + m[0].length } }];
+});
+
+/** Backspace at the start of a heading's words takes the heading away (its "#" is hidden). */
+export function removeHeading(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty) return false;
+  const line = state.doc.lineAt(sel.head);
+  const m = HEADING.exec(line.text);
+  if (!m || inCode(state, line.from) || sel.head !== line.from + m[0].length) return false;
+  view.dispatch({
+    changes: { from: line.from, to: sel.head },
+    selection: { anchor: line.from },
+    userEvent: "delete.backward",
+  });
+  return true;
+}
+
 function decorate(view: EditorView): DecorationSet {
   const { state } = view;
   const active = new Set<number>();
@@ -211,6 +385,23 @@ function decorate(view: EditorView): DecorationSet {
             pos = l.to + 1;
           }
         }
+        // A heading with something under it gets an arrow to fold it.
+        if (/^ATXHeading[1-6]$/.test(node.name) && headingFold(state, line)) {
+          found.push(
+            Decoration.widget({
+              widget: new FoldToggle(foldedAt(state, line.to) !== null),
+              side: -1,
+            }).range(line.from),
+          );
+        }
+        // A divider shows as a line, until the cursor is on it and the dashes show.
+        if (node.name === "HorizontalRule" && node.to > node.from) {
+          found.push(
+            active.has(line.number)
+              ? Decoration.mark({ class: "note-mark" }).range(node.from, node.to)
+              : Decoration.replace({ widget: new Rule() }).range(node.from, node.to),
+          );
+        }
         const markClass = MARK_CLASSES[node.name];
         if (markClass && node.to > node.from) {
           found.push(Decoration.mark({ class: markClass }).range(node.from, node.to));
@@ -227,18 +418,27 @@ function decorate(view: EditorView): DecorationSet {
             const depth = depthOf(state.doc.sliceString(line.from, node.from));
             // Takes the space after the marker too, when there is one.
             const end = state.doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
+            // "- [ ] " is a to-do: the box takes the bullet's place, and the "[ ]" is hidden.
+            const todo = /^\[([ xX])\](?: |$)/.exec(state.doc.sliceString(end, line.to));
+            const done = todo ? todo[1] !== " " : null;
             found.push(
               Decoration.line({
-                class: "note-li",
+                class: todo ? (done ? "note-li note-done" : "note-li note-todo") : "note-li",
                 attributes: { style: `--note-depth: ${depth}` },
               }).range(line.from),
-              Decoration.replace({ widget: new Bullet(depth) }).range(line.from, end),
+              Decoration.replace({ widget: new Bullet(depth, done) }).range(
+                line.from,
+                todo ? end + todo[0].length : end,
+              ),
             );
           } else {
             found.push(Decoration.mark({ class: "note-number" }).range(node.from, node.to));
           }
         } else if (FADING.has(node.name) && node.to > node.from) {
-          if (active.has(line.number)) {
+          // A heading's "#" stays hidden even with the cursor on it; other marks show there.
+          const atxMark =
+            node.name === "HeaderMark" && node.node.parent?.name.startsWith("ATXHeading");
+          if (active.has(line.number) && !atxMark) {
             found.push(Decoration.mark({ class: "note-mark" }).range(node.from, node.to));
           } else {
             // A heading's mark takes the space after it too, so the text lines up flush left.
@@ -275,7 +475,12 @@ const styling = ViewPlugin.fromClass(
       this.decorations = decorate(view);
     }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.viewportChanged || update.selectionSet) {
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.selectionSet ||
+        foldedRanges(update.state) !== foldedRanges(update.startState)
+      ) {
         this.decorations = decorate(update.view);
       }
     }
@@ -298,8 +503,24 @@ export interface NoteSelection {
   bottom: number;
 }
 
+/** A slash being typed, and where it is in the page's coordinates, for placing the menu. */
+export interface NoteSlash extends SlashTrigger {
+  x: number;
+  top: number;
+  bottom: number;
+}
+
+/** A key the slash menu takes while it is open. */
+export type SlashKey = "up" | "down" | "pick" | "close";
+
 export interface NoteEditor {
   view: EditorView;
+  /** Runs a slash command on the slash being typed. */
+  runSlash(command: NoteCommand): void;
+  /** Closes the slash menu until the slash is typed again. */
+  dismissSlash(): void;
+  /** The slash being typed now, with where it is on screen, or null. */
+  currentSlash(): NoteSlash | null;
   /** The highlighted text, or null when nothing (or only blank space) is highlighted. */
   selection(): NoteSelection | null;
   /** Replaces the text (a reload from disk) without reporting it as an edit. */
@@ -333,6 +554,10 @@ export function createNoteEditor(
     onFocusChange?: (focused: boolean) => void;
     /** The highlight changed (or went away). */
     onSelect?: (selection: NoteSelection | null) => void;
+    /** A slash is being typed (or isn't any more). */
+    onSlash?: (slash: NoteSlash | null) => void;
+    /** A key pressed while the slash menu is open; true when the menu took it. */
+    onSlashKey?: (key: SlashKey) => boolean;
   },
 ): NoteEditor {
   const editable = new Compartment();
@@ -355,14 +580,64 @@ export function createNoteEditor(
       bottom: end.bottom,
     };
   }
+  /** Where the slash was when the menu was closed with Esc; it stays closed until that goes. */
+  let hushed = -1;
+  function triggerOf(v: EditorState): SlashTrigger | null {
+    const sel = v.selection.main;
+    if (!sel.empty) return null;
+    const line = v.doc.lineAt(sel.head);
+    const found = findSlash(line.text, line.from, sel.head);
+    return found && !inCode(v, found.from) ? found : null;
+  }
+  function slashOf(v: EditorView): NoteSlash | null {
+    const found = v.hasFocus ? triggerOf(v.state) : null;
+    if (!found || found.from === hushed) {
+      if (!found) hushed = -1;
+      return null;
+    }
+    const at = v.coordsAtPos(found.from) ?? { left: 0, top: 0, bottom: 0 };
+    return { ...found, x: at.left, top: at.top, bottom: at.bottom };
+  }
+  const SLASH_KEYS: Record<string, SlashKey> = {
+    ArrowUp: "up",
+    ArrowDown: "down",
+    Enter: "pick",
+    Tab: "pick",
+    Escape: "close",
+  };
   const view = new EditorView({
     parent,
     state: EditorState.create({
       doc: options.text,
       extensions: [
         history(),
+        // The slash menu takes the arrows, Enter, Tab and Esc while it is open.
+        Prec.highest(
+          EditorView.domEventHandlers({
+            keydown(event) {
+              const key = SLASH_KEYS[event.key];
+              if (!key || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+                return false;
+              }
+              if (!options.onSlashKey?.(key)) return false;
+              event.preventDefault();
+              // Esc closes the menu, not the window behind it.
+              event.stopPropagation();
+              return true;
+            },
+          }),
+        ),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-        Prec.highest(keymap.of([{ key: "Enter", run: continueList }])),
+        Prec.highest(
+          keymap.of([
+            { key: "Enter", run: continueList },
+            { key: "Backspace", run: removeHeading },
+          ]),
+        ),
+        foldService.of((state, from) => headingFold(state, state.doc.lineAt(from))),
+        codeFolding({ placeholderDOM: foldedDots }),
+        headingMarks,
+        keepAfterMark,
         markdown({ base: markdownLanguage }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
@@ -376,7 +651,23 @@ export function createNoteEditor(
         EditorView.updateListener.of((update) => {
           if (update.focusChanged) options.onFocusChange?.(update.view.hasFocus);
           if (update.selectionSet || update.docChanged || update.focusChanged) {
+            // Edits elsewhere move where the closed slash is.
+            if (hushed >= 0) hushed = update.changes.mapPos(hushed, 1);
+            options.onSlash?.(slashOf(update.view));
             options.onSelect?.(update.view.hasFocus ? selectionOf(update.view) : null);
+          }
+          if (update.docChanged) {
+            // A fold whose heading is no longer one (its "#" was removed) is opened again.
+            const stale: { from: number; to: number }[] = [];
+            const { state } = update;
+            foldedRanges(state).between(0, state.doc.length, (from, to) => {
+              if (!headingFold(state, state.doc.lineAt(from))) stale.push({ from, to });
+            });
+            if (stale.length) {
+              queueMicrotask(() =>
+                view.dispatch({ effects: stale.map((r) => unfoldEffect.of(r)) }),
+              );
+            }
           }
           if (update.docChanged && !update.transactions.some((t) => t.annotation(fromApp))) {
             options.onChange(update.state.doc.toString());
@@ -387,6 +678,25 @@ export function createNoteEditor(
   });
   return {
     view,
+    runSlash(command) {
+      const found = triggerOf(view.state);
+      if (!found) return;
+      const line = view.state.doc.lineAt(found.from);
+      const prev = line.number > 1 ? view.state.doc.line(line.number - 1).text : "";
+      const edit = slashEdit(command, found, line.text, line.from, prev.trim() === "");
+      view.dispatch({
+        changes: edit.changes,
+        selection: { anchor: edit.cursor },
+        scrollIntoView: true,
+        userEvent: "input",
+      });
+      view.focus();
+    },
+    currentSlash: () => slashOf(view),
+    dismissSlash() {
+      hushed = triggerOf(view.state)?.from ?? -1;
+      options.onSlash?.(null);
+    },
     selection: () => selectionOf(view),
     setText(text) {
       const current = view.state.doc.toString();

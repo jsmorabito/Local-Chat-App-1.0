@@ -414,7 +414,7 @@
   let problem = $state<string | null>(null);
 
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
-  const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Floating note");
+  const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Notepad");
 
   /** A note is being created, so a second Enter or click doesn't make another. */
   let creating = false;

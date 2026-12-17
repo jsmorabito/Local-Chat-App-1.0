@@ -28,7 +28,7 @@
 
   /** The most notes listed at once; searching narrows them. */
   const MAX_SHOWN = 60;
-  const FLOATING = "Floating note";
+  const FLOATING = "Notepad";
 
   type Row =
     | { kind: "floating"; key: string }
