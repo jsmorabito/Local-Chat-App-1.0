@@ -87,6 +87,17 @@ pub struct ToolEnv {
     pub agent_library: Option<String>,
     /// Command patterns the user chose "Always allow" for (`command_pattern_for`).
     pub command_patterns: Vec<String>,
+    /// Apps the `open_app` tool opens without asking in Accept edits and Auto.
+    pub open_apps: Vec<String>,
+    /// Settings › Permissions › "Let the assistant open apps" (off by default).
+    pub open_apps_on: bool,
+    /// ...for any app, not only `open_apps`.
+    /// ...and run without asking in Accept edits and Auto, for any app or only `open_apps`.
+    pub open_apps_trusted: bool,
+    pub open_apps_any: bool,
+    /// The Mac action groups that are on, and those that run without asking (`mac_actions.rs`).
+    pub mac_on: Vec<String>,
+    pub mac_trusted: Vec<String>,
     /// Settings › General › Experimental › "Always allow" for commands: without it no pattern is
     /// offered and the saved ones don't apply.
     pub always_allow_commands: bool,
@@ -848,9 +859,26 @@ impl Gate {
         action: &Action,
         env: &ToolEnv,
         unattended: bool,
+        mode: Mode,
     ) -> bool {
         if touches_memory_note(action) {
             return false;
+        }
+        // A Mac action group the user chose "without asking" for runs unasked where edits do.
+        if !unattended
+            && matches!(mode, Mode::AcceptEdits | Mode::Auto)
+            && crate::mac_actions::is_trusted(&req.name, env)
+        {
+            return true;
+        }
+        // An app on the user's list opens unasked where the user has let edits through; Manual
+        // still asks, and a scheduled run can't use the list.
+        if !unattended
+            && req.name == crate::open_app::NAME
+            && matches!(mode, Mode::AcceptEdits | Mode::Auto)
+            && crate::open_app::is_listed(&req.input, env)
+        {
+            return true;
         }
         if self
             .chat_allows
@@ -1165,8 +1193,13 @@ impl Gate {
         // chat", and an "Always allow" command pattern (never in a scheduled run). Notes the
         // assistant learns from always ask, and a block or refusal is never overridden.
         let decision = if matches!(decision, Decision::Ask | Decision::Review(_))
-            && self.is_remembered(&req, &action, env, unattended)
-        {
+            && self.is_remembered(
+                &req,
+                &action,
+                env,
+                unattended,
+                self.effective_mode(&req.chat_key, &req.mode),
+            ) {
             Decision::Allow
         } else {
             decision
@@ -2996,6 +3029,128 @@ mod tests {
             );
             assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
         }
+    }
+
+    #[test]
+    fn a_listed_app_opens_unasked_in_accept_edits_and_auto_only() {
+        let mut f = fx();
+        let mut gate = Gate::default();
+        gate.register(Box::new(crate::open_app::OpenApp));
+        f.gate = Arc::new(gate);
+        // An app that isn't installed, so a call that does run fails instead of opening one.
+        let app = "Zz Not An App";
+        f.env.open_apps_on = true;
+        f.env.open_apps_trusted = true;
+        f.env.open_apps = vec![app.into()];
+        let input = json!({ "app": app });
+        for (mode, asks) in [
+            ("accept-edits", false),
+            ("auto", false),
+            ("manual", true),
+            ("plan", false),
+        ] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "o1",
+                mode,
+                "lib/one.md",
+                "open_app",
+                input.clone(),
+                Answer::Deny(None),
+            );
+            assert_eq!(seen.is_some(), asks, "{mode} asks");
+            let expected = match mode {
+                "manual" => OutcomeStatus::Denied,
+                "plan" => OutcomeStatus::Denied,
+                // It ran, and failed because the app doesn't exist.
+                _ => OutcomeStatus::Error,
+            };
+            assert_eq!(out.status, expected, "{mode}");
+        }
+        // An app that isn't listed asks, even in Auto's and Accept edits' company.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "o2",
+            "accept-edits",
+            "lib/one.md",
+            "open_app",
+            json!({ "app": "Zz Another" }),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+        // A web page asks even when Obsidian is listed.
+        f.env.open_apps = vec!["Obsidian".into()];
+        let (out, seen) = ask_and_answer(
+            &f,
+            "o3",
+            "accept-edits",
+            "lib/one.md",
+            "open_app",
+            json!({ "url": "https://example.com" }),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_trusted_mac_action_group_runs_unasked_in_accept_edits_and_auto_only() {
+        let mut f = fx();
+        let mut gate = Gate::default();
+        for t in crate::mac_actions::tools() {
+            gate.register(t);
+        }
+        f.gate = Arc::new(gate);
+        // Reading the clipboard is the one action that is safe to really run in a test (it asks
+        // macOS for no permission). The others are only ever asked about, and denied.
+        f.env.mac_on = vec!["clipboard".into(), "notify".into()];
+        f.env.mac_trusted = vec!["clipboard".into()];
+        for (mode, asks) in [("accept-edits", false), ("auto", false), ("manual", true)] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "m1",
+                mode,
+                "lib/one.md",
+                "clipboard_read",
+                json!({}),
+                Answer::Deny(None),
+            );
+            assert_eq!(seen.is_some(), asks, "{mode} asks");
+            let expected = if asks {
+                OutcomeStatus::Denied
+            } else {
+                OutcomeStatus::Ok
+            };
+            assert_eq!(out.status, expected, "{mode}");
+        }
+        // A group that is on but not trusted asks even in Accept edits, and Plan refuses.
+        for (mode, asks) in [("accept-edits", true), ("auto", true), ("plan", false)] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "m2",
+                mode,
+                "lib/one.md",
+                "notify",
+                json!({ "message": "x" }),
+                Answer::Deny(None),
+            );
+            assert_eq!(
+                (out.status, seen.is_some()),
+                (OutcomeStatus::Denied, asks),
+                "{mode}"
+            );
+        }
+        // A group that is off is refused before anything asks.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "m3",
+            "accept-edits",
+            "lib/one.md",
+            "set_volume",
+            json!({ "level": 10 }),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_none()), (OutcomeStatus::Error, true));
     }
 
     #[test]

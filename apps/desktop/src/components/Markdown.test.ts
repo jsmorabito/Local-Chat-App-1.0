@@ -21,6 +21,23 @@ describe("markdown component", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy());
   });
 
+  it("opens a Settings link in the main window from a small window, or goes there in the main one", async () => {
+    const calls: { cmd: string; args: unknown }[] = [];
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args });
+      return null;
+    });
+    render(Markdown, { text: "Turn it on in [Settings](#/settings/permissions)." });
+    document.documentElement.classList.add("quick-window");
+    await userEvent.click(screen.getByRole("link", { name: "Settings" }));
+    document.documentElement.classList.remove("quick-window");
+    expect(calls.find((c) => c.cmd === "open_route_in_main_window")?.args).toEqual({
+      route: "#/settings/permissions",
+    });
+    await userEvent.click(screen.getByRole("link", { name: "Settings" }));
+    expect(location.hash).toBe("#/settings/permissions");
+  });
+
   it("shows a linked chat as a chip that opens it, with a card on hover", async () => {
     const { forgetChatIndex } = await import("../lib/chatLinks");
     forgetChatIndex();

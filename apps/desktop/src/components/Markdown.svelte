@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { openInMainWindow, openLink } from "../lib/backend";
+  import { openInMainWindow, openLink, openRouteInMainWindow } from "../lib/backend";
   import type { SidebarItem } from "../lib/chatList";
   import {
     chatIndex,
@@ -195,7 +195,13 @@
     if (link) {
       // Never navigate the app window; open web links in the browser.
       event.preventDefault();
-      if (link.hasAttribute("data-external")) void openLink(link.getAttribute("href") ?? "");
+      const to = link.getAttribute("href") ?? "";
+      if (link.hasAttribute("data-external")) void openLink(to);
+      else if (link.hasAttribute("data-app-route")) {
+        // A page of Settings: the small windows hand it to the main window.
+        if (inQuickWindow()) void openRouteInMainWindow(to).catch(() => {});
+        else location.hash = to;
+      }
     }
   }
 

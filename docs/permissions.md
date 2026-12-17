@@ -102,6 +102,41 @@ keys in its environment, and stops when you press Stop.
 
 A command can still reach anything your user account can, so read each one before you allow it.
 
+## Opening apps
+
+`open_app` opens an app by name, or an `http`, `https` or `obsidian://` link. It is off until you
+turn on **Offer** in Settings › Permissions › Open apps, and the assistant is only told how to turn
+it on before that. Like the Mac actions it also has **Without asking**; with that on you choose
+**Any app** or **Only these**, and list the apps for the second. It is an execute tool, so it asks
+in Manual and Accept edits, with one difference from commands: with Without asking on, an allowed
+app opens without asking in Accept edits and Auto, skipping Auto's reviewer. That holds only when the call has no link, or an
+`obsidian://` link that just opens or searches (`open`, `search`, `choose-vault`). Web links
+always ask, even given to an allowed app, since an address can carry text from the chat to a
+server, and so do Obsidian links that create things (`new`, plugin links), since they can write
+to vaults you never approved. Manual still asks, Plan refuses, and a scheduled run can't use the
+choice. The name goes to macOS `open -a` as an argument, never through a shell, and it can't be
+a path. This is how a quick voice chat can "open Obsidian" without being given the shell.
+
+## Mac actions
+
+Settings › Permissions › Mac actions has seven groups: open files, quit/hide/switch apps, volume,
+clipboard, notifications, Shortcuts and screenshots (`mac_actions.rs`). Each is off until you turn
+on **Offer**, and the assistant isn't given its tools before that. They are execute tools, so
+they ask in Manual and Accept edits and Plan refuses them. **Without asking** lets a group run
+unasked in Accept edits and Auto (skipping Auto's reviewer); Manual always asks, and a scheduled
+run never runs one unasked. Nothing goes through a shell: values are program arguments, or
+AppleScript `argv`. They run outside the lock on your folders, with a 60 second limit, and Stop
+ends the program. Tools that name a file (open and screenshot) use library paths, so the hard
+limits above apply. Opening a file never starts code: scripts, apps, installers and anything
+marked executable can be shown in Finder but not opened. Quit and hide only act on an app that is
+running. macOS asks you to allow Local Chat (Automation or Screen Recording) the first time a
+group needs it.
+
+**Turning these on asks you in a window of the app.** Turning Open apps or a Mac action group
+on, letting it run without asking, choosing "Any app", or adding an app to the list each
+shows a confirm window that the page can't click for itself. Turning something off doesn't ask,
+and a plain settings update can't change any of it.
+
 ## Web search and the browser
 
 `web_search` (your own SearXNG instance) and the browser tools (`browser_open`, `browser_read`,

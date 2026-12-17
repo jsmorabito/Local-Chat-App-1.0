@@ -157,6 +157,16 @@ export interface Settings {
     browserMobile: boolean;
     /** Shell command patterns you chose "Always allow" for; changed only by the prompt. */
     commandPatterns: string[];
+    /** Apps the assistant opens without asking in Accept edits and Auto (when not "any app"). */
+    openApps: string[];
+    /** The assistant may open apps at all. Changed only by `setOpenApps`. */
+    openAppsOn: boolean;
+    /** Apps open without asking in Accept edits and Auto. Changed only by `setOpenApps`. */
+    openAppsTrusted: boolean;
+    /** With that on, any app opens without asking, not only `openApps`. */
+    openAppsAny: boolean;
+    /** The Mac actions by group id: offered, and run without asking. Changed only by `setMacAction`. */
+    macActions: Record<string, { on: boolean; trusted: boolean }>;
     /**
      * Whether connector tools are held back until the model asks for them: "auto" when they are
      * big, "always", or "off" to send every tool with every message.
@@ -223,6 +233,11 @@ export const DEFAULT_SETTINGS: Settings = {
     browserEngine: "ladybird",
     browserMobile: false,
     commandPatterns: [],
+    openApps: [],
+    openAppsOn: false,
+    openAppsTrusted: false,
+    openAppsAny: false,
+    macActions: {},
     toolLoading: "auto",
   },
   voice: {
@@ -1185,6 +1200,44 @@ export async function listApprovals(): Promise<ApprovalsGiven> {
 export async function removeCommandPattern(pattern: string): Promise<void> {
   if (!inTauri()) return;
   await invoke("remove_command_pattern", { pattern });
+}
+
+/**
+ * Turn app opening on or off, and choose any app or only the listed ones. Turning it on asks you
+ * in a native window; the answer is false when you cancelled.
+ */
+export async function setOpenApps(on: boolean, trusted: boolean, any: boolean): Promise<boolean> {
+  if (!inTauri()) return true;
+  return invoke("set_open_apps", { on, trusted, any });
+}
+
+/** Turn one group of Mac actions on or off, and whether it runs without asking (false: cancelled). */
+export async function setMacAction(group: string, on: boolean, trusted: boolean): Promise<boolean> {
+  if (!inTauri()) return true;
+  return invoke("set_mac_action", { group, on, trusted });
+}
+
+export interface MacActionGroup {
+  id: string;
+  label: string;
+  description: string;
+}
+
+/** The groups of Mac actions the app knows, for Settings. */
+export async function listMacActionGroups(): Promise<MacActionGroup[]> {
+  if (!inTauri()) return [];
+  return invoke("list_mac_action_groups");
+}
+
+/** Add an app to the list that opens without asking (in Accept edits and Auto). */
+export async function addOpenApp(name: string): Promise<boolean> {
+  if (!inTauri()) return true;
+  return invoke("add_open_app", { name });
+}
+
+export async function removeOpenApp(name: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("remove_open_app", { name });
 }
 
 /** Turn one MCP tool on or off, or give or take back "always allow in Accept edits". */

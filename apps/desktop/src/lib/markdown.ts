@@ -115,6 +115,8 @@ function parser(options: RenderOptions): MarkdownIt {
 }
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
+/** A link to a page of this app's Settings, which opens in the app instead of the browser. */
+const APP_LINK = /^#\/settings(\/[a-z0-9-]+){0,2}$/i;
 
 let hooked = false;
 function purifier() {
@@ -122,7 +124,9 @@ function purifier() {
     DOMPurify.addHook("afterSanitizeAttributes", (node) => {
       if (node.tagName === "A") {
         const href = node.getAttribute("href") ?? "";
-        if (!SAFE_LINK.test(href)) node.removeAttribute("href");
+        if (APP_LINK.test(href)) {
+          node.setAttribute("data-app-route", "");
+        } else if (!SAFE_LINK.test(href)) node.removeAttribute("href");
         else {
           node.setAttribute("rel", "noopener noreferrer");
           node.setAttribute("data-external", "");

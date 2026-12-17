@@ -42,6 +42,8 @@
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import ImportFromTools from "../components/ImportFromTools.svelte";
   import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
+  import OpenAppsSettings from "../components/OpenAppsSettings.svelte";
+  import MacActionsSettings from "../components/MacActionsSettings.svelte";
   import { EXPERIMENTS } from "../lib/experiments";
   import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
@@ -1221,6 +1223,8 @@
             >
           </p>
         {/if}
+        <OpenAppsSettings />
+        <MacActionsSettings />
         <ApprovalsSettings />
         <SettingsCard
           title="Auto mode reviewer"
