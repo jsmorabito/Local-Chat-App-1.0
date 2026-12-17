@@ -12,6 +12,7 @@ pub mod engine;
 pub mod keys;
 pub mod models;
 pub mod panel;
+pub mod pill;
 pub mod typing;
 
 use crate::settings::{SpeechEngine, VoiceSettings};
@@ -190,7 +191,19 @@ fn set_problem(app: &AppHandle, message: Option<String>) {
 }
 
 fn emit_state(app: &AppHandle, state: &'static str, detail: Option<String>) {
+    let typed = detail.as_deref() == Some("typed");
     emit_voice(app, VOICE_STATE, StateEvent { state, detail });
+    // The pill follows the recording: it goes once the words are typed (after a tick) or the
+    // recording ends some other way, and an error is shown in the quick action window instead.
+    match state {
+        "idle" if typed => pill::hide_soon(app),
+        "idle" => pill::hide(app),
+        "error" if pill::is_visible(app) => {
+            pill::hide(app);
+            let _ = panel::show_inactive(app, panel::Kind::Action);
+        }
+        _ => {}
+    }
 }
 
 /// The window whose own text box the recording in progress is for, if any.
@@ -274,6 +287,9 @@ pub fn init(app: &AppHandle) {
             set_problem(app, Some(e));
         }
     }
+    // Made now, hidden, so it appears at once when you dictate into a field.
+    // Without it, dictating into a field still works; the quick action window shows instead.
+    let _ = pill::create(app);
     // Remember where the user left the panel last time.
     if let (Some(state), Some(spot)) = (voice_state(app), panel::load_position(app)) {
         if let Ok(mut moved) = state.voice.moved.lock() {
@@ -584,10 +600,18 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, latched: bool) {
             if let Ok(mut session) = state.voice.session.lock() {
                 *session = Session::Listening(recording, Instant::now(), latched);
             }
-            if voice.type_into_fields && dest == Dest::Action {
-                spawn_capture_target(app, level.clone());
+            let into_fields = voice.type_into_fields && dest == Dest::Action;
+            // With a field to look for, start with the small pill; the quick action window
+            // takes over if there turns out to be none (or it was already open).
+            let pill_first = into_fields && !was_visible && typing::trusted();
+            if pill_first {
+                pill::show(app);
+            } else {
+                show_action_panel(app, dest);
             }
-            show_action_panel(app, dest);
+            if into_fields {
+                spawn_capture_target(app, level.clone(), pill_first);
+            }
             if latched {
                 emit_state(app, "listening", Some("latched".into()));
                 spawn_latch_timeout(app, level);
@@ -789,7 +813,10 @@ fn finish(app: &AppHandle, voice: VoiceSettings) {
 
 /// Notes which text field in another app has the keyboard as the talk key goes down (off the
 /// key listener's thread, since asking another app can take a moment).
-fn spawn_capture_target(app: &AppHandle, level: audio::Level) {
+///
+/// `pill_shown`: the pill stands in for the quick action window until this finds out whether
+/// there is a field; with none, the quick action window opens in its place.
+fn spawn_capture_target(app: &AppHandle, level: audio::Level, pill_shown: bool) {
     if let Some(state) = voice_state(app) {
         state.voice.capturing.fetch_add(1, Ordering::SeqCst);
     }
@@ -798,6 +825,10 @@ fn spawn_capture_target(app: &AppHandle, level: audio::Level) {
         let target = typing::Target::capture();
         if let Some(state) = voice_state(&app) {
             if is_current(&app, &level) {
+                if pill_shown && target.is_none() {
+                    pill::hide(&app);
+                    let _ = panel::show_inactive(&app, panel::Kind::Action);
+                }
                 if let Ok(mut slot) = state.voice.target.lock() {
                     *slot = target;
                 }

@@ -161,6 +161,28 @@ pub enum SpeechEngine {
     Apple,
 }
 
+/// Where the dictation pill shows on the screen the pointer is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PillPosition {
+    #[default]
+    BottomRight,
+    BottomLeft,
+    BottomCenter,
+    TopRight,
+    TopLeft,
+    TopCenter,
+    /// Where you dragged it (`pill_spot`).
+    Custom,
+}
+
+/// A spot on the screen, the top left corner of a window, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PillSpot {
+    pub x: i32,
+    pub y: i32,
+}
+
 /// Hold-to-talk and the floating chat panel. Off until the user turns it on, because turning it
 /// on asks macOS for the microphone and for permission to see the trigger key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,6 +217,10 @@ pub struct VoiceSettings {
     /// When a text field in another app has the keyboard, type what you said there instead of
     /// opening the quick action chat. Needs the Accessibility permission.
     pub type_into_fields: bool,
+    /// Where the dictation pill shows while you dictate into a field.
+    pub pill_position: PillPosition,
+    /// Where you dragged the pill to; used when `pill_position` is `Custom`.
+    pub pill_spot: Option<PillSpot>,
 }
 
 /// The launcher's shortcut until you change it.
@@ -238,6 +264,8 @@ impl Default for VoiceSettings {
             action_model: String::new(),
             quick_permission_mode: None,
             type_into_fields: true,
+            pill_position: PillPosition::default(),
+            pill_spot: None,
         }
     }
 }

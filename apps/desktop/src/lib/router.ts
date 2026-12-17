@@ -21,6 +21,8 @@ export type Route =
   | { name: "action" }
   /** The launcher window a shortcut opens. */
   | { name: "launcher" }
+  /** The small pill shown while you dictate into a text field in another app. */
+  | { name: "pill" }
   | { name: "not-found"; hash: string };
 
 export function parseRoute(hash: string): Route {
@@ -42,6 +44,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
   if (parts[0] === "action" && parts.length === 1) return { name: "action" };
   if (parts[0] === "launcher" && parts.length === 1) return { name: "launcher" };
+  if (parts[0] === "pill" && parts.length === 1) return { name: "pill" };
   if (parts[0] === "skills" && parts.length <= 2)
     return parts[1] ? { name: "skills", skill: parts[1] } : { name: "skills" };
   if (parts[0] === "artifacts" && parts.length <= 2)
@@ -70,6 +73,8 @@ export function href(route: Route): string {
       return "#/action";
     case "launcher":
       return "#/launcher";
+    case "pill":
+      return "#/pill";
     case "schedules":
       return "#/schedules";
     case "skills":

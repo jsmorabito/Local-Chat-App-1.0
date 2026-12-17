@@ -248,6 +248,11 @@
   --size-prose-max: 60ch;
   --size-wave-width: 112px;
   --size-wave-big: 48px;
+  /* The dictation pill: its window, one bar of its waveform, and how tall the bars grow. */
+  --size-pill-width: 104px;
+  --size-pill-height: 36px;
+  --size-pill-bar: 3px;
+  --size-pill-bar-max: 18px;
   --size-bubble-max: 88%;
   --size-none: 0px;
   --size-orb: 2.5rem;

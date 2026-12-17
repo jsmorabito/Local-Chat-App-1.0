@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-17
+
+- **A small pill while you dictate into another app's text field.** When the talk key finds a text field to type into, a small pill with a waveform shows in the lower right of the screen instead of the quick action window, so nothing covers what you are writing. It shows dots while your words are written out and a tick once they are typed. When there is no field (or the Accessibility permission is off), the quick action window opens as before. Choose where the pill shows in Settings › Voice (any corner or the top or bottom middle), or drag it: it remembers where you dropped it.
+
 ## 0.12.0 — 2026-12-17
 
 - **The floating window is darker in dark mode.** Its glass is now close to black, like Raycast's notes window, so text stands out more over a busy desktop.
