@@ -82,12 +82,34 @@ pub fn reply_for(outcome: gate::Outcome) -> ToolReply {
     }
 }
 
+/// The tools Claude Code is offered for a chat: every tool, or with connector tools held back
+/// (`tool_loading`), the app's own, the connectors the chat has used and `load_tools` with
+/// `use_tool`.
+pub fn offered<R: Runtime>(app: &AppHandle<R>, chat_key: &str) -> Vec<gate::ToolInfo> {
+    let all = crate::visible_tools(app, Some(chat_key)).unwrap_or_default();
+    let state = app.state::<AppState>();
+    let mode = crate::lock(&state.settings)
+        .ok()
+        .and_then(|s| s.load().ok())
+        .map(|l| l.settings.tools.tool_loading)
+        .unwrap_or_default();
+    if !tool_loading::engaged(mode, &all) {
+        return all;
+    }
+    let loaded = crate::lock(&state.loaded_connectors)
+        .ok()
+        .and_then(|m| m.get(chat_key).cloned())
+        .unwrap_or_default();
+    tool_loading::exposed(all, &loaded)
+}
+
 /// What a call to `load_tools` or `use_tool` turns into.
 enum Unwrapped {
     /// Answered here, without the gate.
     Reply(ToolReply),
-    /// The real tool to run through the gate.
-    Call(String, Value),
+    /// The real tool to run through the gate, and the connector to remember for this chat if
+    /// the call works.
+    Call(String, Value, Option<String>),
 }
 
 pub struct GateBackend<R: Runtime = tauri::Wry> {
@@ -114,26 +136,6 @@ impl<R: Runtime> GateBackend<R> {
         }
     }
 
-    /// The connectors this chat has loaded, when connector tools are held back for it; none when
-    /// every tool is sent.
-    fn held_back(&self, all: &[gate::ToolInfo]) -> Option<BTreeSet<String>> {
-        let state = self.app.state::<AppState>();
-        let mode = crate::lock(&state.settings)
-            .ok()
-            .and_then(|s| s.load().ok())
-            .map(|l| l.settings.tools.tool_loading)
-            .unwrap_or_default();
-        if !tool_loading::engaged(mode, all) {
-            return None;
-        }
-        Some(
-            crate::lock(&state.loaded_connectors)
-                .ok()
-                .and_then(|m| m.get(&self.chat_key).cloned())
-                .unwrap_or_default(),
-        )
-    }
-
     fn remember(&self, connectors: BTreeSet<String>) {
         if connectors.is_empty() {
             return;
@@ -150,7 +152,7 @@ impl<R: Runtime> GateBackend<R> {
 
     fn unwrap_loading(&self, name: &str, input: Value) -> Unwrapped {
         if name != tool_loading::LOAD_TOOLS && name != tool_loading::USE_TOOL {
-            return Unwrapped::Call(name.to_string(), input);
+            return Unwrapped::Call(name.to_string(), input, None);
         }
         let all = crate::visible_tools(&self.app, Some(&self.chat_key)).unwrap_or_default();
         let error = |text: String| {
@@ -168,8 +170,9 @@ impl<R: Runtime> GateBackend<R> {
                 Some(Value::String(s)) => vec![s.clone()],
                 _ => Vec::new(),
             };
-            let (text, connectors) = tool_loading::load(&all, &names);
-            self.remember(connectors);
+            // A connector is remembered for the chat's next replies once one of its tools has
+            // run, not when its definitions are only read.
+            let (text, _) = tool_loading::load(&all, &names);
             return Unwrapped::Reply(ToolReply {
                 text,
                 is_error: false,
@@ -184,11 +187,9 @@ impl<R: Runtime> GateBackend<R> {
                 "There is no tool called {real}. Use the names load_tools gave you."
             ));
         };
-        if let Some(c) = tool_loading::connector_of(&tool.name) {
-            self.remember(BTreeSet::from([c.to_string()]));
-        }
+        let connector = tool_loading::connector_of(&tool.name).map(str::to_string);
         let inner = input.get("input").cloned().unwrap_or_else(|| json!({}));
-        Unwrapped::Call(tool.name.clone(), inner)
+        Unwrapped::Call(tool.name.clone(), inner, connector)
     }
 
     /// Asks the webview to redact `text` and waits briefly for the answer.
@@ -230,12 +231,8 @@ impl<R: Runtime> GateBackend<R> {
 #[async_trait]
 impl<R: Runtime> ToolBackend for GateBackend<R> {
     async fn list(&self) -> Vec<ToolSpec> {
-        let all = crate::visible_tools(&self.app, Some(&self.chat_key)).unwrap_or_default();
-        let all = match self.held_back(&all) {
-            Some(loaded) => tool_loading::exposed(all, &loaded),
-            None => all,
-        };
-        all.into_iter()
+        offered(&self.app, &self.chat_key)
+            .into_iter()
             .map(|t| ToolSpec {
                 name: t.name,
                 description: t.description,
@@ -247,9 +244,9 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
     async fn call(&self, name: &str, input: Value) -> ToolReply {
         // `load_tools` and `use_tool` stand in for connector tools held back from the list
         // (`tool_loading`); a call through `use_tool` runs under the tool's real name.
-        let (name, input) = match self.unwrap_loading(name, input) {
+        let (name, input, connector) = match self.unwrap_loading(name, input) {
             Unwrapped::Reply(reply) => return reply,
-            Unwrapped::Call(name, input) => (name, input),
+            Unwrapped::Call(name, input, connector) => (name, input, connector),
         };
         let name = name.as_str();
         let n = self.count.fetch_add(1, Ordering::SeqCst);
@@ -277,6 +274,11 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
                 }
             }
         };
+        if !reply.is_error {
+            if let Some(c) = connector {
+                self.remember(BTreeSet::from([c]));
+            }
+        }
         if !reply.text.is_empty() {
             let fitted = fit_for_claude_code(std::mem::take(&mut reply.text));
             match self.redact(fitted).await {

@@ -35,6 +35,10 @@
     onVoiceMainTranscript,
     onVoicePartial,
     onVoiceState,
+    calendarAccessStatus,
+    listClaudeCodeTools,
+    openCalendarPrivacySettings,
+    requestCalendarAccess,
     voiceCancel,
     voiceStartMain,
     voiceStop,
@@ -114,12 +118,12 @@
   import ConnectCard from "./ConnectCard.svelte";
   import IssueCard from "./IssueCard.svelte";
   import { collectIssues, createdIssue, issuesKey } from "../lib/issues";
-  import { continueMessage, mayContinue, offerOf } from "../lib/connect";
+  import { calendarAccessNote, continueMessage, mayContinue, offerOf } from "../lib/connect";
   import { suggestedReplies } from "../lib/replies";
   import { groupReply, thinkingAfterTools } from "../lib/toolSummary";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
-  import { gateHost } from "../lib/gateHost";
+  import { gateHost, toDefinition } from "../lib/gateHost";
   import { review } from "../lib/reviewer";
   import { FALLBACK_CONSECUTIVE, FALLBACK_TOTAL } from "../lib/modes";
   import type { ReviewHandler } from "../lib/reviews";
@@ -128,8 +132,10 @@
   import {
     artifactsIn,
     legacyArtifactsIn,
+    closeInspectionTab,
     openInspectionTab,
     setRelated,
+    sidePanel,
     updateInspection,
   } from "../lib/sidePanel.svelte";
   import { artifactNote, chatProject, projectContext, SECTION_BREAK } from "../lib/projectContext";
@@ -137,7 +143,12 @@
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
   import type { ResultScreen, ToolHost } from "../lib/tools";
   import { toast } from "../lib/toast.svelte";
-  import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
+  import {
+    CLAUDE_CODE_MODELS,
+    CLAUDE_SIGN_IN_MESSAGE,
+    type Provider,
+    type ToolDefinition,
+  } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
     APPROVE_PLAN_MESSAGE,
@@ -368,7 +379,7 @@
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
   /** Settings section the notice links to. */
-  let noticeLink = $state<"libraries" | "providers" | null>(null);
+  let noticeLink = $state<"libraries" | "providers" | "calendar" | null>(null);
   let saving = false;
   /** A reply is streaming into this chat. */
   let streaming = $state(false);
@@ -483,6 +494,45 @@
   let streamStarts = $state(0);
 
   const messages = $derived(open?.chat.body.messages ?? []);
+  // A calendar call that failed while macOS isn't letting Interfacer read calendars: say so, with a
+  // button to the page in System Settings where it is turned on.
+  /** Asks macOS for access if it hasn't been asked yet; otherwise opens the page that turns it on. */
+  async function fixCalendarAccess() {
+    try {
+      if ((await calendarAccessStatus()) === "not-determined") await requestCalendarAccess();
+      else await openCalendarPrivacySettings();
+    } catch {
+      /* the notice stays; the user can open System Settings by hand */
+    }
+  }
+  let wasStreaming = false;
+  $effect(() => {
+    // Only a reply that has just finished is looked at, so opening an old chat shows nothing.
+    const finished = wasStreaming && !streaming;
+    wasStreaming = streaming;
+    if (quick || side || !finished) return;
+    const last = messages.at(-1);
+    const calls = (last?.role === "assistant" ? (last.parts ?? []) : []).filter(
+      (p) => p.type === "tool" && p.name?.startsWith("mcp__Apple_Calendar__"),
+    );
+    if (calls.some((p) => p.type === "tool" && p.meta?.status === "error")) {
+      void calendarAccessStatus()
+        .then((status) => {
+          const note = calendarAccessNote(status);
+          if (note) setNotice(note, "calendar");
+        })
+        .catch(() => {});
+    } else if (calls.length > 0 && noticeLink === "calendar") {
+      // A calendar call worked since: the access notice no longer applies.
+      setNotice(null);
+    }
+  });
+  // The Behind the scenes tab belongs to one chat: it closes when you open another.
+  $effect(() => {
+    if (quick || side || !open) return;
+    const inspected = sidePanel.inspection?.chatKey;
+    if (inspected && inspected !== keyOf(open.ref)) closeInspectionTab();
+  });
   // The side panel lists the artifacts this chat made (the small windows have no panel).
   $effect(() => {
     if (quick || side) return;
@@ -799,7 +849,10 @@
     else location.hash = href({ name: "chat", chatId: key });
   }
 
-  function setNotice(text: string | null, link: "libraries" | "providers" | null = null) {
+  function setNotice(
+    text: string | null,
+    link: "libraries" | "providers" | "calendar" | null = null,
+  ) {
     notice = text;
     noticeLink = link;
   }
@@ -877,7 +930,7 @@
     const chatKey = keyOf(o.ref);
     const config = pickedProvider;
     const model = pick?.model.trim() ?? "";
-    openInspectionTab({
+    const id = openInspectionTab({
       chatKey,
       breakdown: null,
       problem: null,
@@ -886,11 +939,15 @@
       target: config ? `${config.label} (${model})` : "the model",
     });
     try {
-      const tools =
-        config && model && toolsEnabled(config, model)
-          ? await toolHostFor(o, config, model).definitions()
-          : [];
-      updateInspection(chatKey, {
+      let tools: ToolDefinition[] = [];
+      if (config && model && toolsEnabled(config, model)) {
+        // Claude Code gets its tools from the app's own tool server, so ask that for the real list.
+        tools =
+          config.preset === "claude-code"
+            ? (await listClaudeCodeTools(chatKey)).map(toDefinition)
+            : await toolHostFor(o, config, model).definitions();
+      }
+      updateInspection(id, {
         breakdown: describeRequest({
           chat: o.chat,
           context: (await fullContextFor(o)).text,
@@ -899,7 +956,7 @@
         }),
       });
     } catch (e) {
-      updateInspection(chatKey, { problem: `Couldn't read what would be sent: ${String(e)}` });
+      updateInspection(id, { problem: `Couldn't read what would be sent: ${String(e)}` });
     }
   }
 
@@ -1881,6 +1938,10 @@
         <a href={href({ name: "settings", section: "libraries" })}>Open Libraries</a>
       {:else if noticeLink === "providers"}
         <a href={href({ name: "settings", section: "providers" })}>Open Models</a>
+      {:else if noticeLink === "calendar"}
+        <button type="button" class="link" onclick={() => void fixCalendarAccess()}
+          >Open Calendar privacy settings</button
+        >
       {/if}
     </p>
   {/if}
@@ -2638,8 +2699,17 @@
     color: var(--color-danger);
     background: var(--color-danger-subtle);
   }
-  .notice a {
+  .notice a,
+  .notice .link {
     color: inherit;
+  }
+  .notice .link {
+    padding: var(--space-0);
+    font: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    cursor: pointer;
   }
   .messages {
     position: relative;

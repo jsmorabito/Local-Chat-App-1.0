@@ -103,8 +103,8 @@
         <p class="hint">
           {#if breakdown.tools.some((t) => t.name === "load_tools")}
             Connector tools are held back: the assistant loads one when it needs it, so only the
-            app's own tools, the ones it has loaded and a short list of connectors are sent. For
-            Claude Code this list is an estimate. Change it in Settings › General › Tools.
+            app's own tools, the ones it has loaded and a short list of connectors are sent. Change
+            it in Settings › General › Tools.
           {:else}
             Every tool's description is sent with every message, largest first. Settings › General ›
             Tools can hold connector tools back until they are needed.

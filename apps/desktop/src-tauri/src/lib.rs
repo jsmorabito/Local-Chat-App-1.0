@@ -1287,6 +1287,12 @@ fn list_tools(
     visible_tools(&app, chat_key.as_deref())
 }
 
+/// The tools Claude Code is offered for this chat right now, which the Behind the scenes tab shows.
+#[tauri::command]
+fn list_claude_code_tools(app: tauri::AppHandle, chat_key: String) -> Vec<gate::ToolInfo> {
+    claude_tools::offered(&app, &chat_key)
+}
+
 /// Runs one tool call through the permission gate. Hard limits are checked first in every mode;
 /// calls that need the user's decision emit `tool-approval-requested` and wait here. Used for
 /// the webview's own tool loop and for Claude Code's calls.
@@ -3094,6 +3100,7 @@ pub fn run() {
             cancel_mcp_sign_in,
             calendar_access_status,
             request_calendar_access,
+            list_claude_code_tools,
             open_calendar_privacy_settings,
             stop_connection_suggestion,
             save_task_view,

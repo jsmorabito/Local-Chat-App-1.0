@@ -1109,6 +1109,15 @@ export async function listTools(chatKey?: string): Promise<ToolInfo[]> {
   return invoke("list_tools", { chatKey: chatKey ?? null });
 }
 
+/**
+ * The tools Claude Code is offered for a chat right now: with connector tools held back, the
+ * app's own tools, the connectors the chat has used and `load_tools` / `use_tool`.
+ */
+export async function listClaudeCodeTools(chatKey: string): Promise<ToolInfo[]> {
+  if (!inTauri()) return [];
+  return invoke("list_claude_code_tools", { chatKey });
+}
+
 export async function toolCall(request: {
   invocationId: string;
   chatKey: string;

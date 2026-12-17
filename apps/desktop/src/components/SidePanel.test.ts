@@ -95,7 +95,7 @@ describe("side panel", () => {
 
   it("opens Behind the scenes as a tab, fills it in when read, and closes it again", async () => {
     render(SidePanel, { chatKey: "lib-1/chat.md" });
-    openInspectionTab({
+    const id = openInspectionTab({
       chatKey: "lib-1/chat.md",
       breakdown: null,
       problem: null,
@@ -104,7 +104,7 @@ describe("side panel", () => {
       target: "Claude Code",
     });
     expect(await screen.findByText("Reading…")).toBeTruthy();
-    updateInspection("lib-1/chat.md", {
+    updateInspection(id, {
       breakdown: {
         parts: [{ label: "System prompt for this chat", text: "Use the vault" }],
         systemChars: 13,
@@ -120,6 +120,24 @@ describe("side panel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close Behind the scenes" }));
     expect(screen.queryByRole("tab", { name: "Behind the scenes" })).toBeNull();
     expect(sidePanel.active).toBeNull();
+  });
+
+  it("ignores a slow read for an earlier opening of Behind the scenes", async () => {
+    render(SidePanel, { chatKey: "lib-1/chat.md" });
+    const base = {
+      chatKey: "lib-1/chat.md",
+      breakdown: null,
+      problem: null,
+      fileText: "",
+      path: "Chats/a.md",
+      target: "Claude Code",
+    };
+    const first = openInspectionTab(base);
+    const second = openInspectionTab(base);
+    updateInspection(first, { problem: "from the first opening" });
+    expect(sidePanel.inspection?.problem).toBeNull();
+    updateInspection(second, { problem: "from the second opening" });
+    expect(sidePanel.inspection?.problem).toBe("from the second opening");
   });
 
   it("opens the browser from the home view's Browser row", async () => {

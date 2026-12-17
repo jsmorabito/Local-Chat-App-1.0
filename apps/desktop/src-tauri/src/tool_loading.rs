@@ -86,7 +86,9 @@ pub fn catalog(all: &[ToolInfo], loaded: &BTreeSet<String>) -> String {
         .into_iter()
         .map(|(c, tools)| {
             let label = c.replace('_', " ");
-            format!("{label} ({} tools): {}", tools.len(), tools.join(", "))
+            let n = tools.len();
+            let noun = if n == 1 { "tool" } else { "tools" };
+            format!("{label} ({n} {noun}): {}", tools.join(", "))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -279,7 +281,7 @@ mod tests {
         );
         let none = exposed(all(), &BTreeSet::new());
         let load_tools = none.iter().find(|t| t.name == LOAD_TOOLS).unwrap();
-        assert!(load_tools.description.contains("Apple Calendar (1 tools)"));
+        assert!(load_tools.description.contains("Apple Calendar (1 tool)"));
         assert!(load_tools.description.contains("Task App (2 tools)"));
     }
 

@@ -57,7 +57,10 @@ export function describeRequest(input: BreakdownInput): Breakdown {
       text: prompt.trim(),
     });
   if (fields.summary)
-    parts.push({ label: "Summary of earlier messages", text: fields.summary.trim() });
+    parts.push({
+      label: "Summary of earlier messages (sent once the chat is long)",
+      text: fields.summary.trim(),
+    });
   if (input.tools.length > 0)
     parts.push({ label: "Note about tool results", text: TOOL_RESULTS_NOTE });
 
@@ -65,7 +68,11 @@ export function describeRequest(input: BreakdownInput): Breakdown {
   const systemChars = (
     combineSystem(
       input.context,
-      [own ?? input.defaultPrompt ?? "", ...(input.tools.length > 0 ? [TOOL_RESULTS_NOTE] : [])]
+      [
+        own ?? input.defaultPrompt ?? "",
+        fields.summary ?? "",
+        ...(input.tools.length > 0 ? [TOOL_RESULTS_NOTE] : []),
+      ]
         .filter((s) => s.trim() !== "")
         .join("\n\n"),
     ) ?? ""

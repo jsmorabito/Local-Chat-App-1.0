@@ -41,4 +41,13 @@ describe("describeRequest", () => {
     expect(b.messageChars).toBe("Hi there".length);
     expect(b.totalChars).toBe(b.systemChars + b.toolChars + b.messageChars);
   });
+
+  it("counts a saved summary in the size and says when it is sent", () => {
+    const withSummary = chat('summary: "Earlier we talked about X"\nsummary-through: "m1"\n');
+    const a = describeRequest({ chat: withSummary, context: "", defaultPrompt: null, tools: [] });
+    const b = describeRequest({ chat: chat(), context: "", defaultPrompt: null, tools: [] });
+    expect(a.parts[0]!.label).toContain("sent once the chat is long");
+    expect(a.systemChars).toBe("Earlier we talked about X".length);
+    expect(b.systemChars).toBe(0);
+  });
 });

@@ -12,6 +12,8 @@ export interface PanelTab {
 
 /** What the Behind the scenes tab shows: what a chat would send, read when it was opened. */
 export interface Inspection {
+  /** Which opening this is, so a slow read for an earlier one can't overwrite a newer one. */
+  id: number;
   /** The chat it was read from. */
   chatKey: string;
   breakdown: Breakdown | null;
@@ -110,16 +112,23 @@ export function closeBrowserTab(): void {
   showNeighbour(BROWSER_KEY, before);
 }
 
-/** Shows what a chat would send in its own tab (opening it again replaces what it shows). */
-export function openInspectionTab(inspection: Inspection): void {
-  sidePanel.inspection = inspection;
+let inspections = 0;
+
+/**
+ * Shows what a chat would send in its own tab (opening it again replaces what it shows). Returns
+ * the opening's id, to fill the tab in with `updateInspection` once it has been read.
+ */
+export function openInspectionTab(inspection: Omit<Inspection, "id">): number {
+  const id = ++inspections;
+  sidePanel.inspection = { ...inspection, id };
   sidePanel.active = INSPECT_KEY;
   sidePanel.open = true;
+  return id;
 }
 
 /** Fills in the open tab once what would be sent has been read (ignored if it was replaced). */
-export function updateInspection(chatKey: string, change: Partial<Inspection>): void {
-  if (sidePanel.inspection?.chatKey === chatKey) Object.assign(sidePanel.inspection, change);
+export function updateInspection(id: number, change: Partial<Omit<Inspection, "id">>): void {
+  if (sidePanel.inspection?.id === id) Object.assign(sidePanel.inspection, change);
 }
 
 export function closeInspectionTab(): void {
