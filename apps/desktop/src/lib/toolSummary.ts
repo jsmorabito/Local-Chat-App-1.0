@@ -57,6 +57,40 @@ export function describeCall(call: ToolPart, underWay = false): string {
         typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
       );
     }
+    case "search_chats": {
+      const query = field(input, "query");
+      return say(
+        "Searching past chats",
+        "Searched past chats",
+        typeof query === "string" && query.trim() ? `for “${short(query, 32)}”` : "",
+      );
+    }
+    case "delegate": {
+      const task = field(input, "task");
+      return say(
+        "Handing a task to a helper",
+        "Had a helper work on",
+        typeof task === "string" && task.trim() ? `“${short(task, 40)}”` : "a task",
+      );
+    }
+    case "add_schedule": {
+      const name = field(input, "name");
+      return say(
+        "Adding a schedule",
+        "Added a schedule",
+        typeof name === "string" && name.trim() ? `“${short(name, 32)}”` : "",
+      );
+    }
+    case "memory":
+      return say("Updating memory", "Updated memory");
+    case "save_skill": {
+      const name = field(input, "name");
+      return say(
+        "Saving the skill",
+        "Saved the skill",
+        typeof name === "string" && name.trim() ? `“${short(name, 32)}”` : "",
+      );
+    }
     case "read_note":
       return say("Reading", "Read", noteName(field(input, "path")));
     case "list_notes": {
@@ -83,6 +117,20 @@ export function describeCall(call: ToolPart, underWay = false): string {
       const command = field(input, "command");
       return say("Running", "Ran", typeof command === "string" ? `“${short(command)}”` : "");
     }
+    case "process_start": {
+      const command = field(input, "command");
+      return say(
+        "Starting in the background",
+        "Started in the background",
+        typeof command === "string" ? `“${short(command)}”` : "",
+      );
+    }
+    case "process_read":
+      return say("Reading a background command", "Read a background command");
+    case "process_list":
+      return say("Listing background commands", "Listed background commands");
+    case "process_stop":
+      return say("Stopping a background command", "Stopped a background command");
     case "web_search": {
       const query = field(input, "query");
       return say(

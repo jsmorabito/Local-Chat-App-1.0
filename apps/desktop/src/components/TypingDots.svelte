@@ -132,7 +132,7 @@
 
   /* Vesica piscis: each dot runs round its circle, which passes through the other's centre. */
   .vesica .centre {
-    opacity: 0.35;
+    opacity: var(--opacity-faint);
   }
   .orbit {
     animation: orbit calc(var(--duration-pulse) * 1.8) linear infinite;

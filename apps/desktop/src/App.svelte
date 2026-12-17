@@ -7,11 +7,21 @@
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
   import { createScope } from "./lib/scope";
-  import BrowserPane from "./components/BrowserPane.svelte";
+  import {
+    closeBrowserTab,
+    openBrowserTab,
+    openTab,
+    showHome,
+    sidePanel,
+  } from "./lib/sidePanel.svelte";
+  import SidePanel from "./components/SidePanel.svelte";
   import UpdateDialog from "./components/UpdateDialog.svelte";
+  import ToastHost from "./components/ui/Toast.svelte";
   import {
     checkForUpdate,
     getSettings,
+    onArtifactCreated,
+    onBrowserPane,
     onOpenChat,
     onOpenRoute,
     openInMainWindow,
@@ -19,10 +29,13 @@
     type UpdateInfo,
   } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
+  import Artifacts from "./routes/Artifacts.svelte";
   import Projects from "./routes/Projects.svelte";
   import Settings from "./routes/Settings.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
   import Skills from "./routes/Skills.svelte";
+  import Schedules from "./routes/Schedules.svelte";
+  import { startScheduler } from "./lib/scheduleRunner";
   import StyleGuide from "./StyleGuide.svelte";
 
   // Paint with the last-known theme, then apply the one in the settings file.
@@ -82,6 +95,12 @@
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
 
+  // Scheduled tasks run from the main window only, while the app is open.
+  $effect(() => {
+    if (smallWindowHash) return;
+    return startScheduler();
+  });
+
   // The quick-chat panel asks the main window to show one of its chats. The event reaches every
   // window, so the small ones leave it to the main one.
   $effect(() => {
@@ -97,6 +116,15 @@
           location.hash = href(target);
       }),
     );
+    // A page the assistant makes opens beside the chat it was made in, when you are looking at it.
+    keep(
+      onArtifactCreated((made) => {
+        const here = parseRoute(location.hash);
+        if (here.name === "chat" && here.chatId === made.chatKey) showArtifact(made);
+      }),
+    );
+    // The assistant opened a page in the browser (or it was closed): it is a tab in the side panel.
+    keep(onBrowserPane((open) => (open ? openBrowserTab() : closeBrowserTab())));
     return scope.dispose;
   });
 
@@ -129,8 +157,14 @@
     }
   }
   let collapsed = $state(loadCollapsed());
-  /** The browser pane is open beside the chat. */
-  let browserOpen = $state(false);
+  /** The side panel (the browser, a page the assistant made, or its home) takes a column. */
+  const paneOpen = $derived(sidePanel.open);
+  function showArtifact(made: { libraryId: string; path: string; title: string }) {
+    openTab(made, true);
+  }
+  function openSidePanel() {
+    showHome();
+  }
   /** The pane's width in pixels, as you dragged it (the token's width until then). */
   let browserWidth = $state<number | null>(savedBrowserWidth());
   function savedBrowserWidth(): number | null {
@@ -191,6 +225,7 @@
   <ChatFolderSetup />
 {/if}
 
+<ToastHost />
 {#if found}
   <UpdateDialog initial={found} onClose={laterForUpdate} />
 {/if}
@@ -205,7 +240,7 @@
   <div
     class="shell"
     class:collapsed
-    class:browser={browserOpen}
+    class:browser={paneOpen}
     style:--browser-width={browserWidth ? `${browserWidth}px` : undefined}
   >
     <button
@@ -222,13 +257,13 @@
         <path d="M9 4v16" />
       </svg>
     </button>
-    {#if !browserOpen}
+    {#if !paneOpen}
       <button
         type="button"
         class="sidebar-toggle browser-toggle"
-        aria-label="Open the browser"
-        title="Open the browser"
-        onclick={() => (browserOpen = true)}
+        aria-label="Open the side panel"
+        title="Open the side panel"
+        onclick={openSidePanel}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -252,8 +287,12 @@
       {/key}
     {:else if route.name === "projects"}
       <Projects project={route.project} />
+    {:else if route.name === "artifacts"}
+      <Artifacts artifact={route.artifact} />
     {:else if route.name === "skills"}
       <Skills skill={route.skill} />
+    {:else if route.name === "schedules"}
+      <Schedules />
     {:else if route.name === "dashboard"}
       <Dashboard />
     {:else}
@@ -262,7 +301,12 @@
         <p><a href={href({ name: "chat" })}>Go to chat</a></p>
       </main>
     {/if}
-    <BrowserPane bind:open={browserOpen} onresize={resizeBrowser} />
+    {#if sidePanel.open}
+      <SidePanel
+        chatKey={route.name === "chat" ? (route.chatId ?? null) : null}
+        onresize={resizeBrowser}
+      />
+    {/if}
   </div>
 {/if}
 

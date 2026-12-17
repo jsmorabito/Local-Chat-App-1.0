@@ -378,6 +378,10 @@ created: 2026-10-16T09:00:00.000Z
 Shared instructions for every chat in this project.
 ```
 
+- **Home note:** a folder whose home note is named after it (`<library>/Projects/Task App/Task
+  App.md`) is also a project, for vaults that dropped `PROJECT.md`. Its name falls back to the
+  folder name and its body is the instructions; the `id` is written into its frontmatter the
+  first time the app changes the project. Other notes in the folder are not read.
 - **Location:** `<library>/Projects/<slug>/PROJECT.md`. In a vault library this is the plugin's
   projects folder (`<rootVaultFolder>/Projects`). New project chats go in
   `<library>/Projects/<slug>/chats/`, as the plugin already does.

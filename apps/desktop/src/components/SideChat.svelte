@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { chatLibraries, getSettings, trashChat } from "../lib/backend";
+  import { refFromKey } from "../lib/chats";
+  import type { EditResult, NoteEdit } from "../lib/sideChat";
+  import { SIDE_CHAT_OFF, SIDE_CHAT_SAME, sideChatChoice } from "../lib/sideChat";
   import ChatView from "./ChatView.svelte";
 
   interface Props {
@@ -9,8 +14,10 @@
     /** Whether the open view has a side chat; when not, the button and panel are put away
      *  (the chat itself stays, so a reply in progress carries on). */
     visible?: boolean;
+    /** Makes a change the chat suggested to the note beside it; absent when the view isn't a note. */
+    onedit?: (edit: NoteEdit) => EditResult;
   }
-  let { context, label, visible = true }: Props = $props();
+  let { context, label, visible = true, onedit }: Props = $props();
 
   let open = $state(false);
   /** The chat being shown ("<library id>/<path>"); none means a new chat. */
@@ -33,14 +40,61 @@
     });
   }
 
+  /** Where side chats are saved (a chat folder's id, or "" for the first one), or not at all. */
+  let choice = $state(SIDE_CHAT_SAME);
+  /** Read again each time a side chat starts or the panel opens, so a change in Settings counts. */
+  async function refreshChoice() {
+    try {
+      const { settings } = await getSettings();
+      choice = sideChatChoice(settings, chatLibraries(settings.libraries));
+    } catch {
+      // Without the settings, side chats are saved with the others.
+    }
+  }
+  onMount(() => void refreshChoice());
+
+  /** The chat on screen was started while side chats were not being kept. */
+  let dropThis = false;
+
+  function onChatKey(key: string) {
+    if (!chatKey) dropThis = choice === SIDE_CHAT_OFF;
+    chatKey = key;
+  }
+
+  /** Moves a chat you are leaving to the trash. A reply still being written is stopped and given
+   *  a moment to finish saving first, so it can't write the file again afterwards. */
+  async function drop(key: string, view: ChatView | undefined) {
+    const ref = refFromKey(key);
+    if (!ref) return;
+    if (view?.isReplying()) {
+      view.stopReply();
+      for (let waited = 0; view.isReplying() && waited < 3000; waited += 100) {
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      // The reply's last save follows the end of the stream.
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    try {
+      await trashChat(ref.libraryId, ref.path, null, true);
+    } catch {
+      // Already gone: nothing to tidy.
+    }
+  }
+
   function newChat() {
+    if (dropThis && chatKey) void drop(chatKey, chat);
+    dropThis = false;
     chatKey = undefined;
     generation++;
+    void refreshChoice();
   }
 
   function toggle() {
     open = !open;
-    if (open) queueMicrotask(() => chat?.focusComposer());
+    if (open) {
+      queueMicrotask(() => chat?.focusComposer());
+      if (!chatKey) void refreshChoice();
+    }
   }
 
   /** Closes the panel if it is open; says whether it was (Escape closes it before the window). */
@@ -86,8 +140,10 @@
         chatId={chatKey}
         quick
         side
+        onNoteEdit={onedit}
+        saveTo={choice === SIDE_CHAT_OFF || choice === SIDE_CHAT_SAME ? undefined : choice}
         {context}
-        onChatKey={(key) => (chatKey = key)}
+        {onChatKey}
       />
     {/key}
   </div>
@@ -170,11 +226,15 @@
   }
   /* The header here is this panel's own, a plain row, so the messages start right under it. */
   .chat {
-    --quick-header-room: var(--space-0);
+    --quick-header-room: var(--size-none);
     display: flex;
     flex: 1;
     flex-direction: column;
     min-height: var(--space-0);
+  }
+  /* Its messages start right under the header, so they fade in only a little at the top. */
+  .chat :global(.chat.boxed .messages) {
+    mask-image: var(--size-fade-boxed-flush);
   }
   .launch[hidden] {
     display: none;

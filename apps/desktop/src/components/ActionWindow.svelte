@@ -411,7 +411,7 @@
     width: 100%;
     height: var(--size-wave-big);
     fill: var(--color-text);
-    opacity: 0.8;
+    opacity: var(--opacity-strong);
   }
   .message {
     font-size: var(--font-size-md);
@@ -529,7 +529,7 @@
     cursor: pointer;
   }
   .expand:disabled {
-    opacity: 0.5;
+    opacity: var(--opacity-dim);
     cursor: default;
   }
   .expand svg {
@@ -561,7 +561,7 @@
   }
   @keyframes pulse {
     50% {
-      opacity: 0.35;
+      opacity: var(--opacity-faint);
     }
   }
   @media (prefers-reduced-motion: reduce) {

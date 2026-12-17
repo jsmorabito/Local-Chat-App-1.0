@@ -146,6 +146,7 @@ describe("the Projects page", () => {
   it("creates a project in the chosen library's projects folder and opens it", async () => {
     const user = userEvent.setup();
     render(Projects, {});
+    await user.click(await screen.findByRole("button", { name: "New project" }));
     const form = await screen.findByRole("form", { name: "New project" });
     await user.type(within(form).getByLabelText("Name"), "Trip: Kyoto & Osaka");
     await user.type(within(form).getByLabelText("Description"), "Spring");

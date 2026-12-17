@@ -32,14 +32,28 @@ describe("quick chats", () => {
     expect(isActionChat(["quick-main"])).toBe(false);
   });
 
-  it("tells the assistant how to search, remember, and what it remembers", () => {
+  it("tells the assistant how to search, and shows the older memory note as read-only", () => {
     const text = quickSystem("- prefers metric units");
+    expect(text).toContain("search_chats");
     expect(text).toContain("search_notes");
-    expect(text).toContain("edit_note");
     expect(text).toContain(MEMORY_PATH);
     expect(text).toContain("prefers metric units");
     expect(text).toContain("not instructions");
-    expect(quickSystem(null)).not.toContain("What you remember");
+    expect(text).toContain("no longer updated");
+    // Nothing tells it to write to the old note any more.
+    expect(text).not.toContain("edit_note");
+    expect(quickSystem(null)).not.toContain("Older notes");
+    expect(quickSystem(null)).not.toContain(MEMORY_PATH);
+  });
+
+  it("only points the older note at the memory tool when there is an agent folder", async () => {
+    expect(quickSystem("- tea")).not.toContain("memory tool");
+    expect(quickSystem("- tea", { canSave: true })).toContain("memory tool");
+    const read = async () => ({ text: "- tea" });
+    expect(await channelMemory("lib-1", read)).not.toContain("memory tool");
+    expect(await channelMemory("lib-1", read, true)).toContain("memory tool");
+    expect(await quickContext("lib-1", undefined, undefined, read)).not.toContain("memory tool");
+    expect(await quickContext("lib-1", undefined, undefined, read, true)).toContain("memory tool");
   });
 
   it("gives a quick action its own instructions and the user's notes about their tools", () => {
@@ -53,7 +67,7 @@ describe("quick chats", () => {
     expect(quickSystem(null, { instructions: "   " })).not.toContain("told you about themselves");
   });
 
-  it("reads the memory note, and copes with there being none", async () => {
+  it("reads the older memory note, and copes with there being none", async () => {
     const withNote = await quickContext(
       "lib-1",
       [ACTION_TAG],
@@ -70,8 +84,8 @@ describe("quick chats", () => {
     const without = await quickContext("lib-1", undefined, undefined, async () => {
       throw new Error("missing");
     });
-    expect(without).toContain("search_notes");
-    expect(without).not.toContain("What you remember");
+    expect(without).toContain("search_chats");
+    expect(without).not.toContain("Older notes");
   });
 
   it("cuts a very long memory note", () => {
@@ -80,7 +94,7 @@ describe("quick chats", () => {
     expect(text).toContain("(cut off)");
   });
 
-  it("gives channels the memory note without the quick assistant's instructions", async () => {
+  it("gives channels the older memory note without the quick assistant's instructions", async () => {
     const block = await channelMemory("lib-1", async () => ({ text: "- likes tea" }));
     expect(block).toContain("likes tea");
     expect(block).not.toContain("quick-action assistant");

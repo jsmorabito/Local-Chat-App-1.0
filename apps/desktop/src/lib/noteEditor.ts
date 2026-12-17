@@ -3,7 +3,7 @@
 // Markdown marks (#, **, _) fade away except on the line your cursor is on. The text itself is
 // never changed by the styling, so the file stays ordinary Markdown.
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import {
   Annotation,
@@ -148,7 +148,13 @@ const MARK_CLASSES: Record<string, string> = {
   URL: "note-link",
 };
 /** Marks that fade when your cursor isn't on their line. */
-const FADING = new Set(["HeaderMark", "EmphasisMark", "CodeMark", "QuoteMark"]);
+const FADING = new Set([
+  "HeaderMark",
+  "EmphasisMark",
+  "CodeMark",
+  "QuoteMark",
+  "StrikethroughMark",
+]);
 const URL_PATTERN = /\bhttps?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g;
 
 /** Enter at the end of a list item starts the next item right below it. The Markdown package's
@@ -305,6 +311,9 @@ export interface NoteEditor {
   /** Puts `insert` in place of the words at from–to, if they are still `expected` (the note may
    *  have changed meanwhile); otherwise at the cursor. The blank space around the words stays. */
   replaceText(from: number, to: number, expected: string, insert: string): void;
+  /** Puts `insert` in place of `find`, only if `find` appears in the note exactly once. If the
+   *  note already has `insert` there (the change was made before), nothing is changed. */
+  replaceExact(find: string, insert: string): "done" | "already" | "missing" | "ambiguous";
   focus(): void;
   /** Where the pointer is in the window (a height, or null once it has left), for when the
    *  window is inactive and the page gets no mouse events. */
@@ -354,7 +363,7 @@ export function createNoteEditor(
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         Prec.highest(keymap.of([{ key: "Enter", run: continueList }])),
-        markdown(),
+        markdown({ base: markdownLanguage }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           "aria-label": options.label,
@@ -418,6 +427,23 @@ export function createNoteEditor(
         selection: { anchor: start + insert.length },
         userEvent: "input",
       });
+    },
+    replaceExact(find, insert) {
+      if (!find) return "missing";
+      const doc = view.state.doc.toString();
+      const at = doc.indexOf(find);
+      if (at < 0) return "missing";
+      if (doc.indexOf(find, at + 1) >= 0) return "ambiguous";
+      // A change that keeps the old words inside the new ones (crossing out) would match again
+      // and wrap them a second time.
+      const inside = insert.indexOf(find);
+      if (insert !== find && inside >= 0 && doc.startsWith(insert, at - inside)) return "already";
+      view.dispatch({
+        changes: { from: at, to: at + find.length, insert },
+        selection: { anchor: at + insert.length },
+        userEvent: "input",
+      });
+      return "done";
     },
     focus() {
       view.focus();

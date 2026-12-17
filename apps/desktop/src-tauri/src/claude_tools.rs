@@ -9,10 +9,12 @@
 
 use crate::gate;
 use crate::mcp_bridge::{ToolBackend, ToolReply, ToolSpec};
+use crate::tool_loading;
 use crate::AppState;
 use async_trait::async_trait;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -80,6 +82,36 @@ pub fn reply_for(outcome: gate::Outcome) -> ToolReply {
     }
 }
 
+/// The tools Claude Code is offered for a chat: every tool, or with connector tools held back
+/// (`tool_loading`), the app's own, the connectors the chat has used and `load_tools` with
+/// `use_tool`.
+pub fn offered<R: Runtime>(app: &AppHandle<R>, chat_key: &str) -> Vec<gate::ToolInfo> {
+    let all = crate::visible_tools(app, Some(chat_key)).unwrap_or_default();
+    let state = app.state::<AppState>();
+    let mode = crate::lock(&state.settings)
+        .ok()
+        .and_then(|s| s.load().ok())
+        .map(|l| l.settings.tools.tool_loading)
+        .unwrap_or_default();
+    if !tool_loading::engaged(mode, &all) {
+        return all;
+    }
+    let loaded = crate::lock(&state.loaded_connectors)
+        .ok()
+        .and_then(|m| m.get(chat_key).cloned())
+        .unwrap_or_default();
+    tool_loading::exposed(all, &loaded)
+}
+
+/// What a call to `load_tools` or `use_tool` turns into.
+enum Unwrapped {
+    /// Answered here, without the gate.
+    Reply(ToolReply),
+    /// The real tool to run through the gate, and the connector to remember for this chat if
+    /// the call works.
+    Call(String, Value, Option<String>),
+}
+
 pub struct GateBackend<R: Runtime = tauri::Wry> {
     app: AppHandle<R>,
     chat_key: String,
@@ -102,6 +134,62 @@ impl<R: Runtime> GateBackend<R> {
             count: AtomicU64::new(0),
             redact_timeout: REDACT_TIMEOUT,
         }
+    }
+
+    fn remember(&self, connectors: BTreeSet<String>) {
+        if connectors.is_empty() {
+            return;
+        }
+        let state = self.app.state::<AppState>();
+        let mut map = match crate::lock(&state.loaded_connectors) {
+            Ok(map) => map,
+            Err(_) => return,
+        };
+        map.entry(self.chat_key.clone())
+            .or_default()
+            .extend(connectors);
+    }
+
+    fn unwrap_loading(&self, name: &str, input: Value) -> Unwrapped {
+        if name != tool_loading::LOAD_TOOLS && name != tool_loading::USE_TOOL {
+            return Unwrapped::Call(name.to_string(), input, None);
+        }
+        let all = crate::visible_tools(&self.app, Some(&self.chat_key)).unwrap_or_default();
+        let error = |text: String| {
+            Unwrapped::Reply(ToolReply {
+                text,
+                is_error: true,
+            })
+        };
+        if name == tool_loading::LOAD_TOOLS {
+            let names: Vec<String> = match input.get("names") {
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect(),
+                Some(Value::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            // A connector is remembered for the chat's next replies once one of its tools has
+            // run, not when its definitions are only read.
+            let (text, _) = tool_loading::load(&all, &names);
+            return Unwrapped::Reply(ToolReply {
+                text,
+                is_error: false,
+            });
+        }
+        let Some(real) = input.get("name").and_then(Value::as_str) else {
+            return error("use_tool needs the name of the tool to run.".into());
+        };
+        // Only a tool this chat could have been offered runs.
+        let Some(tool) = all.iter().find(|t| t.name == real) else {
+            return error(format!(
+                "There is no tool called {real}. Use the names load_tools gave you."
+            ));
+        };
+        let connector = tool_loading::connector_of(&tool.name).map(str::to_string);
+        let inner = input.get("input").cloned().unwrap_or_else(|| json!({}));
+        Unwrapped::Call(tool.name.clone(), inner, connector)
     }
 
     /// Asks the webview to redact `text` and waits briefly for the answer.
@@ -143,8 +231,7 @@ impl<R: Runtime> GateBackend<R> {
 #[async_trait]
 impl<R: Runtime> ToolBackend for GateBackend<R> {
     async fn list(&self) -> Vec<ToolSpec> {
-        crate::visible_tools(&self.app, Some(&self.chat_key))
-            .unwrap_or_default()
+        offered(&self.app, &self.chat_key)
             .into_iter()
             .map(|t| ToolSpec {
                 name: t.name,
@@ -155,6 +242,13 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
     }
 
     async fn call(&self, name: &str, input: Value) -> ToolReply {
+        // `load_tools` and `use_tool` stand in for connector tools held back from the list
+        // (`tool_loading`); a call through `use_tool` runs under the tool's real name.
+        let (name, input, connector) = match self.unwrap_loading(name, input) {
+            Unwrapped::Reply(reply) => return reply,
+            Unwrapped::Call(name, input, connector) => (name, input, connector),
+        };
+        let name = name.as_str();
         let n = self.count.fetch_add(1, Ordering::SeqCst);
         let invocation_id = format!("cc-{}-{n}", self.request_id);
         if let Ok(mut issued) = self.issued.lock() {
@@ -180,6 +274,11 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
                 }
             }
         };
+        if !reply.is_error {
+            if let Some(c) = connector {
+                self.remember(BTreeSet::from([c]));
+            }
+        }
         if !reply.text.is_empty() {
             let fitted = fit_for_claude_code(std::mem::take(&mut reply.text));
             match self.redact(fitted).await {
@@ -348,6 +447,12 @@ mod tests {
         std::fs::create_dir_all(library.join(".obsidian")).unwrap();
         std::fs::write(library.join("Launch.md"), "The launch code is ALPHA-9.").unwrap();
         std::fs::write(library.join(".obsidian/app.json"), "{}").unwrap();
+        std::fs::create_dir_all(library.join("LLM Chats")).unwrap();
+        std::fs::write(
+            library.join("LLM Chats/rome.md"),
+            "---\ntype: Chat\ntitle: \"Rome trip\"\nupdated: \"2026-10-16T09:00:00Z\"\n---\n\n## User\n\nWhere should we eat near the Pantheon?\n",
+        )
+        .unwrap();
         let store = SettingsStore::new(&config);
         let mut settings = Settings::default();
         settings.libraries.push(Library {
@@ -360,11 +465,14 @@ mod tests {
         let mut guard = PathGuard::new(vec![config.clone()]);
         guard.add_root("v", &library).unwrap();
         let mcp = McpManager::new();
+        // Not built yet: the first `search_chats` call has to build it.
+        let search: std::sync::Arc<Mutex<crate::search::SearchIndex>> = Default::default();
         let mut gate = gate::Gate::default();
         gate.set_dynamic(mcp.clone());
         for tool in crate::vault_tools::vault_tools() {
             gate.register(tool);
         }
+        gate.register(Box::new(crate::chat_search::SearchChats(search.clone())));
         let app = mock_app();
         app.manage(AppState {
             settings: Mutex::new(store),
@@ -378,12 +486,14 @@ mod tests {
             browser: crate::browser::BrowserHost::new(&config),
             mcp,
             mcp_found: Mutex::new(Default::default()),
-            search: Mutex::new(Default::default()),
+            search,
             requests: Mutex::new(Default::default()),
             voice: crate::voice::VoiceState::default(),
             redactions: Mutex::new(Default::default()),
             offers: Default::default(),
+            loaded_connectors: Default::default(),
             device: Default::default(),
+            procs: Default::default(),
         });
         World { app, tmp, library }
     }
@@ -435,6 +545,23 @@ mod tests {
             );
         }
         assert!(!names.contains(&"run_command".to_string()));
+    }
+
+    #[tokio::test]
+    async fn search_chats_builds_the_index_on_its_first_call() {
+        let w = world();
+        window_redacts(&w, "never-present");
+        assert!(!w.app.state::<AppState>().search.lock().unwrap().is_built());
+        let reply = backend(&w, "manual")
+            .call("search_chats", json!({"query": "pantheon"}))
+            .await;
+        assert!(!reply.is_error, "{}", reply.text);
+        assert!(reply.text.contains("Rome trip"), "{}", reply.text);
+        // Only chats: the vault's plain note is not in it.
+        let none = backend(&w, "manual")
+            .call("search_chats", json!({"query": "ALPHA-9"}))
+            .await;
+        assert!(none.text.starts_with("No chats match"), "{}", none.text);
     }
 
     #[tokio::test]
@@ -560,6 +687,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn use_tool_runs_a_listed_tool_through_the_gate_and_refuses_an_unknown_one() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let b = backend(&w, "plan");
+        // A write through `use_tool` is held to the mode like a direct one.
+        let reply = b
+            .call(
+                "use_tool",
+                json!({"name": "create_note", "input": {"path": "New", "content": "hi"}}),
+            )
+            .await;
+        assert!(
+            reply.is_error && reply.text.starts_with(DENIED),
+            "{}",
+            reply.text
+        );
+        assert!(!w.library.join("New.md").exists());
+        let unknown = b.call("use_tool", json!({"name": "nope"})).await;
+        assert!(unknown.is_error && unknown.text.contains("no tool called nope"));
+        let missing = b.call("use_tool", json!({})).await;
+        assert!(missing.is_error);
+        let load = b.call("load_tools", json!({"names": ["nope"]})).await;
+        assert!(!load.is_error && load.text.contains("Not found: nope"));
+    }
+
+    #[tokio::test]
     async fn plan_mode_refuses_writes() {
         let w = world();
         window_redacts(&w, "zzz");
@@ -640,5 +793,56 @@ mod tests {
         assert!(reply.is_error);
         assert_eq!(reply.text, CANCELLED);
         assert!(!w.library.join("Late.md").exists());
+    }
+
+    /// The ids the window is told have settled.
+    fn settled_ids(w: &World) -> std::sync::Arc<Mutex<Vec<String>>> {
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let keep = seen.clone();
+        w.app.listen(crate::TOOL_APPROVAL_SETTLED, move |event| {
+            let id: String = serde_json::from_str(event.payload()).unwrap();
+            keep.lock().unwrap().push(id);
+        });
+        seen
+    }
+
+    #[tokio::test]
+    async fn the_window_is_told_when_a_call_ends() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let seen = settled_ids(&w);
+        backend(&w, "manual")
+            .call("read_note", json!({"path": "Launch"}))
+            .await;
+        assert_eq!(*seen.lock().unwrap(), vec!["cc-req-0".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_call_refused_for_a_reused_id_does_not_clear_the_waiting_one() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let seen = settled_ids(&w);
+        let first = Arc::new(backend(&w, "manual"));
+        let waiting = {
+            let b = first.clone();
+            tokio::spawn(async move {
+                b.call("create_note", json!({"path": "Late", "content": "x"}))
+                    .await
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Same request id and count, so the same invocation id.
+        let second = backend(&w, "manual")
+            .call("create_note", json!({"path": "Other", "content": "x"}))
+            .await;
+        assert!(second.is_error);
+        assert!(second.text.contains("already waiting"), "{}", second.text);
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "the first call is still waiting"
+        );
+        first.cancel_all();
+        let _ = waiting.await;
+        assert_eq!(*seen.lock().unwrap(), vec!["cc-req-0".to_string()]);
     }
 }

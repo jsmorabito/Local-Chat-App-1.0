@@ -125,6 +125,18 @@ describe("the project picker in the chat view", () => {
     await waitFor(() => expect(fields().projectId).toBeUndefined());
   });
 
+  it("can be set on a new chat before it has a file", async () => {
+    const user = userEvent.setup();
+    render(ChatView, {});
+    const select = (await screen.findByLabelText("Project")) as HTMLSelectElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    await user.selectOptions(select, "lib-1/AI/Projects/apollo-research");
+    expect(select.value).toBe("lib-1/AI/Projects/apollo-research");
+    expect(screen.getByRole("link", { name: "Open project" })).toBeTruthy();
+    // Nothing is written until the chat is created.
+    expect(projectFiles.get("AI/Projects/apollo-research/PROJECT.md")).toBe(fixtureProject);
+  });
+
   it("is hidden when there are no projects", async () => {
     projectFiles.clear();
     render(ChatView, { chatId: "lib-1/loose.md" });

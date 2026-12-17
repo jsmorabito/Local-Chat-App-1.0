@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "./ui/Notice.svelte";
   // One shortcut setting: loads it, shows its field, saves a change, and says when the system
   // wouldn't give the app that shortcut. Both shortcuts are saved with the voice settings, so one
   // saved before the launcher existed keeps working.
@@ -9,6 +10,7 @@
     type Settings,
     type VoiceStatus,
   } from "../lib/backend";
+  import SettingRow from "./SettingRow.svelte";
   import ShortcutField from "./ShortcutField.svelte";
 
   interface Props {
@@ -65,28 +67,27 @@
 </script>
 
 {#if error}
-  <p class="notice danger" role="alert">{error}</p>
+  <div class="notice-row"><Notice tone="danger">{error}</Notice></div>
 {/if}
 {#if settings}
-  <ShortcutField {id} {label} value={settings.voice[setting]} {fallback} onsave={save} />
+  <SettingRow
+    {id}
+    title={label}
+    description="Works from any app. Press Record, then the keys you want, with ⌘, Ctrl or Alt held. Esc cancels. You can also type one, like Alt+Space. If Spotlight or Raycast already uses it, pick another. The launcher and the floating window can't share one."
+  >
+    <ShortcutField {id} {label} value={settings.voice[setting]} {fallback} onsave={save} />
+  </SettingRow>
   {#if problem}
-    <p class="notice warning" role="alert">{problem}</p>
+    <div class="notice-row"><p class="notice warning" role="alert">{problem}</p></div>
   {/if}
-  <p class="hint">
-    Works from any app. Press Record, then the keys you want, with ⌘, Ctrl or Alt held. Esc cancels.
-    You can also type one, like Alt+Space or CommandOrControl+Shift+K. If Spotlight or Raycast
-    already uses it, pick another. The launcher and the floating window can't share a shortcut.
-  </p>
 {/if}
 
 <style>
-  .hint {
-    margin: var(--space-1) var(--space-0) var(--space-0);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+  .notice-row {
+    padding: var(--space-3) var(--space-4);
   }
   .notice {
-    margin: var(--space-3) var(--space-0);
+    margin: var(--space-0);
     padding: var(--space-2) var(--space-3);
     font-size: var(--font-size-sm);
     border-radius: var(--radius-md);
@@ -94,9 +95,5 @@
   .notice.warning {
     color: var(--color-warning);
     background: var(--color-warning-subtle);
-  }
-  .notice.danger {
-    color: var(--color-danger);
-    background: var(--color-danger-subtle);
   }
 </style>

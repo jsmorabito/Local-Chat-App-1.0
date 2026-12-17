@@ -1,17 +1,22 @@
 //! Tauri backend for Interfacer. Every file access and tool call will go through the Rust
 //! permission gate (build plan section 3); the webview gets no filesystem or shell plugins.
 
+pub mod agent_import;
 pub mod apps;
+pub mod artifacts;
 pub mod attachments;
+pub mod background;
 pub mod browser;
 pub mod calendar_access;
 pub mod canvas;
+pub mod chat_search;
 pub mod chats;
 pub mod claude_code;
 pub mod claude_tools;
 pub mod connections;
 pub mod dashboard;
 pub mod device_auth;
+pub mod doctor;
 pub mod float_browser;
 pub mod floating;
 mod fsutil;
@@ -25,6 +30,7 @@ pub mod mcp_bridge;
 pub mod mcp_http;
 pub mod mcp_import;
 pub mod mcp_oauth;
+pub mod memory;
 pub mod obsidian;
 pub mod pathguard;
 pub mod process;
@@ -33,15 +39,19 @@ pub mod provider_http;
 pub mod providers;
 pub mod replies;
 pub mod rules;
+pub mod schedules;
 pub mod search;
 pub mod searxng_docker;
 pub mod secrets;
 pub mod service_icon;
 pub mod settings;
 pub mod shell_tool;
+pub mod skill_hub;
 pub mod skills;
+pub mod tool_loading;
 pub mod tray;
 pub mod updates;
+pub mod usage;
 pub mod vault_tools;
 pub mod voice;
 pub mod watcher;
@@ -79,11 +89,13 @@ pub struct AppState {
     browser: Arc<browser::BrowserHost>,
     /// Running MCP servers; their tools reach the model only through the gate.
     mcp: Arc<mcp::McpManager>,
+    /// Commands the assistant started in the background; all are killed when the app quits.
+    procs: background::Procs,
     /// Servers found in other apps' configs by the last scan, with their secret values, until
     /// the user picks which to import (task 6.2).
     mcp_found: Mutex<std::collections::BTreeMap<String, mcp_import::Found>>,
     /// Full-text index of every chat, built on the first search.
-    search: Mutex<search::SearchIndex>,
+    search: Arc<Mutex<search::SearchIndex>>,
     /// Provider requests in flight, by request id, for cancelling.
     requests: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// Hold-to-talk and the floating quick-chat panel.
@@ -92,6 +104,9 @@ pub struct AppState {
     redactions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
     /// Connect cards offered in each chat this session (`offer_connection`).
     offers: connections::Offers,
+    /// The connectors whose tools each chat has loaded (`tool_loading`), by chat key. Kept while
+    /// the app is open, so a chat's next reply lists them directly.
+    loaded_connectors: Mutex<HashMap<String, std::collections::BTreeSet<String>>>,
     /// Device sign-ins waiting for the user to enter their code, by catalog id.
     device: Mutex<HashMap<String, DeviceSignIn>>,
 }
@@ -103,6 +118,9 @@ struct DeviceSignIn {
 
 /// Event asking the user to approve a tool call (payload: `gate::ApprovalRequest`).
 pub const TOOL_APPROVAL_REQUESTED: &str = "tool-approval-requested";
+/// Event telling the webview a call is no longer waiting for approval, however it ended
+/// (payload: the invocation id). The webview drops that call's prompt.
+pub const TOOL_APPROVAL_SETTLED: &str = "tool-approval-settled";
 /// Auto mode: a call the rules engine wants the AI reviewer to look at (task 7.2).
 pub const TOOL_REVIEW_REQUESTED: &str = "tool-review-requested";
 
@@ -317,25 +335,6 @@ fn remove_library(
     Ok(settings)
 }
 
-/// Makes a library a chat folder or a vault. Chat listing changes, so the watcher restarts.
-#[tauri::command]
-fn set_library_role(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    id: String,
-    role: LibraryRole,
-) -> Result<Settings, String> {
-    let settings = {
-        let store = lock(&state.settings)?;
-        let mut settings = store.load().map_err(|e| e.to_string())?.settings;
-        libraries::set_library_role(&mut settings, &id, role)?;
-        store.save(&settings)?;
-        settings
-    };
-    restart_watcher(&app, &state)?;
-    Ok(settings)
-}
-
 #[tauri::command]
 fn relabel_library(
     state: tauri::State<'_, AppState>,
@@ -434,6 +433,35 @@ fn list_library_notes(
     Ok(vault_tools::walk(&*lock(&state.guard)?, &library, ""))
 }
 
+/// The scheduled tasks in a library's `Schedules` folder.
+#[tauri::command]
+fn list_schedules(
+    state: tauri::State<'_, AppState>,
+    library: String,
+) -> Result<Vec<schedules::ScheduleFile>, String> {
+    schedules::list(&*lock(&state.guard)?, &library)
+}
+
+/// Saves a schedule (a new one, or a changed one) as `Schedules/<name>.md`.
+#[tauri::command]
+fn write_schedule(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+    text: String,
+) -> Result<String, String> {
+    schedules::write(&*lock(&state.guard)?, &library, &name, &text)
+}
+
+#[tauri::command]
+fn delete_schedule(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+) -> Result<(), String> {
+    schedules::delete(&*lock(&state.guard)?, &library, &name)
+}
+
 /// The skills in a library (`.claude/skills`, `.agents/skills`), for the Skills view.
 #[tauri::command]
 fn list_skills(
@@ -441,6 +469,24 @@ fn list_skills(
     library: String,
 ) -> Result<Vec<skills::SkillInfo>, String> {
     skills::list(&*lock(&state.guard)?, &library)
+}
+
+/// Makes a skill in the library's `Skills` folder from a name and instructions.
+#[tauri::command]
+fn create_skill(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    name: String,
+    description: String,
+    instructions: String,
+) -> Result<skills::SkillInfo, String> {
+    skills::create(
+        &*lock(&state.guard)?,
+        &library,
+        &name,
+        &description,
+        &instructions,
+    )
 }
 
 /// A skill's SKILL.md and the names of its other files.
@@ -944,6 +990,26 @@ fn remove_attachment(
     attachments::remove(&*lock(&state.guard)?, &library, &chat_path, &chat_id, &link)
 }
 
+/// Every artifact the assistant made: in the agent folder and in projects.
+#[tauri::command]
+fn list_artifacts(state: tauri::State<'_, AppState>) -> Result<artifacts::ArtifactList, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    Ok(artifacts::list(&*lock(&state.guard)?, &settings.libraries))
+}
+
+/// Takes an artifact off the Artifacts page: it moves to the library's `.trash`.
+#[tauri::command]
+fn trash_artifact(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<String, String> {
+    artifacts::trash(&*lock(&state.guard)?, &library, &path)
+}
+
 /// The floating canvas (a JSON Canvas file), or nothing when no image has been put on it yet.
 #[tauri::command]
 fn canvas_read(
@@ -1133,6 +1199,19 @@ async fn set_up_searxng_docker(
     Ok(settings)
 }
 
+/// Whether a tool passes the background commands switch. Only `process_*` tools are held back:
+/// starting one needs the switch (and the shell switch), but reading, listing and stopping stay
+/// while the chat has one running, so turning the switch off never strands a command.
+fn process_tool_shown(name: &str, background: bool, running: bool) -> bool {
+    if !name.starts_with("process_") {
+        return true;
+    }
+    if name == background::START_TOOL {
+        return background;
+    }
+    background || running
+}
+
 /// The tools the model may use (the shell only once the user turned it on).
 /// A chat shown in a small window also gets the tool to close that window.
 pub(crate) fn visible_tools<R: tauri::Runtime>(
@@ -1140,17 +1219,23 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     chat_key: Option<&str>,
 ) -> Result<Vec<gate::ToolInfo>, String> {
     let state = app.state::<AppState>();
-    let tools_on = lock(&state.settings)?
+    let loaded = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
-        .settings
-        .tools;
+        .settings;
+    let experimental = loaded.experimental;
+    let tools_on = loaded.tools;
     let shell = tools_on.shell;
+    let background = shell && experimental.background_commands;
+    // With the switch off, a chat that still has a command running keeps the tools to read and
+    // stop it.
+    let running = chat_key.is_some_and(|key| !state.procs.list(key).is_empty());
     let mut tools: Vec<gate::ToolInfo> = state
         .gate
         .list()
         .into_iter()
         .filter(|t| shell || t.name != "run_command")
+        .filter(|t| process_tool_shown(&t.name, background, running))
         .filter(|t| tools_on.web_search || t.name != "web_search")
         .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
@@ -1162,6 +1247,37 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
     Ok(tools)
 }
 
+/// The background commands a chat started (the strip under its message box).
+#[tauri::command]
+fn list_processes(
+    state: tauri::State<'_, AppState>,
+    chat_key: String,
+) -> Vec<background::ProcessInfo> {
+    state.procs.list(&chat_key)
+}
+
+/// The Stop button on the strip.
+#[tauri::command]
+fn stop_process(
+    state: tauri::State<'_, AppState>,
+    chat_key: String,
+    id: String,
+) -> Result<String, String> {
+    state.procs.stop(&chat_key, &id)
+}
+
+/// The chat's file was renamed or moved: its background commands follow its new key.
+#[tauri::command]
+fn move_chat_processes(state: tauri::State<'_, AppState>, from: String, to: String) {
+    state.procs.rekey(&from, &to);
+}
+
+/// The chat was closed: its background commands end and are forgotten.
+#[tauri::command]
+fn end_chat_processes(state: tauri::State<'_, AppState>, chat_key: String) {
+    state.procs.end_chat(&chat_key);
+}
+
 /// The tools the model may use in this chat (each call still goes through the gate).
 #[tauri::command]
 fn list_tools(
@@ -1169,6 +1285,12 @@ fn list_tools(
     chat_key: Option<String>,
 ) -> Result<Vec<gate::ToolInfo>, String> {
     visible_tools(&app, chat_key.as_deref())
+}
+
+/// The tools Claude Code is offered for this chat right now, which the Behind the scenes tab shows.
+#[tauri::command]
+fn list_claude_code_tools(app: tauri::AppHandle, chat_key: String) -> Vec<gate::ToolInfo> {
+    claude_tools::offered(&app, &chat_key)
 }
 
 /// Runs one tool call through the permission gate. Hard limits are checked first in every mode;
@@ -1206,6 +1328,18 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
             connections::offer(&view, &state.offers, &request.chat_key, &request.input)
         });
     }
+    // The chat search tool reads the in-memory index, which is built on first use. Build it
+    // here, in the same lock order as the search command, before the gate holds the folders.
+    if request.name == chat_search::NAME {
+        let store = lock(&state.settings)?;
+        let mut guard = lock(&state.guard)?;
+        let mut index = lock(&state.search)?;
+        if !index.is_built() {
+            guard.reopen_all();
+            let settings = store.load().map_err(|e| e.to_string())?.settings;
+            index.rebuild(&settings, &guard);
+        }
+    }
     // A chat can limit its tools to some folders (its `folders` list); that is read from the
     // chat's own file here, never taken from the webview.
     let folders = {
@@ -1215,11 +1349,22 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     let env = {
         let store = lock(&state.settings)?;
         let settings = store.load().map_err(|e| e.to_string())?.settings;
+        let usable: Vec<settings::Library> = settings
+            .libraries
+            .iter()
+            .filter(|l| folders.as_ref().is_none_or(|f| f.contains(&l.id)))
+            .cloned()
+            .collect();
+        // Only the tool that puts a page in a project's folder needs to know the projects.
+        let projects = if request.name == artifacts::CREATE_TOOL {
+            artifacts::project_refs(&usable, &*lock(&state.guard)?)
+        } else {
+            Vec::new()
+        };
         gate::ToolEnv {
-            libraries: settings
-                .libraries
+            projects,
+            libraries: usable
                 .iter()
-                .filter(|l| folders.as_ref().is_none_or(|f| f.contains(&l.id)))
                 .map(|l| gate::LibraryRef {
                     id: l.id.clone(),
                     label: l.label.clone(),
@@ -1232,11 +1377,29 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .web_search
                 .then(|| settings.tools.searxng_url.clone()),
             browser: browser_program(&settings.tools),
+            command_patterns: settings.tools.command_patterns.clone(),
+            always_allow_commands: settings.experimental.always_allow_commands,
+            background_enabled: settings.experimental.background_commands,
+            chat_key: String::new(),
+            // Chosen in Settings › Libraries; kept with the settings keys this side doesn't model.
+            agent_library: settings
+                .extra
+                .get("agentLibrary")
+                .and_then(|v| v.as_str())
+                .filter(|id| settings.libraries.iter().any(|l| l.id == *id))
+                .map(str::to_string),
         }
     };
+    let mut env = env;
+    env.chat_key = request.chat_key.clone();
     let approval_app = app.clone();
     let review_app = app.clone();
-    Ok(state
+    let chat_key = env.chat_key.clone();
+    let invocation_id = request.invocation_id.clone();
+    // A call refused for reusing an id that is already waiting must not clear the prompt of the
+    // call that owns it.
+    let duplicate = state.gate.pending_tool(&invocation_id).is_some();
+    let outcome = state
         .gate
         .call_reviewed(
             &state.guard,
@@ -1249,7 +1412,19 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 let _ = review_app.emit(TOOL_REVIEW_REQUESTED, review);
             }),
         )
-        .await)
+        .await;
+    // Calls from Claude Code have no webview tool loop to clear their prompt when they end (the
+    // reply was stopped, the connection dropped), so say so here for every call.
+    if !duplicate {
+        let _ = app.emit(TOOL_APPROVAL_SETTLED, invocation_id);
+    }
+    // A page the assistant just made opens beside the chat (the window decides whether to).
+    if let Some(made) = artifacts::take_created(&chat_key) {
+        if outcome.status == gate::OutcomeStatus::Ok {
+            let _ = app.emit(artifacts::CREATED_EVENT, made);
+        }
+    }
+    Ok(outcome)
 }
 
 /// Run one tool call through the permission gate (the webview's tool loop).
@@ -1261,6 +1436,25 @@ async fn tool_call(
     run_tool_call(&app, request).await
 }
 
+/// A helper's chat takes on what its parent chat approved for internet tools.
+#[tauri::command]
+fn share_approvals(
+    state: tauri::State<'_, AppState>,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    // Only a helper's chat next to the one it came from takes on approvals.
+    let is_helper = {
+        let guard = lock(&state.guard)?;
+        libraries::is_helper_of(&guard, &from, &to)
+    };
+    if !is_helper {
+        return Err("That chat isn't a helper of this one.".into());
+    }
+    state.gate.inherit_first_use(&from, &to);
+    Ok(())
+}
+
 /// The user's answer to an approval prompt.
 #[tauri::command]
 fn answer_tool_approval(
@@ -1268,24 +1462,104 @@ fn answer_tool_approval(
     invocation_id: String,
     allow: bool,
     reason: Option<String>,
-    always: Option<bool>,
+    remember: Option<String>,
 ) -> Result<(), String> {
-    // "Always allow this tool in Accept edits" (MCP tools, task 6.3): remember it, then allow.
-    if allow && always == Some(true) {
-        if let Some((server_id, tool)) = state
+    // What the prompt offered is read here, never taken from the webview, so an answer can't ask
+    // for more than the prompt showed.
+    let offers = state
+        .gate
+        .pending_offers(&invocation_id)
+        .unwrap_or_default();
+    let mcp_tool = || {
+        state
             .gate
             .pending_tool(&invocation_id)
             .and_then(|name| state.mcp.find(&name))
-        {
+    };
+    let (answer, remembered) = gate::parse_answer(&offers, allow, remember.as_deref(), reason)?;
+    match remembered {
+        gate::Remembered::Nothing => {}
+        // A command pattern the gate offered for this command.
+        gate::Remembered::Pattern(pattern) => add_command_pattern(&state, &pattern)?,
+        // "Always allow this tool in Accept edits" (MCP tools, task 6.3).
+        gate::Remembered::AlwaysTool => {
+            let (server_id, tool) = mcp_tool().ok_or("That tool isn't available any more")?;
             set_tool_pref(&state, &server_id, &tool, None, Some(true))?;
         }
+        // Turn the MCP tool off, which Settings › Permissions undoes.
+        gate::Remembered::NeverTool => {
+            let (server_id, tool) = mcp_tool().ok_or("That tool isn't available any more")?;
+            set_tool_pref(&state, &server_id, &tool, Some(false), Some(false))?;
+        }
     }
-    let answer = if allow {
-        gate::Answer::Allow
-    } else {
-        gate::Answer::Deny(reason.filter(|r| !r.trim().is_empty()))
-    };
     state.gate.answer(&invocation_id, answer)
+}
+
+/// Saves a command pattern the user chose "Always allow" for. Only the patterns the gate can
+/// trust (`gate::command_pattern_for`) are ever offered, and none else is saved.
+fn add_command_pattern(state: &AppState, pattern: &str) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if !settings.tools.command_patterns.iter().any(|p| p == pattern) {
+        settings.tools.command_patterns.push(pattern.to_string());
+        store.save(&settings)?;
+    }
+    Ok(())
+}
+
+/// What the user trusted or turned off for good, for Settings › Permissions.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalsGiven {
+    command_patterns: Vec<String>,
+    mcp_always: Vec<McpToolRef>,
+    mcp_never: Vec<McpToolRef>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpToolRef {
+    server_id: String,
+    server_name: String,
+    tool: String,
+}
+
+#[tauri::command]
+fn list_approvals(state: tauri::State<'_, AppState>) -> Result<ApprovalsGiven, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    let refs = |pick: fn(&settings::McpServerConfig) -> &Vec<String>| {
+        settings
+            .mcp_servers
+            .iter()
+            .flat_map(|s| {
+                pick(s).iter().map(|tool| McpToolRef {
+                    server_id: s.id.clone(),
+                    server_name: s.name.clone(),
+                    tool: tool.clone(),
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    Ok(ApprovalsGiven {
+        command_patterns: settings.tools.command_patterns.clone(),
+        mcp_always: refs(|s| &s.trusted_tools),
+        mcp_never: refs(|s| &s.disabled_tools),
+    })
+}
+
+/// Takes back a command pattern.
+#[tauri::command]
+fn remove_command_pattern(
+    state: tauri::State<'_, AppState>,
+    pattern: String,
+) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.command_patterns.retain(|p| *p != pattern);
+    store.save(&settings)
 }
 
 /// The AI reviewer's verdict for a call waiting on review (Auto, task 7.2): "allow", "deny" or
@@ -1854,6 +2128,211 @@ fn scan_mcp_imports(state: tauri::State<'_, AppState>) -> Result<mcp_import::Sca
     Ok(scan)
 }
 
+/// The agent folder's library id: the chosen one, if it is still a library.
+fn agent_library_id(state: &AppState) -> Result<String, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    settings
+        .extra
+        .get("agentLibrary")
+        .and_then(|v| v.as_str())
+        .filter(|id| settings.libraries.iter().any(|l| l.id == *id))
+        .map(str::to_string)
+        .ok_or_else(|| "Choose an agent folder first".to_string())
+}
+
+fn home_folder() -> Result<std::path::PathBuf, String> {
+    std::env::var("HOME")
+        .map(std::path::PathBuf::from)
+        .map_err(|_| "No home folder".to_string())
+}
+
+/// Skills and memory other tools have, to import into the agent folder. Only lists them.
+#[tauri::command]
+async fn scan_agent_import(app: tauri::AppHandle) -> Result<agent_import::Scan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let library = agent_library_id(&state)?;
+        Ok(agent_import::scan(&home_folder()?, &state.guard, &library))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Copy the skills the user picked (by id from the scan) into the agent folder.
+#[tauri::command]
+async fn import_agent_skills(
+    app: tauri::AppHandle,
+    ids: Vec<String>,
+) -> Result<Vec<agent_import::Imported>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let library = agent_library_id(&state)?;
+        Ok(agent_import::import_skills(
+            &home_folder()?,
+            &state.guard,
+            &library,
+            &ids,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What "Check setup" needs from the file system and the OS: whether each library's folder is
+/// there and can be read and written, the versions, and the usage log's size. Looks only.
+#[tauri::command]
+async fn doctor_probe(app: tauri::AppHandle) -> Result<doctor::Probe, String> {
+    let state = app.state::<AppState>();
+    let libraries: Vec<(String, std::path::PathBuf)> = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .libraries
+        .iter()
+        .map(|l| (l.id.clone(), std::path::PathBuf::from(&l.path)))
+        .collect();
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || doctor::Probe {
+        app_version: version,
+        os: doctor::os_name(),
+        libraries: libraries
+            .iter()
+            .map(|(id, path)| doctor::probe_library(id, path))
+            .collect(),
+        usage_log_bytes: doctor::usage_log_bytes(&dir),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Adds one model call to the local usage log (tokens only; see usage.rs). Failing to log never
+/// matters to the caller.
+#[tauri::command]
+fn record_usage(
+    app: tauri::AppHandle,
+    provider: String,
+    model: String,
+    input: Option<u64>,
+    output: Option<u64>,
+    purpose: String,
+) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    usage::record(&dir, now, &provider, &model, input, output, &purpose)
+}
+
+/// Totals for today, the last 7 and 30 days, and each of the last 30 days. `starts` are the
+/// page's local midnights (31 of them), so days end at the user's midnight.
+#[tauri::command]
+async fn usage_summary(app: tauri::AppHandle, starts: Vec<u64>) -> Result<usage::Summary, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || usage::summary(&dir, &starts))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Turn the usage log on or off.
+#[tauri::command]
+fn set_usage_log(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    usage::set_enabled(&dir, on)
+}
+
+/// Delete everything in the usage log.
+#[tauri::command]
+fn clear_usage_log(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    usage::clear(&dir)
+}
+
+/// The skills in a GitHub repository or folder the user pasted. Only lists them.
+#[tauri::command]
+async fn skill_hub_find(app: tauri::AppHandle, input: String) -> Result<skill_hub::Found, String> {
+    let state = app.state::<AppState>();
+    let library = agent_library_id(&state)?;
+    skill_hub::find(&input, &state.guard, &library).await
+}
+
+/// A skill's SKILL.md as it would be installed, for the preview.
+#[tauri::command]
+async fn skill_hub_text(
+    repository: String,
+    commit: String,
+    path: String,
+) -> Result<String, String> {
+    skill_hub::skill_text(&repository, &commit, &path).await
+}
+
+/// Install the skills the user picked from the last listing, at the commit it showed.
+#[tauri::command]
+async fn skill_hub_install(
+    app: tauri::AppHandle,
+    repository: String,
+    git_ref: Option<String>,
+    commit: String,
+    paths: Vec<String>,
+) -> Result<Vec<agent_import::Imported>, String> {
+    let state = app.state::<AppState>();
+    let library = agent_library_id(&state)?;
+    skill_hub::install(
+        &repository,
+        git_ref,
+        &commit,
+        &paths,
+        &state.guard,
+        &library,
+    )
+    .await
+}
+
+/// Where an installed skill came from, when it was installed from GitHub.
+#[tauri::command]
+fn skill_hub_source(
+    state: tauri::State<'_, AppState>,
+    library: String,
+    folder: String,
+) -> Result<Option<skill_hub::SourceInfo>, String> {
+    skill_hub::source_info(&*lock(&state.guard)?, &library, &folder)
+}
+
+/// Ask GitHub whether an installed skill has a newer version, and whether it was changed here.
+#[tauri::command]
+async fn skill_hub_check(
+    app: tauri::AppHandle,
+    library: String,
+    folder: String,
+) -> Result<skill_hub::UpdateStatus, String> {
+    let state = app.state::<AppState>();
+    skill_hub::check_update(&state.guard, &library, &folder).await
+}
+
+/// Replace an installed skill with the newest version, if nothing in it was changed here.
+#[tauri::command]
+async fn skill_hub_update(
+    app: tauri::AppHandle,
+    library: String,
+    folder: String,
+    commit: String,
+) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    skill_hub::update(&state.guard, &library, &folder, &commit).await
+}
+
+/// The text of a memory file from the scan, for the assistant to merge into its memory.
+#[tauri::command]
+async fn read_agent_import_memory(id: String) -> Result<agent_import::MemoryText, String> {
+    tauri::async_runtime::spawn_blocking(move || agent_import::read_memory(&home_folder()?, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Add the servers the user picked on the confirmation screen, and start them.
 #[tauri::command]
 async fn import_mcp_servers(
@@ -2314,6 +2793,24 @@ pub fn run() {
             }
             response.body(served.body).unwrap_or_default()
         })
+        .register_uri_scheme_protocol(artifacts::SCHEME, |ctx, request| {
+            let state = ctx.app_handle().state::<AppState>();
+            let served = match state.guard.lock() {
+                Ok(guard) => artifacts::serve(&guard, request.uri().path()),
+                Err(_) => widgets::Served {
+                    status: 500,
+                    content_type: "text/plain; charset=utf-8",
+                    body: Vec::new(),
+                },
+            };
+            let mut response = tauri::http::Response::builder()
+                .status(served.status)
+                .header("Content-Type", served.content_type);
+            for (name, value) in artifacts::headers() {
+                response = response.header(name, value);
+            }
+            response.body(served.body).unwrap_or_default()
+        })
         .on_window_event(|window, event| {
             // The quick-chat panel goes away when you click elsewhere, like Raycast's window.
             // Coming back to the app (say, after allowing it in System Settings) is the moment to
@@ -2352,6 +2849,13 @@ pub fn run() {
         .setup(|app| {
             add_reload_item(app);
             let config_dir = app.path().app_config_dir()?;
+            let procs = background::Procs::default();
+            {
+                let handle = app.handle().clone();
+                procs.set_on_change(move || {
+                    let _ = handle.emit("processes-changed", ());
+                });
+            }
             let browser_host = browser::BrowserHost::new(&config_dir);
             // The built-in browser answers on its own loopback port, in a window made on demand.
             // If the port can't be bound, the tools say the built-in browser isn't ready.
@@ -2379,6 +2883,7 @@ pub fn run() {
             let mut guard = PathGuard::new(vec![config_dir.clone()]);
             let problems = libraries::register_all(&current, &mut guard);
             obsidian::sync(&current.obsidian, &mut guard);
+            let search_index = Arc::new(Mutex::new(search::SearchIndex::default()));
             let mcp_manager = mcp::McpManager::new();
             mcp_manager.set_secret_access(Arc::new(AppSecrets(app.handle().clone())));
             app.manage(AppState {
@@ -2393,18 +2898,25 @@ pub fn run() {
                 voice: voice::VoiceState::default(),
                 redactions: Mutex::new(HashMap::new()),
                 offers: connections::Offers::default(),
+                loaded_connectors: Mutex::default(),
                 device: Mutex::new(HashMap::new()),
-                search: Mutex::new(search::SearchIndex::default()),
+                search: search_index.clone(),
                 mcp: mcp_manager.clone(),
                 mcp_found: Mutex::new(std::collections::BTreeMap::new()),
                 browser: browser_host.clone(),
+                procs: procs.clone(),
                 gate: {
                     let mut gate = gate::Gate::default();
                     gate.set_dynamic(mcp_manager.clone());
                     for tool in vault_tools::vault_tools() {
                         gate.register(tool);
                     }
+                    gate.register(Box::new(chat_search::SearchChats(search_index.clone())));
                     gate.register(Box::new(shell_tool::RunCommand));
+                    gate.register(Box::new(background::ProcessStart(procs.clone())));
+                    gate.register(Box::new(background::ProcessRead(procs.clone())));
+                    gate.register(Box::new(background::ProcessList(procs.clone())));
+                    gate.register(Box::new(background::ProcessStop(procs.clone())));
                     gate.register(Box::new(web_search::WebSearch));
                     let handle = browser::Handle {
                         host: browser_host.clone(),
@@ -2422,6 +2934,13 @@ pub fn run() {
                 eprintln!("{e}");
             }
             voice::init(app.handle());
+            // Scheduled tasks: a hidden window's timers can be throttled, a thread's are not, so
+            // the app wakes the scheduler itself.
+            let ticker = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                let _ = ticker.emit("schedule-tick", ());
+            });
             if let Err(e) = launcher::create(app.handle()) {
                 eprintln!("{e}");
             }
@@ -2491,7 +3010,6 @@ pub fn run() {
             use_default_chat_folder,
             remove_library,
             relabel_library,
-            set_library_role,
             list_chats,
             search_chats,
             read_chat,
@@ -2540,9 +3058,15 @@ pub fn run() {
             canvas_add_image,
             canvas_read_image,
             canvas_remove_image,
+            list_artifacts,
+            trash_artifact,
             read_attachment,
             remove_attachment,
             list_tools,
+            list_processes,
+            stop_process,
+            end_chat_processes,
+            move_chat_processes,
             tool_call,
             answer_tool_approval,
             answer_tool_review,
@@ -2552,6 +3076,13 @@ pub fn run() {
             create_project,
             read_reference_file,
             list_skills,
+            list_schedules,
+            share_approvals,
+            list_approvals,
+            remove_command_pattern,
+            write_schedule,
+            delete_schedule,
+            create_skill,
             read_skill,
             read_skill_file,
             list_library_notes,
@@ -2569,6 +3100,7 @@ pub fn run() {
             cancel_mcp_sign_in,
             calendar_access_status,
             request_calendar_access,
+            list_claude_code_tools,
             open_calendar_privacy_settings,
             stop_connection_suggestion,
             save_task_view,
@@ -2577,6 +3109,20 @@ pub fn run() {
             device_sign_in_cancel,
             pick_connection_folder,
             scan_mcp_imports,
+            scan_agent_import,
+            import_agent_skills,
+            read_agent_import_memory,
+            doctor_probe,
+            record_usage,
+            usage_summary,
+            set_usage_log,
+            clear_usage_log,
+            skill_hub_find,
+            skill_hub_text,
+            skill_hub_install,
+            skill_hub_source,
+            skill_hub_check,
+            skill_hub_update,
             import_mcp_servers,
             set_mcp_tool,
             voice::voice_status,
@@ -2612,6 +3158,7 @@ pub fn run() {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.mcp.shutdown_all();
                     state.browser.kill_now();
+                    state.procs.kill_all();
                 }
             }
             // Clicking the Dock icon brings the main window back when it was closed, or when
@@ -2630,6 +3177,37 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_tools_follow_the_switch_but_stay_while_one_runs() {
+        let shown = process_tool_shown;
+        // Other tools are never held back by this switch.
+        assert!(shown("run_command", false, false));
+        assert!(shown("read_note", false, false));
+        // Switch on (which also needs the shell switch): all four.
+        for tool in [
+            "process_start",
+            "process_read",
+            "process_list",
+            "process_stop",
+        ] {
+            assert!(shown(tool, true, false), "{tool} on");
+        }
+        // Switch off and nothing running: none of them.
+        for tool in [
+            "process_start",
+            "process_read",
+            "process_list",
+            "process_stop",
+        ] {
+            assert!(!shown(tool, false, false), "{tool} off, idle");
+        }
+        // Switch off with one running: it can be read, listed and stopped, but no new one starts.
+        assert!(!shown("process_start", false, true));
+        for tool in ["process_read", "process_list", "process_stop"] {
+            assert!(shown(tool, false, true), "{tool} off, running");
+        }
+    }
 
     #[test]
     fn version_matches_cargo_manifest() {

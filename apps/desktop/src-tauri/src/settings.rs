@@ -117,12 +117,27 @@ pub struct Rendering {
     pub diagrams: bool,
 }
 
-/// Features still being tried out; each is off until turned on in Settings › General.
+/// Features still being tried out; each is off until turned on in Settings › General. That
+/// includes the Dashboard and Channels, which are hidden until you turn them on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Experimental {
     /// A suggested task, with Hide and Start, at the bottom of the Everything thread.
     pub suggestion_card: bool,
+    /// Scheduled tasks: files in the agent folder's `Schedules` folder run on their own.
+    pub schedules: bool,
+    /// The `delegate` tool, which hands a task to a helper chat.
+    pub subagents: bool,
+    /// Folding the old part of a long chat into a summary before it fills the model.
+    pub compaction: bool,
+    /// The `process_*` tools (long-running commands). Needs the shell switch as well.
+    pub background_commands: bool,
+    /// The "Always allow" button on command prompts, and the saved patterns it makes.
+    pub always_allow_commands: bool,
+    /// The Dashboard page and its link in the sidebar.
+    pub dashboard: bool,
+    /// The sidebar's Channels section (Everything and your channels).
+    pub channels: bool,
 }
 
 /// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken
@@ -279,6 +294,13 @@ pub struct ToolSettings {
     pub browser_engine: BrowserEngine,
     /// The built-in browser asks for phone layouts, which suit its narrow pane.
     pub browser_mobile: bool,
+    /// Shell command patterns the user chose "Always allow" for (`gate::command_pattern_for`).
+    /// They let a command run without asking, so only the approval answer and its own command
+    /// change them, never a plain settings update.
+    pub command_patterns: Vec<String>,
+    /// Whether connector tools are held back until the model asks for them (Claude Code, and the
+    /// providers set to send tools on demand): when they are big, always, or never.
+    pub tool_loading: crate::tool_loading::ToolLoading,
 }
 
 /// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
@@ -301,6 +323,8 @@ impl Default for ToolSettings {
             browser_path: None,
             browser_engine: BrowserEngine::default(),
             browser_mobile: false,
+            command_patterns: Vec::new(),
+            tool_loading: Default::default(),
         }
     }
 }
@@ -528,6 +552,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.connection_suggestions_off = stored.connection_suggestions_off.clone();
     // The browser program is one the app starts: only its own command can change it.
     incoming.tools.browser_path = stored.tools.browser_path.clone();
+    // Trusted command patterns let commands run unasked: only the approval answer adds one.
+    incoming.tools.command_patterns = stored.tools.command_patterns.clone();
     // Approving a vault opens a folder to the app: only its own command does that.
     incoming.obsidian.vaults = stored.obsidian.vaults.clone();
     // The browser for web search is an app the app starts: only its own command changes it.
@@ -725,6 +751,19 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_update_cannot_trust_command_patterns() {
+        let mut stored = Settings::default();
+        stored.tools.command_patterns = vec!["git status".into()];
+        let mut incoming = stored.clone();
+        incoming.tools.command_patterns = vec!["rm".into()];
+        let merged = merge_ui_update(&stored, incoming);
+        assert_eq!(
+            merged.tools.command_patterns,
+            vec!["git status".to_string()]
+        );
+    }
+
+    #[test]
     fn a_plain_update_cannot_change_the_task_view_choices() {
         let mut stored = Settings::default();
         stored
@@ -773,6 +812,20 @@ mod tests {
             from_value_lenient(serde_json::json!({ "experimental": { "suggestionCard": true } }));
         assert!(s.experimental.suggestion_card && w.is_empty());
         assert!(s.extra.get("experimental").is_none());
+    }
+
+    #[test]
+    fn the_dashboard_and_channels_are_off_until_turned_on() {
+        let d = Settings::default().experimental;
+        assert!(!d.dashboard && !d.channels);
+        // Saved settings from before the switches existed have both off.
+        let (s, w) =
+            from_value_lenient(serde_json::json!({ "experimental": { "suggestionCard": true } }));
+        assert!(!s.experimental.dashboard && !s.experimental.channels && w.is_empty());
+        let (s, _) = from_value_lenient(
+            serde_json::json!({ "experimental": { "dashboard": true, "channels": true } }),
+        );
+        assert!(s.experimental.dashboard && s.experimental.channels);
     }
 
     #[test]

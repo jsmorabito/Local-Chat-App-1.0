@@ -77,7 +77,7 @@ export async function saveProject(
 ): Promise<SaveProjectResult> {
   const { libraryId, libraryLabel, folder, path, text, version, ...current } = project;
   const next: Project = { ...current, ...changes, id: current.id ?? crypto.randomUUID() };
-  const out = serializeProject(next, text);
+  const out = serializeProject(next, text, folder.split("/").at(-1));
   const result = await writeProjectFile(libraryId, path, out, version);
   if (result.status === "conflict") {
     const slug = folder.split("/").at(-1)!;

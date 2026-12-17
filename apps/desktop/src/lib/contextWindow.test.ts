@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@local-chat/providers";
 import { describe, expect, it } from "vitest";
-import { clearOldToolResults, windowConversation } from "./contextWindow";
+import { clearOldToolResults, dropOldestToolRounds, windowConversation } from "./contextWindow";
 
 const user = (text: string): ChatMessage => ({ role: "user", content: [{ type: "text", text }] });
 const bot = (text: string): ChatMessage => ({
@@ -105,5 +105,43 @@ describe("clearing old tool results", () => {
     const out = clearOldToolResults(all, { maxMessages: 60, maxChars: 6000 }, 1);
     const block = out.messages[1]!.content[0] as { type: string; callId: string };
     expect(block).toMatchObject({ type: "tool_result", callId: "1" });
+  });
+});
+
+describe("leaving out old tool rounds", () => {
+  const user = (text: string): ChatMessage => ({ role: "user", content: [{ type: "text", text }] });
+  const call = (id: string): ChatMessage => ({
+    role: "assistant",
+    content: [{ type: "tool_call", id, name: "read_note", input: {} }],
+  });
+  const result = (id: string, chars: number): ChatMessage => ({
+    role: "user",
+    content: [{ type: "tool_result", callId: id, content: "r".repeat(chars), isError: false }],
+  });
+
+  it("drops the oldest rounds until it fits, keeping the newest and the user's message", () => {
+    const all = [
+      user("go"),
+      call("a"),
+      result("a", 500),
+      call("b"),
+      result("b", 500),
+      call("c"),
+      result("c", 500),
+    ];
+    const out = dropOldestToolRounds(all, { maxMessages: Infinity, maxChars: 900 });
+    expect(out.dropped).toBe(2);
+    expect(out.messages).toHaveLength(3);
+    expect(out.messages[0]).toBe(all[0]);
+    expect(out.messages[2]).toBe(all[6]);
+  });
+
+  it("changes nothing when it fits, when only one round is left, or without a user message", () => {
+    const all = [user("go"), call("a"), result("a", 500)];
+    expect(dropOldestToolRounds(all, { maxMessages: Infinity, maxChars: 10 }).dropped).toBe(0);
+    expect(dropOldestToolRounds(all, { maxMessages: Infinity, maxChars: 10_000 }).dropped).toBe(0);
+    expect(
+      dropOldestToolRounds(all.slice(1), { maxMessages: Infinity, maxChars: 10 }).dropped,
+    ).toBe(0);
   });
 });

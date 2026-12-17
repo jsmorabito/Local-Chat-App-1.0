@@ -59,6 +59,40 @@ describe("the rolling summary of a long channel", () => {
     expect(done.chat.body.messages.at(-1)!.text).toBe("Sure.");
   });
 
+  it("has the helper model write the summary when one is set", async () => {
+    fs.files.set(KEY, channel(71));
+    const main = new MockProvider({ scripts: [textReply("Sure.")] });
+    const helper = new MockProvider({ scripts: [textReply("Written by the helper.")] });
+    await streamReply(await openChatFile(refFromKey(KEY)!), target(main), {
+      helper: { provider: helper, model: "tiny" },
+    });
+    // The summary is the helper's; the reply is still the chat's own model's.
+    expect(helper.requests).toHaveLength(1);
+    expect(helper.requests[0]!.model).toBe("tiny");
+    expect(main.requests).toHaveLength(1);
+    expect(main.requests[0]!.model).toBe("mock-model");
+    expect(systemOf(main, 0)).toContain("Written by the helper.");
+    expect(parseChat(fs.files.get(KEY)!).chat.frontmatter.fields.summary).toBe(
+      "Written by the helper.",
+    );
+  });
+
+  it("lets the chat's own model write the summary when the helper model gives nothing", async () => {
+    fs.files.set(KEY, channel(71));
+    const main = new MockProvider({
+      scripts: [textReply("Written by the chat's model."), textReply("Sure.")],
+    });
+    const helper = new MockProvider({ scripts: [[{ type: "done", stopReason: "end" }]] });
+    await streamReply(await openChatFile(refFromKey(KEY)!), target(main), {
+      helper: { provider: helper, model: "tiny" },
+    });
+    expect(helper.requests).toHaveLength(1);
+    expect(main.requests).toHaveLength(2);
+    expect(parseChat(fs.files.get(KEY)!).chat.frontmatter.fields.summary).toBe(
+      "Written by the chat's model.",
+    );
+  });
+
   it("doesn't summarize a chat that fits", async () => {
     fs.files.set(KEY, channel(11));
     const provider = new MockProvider({ scripts: [textReply("Sure.")] });

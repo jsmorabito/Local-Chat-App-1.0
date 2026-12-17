@@ -650,7 +650,7 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 
 **Why:** you can watch what the assistant does, and nothing has to be installed. A webview has no WebDriver of its own, so a shim kept the tools unchanged and testable.
 
-**The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`). The app reports the box's place (`browser_pane_bounds`) and that shows the webview; leaving the screen or closing the pane hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the pane. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
+**The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`), which is the content of the Browser tab in the side panel. The app reports the box's place (`browser_pane_bounds`) and that shows the webview; closing the tab, showing another tab or closing the panel hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the panel's Browser tab. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
 
 **Phone layouts:** an option (`tools.browserMobile`) gives the webview an iPhone user agent, so sites serve their narrow layouts. Changing it makes a new webview the next time a page opens.
 
@@ -773,3 +773,436 @@ view goes.
 
 **Not done:** keyboard shortcuts don't reach the window while the page has the keyboard; the Safari user
 agent's version is fixed; Linux and Windows place the page below the bar with no blur or tint.
+
+## Searching past chats (`search_chats`)
+
+- The model gets its own chat search tool, apart from `search_notes`. `search_notes` reads every note in a library on each call and matches the file's metadata too; `search_chats` uses the in-memory index behind the search box (`search.rs`), so it ranks by title and body, takes `since` and `until` dates, and leaves metadata out.
+- It is a read tool that targets each chat folder the chat may use (`ToolEnv.libraries`), so a chat limited to some folders cannot search others through it.
+- The index is built on first use. `lib.rs` builds it before the gate call, taking the locks in the search command's order (settings, folders, index), because the gate holds the folders while a tool runs. Taking the settings lock inside the tool could deadlock against that command.
+- Only chat folders are indexed (the watcher keeps them current); vault notes still go through `search_notes`.
+
+## Scheduled tasks
+
+- **Where replies run.** Replies are streamed by the webview (`streamReply.ts`), not by Rust, which only hosts the tools and the gate. A schedule therefore fires in the main window's webview, so it runs only while the app is open (it can sit in the menu bar). A missed run is not caught up: on start the app runs a schedule at most once for the whole time it was closed, and says so in the chat.
+- **A schedule is a Markdown file**, like everything else here: `Schedules/<name>.md` in the agent folder, with frontmatter (`cron`, `model`, `mode`, `enabled`, `last-run`) and the prompt as the body. You can edit it in Obsidian; the app watches the folder.
+- **Each run is a normal chat**, saved in your chat folder (under `Reports/` in the agent folder only when there is no chat folder, since a vault is not listed for chats) and titled with the schedule and date, so you read, continue and search it like any other.
+- **Unattended means no approvals.** A scheduled chat runs in Plan or Accept edits only, never Manual (nobody is there to answer) and never Auto or Bypass. In Accept edits, anything that would ask is denied and the run says what it skipped. `SKILL.md` and memory writes stay denied. This is stricter than a chat you watch, on purpose.
+- **Limits.** One run at a time, a cap on tool calls and time per run, and the schedule turns itself off after three failed runs in a row.
+- **Surface.** A Schedules page lists each schedule with next run, last result and Run now; the assistant can create one through a `schedule` tool that always asks you first.
+- **Built as follows.** The gate takes the mode `unattended:plan` or `unattended:accept-edits` (`gate.rs`, `unattended_mode`): the prefix is stripped, anything else after it is Plan, so a schedule can never run as Auto or Bypass, and a call that would ask is refused with a fixed reason instead. Because first use of an internet tool asks once per chat, a scheduled run that needs web search or the browser is refused the first time; there is no way to pre-approve it for a schedule yet. `Schedules/*.md` counts as a memory-class note (`is_memory_note`), so changing one always asks, since it is a prompt that later runs unattended. `schedules.rs` lists, writes and deletes the files and has the `add_schedule` tool (new schedules only); `scheduler.ts` decides what is due (every 30 seconds, earliest first, one at a time) and writes `last-run`, `last-chat`, `last-error` and `failures` back into the file, re-reading it first so edits made during a run survive; `scheduleRunner.ts` makes the chat and streams the reply. Times are in the computer's local time.
+
+## Subagents
+
+- **What it is.** A `delegate` tool the assistant calls with a task ("read these five notes and list the open questions"). A helper works on it in a clean conversation and hands back only its final answer, so the notes it read and the steps it took don't fill the parent chat's context.
+- **Where it runs.** Like `load_tools`, `delegate` is handled in the webview, by a wrapper around the chat's tool host (`subagentTools`), not in Rust. The helper is run by the same `streamReply` loop as any chat, so tools, limits, redaction and saving work the same.
+- **Each helper is a chat file**, tagged `subagent`, saved next to its parent and linked from the parent's tool line, so you can open it and see what it did. It starts with the task text only: not the parent's conversation, but the same standing instructions (agent folder, memory, skills).
+- **It never has more permission than the parent, and never asks.** Nobody is watching a helper's chat, so it uses the unattended gate mode from scheduled tasks: a parent in Manual, Plan or Auto gives it Plan (read only); a parent in Accept edits or Bypass gives it Accept edits (it can write notes; what would ask is refused and reported). Auto gets Plan because a helper has neither Auto's rules engine and reviewer nor its screening of results for hidden instructions. A helper's chat copies the parent's `folders` limit, takes what the parent approved for web search and the browser (`share_approvals`), and is left out of the main sidebar list (it has a "Show helper chats" group, with the usual chat menu, so you can delete them) and out of `search_chats` (the tag `subagent`). `share_approvals` checks in Rust that the target is a `subagent` chat next to the source. A helper loads tools on demand when its provider does. It cannot call `delegate` itself, so helpers don't nest.
+- **Limits.** Ten model-and-tool steps, five minutes, one helper at a time per chat, and a result cut at 8,000 characters with a note. Stopping the parent's reply stops the helper.
+- **Not in this item.** Choosing a cheaper model for helpers is item 7; until then a helper uses the parent's model.
+- **Built as follows.** `subagent.ts` wraps the tool host (`subagentTools`) and `helperRunner.ts` runs the helper; `ChatView` and scheduled runs both wrap their host. A helper's chat is made in the parent's library and folder with the tag `subagent`, and the parent's tool result ends with the helper's chat key, which the model can quote. The helper's host is the plain gate host, so it has no `delegate`. A parent run by Claude Code does not get `delegate`: Claude Code runs its own loop and has subagents of its own. A parent in a model with tools turned off gets none either. A provider set to send only chosen tools (Settings › Models) gets only those, so it gets no `delegate`; and `delegate` is only offered when the host has other tools.
+
+## Compaction
+
+What exists: the quick chat and sidebar channels already keep a rolling summary (chat-format.md §2.7). Before each reply the oldest tool results are cleared, then the oldest messages are left out and folded into `summary`. What is missing:
+
+- **Ordinary chats get nothing.** They send every message, so a long one ends in "too long for the model's context" and the only way on is a new chat.
+- **A long tool loop is not trimmed.** The clearing happens once, before the reply starts. Inside one reply (up to 25 steps) every result stays, so a research task can overflow the context halfway.
+- **The limits are fixed** (60 messages, 80,000 characters), whatever the model can take.
+
+Proposal:
+
+- **Every chat compacts, not only long-running ones.** The same steps, cheapest first: clear old tool results, then fold the oldest messages into the rolling summary and send only the newest. The chat file keeps every message, and `summary` / `summary-through` are written to it as they are for the quick chat, so the Obsidian plugin sees the same file as before.
+- **The budget comes from the model.** When the provider reports the model's context window (`ModelInfo.contextWindow`, which llama.cpp, Anthropic, Google and OpenAI-compatible servers give), compaction starts at 70% of it, counting the system text and tool definitions too, at about 3.5 characters per token. When it isn't reported, an ordinary chat is left alone until the server says the request is too long; the long-running chats keep today's fixed limits.
+- **Inside a reply**, before each model call, old tool results are cleared again when the conversation has grown past the budget. No summary is written mid-reply: it would cost a model call in the middle of the task.
+- **When the server still says "too long"**, compact one step harder (keep fewer results, window to half) and try once more before showing the error.
+- **You are told.** A notice on the reply says "Earlier messages in this chat are summarized for the model. They are all still in the file." so a model that forgets a detail isn't a mystery.
+- **Not in this item:** a `/compact` command to summarize on request, and choosing a cheaper model for the summary (item 7).
+- **Built as follows.** `modelLimits.ts` gives the budget (`budgetFor`) and asks the provider for the window (`contextWindowOf`: 3 second limit, answer kept 10 minutes, not asked for a chat too short to matter). `streamReply` hoists the tool definitions above the compaction so their size counts, then runs the same clear-then-fold steps for any chat that has a budget. A long-running chat's limit is the smaller of the fixed 80,000 characters and the model's budget. Inside the loop `clearOldToolResults` runs before each model call after the first, and `modelEvents` retries a step once on `context_length` when nothing had come back, keeping the newest tool result and about half the conversation, with a notice. The retry drops messages without writing a summary, since the earlier one stands. Later changes: a summary whose `summary-through` message is no longer in the chat is dropped before the reply (chat-format.md §2.7); an edit or delete inside the summarized part is not detected, since the file holds no fingerprint of what the summary covers, so correct the summary in the chat file if you change old messages. The characters-per-token guess is 3. The retry also leaves out the oldest tool rounds when clearing results isn't enough. Tools loaded during a reply shrink the room left. A tool loop asks the provider for the window the first time the reply grows past the floor, so a short prompt that leads to a long research loop is still trimmed. There is no setting for a window the server doesn't report; the retry covers those.
+
+## Helper model
+
+Today every model call uses the chat's own model: the reply, the rolling summary that compaction writes, and (since subagents) the helper's work. A summary or a read-through of fifty notes doesn't need your best model, and with a local model a second small one can be much faster. Auto's reviewer already has its own model setting (Settings › Models); this adds a second one for background work.
+
+Proposal:
+
+- **One setting, "Helper model"**: a provider and a model, picked the way Auto's reviewer is (a provider list, then the models it reports), saved as `helperModel` next to `reviewer` in the settings file. Unset by default, which keeps today's behavior.
+- **It is used for** the rolling summary (`foldSummary`) and for `delegate` helpers, both of which run in the background and whose output the chat's model then reads. It is not used for the reply you read, for scheduled runs (a schedule has its own `model:` line), or for Auto's reviewer and the injection screen, which stay on the reviewer setting because they decide what is allowed.
+- **Tools follow the helper model.** A `delegate` helper gets tools only if its model's provider is set to send them (the same `toolsEnabled` rule), and its calls run in the same unattended mode as now. If it can't use tools, its answer says what it couldn't do.
+- **Privacy is stated, not assumed.** Chat text goes to the helper model, so a local-model chat could send its history to a cloud helper. The setting says so in plain words, redaction applies to it like any other request, and it is off until you choose one.
+- **Falls back to the chat's model** when the helper's provider was removed, has no model, or can't be created; a failed summary already keeps the earlier one.
+- **Plumbing.** `helperModel.ts` turns the setting into a provider and model; `StreamOptions` gets `helper`, which `streamReply` uses for summaries and `helperRunner` uses for the helper's own reply. Three callers pass it: `ChatView`, scheduled runs and helpers.
+- **Not in this item:** a different model per `delegate` call chosen by the assistant, and per-chat overrides.
+- **Built as follows.** `helperModel.ts` has `pickHelperModel` (the setting, its provider and a model, falling back to the provider's default) and `helperProvider` (a provider built with the redaction settings, or null). The card is `HelperModelSettings.svelte`, under the provider list in Settings › Models. `streamReply` takes `options.helper` for the summary; `ChatView`, scheduled runs and helpers pass it. `helperRunner` swaps in the helper model's provider, model and tool rules (`useTools`, `allowedTools`, `lazyTools`), and tells the helper when it has no tools. When the helper model can't be built, the chat's own model is used. A removed provider leaves a stale setting that is ignored. After review: the card says the model also gets the notes, files and search results a helper reads (redaction hides secrets, not notes). A choice whose provider was removed shows as none and is cleared. The `delegate` description tells the model the helper may be smaller and have fewer tools when a helper model is set. If the helper model's summary comes back empty, the chat's own model writes it.
+
+## Approval refinements
+
+Today a prompt has Allow, Deny and Deny with a reason, plus "Always allow this tool in Accept edits" for MCP tools only. Every shell command asks every time, so a session of `git status`, `ls` and `pnpm test` is a wall of the same prompt. Three things are missing: a middle choice between "once" and "forever", a way to trust a kind of command, and a way to say "never".
+
+Proposal:
+
+- **Allow for this chat.** A second button on every prompt that can be repeated. The same call (the same tool, and for a shell command the exact command text) then runs without asking for the rest of the chat, until you quit the app or close the chat. It is held in memory in Rust, like the first-use approvals for web search, never written to the chat file. It does not apply to what always asks: notes the assistant remembers or learns from (memory, skills, schedules), anything that breaks a hard limit, and Plan, which still refuses.
+- **Always allow a command pattern.** For a shell command, a third button: "Always allow commands that start with `git status`". The pattern is the first word plus a following word that isn't a flag, so `git status` and `pnpm test` can be trusted but `rm` and `curl` alone offer only the exact command. A pattern only matches a command that has no shell tricks in it: no `;`, `&`, `|`, backticks, `$(`, redirects, or line breaks, so `git status; rm -rf ~` still asks. Patterns are stored in the settings file.
+- **Never allow.** "Never allow this tool" on an MCP tool prompt, the mirror of always allow. The call is refused with the reason "You turned this tool off", in every mode except Plan's own refusal, and the assistant is told, so it doesn't keep trying.
+- **One place to see and undo them.** Settings › Permissions gets an "Approvals you've given" list: tools always allowed, command patterns and tools never allowed, each with a Remove button. The MCP list that is in Settings › Integrations today moves here and stays linked from there.
+- **What each mode does with them.** Manual and Accept edits use them. Auto's reviewer still decides what the rules send it, but a call you always allowed skips it. Bypass ignores them (nothing asks). Scheduled runs and helpers never ask, so a pattern you trusted lets their commands run in Accept edits, which is a wider reach than the chat prompt gave it: the unattended notes and the docs say so, and a pattern can be marked "chats only".
+- **Not in this item:** editing a command before allowing it, per-folder rules, and importing a list from another tool.
+
+- **Built as follows.** A prompt carries what it offers (`Offers` in `gate.rs`: `can_chat`, `command_pattern`, `can_always`, `can_never`), and `answer_tool_approval` takes `remember` ("chat", "always" or "never") and checks it against what Rust recorded for that call, so the webview can't ask for more than the prompt showed. "Allow for this chat" is kept in memory as `chat key + tool + (for a shell call) the exact command`. Remembered calls skip the prompt and Auto's reviewer in `call_inner`, but never a block, Plan's refusal, a note the assistant learns from, or the first-use ask for internet tools (those already ask once per chat). Command patterns are `tools.command_patterns` in the settings file; a plain settings update can't change them (`merge_ui_update`). The pattern is not the first words typed but a fixed list in `command_pattern_for` (`git status`, `git diff`, `git log`, `git show`, `ls`, `pwd`, `date`, `whoami`), so `rm`, `curl` and `git push` never get one, and a hand-edited pattern trusts nothing that isn't on the list. A command with `; & | < > ` $ ( ) \` or a line break never matches, and neither do `--output`, `--exec` and similar arguments. Scheduled runs and helpers never use a pattern (a call that would ask is still refused there), which is narrower than the proposal said, so there is no "chats only" switch. "Never allow this tool" turns the MCP tool off (the same switch as in Settings › Integrations) and tells the assistant. Settings › Permissions lists command patterns, always-allowed tools and turned-off tools with a button to undo each; the Integrations page still shows its own per-tool switches. Allowing for a chat is lost when the app quits, as proposed. After review: `pnpm`, `npm`, `yarn` and `cargo` were taken off the list, because they run scripts and build code that the assistant can edit without asking in Accept edits; git options that run programs are refused. "Allow for this chat" is scoped to the call (the command, the files it touches, or its whole input) rather than the tool. A refused answer puts the prompt back with an error toast. The Settings list reloads when the window gets focus.
+
+## Import from other agents
+
+Connectors are already importable (Settings › Integrations › Import from other apps). Skills and memory are not, so a new user of Interfacer who has used Claude Code, Codex, Cursor or Hermes starts from nothing. This item adds the same kind of import for those two. Chats from other apps are left out (below).
+
+Proposal:
+
+- **One place, one scan.** A button "Import from other tools…" on the agent folder card in Settings › Libraries (it needs an agent folder, which memory and skills already require). It opens a dialog (`Modal.svelte`) that scans known places under your home folder and lists what it found, grouped as Skills and Memory, each with the tool it came from and a checkbox. Nothing is read beyond the listing and nothing is copied until you pick and confirm, as the connector import does.
+- **Skills are copied, never moved or linked.** A skill is a folder with a `SKILL.md`, which is already Interfacer's format. Picking one copies the folder into the agent folder's `Skills/<name>`. A name that already exists is skipped and said so; nothing is overwritten. The copy skips symbolic links, hidden files and anything over a size limit (as the skill reader already limits files and depth), and says what it skipped. A skill that contains scripts is marked "includes scripts": copying doesn't run them, and running one still asks like any shell command.
+- **Where it looks for skills.** `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.cursor/skills` and `~/.hermes/skills`. Only places that exist are listed, and the exact paths are checked against each tool's own docs when this is built rather than taken from memory here.
+- **Memory goes through the assistant, not around it.** Memory has a size limit and every write asks, so a file is never copied over `Memory/MEMORY.md`. Picking a memory source (for example `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or Hermes's `MEMORY.md` and `USER.md`) opens a new chat in which the text is quoted and the assistant is asked to merge only lasting facts into memory with the `memory` tool. You see each change as a diff and approve it, as for any memory edit. The imported text is marked as data in that prompt, since a file from another tool could hold instructions meant for something else.
+- **A dry run is the default.** The dialog says what each pick will do ("Copy 4 files into Skills/pdf-tools", "Skip: Skills/notes already exists") before the confirm button, and a finished import shows the same list as what happened.
+- **Privacy.** The scan reads folder listings and the first lines of each `SKILL.md` for its name and description, and nothing leaves the computer. Memory text goes to your model only when you pick it, like any message you send.
+- **Not in this item:** importing chats (Claude.ai and ChatGPT exports are different formats and large), API keys and provider settings (the secret store has its own rules), scheduled tasks from other tools, and a skill hub or updates to an imported skill.
+
+- **Built as follows.** `agent_import.rs` scans and copies; the commands are `scan_agent_import`, `import_agent_skills` and `read_agent_import_memory`, and the dialog is `ImportFromTools.svelte`, opened from Settings › Libraries › Agent. The webview names an item only by an id from the scan (the source's position and the folder name, or the memory file's position), and Rust looks it up again, so no path comes from the webview. Skill sources: `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.hermes/skills`. Memory sources: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.hermes/memories/MEMORY.md` and `USER.md`. The Hermes paths come from its docs; the Claude Code, Codex and Cursor ones were not checked against each tool and a path that doesn't exist is simply not listed. A skill folder that is itself a link is followed (tools link a shared folder into their own), and one reachable from two sources is listed once, under the first. Inside a skill, links and hidden files are left out, as is a file over 1 MB, anything past 200 files, depth 4 or 10 MB, and the dialog names what was left out. A failed copy removes the half-made folder. Memory is not read until you click Merge: the text goes into the message box of a new chat as a quoted request (read it, then send), rather than straight to the model, so the privacy point holds and you approve each `memory` change as usual. Only the first 64 KB of a memory file is used. An imported skill's scripts are marked in the dialog and never run by the import. After review: whether a name or folder is taken is checked again right before each copy under the path guard's lock, and a failed copy removes only a folder it made, so two tools with the same folder name can't delete the first copy. The scan and copy run in the background; the other tools' folders are read without the guard's lock, which is held only to check and write one skill. One import copies at most 50 MB. Merging memory keeps whatever is already typed in a new chat. Reading a memory file checks it is a regular file.
+
+## Skill hub and bundles
+
+Hermes has a skills hub: you install skills from a registry, and groups of them come as bundles. Interfacer's skills are already plain folders, and item 9 added copying them from other tools on this Mac. What is missing is getting a skill someone published. A central hub would mean running and vetting a registry, which this app has no server for and shouldn't pretend to vouch for, so this item adds installing from GitHub, where skills are already published.
+
+Proposal:
+
+- **Add from GitHub.** A button "Add from GitHub…" on Settings › Skills opens a dialog with one box. Paste a repository (`github.com/owner/repo`) or a folder in one (`…/tree/main/skills/pdf`). The app finds the skills in it: a folder with a `SKILL.md` at the place you gave, or in `skills/`, `.claude/skills/` or `.agents/skills/`. It lists them with name, description, file count and what would be left out, the same way the import dialog does, and copies nothing until you pick.
+- **A bundle is just a repository with several skills.** There is no new format. Picking all of them is installing the bundle. The list has "Select all".
+- **Read it before you install it.** A skill is instructions the assistant will follow, so each row has "Show SKILL.md", which shows the file as it will be saved. A skill with scripts is marked, as in item 9: installing doesn't run them and running one still asks. Installed skills are copied into the agent folder's `Skills/<name>`; a name that exists is skipped, never replaced. Only you can install: the assistant has no tool for it, so a page or a file can't make it happen.
+- **Only github.com.** The app asks GitHub's API for the commit the name points to and its file tree (two requests, so the 60 an hour without an account is plenty), then downloads the files from `raw.githubusercontent.com` at that commit. Other hosts, redirects to other hosts and private repositories are refused; there are no tokens. GitHub sees your IP address and which repository you asked for, and nothing else is sent. The dialog says so.
+- **Same limits as item 9.** Hidden files, links, files over 1 MB, more than 200 files, deeper than 4 folders and more than 10 MB are left out and named; one install copies at most 50 MB. A skill that fails part way is removed again.
+- **Where it came from.** Each installed skill gets a small `.source.json` in its folder with the repository, commit and a hash of each file. Hidden files can't be read by the assistant, so it is only for the app. The Skills list shows "From github.com/owner/repo".
+- **Updates, carefully.** "Check for updates" on such a skill asks GitHub whether the commit changed. "Update" replaces the folder only if none of its files differ from the recorded hashes; if you or the assistant edited it, the dialog says which files changed and leaves it alone, since an update would erase them. Nothing checks for updates by itself.
+- **Not in this item:** a curated directory or search of skills (nothing here would vouch for what is in it), publishing your own, private repositories and tokens, hosts other than GitHub, updating automatically, and signing.
+
+- **Built as follows.** `skill_hub.rs` does the work and the dialog is `SkillHubDialog.svelte`, opened from Settings › Skills. `parse_source` accepts only `github.com/owner/repo`, optionally with `.git`, a scheme, or `/tree/<branch>/<folder>` (a branch with a slash isn't supported, since it can't be told from the folder). Requests go to `api.github.com` (the commit, then the recursive tree) and `raw.githubusercontent.com` (the files, by commit); the HTTP client follows no redirects, so a request can't leave those two hosts, and its user agent is just "Interfacer". A repository whose tree GitHub cuts off is refused. Skill folders are found at the given folder, or directly inside it, `skills/`, `.claude/skills/` or `.agents/skills/`; at most 100 are listed, and only their `SKILL.md` is downloaded for the listing. Install takes the repository and the commit the listing showed, fetches that tree again, downloads all files of a skill before touching the disk, and then checks the name and folder again under the path guard's lock (the same checks and 50 MB limit as item 9, and the same copy code). `.source.json` holds the repository, branch, commit, the skill's folder in the repository and a SHA-256 of every file. Update downloads the new version first, checks again under the lock that nothing was changed, writes it to a hidden `.update-<name>` folder beside the skill, swaps the two with renames and removes the old one, so a failure leaves the old skill. The source line and the update buttons are on the skill's page (`SkillSource.svelte`), only for skills in `Skills/`. Skills installed elsewhere in a library, or copied from another tool, have no source. Not checked against live GitHub in tests: the network calls, which are small and sit behind the pure functions the tests cover.
+
+- **After review.** Update now asks you to read the new `SKILL.md` first (the button appears once it is on screen, and it says when the new version has scripts), and it carries the commit you were shown: if the branch moved again, it refuses and asks you to check again. `.DS_Store`, `Thumbs.db` and `desktop.ini` don't count as edits. A listing says how many skills couldn't be read, and fails outright if none could. Looking again after an install can't turn a good install into an error. The network code is tested against a local server (a test-only hook points both GitHub hosts at it), including a 404, a 429, and a redirect that must not be followed.
+
+## Insights and usage
+
+The providers already report input and output tokens for each call (`usage` in
+`packages/providers`), but nothing keeps them, so you can't see what the app spends. Hermes has an
+insights view; this is a small local version.
+
+- **What is recorded.** One line per model call, appended to `usage.jsonl` in the app's config
+  folder (not in a library, and not in the chat files, so the shared chat format doesn't change):
+  time, provider, model, input tokens, output tokens, and what the call was for: `chat`,
+  `scheduled`, `subagent`, `helper` (titles, summaries, the reviewer) or `compaction`. Never the
+  chat's name, its text or the library, so the file says how much was used, not what about. A call
+  with no `usage` from the provider (some local servers) is counted as a call with unknown tokens.
+- **What you see.** Settings › Usage: tokens and calls for today, the last 7 days and the last 30,
+  each split by model and by what the call was for, plus a small bar per day. A note says that
+  tokens are what the provider reported, that it isn't a bill, and that calls made outside the app
+  (Claude Code, other tools) aren't counted. No prices: they change, and a wrong dollar figure is
+  worse than none.
+- **Control.** A switch, "Keep a usage log" (on by default, since it is local and holds no text),
+  and a "Clear usage log" button. Nothing is sent anywhere. The file is capped at about 10 MB: the
+  oldest lines are dropped when it passes that.
+- **The assistant can't read it.** It lives outside the libraries, so no tool reaches it.
+- **Not built:** cost estimates, per-chat breakdowns, budgets or limits, exporting.
+- **Where it goes.** The chat code that already receives the `usage` event reports it through one
+  function in `lib/usage.ts`, which calls a `record_usage` command; Rust appends the line, reads
+  the file for the page (`usage_summary`, summed there so the page gets a few numbers, not the
+  file), trims and clears it.
+
+- **Built as follows.** `usage.rs` appends and reads `usage.jsonl` (times are seconds since 1970; the summary takes the browser's time-zone offset so a day ends at your midnight). `lib/usage.ts` wraps every provider `createProvider` builds, so a call is counted wherever it starts, once, when its `usage` event arrives, or without tokens when the stream ends with none (a call that failed or was stopped counts the same way). The purpose comes from `createProvider`'s `extras.purpose`: `scheduled` (schedule runs), `subagent` (helpers), `helper` (the helper model, the reviewer, the injection check) and `chat` otherwise; `forPurpose` re-labels the same provider for `compaction`, without counting twice. The on/off switch is a marker file (`usage.off`) next to the log, so Rust needs no setting. Names are stripped of control characters and cut at 100 characters, and a purpose outside the five is refused, so nothing but those fields can be written. Titles and other helper calls made with the chat's own model (no helper model chosen) are counted as chat.
+
+- **After review.** The log is created readable by you only (mode 0600). The page sends the start of each of the 30 days (its own local midnights, worked out one by one) instead of one time-zone offset, so a 23 or 25 hour day around a clock change ends at your midnight. The page looks again when the window gains focus and after you switch the log. Tests check the purpose each background call is counted under: scheduled runs, subagents, the helper model (and the injection check), and compaction.
+
+## Persona file
+
+Hermes keeps who the assistant is (its voice and manner) in `SOUL.md`, apart from the rules for the
+work. Interfacer's agent folder already has `AGENTS.md`, sent with every reply, so a persona file
+only earns its place if it does something `AGENTS.md` doesn't. Two things it does:
+
+- **`AGENTS.md` is shared.** Other tools (Codex, and others) read a file with that name, so a voice
+  written for Interfacer doesn't belong in it, and rules for the work shouldn't be mixed into a
+  voice you tune often.
+- **It can be left out where it would get in the way.** A subagent or a scheduled report should
+  be plain and on task, not in character.
+
+The design:
+
+- **The file.** An optional `Persona.md` in the agent folder, next to `AGENTS.md`. When it exists,
+  its text is sent in the agent folder's part of the system prompt, right after the intro and
+  before `AGENTS.md`, under a `## Persona` heading that says it is about voice and manner only:
+  it never overrides the rules in `AGENTS.md`, the permission system, or what the user asks. Cut
+  at 4,000 characters, with a notice in the chat when it is cut, like `AGENTS.md`.
+- **Where it applies.** Chat replies (the main window, the floating window and quick actions).
+  Not subagents and not scheduled runs: `agentContext` takes an option for it, off for those.
+  Titles, summaries and the reviewer never get it either, since they don't get `AGENTS.md`.
+- **Making one.** Settings › Libraries › Agent has a "Persona" row: "Create Persona.md" writes a
+  short starter (a few plain lines to edit: how to address you, how long answers should be, what
+  tone) and opens it; once it exists the row says so and shows "Open". It never overwrites an
+  existing file.
+- **Changes by the assistant ask first.** Like `AGENTS.md`'s neighbours, memory and schedules, a
+  write to `Persona.md` always asks for approval, since it is sent with every reply and a change
+  could steer everything after it. `is_memory_note` in `gate.rs` gets the name.
+- **Importing.** Hermes's `SOUL.md` (at `~/.hermes/SOUL.md`; the path is from its docs and not
+  checked) is offered in the import dialog as a source: choosing it copies its text into a new
+  `Persona.md` if there is none, and says so if there is one. Nothing is merged.
+- **Not built:** several personas to switch between (that is what profiles, item 14, would cover),
+  a persona per chat, and editing the persona from the chat.
+
+- **Built as the smaller version.** Only the file and the approval rule were built: no "Create Persona.md" button and no `SOUL.md` import (the Hermes path was never checked), so you make `Persona.md` yourself in the agent folder, next to `AGENTS.md`. `agentContext` takes `{ persona: true }`, and only the chat view passes it, so helpers, scheduled runs and background calls never read the file. The persona goes after the intro and before the skills, memory and `AGENTS.md`, under a "Persona" heading that says it is about voice and manner and never overrides `AGENTS.md`, permissions or what the user asks. At most 4,000 characters are sent, with a notice when it is cut; an empty or missing file adds nothing. `gate.rs` always asks before a write to any file named `Persona.md`, in every mode, like `SKILL.md` and the memory files.
+
+- **After review.** The always-ask rule covers only a `Persona.md` at the top of a library (where the agent folder's persona is read from), not one in a subfolder such as a writing project, which is an ordinary note. A chat test checks that the persona reaches the reply's system prompt before `AGENTS.md`, and `docs/permissions.md` lists it.
+
+## Check setup (a doctor command)
+
+Hermes has `hermes doctor`, which looks at the setup and says what is wrong. Interfacer's setup
+spans several places (libraries, models and their keys, the agent folder, integrations, search,
+Claude Code, macOS permissions), and a problem in one shows up somewhere else: a chat that
+can't save, a reply that fails, a tool that says it isn't connected. This gathers the answers in one
+list.
+
+- **Where.** Settings › General has a "Check setup" row. It runs the checks and shows a list:
+  each line is OK, Needs attention or Problem, with one plain sentence and a link to the Settings
+  page where it is fixed. Nothing is changed for you: it only looks.
+- **What it checks.** All of it local and read-only:
+  - **Libraries:** each folder exists and can be read; chat folders can be written to.
+  - **Agent folder:** chosen or not; `AGENTS.md`, memory files and `Persona.md` present and within
+    their size limits; skills whose `SKILL.md` has no name or can't be read.
+  - **Models:** at least one is set up; each one that needs a key has one stored; a default model
+    is chosen. A model a schedule or the helper setting names that no longer exists.
+  - **Key storage:** whether keys are in the keychain (or the dev file, in a development build).
+  - **Integrations:** servers that failed to start or need signing in; Claude Code installed and
+    signed in, if a model uses it; Docker running, if SearXNG is the search engine.
+  - **Schedules:** files that can't be read, and ones whose model is gone.
+  - **macOS access:** Calendar, only if a widget uses it.
+  - **App:** its version, whether a newer one was found at the last check (no new request), and
+    the size of the usage log.
+- **Testing models is separate.** A "Test connections" button asks each provider for its model list,
+  which sends that provider the key it already holds, and nothing else. It runs only when you click
+  it, one request per provider, with a short time limit, and reports "reached", "key refused" or
+  "couldn't connect". The checks above never make a network request.
+- **A report to copy.** "Copy report" puts the list on the clipboard as plain text, for a bug
+  report: the app and macOS versions, and each line. It names libraries by their label and
+  providers by their type, never by path, address, key, chat title or file name, so it can be
+  pasted without editing. It is not sent anywhere.
+- **Not built:** fixing things automatically, checking on a schedule or at startup, a command-line
+  `doctor`, and checks of what the assistant did (that is what the usage page and chats show).
+- **Where it goes.** `doctor.rs` runs the local checks and returns lines of `{ id, title, status,
+detail, section }`; the frontend adds the connection tests from the providers code it already
+  has, and renders both in a `DoctorSettings.svelte` card in General.
+
+- **Built as follows, and where it differs from the proposal.** `doctor.rs` has only what the webview can't read itself: for each library whether the folder exists, is a folder, can be listed and has write permission (from its permission bits, since writing a test file into your folder would change it and wake the file watcher), plus the app and macOS versions and the usage log's size. The checks themselves are plain functions in `lib/doctor.ts` over data the app already has (`getSettings`, `hasApiKey`, `secretStorageStatus`, `listMcpServers`, `claudeCodeStatus`, `searxngDockerStatus`, the agent folder's files and its schedule files), so they are easy to test and make no request. The card is `DoctorSettings.svelte` in Settings › General. Not in the first version, though listed in the proposal: the Calendar permission (nothing says whether a widget uses it), skills whose `SKILL.md` has no name (the list doesn't expose that), schedules whose model is gone (a schedule names a model as free text, so there is nothing to compare it with), and "a newer version was found" (the result of the update check isn't kept, and checking again would be a request). "Test connections" asks each provider (not Claude Code) for its model list, once each, with a 10 second limit, and reports reached, key refused, or couldn't connect. The report names libraries and models by label, lists model types (not addresses), and has no paths, keys, chat titles or file names; it is copied only when you click.
+
+- **After review.** The copied report uses its own text for an integration that failed to start, since the server's error often names a command path or an address (it still shows on screen). A folder counts as writable when the system says this process may write in it (`access` with `W_OK`), not from its permission bits. A key lookup that fails is shown as "couldn't check", not as "no key". Connection errors are explained by kind (rate limit, server error, unknown address, network, timeout) instead of one message. A removed agent folder is named as removed, not as "none chosen".
+
+## Profiles (considered, not built)
+
+Hermes profiles are separate instances (own config, keys, memory and sessions). Interfacer already
+separates what matters through the agent folder (`AGENTS.md`, `Persona.md`, memory, skills,
+schedules), and an isolated instance would mean rebuilding settings, key storage, watchers and MCP
+servers around a profile. The one thing missing, switching the agent folder, model and starting
+permission mode in one step, saves a few clicks and adds no ability, so it was left out. If it comes
+back, it should be a saved preset that writes those three settings, not an instance.
+
+## Sandboxed shell (deferred, not built)
+
+D14 left an OS sandbox for `run_command` as "a possible later step". It was designed and then put off
+on 2026-12-16, because the shell tool is rarely used and the sandbox adds real complexity. Revisit it
+if the shell tool gets more use, or if commands are ever run without asking.
+
+The idea, for when it comes back:
+
+- **Mechanism.** Run each approved command under macOS Seatbelt (`/usr/bin/sandbox-exec`) with a
+  constant profile. Folders are passed as parameters, never put into the profile text, so a folder or
+  command name can't change the rules.
+- **Limits.** Writes only in the command's working directory and temporary folders. Reads allowed,
+  except `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/Library/Keychains`, the app's own
+  settings and key folder, and browser profiles. Network off unless a setting turns it on.
+- **Prompt and results.** The approval says "sandboxed" or "not sandboxed". When the sandbox refuses
+  something, the result says so in one line, so the model doesn't retry blindly.
+- **Fallback.** If `sandbox-exec` is missing, the command doesn't run, unless "Run commands without the
+  sandbox" is on (off by default). Other systems have no sandbox yet.
+- **Limits of the idea.** Apple marks `sandbox-exec` deprecated; it doesn't cover the Claude Code
+  provider or MCP servers; commands that must write outside their folder (installs into `~/.cargo`)
+  fail inside it.
+- **Approvals stay.** It adds a limit under the approval. Auto-approving sandboxed commands is a
+  separate decision with its own risks.
+
+## Messaging gateway (deferred, not built)
+
+Hermes has a gateway: a bot on Telegram, Discord, Slack and others that talks to the agent. It was
+designed and then put off on 2026-12-16: it would be the app's first inbound door, protected only by one
+paired account, and it pays off only if you want to message the assistant from your phone. Scheduled
+tasks already cover "do this while I'm away".
+
+The idea, for when it comes back:
+
+- **Telegram only, one paired person.** The app long-polls `api.telegram.org` (`getUpdates`), so it
+  opens no port and needs no public address. The bot token (from BotFather) is kept with the other
+  keys. Off by default.
+- **Pairing.** A one-time code shown in Settings, sent to the bot from your account; the app stores
+  that account's numeric id as the only allowed sender. Everyone else, and groups, are ignored without a
+  reply.
+- **A message is a normal chat file** ("Telegram" and the date) in your chat folder. The reply goes back
+  as text, split to Telegram's length limit.
+- **Unattended rules, as for schedules.** Plan (default) or Accept edits only, never Manual, Auto or
+  Bypass. Anything that would ask is refused, with the reason in the reply. Memory, skill and schedule
+  writes stay denied. Attachments are ignored.
+- **Limits.** One message at a time, caps on tool calls and time, about 20 messages an hour so a stolen
+  Telegram account can't run up the model bill, and it turns itself off after repeated failures. Usage
+  is logged with purpose `gateway`.
+- **App closed.** Messages wait on Telegram (about a day). On start, only the last hour's are handled;
+  the chat says older ones were skipped.
+- **Said on the settings page.** Telegram can read bot messages, and anyone who gets into the paired
+  account can use the assistant within those rules.
+
+**A hosted backend (for example Render) was considered and not chosen.** It would let the assistant
+answer while the Mac is off, and receive webhooks (needed for WhatsApp, for instance). But the files,
+memory, skills and vault live on the Mac. As a relay that holds messages until the app opens, it adds a
+server to run and little over Telegram's own queue. Running the assistant on the server would put your
+keys and chats on a third party, split your chats between two places and need the vault synced there:
+a different product from this local-first app. Revisit only if answering with the Mac off, or a
+webhook-only platform, becomes the goal.
+
+## Process tool
+
+Hermes has a `process` tool for background work: start a dev server or a long build, check on it later,
+read its output, stop it. Here `run_command` runs one command to the end: it waits (60 s by default, 600
+s at most), returns the output, and kills the whole process group when it finishes, so nothing survives
+a call. That is safe and simple, but it can't do "start the dev server, then test the page", and a build
+that takes 15 minutes can't run at all.
+
+The proposal is a second tool, `process`, with four actions, built on the same runner and rules as
+`run_command` (same off-by-default setting, clean environment, working directory inside a library):
+
+- **`start`** (command, library, cwd, optional name): starts the command in the background and returns
+  an id at once. It is an execute action, so it asks every time in Manual and Accept edits, is refused
+  in Plan, and the prompt shows the exact command and says it keeps running after you approve it.
+- **`read`** (id, optional wait up to 30 s): returns the output since the last read (stdout and stderr
+  together) and whether it is still running or its exit code. It never asks: it only shows what a
+  command you approved wrote. The kept output is the last 256 KB; if more was dropped, the result says
+  how much.
+- **`list`**: the running and finished processes of this chat, with how long each has run.
+- **`stop`** (id): ends the process group. It never asks, since it only ends something you approved.
+- **Writing to the process (stdin) is not offered.** Without it the assistant can't answer a prompt or
+  drive an interactive program, which is the part that is hard to approve safely. A command that waits
+  for input gets none and is told so.
+- **Limits.** At most 3 running per chat and 5 across the app. Each stops itself after an hour unless
+  `start` asks for less (never more). Output is kept in memory only, never written to disk.
+- **When they end.** The process group is killed when you stop the reply or close the chat, when the app
+  quits, and at the time limit. Nothing is left running after the app closes. A finished process's last
+  output stays readable until the chat closes.
+- **What you see.** A strip under the message box lists a chat's running processes (name, time, Stop),
+  so a server never runs without you being able to see and end it. The chat shows each `start`, `read`
+  and `stop` like any tool call.
+- **Unattended runs.** Schedules and helpers can't start background processes: `start` is refused there,
+  as every approval-needing action is.
+- **What it does not do.** It does not make a command safer: a process runs with your account's access,
+  as D14 says, and a server it starts may listen on a port other computers on your network can reach.
+  The prompt says that it keeps running, but can't confine where it listens. An OS sandbox, which would
+  help most here, is deferred (see "Sandboxed shell").
+- **Not built:** stdin, a pseudo-terminal (colors, progress bars, interactive programs), processes that
+  survive the app closing, restarting a crashed process, and watching for a pattern in the output.
+
+**My view.** It is a real capability for coding work (a dev server plus a browser check, a slow test
+suite), but it extends the shell tool, which is off by default and which you haven't said you use. If you
+don't run commands through the assistant, skip it. If you do, it is a modest build: the runner exists,
+and the new parts are a process table, the four actions and the strip.
+
+- **Built as follows, and where it differs from the proposal.** Four tools instead of one with four actions, because the gate decides by a tool's kind: `process_start` is an execute tool (it asks, Plan and unattended runs refuse it), and `process_read`, `process_list` and `process_stop` are read tools with no targets, so they never ask. `process_stop` is marked as a read on purpose: it only ends something you approved. All four are hidden until the shell switch is on. `background.rs` holds the table (`Procs`), kept in memory and shared with the tools; a process belongs to one chat, and every lookup checks the chat's key (`ToolEnv.chat_key`, set from the call, not from the model's input). The command is built by `process::build_command`, the same function `run_command` uses, so the clean environment, no stdin and own process group are shared. A watcher task per process waits for it to end, for the time limit or for a stop, and then kills the whole group. Output is the last 256 KB; `process_read` says how many bytes were dropped, and holds back the first bytes of a character that was cut between two chunks. At most 3 running per chat and 5 in all; finished ones are kept (10 per chat) until the chat closes. The strip is `ProcessStrip.svelte`, under the message box, and shows only running ones. The webview ends a chat's processes when its view closes or switches to another chat, and when you press Stop on the reply (as proposed); the app kills every group on quit. "Allow for this chat" on a background start covers that exact command in that folder, not the folder (the gate scopes it by command, as for `run_command`); "Always allow" patterns don't apply to it. Not as proposed, or noticed while building: a chat shown in two windows at once ends its processes when either view closes; and `process_read` with a wait can't be cancelled before the wait ends, only dropped when the reply stops.
+
+- **After review.** A chat's key is its path, so renaming or moving a chat re-keys its background commands (`move_chat_processes`, called from `chatKeyChanged` beside the approvals follow) instead of ending them. Leaving a chat (opening another in the same view) ends its commands too, not only closing it; the prompt, changelog and permissions page now say "leave or close". A closed chat's commands are dropped from the table once they end, not kept as finished entries. After a timeout or cancel, `run_command` reaps the shell before the kill-until-empty loop, so it doesn't wait on a zombie. A normal quit kills every group; a force quit or crash can leave one running until its time limit, since dropping the shell kills only the shell.
+
+## Code execution tool (not built; scripts go in skills)
+
+Hermes has `execute_code`: the model writes a Python script that calls the agent's tools and prints only
+a result, so 30 tool calls become one. It was looked at on 2026-12-16 and not built. Without a bridge to
+the tools it is `run_command` with Python, which exists. With the bridge (a read-only one was designed:
+a private socket, every call through the gate in Plan mode), approved code can touch everything your
+account can, and the sandbox that would contain it is deferred (see "Sandboxed shell"). A smaller
+bulk-read tool (`read_notes`, a list of paths or a query, short extracts) was also considered and left
+out for now.
+
+**The approach instead: a script bundled with a skill.** A skill is a folder, so it can hold a script
+next to its `SKILL.md` (`Skills/<name>/scripts/report.py`). The `SKILL.md` says when and how to run it.
+The script is written and tested once by a person, and reviewed when the skill is added, so running it
+is easier to trust than code the model writes each time, and the AI no longer does the counting that a
+script does the same way every time. This is the pattern in Jake Van Clief's ICM method (folder
+structure as agent architecture), where plain-text prompts carry the judgement and small local scripts
+do the deterministic work (fetching, moving, counting, formatting). I could not read his course, only
+the public paper and a member's post; whether he recommends scripts bundled inside a skill folder
+specifically is not confirmed.
+
+What already works: the assistant reads a skill's other files with `read_skill`'s `file` option, and
+runs a command with `run_command` in a folder of a library, which includes the agent folder. Each run
+asks, and the prompt shows the exact command. The skill importer and the GitHub installer already mark
+a skill that has scripts, and never run them.
+
+Small things that would help, not built: `read_skill` could name the skill's folder, so the model can
+use it as the working folder without guessing; a skill's front matter could name its script so the
+prompt can say "runs the script from the skill X"; and "Always allow" could cover one specific
+bundled script, once it is read from a skill you installed.
+
+## Switches for new features (built)
+
+The features added from the Hermes list (docs above) are still being tried, so five of them sit
+behind switches in Settings › General › Experimental, off by default: scheduled tasks, helpers
+(`delegate`), compaction, background commands and "Always allow" for commands. They are
+`settings.experimental.*` (`schedules`, `subagents`, `compaction`, `backgroundCommands`,
+`alwaysAllowCommands`), listed once in `lib/experiments.ts`.
+
+- **Off means gone, not hidden.** Schedules: the scheduler reads no schedule files, so nothing runs
+  and Run now does nothing (the page says so). Helpers: `delegate` isn't added to the tools, in
+  chats or scheduled runs. Compaction: `streamReply` doesn't ask the model's window or fold
+  anything; the quick chat and channels, which always had a message limit, keep it. Background
+  commands: `visible_tools` drops `process_*` and `process_start` refuses (the shell switch must be
+  on too); while a chat has one running, `process_read`, `process_list` and `process_stop` stay so
+  turning the switch off never strands it. Compaction also covers the retry after a server says a
+  request is too long: off, that refusal stands. "Always allow": the gate offers no pattern and doesn't trust saved ones, which stay in
+  the list and apply again when it is turned back on.
+- **Not behind a switch:** memory, skills, import, GitHub install, usage, persona, Check setup, the
+  helper model, search and the slash menu. You start each one yourself, or it changes nothing until
+  you do, so a switch would only hide what you want to try.
+- **Later:** once a feature has been tried and trusted, flip its default to on, and drop the switch
+  when nobody wants it off.
+
+## D31 — Artifacts are HTML files in an `Artifacts` folder, shown with no network (2026-12-16)
+
+**Decision:** the assistant can make an artifact (a page, chart, mock-up or a view of your design
+system) with `create_artifact`, and replace one with `update_artifact`. An artifact is one `.html` file.
+With a `project` it goes in `<project folder>/Artifacts/`, otherwise in the agent folder's `Artifacts/`.
+The Artifacts page (sidebar) lists them all, shows each in a frame, and moves one to `.trash` on Delete.
+
+**Options considered:**
+
+1. _A new folder or database outside the libraries._ Not found by Obsidian, and not in the project's
+   own files. Rejected: your files stay yours, in the vault.
+2. _Files in the `Reports` folder with `create_note`._ `create_note` only writes `.md` and `.txt`, so it
+   can't make a page, and widening it would let any note tool write scripts.
+3. _`Artifacts/` beside the project's `PROJECT.md`_ (chosen). A project's pages travel with the project,
+   and a page for no project has one fixed home.
+
+**How a page is shown.** Rust serves it over an `artifact://` scheme (`http://artifact.localhost` on
+Windows) with its own CSP: `default-src 'none'`, inline script and style, and `data:` images and fonts, so
+the page can run but can't fetch anything or send anything out. The frame is `sandbox="allow-scripts"`
+with no `allow-same-origin`, so it has an opaque origin and can't reach this app's window, storage or IPC.
+`srcdoc` wasn't an option: a `srcdoc` frame inherits the app's CSP (`default-src 'self'`), which blocks
+inline script. The cost is that a page can't load a library or font from a CDN; the tool's description tells
+the model to write everything inline.
+
+**Where the project comes from.** The model passes the project's name. A chat inside a project is told the
+name in its system prompt (`artifactNote`). `ToolEnv.projects` is filled only for `create_artifact`, because
+the gate plans a call from the environment alone and scanning every library for projects on every tool call
+would be slow. An unknown name is an error that lists the projects there are, so nothing lands in the wrong
+folder. The same permission rules as any note write apply (Manual asks, Accept edits and Bypass allow, Auto's reviewer
+decides, Plan refuses), and a chat limited to some folders can write only in them.
+
+**Opening it.** A tool has no window to talk to, so `create_artifact` and `update_artifact` leave a note in
+`artifacts::CREATED` and `run_tool_call` (the one place both the webview's tool loop and Claude Code's bridge
+pass through) emits `artifact-created` after an OK result. The window opens the pane only when the chat it
+names is the one on screen.
+
+**Not done:** artifacts can't call tools or read your notes (a widget can, with grants, D18); there is no
+"Show in Finder" button (the main window has no opener permission), so the page offers Copy path; the page
+doesn't refresh while it is open, only on Refresh or when the window gets focus.

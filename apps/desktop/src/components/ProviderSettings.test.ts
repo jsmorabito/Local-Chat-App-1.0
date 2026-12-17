@@ -47,7 +47,7 @@ describe("providers screen", () => {
     const user = userEvent.setup();
     be.settings.providers = [OPENAI];
     mount();
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Work" }));
     expect(location.hash).toBe("#/settings/providers/p-1");
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     expect(location.hash).toBe("#/settings/providers/new");
@@ -81,16 +81,13 @@ describe("providers screen", () => {
   it("removes a provider after confirming", async () => {
     const user = userEvent.setup();
     be.settings.providers = [OPENAI];
-    const confirm = vi
-      .spyOn(window, "confirm")
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
     mount();
-    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    await user.click(await screen.findByRole("button", { name: "Remove Work" }));
+    await user.click(await screen.findByRole("button", { name: "Keep provider" }));
     expect(current.providers).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove Work" }));
+    await user.click(await screen.findByRole("button", { name: "Remove provider" }));
     await waitFor(() => expect(current.providers).toEqual([]));
-    expect(confirm).toHaveBeenCalledTimes(2);
     expect(be.calls.filter((c) => c.cmd === "remove_provider")).toHaveLength(1);
   });
 
@@ -150,7 +147,7 @@ describe("providers screen", () => {
     mount();
     const badges = await screen.findAllByText("Default for new chats");
     expect(badges).toHaveLength(1);
-    expect(badges[0]!.closest("li")?.textContent).toContain("Local");
+    expect(badges[0]!.closest(".provider")?.textContent).toContain("Local");
   });
 
   it("shows no badge when there is only one provider", async () => {

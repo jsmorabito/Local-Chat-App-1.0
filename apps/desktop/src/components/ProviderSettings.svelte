@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from "./ui/Button.svelte";
+  import Notice from "./ui/Notice.svelte";
   import {
     addProvider,
     detectLocalServers,
@@ -10,6 +12,9 @@
     type ProviderConfig,
     type Settings,
   } from "../lib/backend";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import Badge from "./ui/Badge.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
   import { isPathModel, modelDisplayName } from "../lib/modelName";
   import { createProvider } from "../lib/providerFactory";
   import { canListModels, presetInfo } from "../lib/presets";
@@ -166,8 +171,15 @@
     }
   }
 
+  let filter = $state("");
+  const shown = $derived(
+    providers.filter((p) => p.label.toLowerCase().includes(filter.trim().toLowerCase())),
+  );
+
+  /** The provider waiting for your yes before it is removed. */
+  let removing = $state<ProviderConfig | null>(null);
+
   async function remove(p: ProviderConfig) {
-    if (!confirm(`Remove “${p.label}”? Its saved API key is deleted too.`)) return;
     try {
       onChange(await removeProvider(p.id));
     } catch (e) {
@@ -177,24 +189,36 @@
 </script>
 
 {#if error}
-  <p class="notice danger" role="alert">{error}</p>
+  <Notice tone="danger">{error}</Notice>
 {/if}
 {#if notice}
-  <p class="notice warning" role="status">{notice}</p>
+  <Notice tone="warning">{notice}</Notice>
 {/if}
 
 {#if providers.length === 0}
   <p class="hint">No providers yet. Add one to get replies.</p>
+{:else if providers.length > 3}
+  <input
+    class="filter"
+    type="search"
+    placeholder="Filter by name…"
+    aria-label="Filter providers"
+    autocomplete="off"
+    bind:value={filter}
+  />
 {/if}
 
-<ul class="providers">
-  {#each providers as p, index (p.id)}
-    <li>
+<SettingsCard
+  title={`${providers.length} ${providers.length === 1 ? "provider" : "providers"}`}
+  add={{ label: "Add provider", onclick: () => open("new") }}
+>
+  {#each shown as p (p.id)}
+    <div class="provider">
       <div class="summary">
         <strong>{p.label}</strong>
-        {#if index === 0 && providers.length > 1}
-          <span class="badge" title="New chats start on this provider. You can switch in any chat."
-            >Default for new chats</span
+        {#if providers[0]?.id === p.id && providers.length > 1}
+          <span title="New chats start on this provider. You can switch in any chat."
+            ><Badge tone="accent">Default for new chats</Badge></span
           >
         {/if}
         {#if p.preset === "claude-code"}
@@ -210,7 +234,9 @@
             {#if presetInfo(p.preset).local && !keys[p.id]}
               No key (not usually needed)
             {:else}
-              {keys[p.id] ? "Key saved" : "No key"}
+              <span class="dot" class:on={keys[p.id]} aria-hidden="true"></span>{keys[p.id]
+                ? "Key saved"
+                : "No key"}
             {/if}
             {#if p.useTools !== undefined}
               · Tools {!p.useTools
@@ -249,29 +275,35 @@
           />
         {/if}
         {#if canListModels(p.preset)}
-          <button
-            type="button"
-            class="secondary"
-            disabled={rowLoading[p.id]}
-            onclick={() => loadRowModels(p)}
-          >
+          <Button size="sm" loading={rowLoading[p.id]} onclick={() => loadRowModels(p)}>
             {rowLoading[p.id] ? "Looking…" : "List models"}
-          </button>
+          </Button>
         {/if}
       </div>
       <div class="actions">
-        <button type="button" class="secondary" onclick={() => open(p.id)}>Edit</button>
-        <button type="button" class="secondary danger" onclick={() => remove(p)}>Remove</button>
+        <button
+          type="button"
+          class="secondary small"
+          aria-label={`Edit ${p.label}`}
+          onclick={() => open(p.id)}>Edit</button
+        >
+        <button
+          type="button"
+          class="secondary danger small"
+          aria-label={`Remove ${p.label}`}
+          onclick={() => (removing = p)}>Remove</button
+        >
       </div>
-    </li>
+    </div>
+  {:else}
+    <p class="none">No providers match.</p>
   {/each}
-</ul>
+</SettingsCard>
 
 <div class="actions">
-  <button type="button" onclick={() => open("new")}>Add provider</button>
-  <button type="button" class="secondary" onclick={detect} disabled={detecting}>
+  <Button loading={detecting} onclick={detect}>
     {detecting ? "Looking…" : "Detect local models"}
-  </button>
+  </Button>
 </div>
 {#if newServers.length > 0}
   <p class="hint">Found on this computer:</p>
@@ -299,14 +331,33 @@
   </ul>
 {/if}
 
+{#if removing}
+  {@const target = removing}
+  <ConfirmDialog
+    title={`Remove “${target.label}”?`}
+    confirmLabel="Remove provider"
+    cancelLabel="Keep provider"
+    danger
+    onCancel={() => (removing = null)}
+    onConfirm={() => {
+      void remove(target);
+      removing = null;
+    }}
+  >
+    <p>Its saved API key is deleted too.</p>
+  </ConfirmDialog>
+{/if}
+
 <style>
   .providers {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
     margin: var(--space-0) var(--space-0) var(--space-4);
     padding: var(--space-0);
     list-style: none;
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
   }
   .providers li {
     display: flex;
@@ -315,8 +366,37 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+  }
+  .provider {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .filter {
+    width: 100%;
+    margin-bottom: var(--space-2);
+  }
+  .none {
+    margin: var(--space-0);
+    padding: var(--space-3) var(--space-4);
+    color: var(--color-text-muted);
+  }
+  .providers li + li {
+    border-top: var(--border-width) solid var(--color-border);
+  }
+  .dot {
+    display: inline-block;
+    width: var(--space-2);
+    height: var(--space-2);
+    margin-right: var(--space-1);
+    background: var(--color-border-strong);
+    border-radius: var(--radius-full);
+  }
+  .dot.on {
+    background: var(--color-success);
   }
   .summary {
     display: flex;
@@ -336,14 +416,6 @@
     display: flex;
     gap: var(--space-2);
   }
-  .badge {
-    align-self: flex-start;
-    padding: var(--space-0) var(--space-2);
-    font-size: var(--font-size-xs);
-    color: var(--color-accent);
-    background: var(--color-accent-subtle);
-    border-radius: var(--radius-full);
-  }
   .model-row {
     display: flex;
     flex: 1 1 100%;
@@ -355,23 +427,18 @@
   .model-row input {
     flex: 1;
     min-width: var(--space-0);
-    padding: var(--space-1) var(--space-2);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
   }
   input,
   select {
-    padding: var(--space-1) var(--space-2);
+    min-height: var(--size-control);
+    padding: var(--space-1) var(--space-3);
     font: inherit;
+    font-size: var(--font-size-sm);
     font-weight: var(--font-weight-regular);
     color: var(--color-text);
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
   }
   button {
     align-self: flex-start;
@@ -384,6 +451,9 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
+  button:hover:not(:disabled, .secondary) {
+    background: var(--color-accent-hover);
+  }
   button:disabled {
     background: var(--color-border-strong);
     cursor: default;
@@ -395,18 +465,5 @@
   }
   button.danger {
     color: var(--color-danger);
-  }
-  .notice {
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
-  }
-  .notice.warning {
-    color: var(--color-warning);
-    background: var(--color-warning-subtle);
-  }
-  .notice.danger {
-    color: var(--color-danger);
-    background: var(--color-danger-subtle);
   }
 </style>

@@ -10,6 +10,10 @@
     type WidgetTool,
   } from "../lib/backend";
   import { href } from "../lib/router";
+  import EmptyState from "./ui/EmptyState.svelte";
+  import LinkRow from "./LinkRow.svelte";
+  import SettingRow from "./SettingRow.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
 
   interface Props {
     /** Asked to take you to connecting this connector (its page in Integrations). */
@@ -96,79 +100,71 @@
 {/each}
 
 {#key redraw}
-  <ul class="widgets" aria-label="Widgets">
-    {#each widgets as widget (widget.id)}
-      <li>
-        <div class="head">
-          <div>
-            <strong>{widget.name}</strong>
-            {#if widget.version}<span class="meta">v{widget.version}</span>{/if}
-          </div>
-          <div class="actions">
-            <a href={href({ name: "dashboard" })}>Open Dashboard</a>
+  {#each widgets as widget (widget.id)}
+    <SettingsCard
+      title={widget.name}
+      description={widget.tools.length === 0
+        ? "It doesn't use any connector tools."
+        : widget.version
+          ? `Version ${widget.version}. It can run only the tools you allow.`
+          : "It can run only the tools you allow."}
+    >
+      {#each widget.tools as t (t.connection + "/" + t.tool)}
+        <SettingRow
+          title={`${t.tool} on ${t.connection}`}
+          description={t.available ? undefined : "Not connected"}
+          id={`tool-${widget.id}-${t.connection}-${t.tool}`}
+        >
+          {#if !t.available}
+            <button type="button" class="secondary" onclick={() => onConnect?.(t.connection)}
+              >Connect…</button
+            >
             <button
               type="button"
-              disabled={busy || !widget.tools.some((t) => t.granted)}
-              onclick={() => void allow(widget, [])}>Remove all access</button
+              class="secondary small"
+              disabled={busy}
+              onclick={() => void setHidden(widget, t.connection, !t.promptHidden)}
+              >{t.promptHidden ? "Show the Connect prompt" : "Hide the Connect prompt"}</button
             >
-          </div>
-        </div>
-        {#if widget.tools.length === 0}
-          <p class="meta">It doesn't use any connector tools.</p>
-        {:else}
-          <ul class="tools" aria-label={`Tools for ${widget.name}`}>
-            {#each widget.tools as t (t.connection + "/" + t.tool)}
-              <li>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={t.granted}
-                    disabled={busy}
-                    aria-label={`${t.tool} on ${t.connection}`}
-                    onchange={(e) => toggle(widget, t, e.currentTarget.checked)}
-                  />
-                  <code>{t.tool}</code> on <strong>{t.connection}</strong>
-                </label>
-                {#if !t.available}
-                  <span class="meta">Not connected</span>
-                  <button type="button" class="link" onclick={() => onConnect?.(t.connection)}
-                    >Connect…</button
-                  >
-                  <button
-                    type="button"
-                    class="link"
-                    disabled={busy}
-                    onclick={() => void setHidden(widget, t.connection, !t.promptHidden)}
-                    >{t.promptHidden
-                      ? "Show the Connect prompt"
-                      : "Hide the Connect prompt"}</button
-                  >
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </li>
-    {:else}
-      {#if loaded && !error}
-        <li class="empty">
-          No widgets installed. A widget is a folder with a <code>widget.json</code> and a web page;
-          the repository's <code>examples/widgets/</code> has one to copy.
-        </li>
-      {/if}
-    {/each}
-  </ul>
+          {/if}
+          <input
+            id={`tool-${widget.id}-${t.connection}-${t.tool}`}
+            type="checkbox"
+            class="switch"
+            checked={t.granted}
+            disabled={busy}
+            aria-label={`${t.tool} on ${t.connection}`}
+            onchange={(e) => toggle(widget, t, e.currentTarget.checked)}
+          />
+        </SettingRow>
+      {/each}
+      <LinkRow href={href({ name: "dashboard" })} title="Open Dashboard" />
+      <SettingRow title="Remove all access" description="Stops it running any connector tool.">
+        <button
+          type="button"
+          class="secondary"
+          disabled={busy || !widget.tools.some((t) => t.granted)}
+          onclick={() => void allow(widget, [])}>Remove all access</button
+        >
+      </SettingRow>
+    </SettingsCard>
+  {:else}
+    {#if loaded && !error}
+      <SettingsCard>
+        <EmptyState title="No widgets installed">
+          A widget is a folder with a <code>widget.json</code> and a web page; the repository's
+          <code>examples/widgets/</code> has one to copy.
+        </EmptyState>
+      </SettingsCard>
+    {/if}
+  {/each}
 {/key}
 
 <style>
-  .hint,
-  .meta,
-  .empty {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
   .hint {
     margin: var(--space-0) var(--space-0) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
   }
   .notice {
     margin: var(--space-0) var(--space-0) var(--space-3);
@@ -178,80 +174,20 @@
     border-radius: var(--radius-md);
     font-size: var(--font-size-sm);
   }
-  .widgets {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin: var(--space-0);
-    padding: var(--space-0);
-    list-style: none;
-  }
-  .widgets > li {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    font-size: var(--font-size-sm);
-  }
-  .actions a {
-    color: var(--color-accent);
-  }
-  .actions button {
+  button {
     padding: var(--space-1) var(--space-3);
     font: inherit;
     font-size: var(--font-size-sm);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  .actions button:disabled {
-    color: var(--color-text-faint);
+  button.secondary {
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+  }
+  button:disabled {
     cursor: default;
-  }
-  .tools {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    margin: var(--space-0);
-    padding: var(--space-0);
-    list-style: none;
-    font-size: var(--font-size-sm);
-  }
-  .tools li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  button.link {
-    padding: var(--space-0) var(--space-1);
-    font: inherit;
-    color: var(--color-accent);
-    background: transparent;
-    border: none;
-    cursor: pointer;
-  }
-  button.link:disabled {
-    color: var(--color-text-faint);
-    cursor: default;
-  }
-  .tools label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
+    opacity: var(--opacity-disabled);
   }
 </style>

@@ -35,7 +35,7 @@ pub struct ProcessResult {
 /// Only these variables reach the command: no API keys or tokens from the app's environment.
 const KEPT_ENV: [&str; 4] = ["PATH", "HOME", "LANG", "USER"];
 
-fn kill_group(pid: Option<u32>) {
+pub fn kill_group(pid: Option<u32>) {
     if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) {
         // SAFETY: kill(2) with a negative pid signals the process group we created; it has no
         // memory-safety preconditions. An already empty group just returns ESRCH.
@@ -45,10 +45,32 @@ fn kill_group(pid: Option<u32>) {
     }
 }
 
-pub async fn run(job: &ProcessJob, cancel: Arc<Notify>) -> Result<ProcessResult, String> {
-    let mut cmd = tokio::process::Command::new(&job.program);
-    cmd.args(&job.args)
-        .current_dir(&job.cwd)
+/// Kill the group until it is empty. A process that was forking when the first kill arrived can
+/// leave a child behind, so the group is signalled again a few times, until there is nobody left.
+pub async fn kill_group_until_empty(pid: Option<u32>) {
+    let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) else {
+        return;
+    };
+    for _ in 0..6 {
+        // SAFETY: as in `kill_group`. A non-zero result (ESRCH) means no process is left in it.
+        let signalled = unsafe { libc::kill(-pid, libc::SIGKILL) } == 0;
+        if !signalled {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// The command for a program: a clean environment, no stdin, piped output, and its own process
+/// group so the whole group can be killed. Shared by `run` and the background commands.
+pub fn build_command(
+    program: &str,
+    args: &[String],
+    cwd: &std::path::Path,
+) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(args)
+        .current_dir(cwd)
         .env_clear()
         .env("TERM", "dumb")
         .stdin(std::process::Stdio::null())
@@ -61,6 +83,11 @@ pub async fn run(job: &ProcessJob, cancel: Arc<Notify>) -> Result<ProcessResult,
             cmd.env(key, v);
         }
     }
+    cmd
+}
+
+pub async fn run(job: &ProcessJob, cancel: Arc<Notify>) -> Result<ProcessResult, String> {
+    let mut cmd = build_command(&job.program, &job.args, &job.cwd);
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Couldn't start the command: {e}"))?;
@@ -107,6 +134,8 @@ pub async fn run(job: &ProcessJob, cancel: Arc<Notify>) -> Result<ProcessResult,
         Some(s) => Some(s),
         None => child.wait().await.ok(),
     };
+    // Reaped first: a killed shell that is still a zombie would count as a member of the group.
+    kill_group_until_empty(pid).await;
     for r in readers {
         let _ = tokio::time::timeout(Duration::from_secs(2), r).await;
     }

@@ -57,7 +57,7 @@ A file that only says `auto` (D5) opens in Manual until you choose Auto there.
   a reason when you deny; the assistant sees it.
 - **Accept edits.** Creating, editing, moving and deleting notes run without asking. Commands
   still ask every time. An MCP tool asks the first time it's used; you can answer "Always allow
-  this tool in Accept edits", and take that back in Settings › Integrations.
+  this tool in Accept edits", and take that back in Settings › Permissions.
 - **Plan.** For working out what to do before doing it. The assistant can read but not change
   anything. When you're happy with its plan, **Approve plan** switches back to your previous mode
   and tells it to go ahead.
@@ -94,7 +94,10 @@ Auto is never saved as confirmed: a chat file set to Auto opens in Manual until 
 
 The assistant can't run commands until you turn on Settings › Integrations › "Let the assistant
 run shell commands". Even then, every command asks first in every mode except Bypass, and Plan
-refuses them. A command runs in one of your library folders with a time limit, without your API
+refuses them (the same goes for starting a command in the background, which keeps running until you
+stop it, you stop the reply, you leave or close the chat or you quit the app; reading its output, listing and
+stopping don't ask, since they only look at or end what you approved), unless you chose "Allow for this chat" for that exact command (until you quit the
+app) or "Always allow" for a command pattern. A command runs in one of your library folders with a time limit, without your API
 keys in its environment, and stops when you press Stop.
 
 A command can still reach anything your user account can, so read each one before you allow it.
@@ -171,3 +174,24 @@ All of the above is checked in the Rust backend, not the chat window, so a bug o
 page can't skip it: `apps/desktop/src-tauri/src/pathguard.rs` (hard limits), `gate.rs` (modes,
 approvals, Bypass, the Auto fallback) and `rules.rs` (Auto's fixed rules). Each hard limit has
 tests that try to break it; see [the security review](security-review.md).
+
+## Remembering an answer
+
+A prompt can offer more than Allow and Deny:
+
+- **Allow for this chat.** The same call doesn't ask again in this chat until you quit the app. For
+  a shell command "the same" means the exact command text; for an edit, the same file; for any
+  other call, the same input. It is not offered for notes the
+  assistant learns from (memory, skills, schedules, and the agent folder's top-level
+  `Persona.md`), and Plan still refuses.
+- **Always allow `git status`.** Offered for a shell command that only reads, from a short fixed
+  list (`git status`, `git diff`, `git log`, `git show`, `ls`, `pwd`, `date`, `whoami`). Commands that run the project's own code
+  (`pnpm test`, `cargo build`) are not on it, since the assistant could have edited that code
+  without asking, and git options that run programs (`--ext-diff`, `--textconv`) are refused. Commands that start that way run without asking in every chat. A command with `;`, `&`,
+  `|`, `<`, `>`, a backtick, `$`, brackets, a backslash or a line break never matches, so
+  `git status; rm -rf ~` still asks. Scheduled tasks and helpers don't use patterns: anything that
+  would ask is skipped there.
+- **Never allow this tool.** For a connector's tool: it is turned off and the assistant is told.
+
+Settings › Permissions › "Approvals you've given" lists the patterns, always-allowed tools and
+turned-off tools, with a button to take each back.

@@ -15,6 +15,7 @@ import {
   type ChatRequest,
   type Provider,
 } from "@local-chat/providers";
+import { forPurpose } from "./usage";
 
 export interface Signal {
   /** A short name for what was found, shown to the user. */
@@ -204,7 +205,10 @@ export async function screenWithModel(
   const timedOut = () => controller.signal.aborted && !options.signal?.aborted;
   try {
     const response = await collect(
-      provider.stream({ ...buildScreenRequest(model, tool, result), signal: controller.signal }),
+      forPurpose(provider, "helper").stream({
+        ...buildScreenRequest(model, tool, result),
+        signal: controller.signal,
+      }),
     );
     if (response.stopReason === "cancelled")
       return flag(timedOut() ? "The check took too long" : "The check was stopped");

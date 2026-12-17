@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ChatActivity } from "../lib/activity";
   import { href } from "../lib/router";
   import type { SidebarItem } from "../lib/chatList";
   import {
@@ -15,6 +16,7 @@
   } from "../lib/chatActions";
   import { keyOf } from "../lib/chats";
   import { openInFloating } from "../lib/backend";
+  import MenuList, { type MenuEntry } from "./ui/MenuList.svelte";
 
   /** What happened to a chat, so the sidebar can refresh and follow it if it is the open one. */
   export interface ChatChange {
@@ -32,12 +34,23 @@
     /** A channel row: a # icon, and a branch count only when there is more than one. */
     nested?: boolean;
     active: boolean;
+    /** A reply is being written (pulsing dot) or finished while the chat wasn't open (still dot). */
+    activity?: ChatActivity;
     /** Libraries a chat can be moved to (every library, with its label). */
     libraries: { id: string; label: string }[];
     onChanged: (change: ChatChange) => void;
     onError: (message: string) => void;
   }
-  let { item, label, nested = false, active, libraries, onChanged, onError }: Props = $props();
+  let {
+    item,
+    label,
+    nested = false,
+    active,
+    activity = null,
+    libraries,
+    onChanged,
+    onError,
+  }: Props = $props();
 
   let menuOpen = $state(false);
   let at = $state({ x: 0, y: 0 });
@@ -149,12 +162,40 @@
     });
   }
 
+  const menuItems = $derived<MenuEntry[]>([
+    { label: "Open in floating window", hint: "F", onselect: openFloating },
+    { type: "separator" },
+    ...(!archived && !channel && !main
+      ? [{ label: pinned ? "Unpin" : "Pin", hint: "P", onselect: togglePin }]
+      : []),
+    ...(!archived && !main
+      ? [
+          {
+            label: channel ? "Remove from channels" : "Make channel",
+            hint: "C",
+            onselect: toggleChannel,
+          },
+        ]
+      : []),
+    ...(!main
+      ? [
+          { label: "Rename", hint: "R", onselect: startRename },
+          { label: archived ? "Unarchive" : "Archive", hint: "A", onselect: toggleArchive },
+        ]
+      : []),
+    ...(targets.length > 0
+      ? [
+          { type: "separator" as const },
+          { type: "heading" as const, label: "Move to" },
+          ...targets.map((lib) => ({ label: lib.label, onselect: () => moveTo(lib.id) })),
+        ]
+      : []),
+    { type: "separator" },
+    { label: "Delete", hint: "D", danger: true, onselect: remove },
+  ]);
+
   function onkeydown(event: KeyboardEvent) {
     if (!menuOpen) return;
-    if (event.key === "Escape") {
-      menuOpen = false;
-      return;
-    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
     if (key === "f") openFloating();
@@ -168,14 +209,7 @@
   }
 </script>
 
-<!-- Closes on any press outside the row, and when the window loses focus. -->
-<svelte:window
-  {onkeydown}
-  onpointerdowncapture={(e) => {
-    if (menuOpen && !row?.contains(e.target as Node)) menuOpen = false;
-  }}
-  onblur={() => (menuOpen = false)}
-/>
+<svelte:window {onkeydown} />
 
 <li class="row" class:open={menuOpen} class:nested bind:this={row}>
   {#if renaming}
@@ -205,6 +239,14 @@
         </svg>
       {/if}
       <span class="title" class:unreadable={item.unreadable}>{label ?? item.title}</span>
+      {#if activity}
+        <span
+          class="activity"
+          class:running={activity === "running"}
+          role="img"
+          aria-label={activity === "running" ? "Replying" : "New reply"}
+        ></span>
+      {/if}
       <!-- No library tag: every chat is on this computer for now (until there are cloud chats). -->
       {#if item.branchCount > 1}<span class="meta"
           ><span class="branches">{item.branchCount} branches</span></span
@@ -228,39 +270,13 @@
     </button>
   {/if}
   {#if menuOpen}
-    <div class="menu" role="menu" style:left={`${at.x}px`} style:top={`${at.y}px`}>
-      <button type="button" role="menuitem" onclick={openFloating}>
-        Open in floating window<kbd>F</kbd>
-      </button>
-      <hr />
-      {#if !archived && !channel && !main}
-        <button type="button" role="menuitem" onclick={togglePin}>
-          {pinned ? "Unpin" : "Pin"}<kbd>P</kbd>
-        </button>
-      {/if}
-      {#if !archived && !main}
-        <button type="button" role="menuitem" onclick={toggleChannel}>
-          {channel ? "Remove from channels" : "Make channel"}<kbd>C</kbd>
-        </button>
-      {/if}
-      {#if !main}
-        <button type="button" role="menuitem" onclick={startRename}>Rename<kbd>R</kbd></button>
-        <button type="button" role="menuitem" onclick={toggleArchive}>
-          {archived ? "Unarchive" : "Archive"}<kbd>A</kbd>
-        </button>
-      {/if}
-      {#if targets.length > 0}
-        <hr />
-        <p class="label">Move to</p>
-        {#each targets as lib (lib.id)}
-          <button type="button" role="menuitem" onclick={() => moveTo(lib.id)}>{lib.label}</button>
-        {/each}
-      {/if}
-      <hr />
-      <button type="button" role="menuitem" class="danger" onclick={remove}>
-        Delete<kbd>D</kbd>
-      </button>
-    </div>
+    <MenuList
+      label={`Actions for ${item.title}`}
+      {at}
+      ignore={row}
+      items={menuItems}
+      onclose={() => (menuOpen = false)}
+    />
   {/if}
 </li>
 
@@ -305,6 +321,45 @@
   .title.unreadable {
     color: var(--color-text-faint);
     font-style: italic;
+  }
+  .row a:has(.activity) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .row a:has(.activity) .title {
+    flex: 1;
+    min-width: 0;
+  }
+  .activity {
+    flex: none;
+    width: var(--size-activity-dot);
+    height: var(--size-activity-dot);
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
+  }
+  .activity.running {
+    animation: activity-pulse var(--duration-pulse) ease-in-out infinite;
+  }
+  /* The ⋯ button takes this spot while you point at the row. */
+  .row:hover .activity,
+  .row:focus-within .activity,
+  .row.open .activity {
+    visibility: hidden;
+  }
+  @keyframes activity-pulse {
+    0%,
+    100% {
+      opacity: 0.3;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .activity.running {
+      animation: none;
+    }
   }
   .row.nested a {
     display: flex;
@@ -370,55 +425,5 @@
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-accent);
     border-radius: var(--radius-md);
-  }
-  .menu {
-    position: fixed;
-    /* Above the rows after this one, which are positioned too and would paint over it. */
-    z-index: var(--z-menu);
-    min-width: var(--size-menu-min);
-    padding: var(--space-1);
-    background: var(--color-surface-raised);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-  }
-  .menu button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  .menu button:hover,
-  .menu button:focus-visible {
-    background: var(--color-bg-subtle);
-  }
-  .menu button.danger {
-    color: var(--color-danger);
-  }
-  .menu kbd {
-    font: inherit;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-faint);
-  }
-  .menu hr {
-    margin: var(--space-1) var(--space-0);
-    border: none;
-    border-top: var(--border-width) solid var(--color-border);
-  }
-  .menu .label {
-    margin: var(--space-0);
-    padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-faint);
   }
 </style>

@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, resetMemoryBackend, type Settings } from "../lib/backend";
+import {
+  DEFAULT_SETTINGS,
+  NO_EXPERIMENTS,
+  resetMemoryBackend,
+  type Settings,
+} from "../lib/backend";
+import { EXPERIMENTS } from "../lib/experiments";
 import SettingsPage from "./Settings.svelte";
 
 describe("settings page with the Rust backend (mocked IPC)", () => {
@@ -14,8 +20,10 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
   let widgets: unknown[] = [];
   let program: string | null = null;
   let agentFileText: string | null = null;
+  let listFails = false;
 
   beforeEach(() => {
+    listFails = false;
     saved = [];
     more = {};
     connectors = [];
@@ -62,6 +70,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
         }
         if (cmd === "list_widgets") return { widgets, problems: [] };
         if (cmd === "provider_request") {
+          if (listFails) throw new Error("Couldn't connect: llama.cpp server");
           const channel = (args as { onEvent: { onmessage: (e: unknown) => void } }).onEvent;
           const body = JSON.stringify({ data: [{ id: "qwen3:8b" }, { id: "llama3" }] });
           const events = [
@@ -88,15 +97,15 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     render(SettingsPage);
     expect(await screen.findByText('Ignored an invalid value for "theme"')).toBeTruthy();
     expect(
-      ((await screen.findByRole("radio", { name: "Light" })) as HTMLInputElement).checked,
-    ).toBe(true);
+      ((await screen.findByRole("combobox", { name: "Theme" })) as HTMLSelectElement).value,
+    ).toBe("light");
   });
 
   it("saves the theme to the settings file", async () => {
     const user = userEvent.setup();
     render(SettingsPage);
     await screen.findByText('Ignored an invalid value for "theme"');
-    await user.click(screen.getByRole("radio", { name: "Dark" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Theme" }), "dark");
     expect(saved.at(-1)).toMatchObject({ theme: "dark", defaultPermissionMode: "manual" });
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
@@ -118,7 +127,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     const user = userEvent.setup();
     render(SettingsPage);
     await screen.findByText('Ignored an invalid value for "theme"');
-    const icon = screen.getByRole("checkbox", { name: /icon in the menu bar/ }) as HTMLInputElement;
+    const icon = screen.getByRole("checkbox", { name: /Menu bar icon/ }) as HTMLInputElement;
     expect(icon.checked).toBe(true);
     await user.click(icon);
     expect(saved.at(-1)?.menuBarIcon).toBe(false);
@@ -133,7 +142,23 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     const card = screen.getByRole("checkbox", { name: /Suggest a task in Everything/ });
     expect((card as HTMLInputElement).checked).toBe(false);
     await user.click(card);
-    expect(saved.at(-1)?.experimental).toEqual({ suggestionCard: true });
+    expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, suggestionCard: true });
+  });
+
+  it("has a switch for every experiment, each off, and saves only the one turned on", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByText('Ignored an invalid value for "theme"');
+    for (const item of EXPERIMENTS) {
+      const box = screen.getByRole("checkbox", { name: new RegExp(item.title.slice(0, 12)) });
+      expect((box as HTMLInputElement).checked, item.title).toBe(false);
+    }
+    await user.click(screen.getByRole("checkbox", { name: /Scheduled tasks/ }));
+    expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, schedules: true });
+    await user.click(screen.getByRole("checkbox", { name: /Scheduled tasks/ }));
+    expect(saved.at(-1)?.experimental).toEqual(NO_EXPERIMENTS);
+    await user.click(screen.getByRole("checkbox", { name: /Channels/ }));
+    expect(saved.at(-1)?.experimental).toEqual({ ...NO_EXPERIMENTS, channels: true });
   });
 
   it("saves the default system prompt, and clearing it removes it", async () => {
@@ -191,8 +216,8 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(await screen.findByRole("heading", { name: "Integrations" })).toBeTruthy();
     cleanup();
     render(SettingsPage, { section: "permissions" });
-    await screen.findByText("Starting mode", { selector: "legend" });
-    expect(screen.queryByText("Web search", { selector: "legend" })).toBeNull();
+    await screen.findByRole("heading", { name: "Starting mode" });
+    expect(screen.queryByRole("heading", { name: "Web search" })).toBeNull();
     // One link in the page's text, besides the one in the navigation.
     const links = screen.getAllByRole("link", { name: "Integrations" });
     expect(links).toHaveLength(2);
@@ -240,10 +265,39 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     expect(ladybird.checked).toBe(true);
     await user.click(screen.getByRole("radio", { name: /Built-in browser/ }));
     await waitFor(() => expect(saved.at(-1)?.tools.browserEngine).toBe("builtin"));
-    expect(await screen.findByText(/web view \(WebKit on a Mac\)/)).toBeTruthy();
+    expect(await screen.findByText(/this computer's web view/)).toBeTruthy();
     await user.click(screen.getByRole("checkbox", { name: "Ask sites for their phone layouts" }));
     await waitFor(() => expect(saved.at(-1)?.tools.browserMobile).toBe(true));
     expect(screen.queryByRole("button", { name: /Choose WebDriver program/ })).toBeNull();
+  });
+
+  it("searches settings from the sidebar and links to the page", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "general" });
+    await user.type(await screen.findByRole("searchbox", { name: "Search settings" }), "shell");
+    const results = screen.getByRole("list", { name: "Search results" });
+    expect(
+      within(results)
+        .getByRole("link", { name: /Shell commands/ })
+        .getAttribute("href"),
+    ).toBe("#/settings/integrations/shell");
+    await user.clear(screen.getByRole("searchbox", { name: "Search settings" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search settings" }), "zzzz");
+    expect(screen.getByText(/Nothing matches/)).toBeTruthy();
+  });
+
+  it("resets the General options to their defaults, after asking", async () => {
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "general" });
+    const math = (await screen.findByRole("checkbox", { name: /Show math/ })) as HTMLInputElement;
+    await waitFor(() => expect(math.disabled).toBe(false));
+    await user.click(math);
+    await waitFor(() => expect(saved.at(-1)?.rendering.math).toBe(true));
+    await user.click(screen.getByRole("button", { name: /Reset General to defaults/ }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Reset to defaults" }),
+    );
+    await waitFor(() => expect(saved.at(-1)?.rendering.math).toBe(false));
   });
 
   it("keeps shell commands off until turned on", async () => {
@@ -255,7 +309,18 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await waitFor(() => expect(box.disabled).toBe(false));
     expect(box.checked).toBe(false);
     await user.click(box);
-    expect(saved.at(-1)?.tools).toMatchObject({ shell: true });
+    // It asks first, and stays off if you decline.
+    const dialog = await screen.findByRole("dialog");
+    expect(box.checked).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Leave off" }));
+    expect(saved.length).toBe(0);
+    await user.click(box);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Turn on shell commands",
+      }),
+    );
+    await waitFor(() => expect(saved.at(-1)?.tools).toMatchObject({ shell: true }));
   });
 
   it("keeps web search off until turned on, and saves the SearXNG address", async () => {
@@ -285,7 +350,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     })) as HTMLInputElement;
     await waitFor(() => expect(box.disabled).toBe(false));
     expect(box.checked).toBe(false);
-    expect(await screen.findByText(program)).toBeTruthy();
+    expect(await screen.findByText((text) => text.includes(program ?? ""))).toBeTruthy();
     await user.click(box);
     expect(saved.at(-1)?.tools).toMatchObject({ browser: true, webSearch: false });
   });
@@ -342,6 +407,35 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
     await waitFor(() =>
       expect(saved.at(-1)?.reviewer).toEqual({ providerId: "p-2", model: "qwen3:8b" }),
     );
+  });
+
+  it("flags Models, not the page banner, when the reviewer's server can't be reached", async () => {
+    listFails = true;
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "llama3" },
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "general" });
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    await within(nav).findByRole("img", { name: "1 needs attention" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    listFails = false;
+    await user.click(within(nav).getByRole("link", { name: /Models/ }));
+  });
+
+  it("explains the failure on the Models page, with a way to retry", async () => {
+    listFails = true;
+    more = {
+      providers: [{ id: "p-2", label: "Local", preset: "ollama" }],
+      reviewer: { providerId: "p-2", model: "llama3" },
+    };
+    const user = userEvent.setup();
+    render(SettingsPage, { section: "providers" });
+    await screen.findByText(/reviewer can't reach Local/);
+    listFails = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/reviewer can't reach Local/)).toBeNull());
   });
 
   it("takes the first listed model when the reviewer has none", async () => {
@@ -497,7 +591,7 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
       render(SettingsPage, { section: "integrations" });
       const first = await screen.findByRole("heading", { name: "Needs attention" });
       // The Linear tile under it says so; the other tiles are not in that row.
-      const row = first.nextElementSibling as HTMLElement;
+      const row = first.closest("section") as HTMLElement;
       expect(row.textContent).toContain("Linear");
       expect(row.textContent).toContain("Needs attention");
       expect(row.textContent).not.toContain("Mine");

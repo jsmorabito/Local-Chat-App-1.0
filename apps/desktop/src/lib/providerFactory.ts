@@ -12,9 +12,10 @@ import {
   type Provider,
   type RedactionOptions,
 } from "@local-chat/providers";
-import type { ProviderConfig } from "./backend";
+import type { ProviderConfig, UsagePurpose } from "./backend";
 import { claudeCodeRunner } from "./claudeCodeRunner";
 import { rustBaseUrl, rustFetch, type RustFetchDeps } from "./rustFetch";
+import { withUsage } from "./usage";
 
 const OPENAI_COMPATIBLE: OpenAICompatiblePresetName[] = [
   "openai",
@@ -57,6 +58,8 @@ export interface ProviderExtras {
    * permission mode, so those tool calls go through that chat's gate.
    */
   toolContext?: () => Pick<ClaudeCodeToolContext, "chatKey" | "mode"> | null;
+  /** What the calls are for, in the usage log. Chat replies by default. */
+  purpose?: UsagePurpose;
 }
 
 export function createProvider(
@@ -65,7 +68,10 @@ export function createProvider(
   redaction: RedactionOptions = {},
   extras: ProviderExtras = {},
 ): Provider {
-  return withRedaction(createAdapter(config, deps, redaction, extras), redaction);
+  return withUsage(
+    withRedaction(createAdapter(config, deps, redaction, extras), redaction),
+    extras.purpose ?? "chat",
+  );
 }
 
 function createAdapter(

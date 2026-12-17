@@ -4,6 +4,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_EXPERIMENTS } from "../lib/backend";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
 import Sidebar from "./Sidebar.svelte";
 
@@ -31,6 +32,8 @@ describe("channels in the sidebar", () => {
   beforeEach(() => {
     window.location.hash = "";
     fs = fakeFs([{ id: "lib-1", label: "App Chats", path: "/x/App" }], {
+      // Channels are an experimental switch, off until turned on.
+      settings: { experimental: { ...NO_EXPERIMENTS, channels: true } },
       extra: (cmd) => (cmd === "list_projects" ? { projects: [], problems: [] } : null),
     });
     fs.files.set("lib-1/alpha.md", chat("Alpha", "id-alpha"));

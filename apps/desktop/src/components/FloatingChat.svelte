@@ -1,4 +1,9 @@
 <script lang="ts">
+  import TaskDialog from "./TaskDialog.svelte";
+  import { sourcesOf } from "../lib/connectorData";
+  import { writers } from "../lib/taskList";
+  import { toast } from "../lib/toast.svelte";
+  import MenuList, { type MenuItem } from "./ui/MenuList.svelte";
   import { onMount } from "svelte";
   import { createScope } from "../lib/scope";
   import ActionPanel, { type PanelAction } from "./ActionPanel.svelte";
@@ -130,7 +135,10 @@
   const sideLabel = $derived(mode === "tasks" ? "tasks" : "note");
   function sideText(): string {
     return mode === "notes"
-      ? sideContext(`note "${noteTitle}"`, notesPad?.content() ?? "")
+      ? sideContext(`note "${noteTitle}"`, notesPad?.content() ?? "", {
+          selection: notesPad?.selected(),
+          edits: true,
+        })
       : mode === "tasks"
         ? sideContext("tasks", tasksPad?.content() ?? "")
         : "";
@@ -177,8 +185,22 @@
     else askCanvas("text");
   }
 
+  /** The "Create task" dialog is open: a new issue in a task app, whichever view is showing. */
+  let taskDialog = $state(false);
+  /** A connected task app can make issues; the action is only offered when one can. */
+  let canCreateTask = $state(false);
+  async function checkTaskApps() {
+    try {
+      canCreateTask = writers(await sourcesOf()).length > 0;
+    } catch {
+      canCreateTask = false;
+    }
+  }
+
   function toggleActions() {
     const opening = !actionsOpen;
+    // Connections change while the window is open, so look again each time the panel opens.
+    if (opening) void checkTaskApps();
     closeOverlays();
     actionsOpen = opening;
   }
@@ -266,7 +288,22 @@
               },
             ]
           : mode === "tasks"
-            ? [{ id: "new-task", label: "New task", icon: ICONS.plus, run: addNew }]
+            ? [
+                { id: "new-task", label: "New task", icon: ICONS.plus, run: addNew },
+                ...(taskChoices.length > 1
+                  ? [
+                      {
+                        id: "task-source",
+                        label: "Show tasks from…",
+                        icon: ICONS.tasks,
+                        run: () => {
+                          closeOverlays();
+                          taskMenu = true;
+                        },
+                      },
+                    ]
+                  : []),
+              ]
             : mode === "calendar"
               ? [{ id: "new-event", label: "New event", icon: ICONS.plus, run: addNew }]
               : mode === "browser"
@@ -315,7 +352,21 @@
     }))
       .filter((v) => v.m !== mode)
       .map(({ m: _m, ...action }) => action);
-    return [...own, ...views];
+    // Making a task in a task app is offered from every view, without leaving it.
+    const task: PanelAction[] = !canCreateTask
+      ? []
+      : [
+          {
+            id: "create-task",
+            label: "Create task in task app…",
+            icon: ICONS.tasks,
+            run: () => {
+              closeOverlays();
+              taskDialog = true;
+            },
+          },
+        ];
+    return [...own, ...task, ...views];
   });
 
   /** Installed apps that match what is typed in the action panel. */
@@ -439,6 +490,7 @@
   let focused = $state(typeof document === "undefined" || document.hasFocus());
 
   onMount(() => {
+    void checkTaskApps();
     const scope = createScope();
     const keep = scope.keep;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -481,9 +533,7 @@
       if (actionsOpen) actionsOpen = false;
       else if (sideChat?.close()) {
         // The side chat closes first.
-      } else if (taskMenu) taskMenu = false;
-      else if (viewMenu) viewMenu = false;
-      else if (listOpen) listOpen = false;
+      } else if (listOpen) listOpen = false;
       else void quickHide();
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
@@ -516,12 +566,14 @@
   onblur={() => (focused = false)}
   onpointerdowncapture={(e) => {
     const target = e.target as Element;
-    if (viewMenu && !target.closest?.(".views")) viewMenu = false;
-    if (taskMenu && !target.closest?.(".choice")) taskMenu = false;
     // A click anywhere but the list or the button that opens it closes the list.
     if (listOpen && !target.closest?.(".drop, .chooser")) listOpen = false;
   }}
 />
+
+{#snippet menuIcon(item: MenuItem)}
+  {@render modeIcon(item.id as Mode)}
+{/snippet}
 
 {#snippet modeIcon(which: Mode)}
   <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -602,19 +654,18 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
           </button>
           {#if taskMenu}
-            <div class="view-menu choice-menu" role="menu" aria-label="Show tasks from">
-              {#each taskChoices as c (c.id)}
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={taskCurrent === c.id}
-                  class:on={taskCurrent === c.id}
-                  onclick={() => ((taskView = c.id), (taskMenu = false))}
-                >
-                  <span>{c.label}</span>
-                </button>
-              {/each}
-            </div>
+            <MenuList
+              label="Show tasks from"
+              placement="below-center"
+              glass
+              ignore=".choice"
+              onclose={() => (taskMenu = false)}
+              items={taskChoices.map((c) => ({
+                label: c.label,
+                checked: taskCurrent === c.id,
+                onselect: () => (taskView = c.id),
+              }))}
+            />
           {/if}
         {:else}
           <span class="chooser plain"><span class="name">{now?.label}</span></span>
@@ -641,21 +692,20 @@
         {@render modeIcon(mode)}
       </button>
       {#if viewMenu}
-        <div class="view-menu" role="menu" aria-label="View">
-          {#each MODES as m, n (m)}
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={mode === m}
-              class:on={mode === m}
-              onclick={() => setMode(m)}
-            >
-              {@render modeIcon(m)}
-              <span>{LABELS[m]}</span>
-              <kbd>⌘{n + 1}</kbd>
-            </button>
-          {/each}
-        </div>
+        <MenuList
+          label="View"
+          glass
+          ignore=".views"
+          onclose={() => (viewMenu = false)}
+          items={MODES.map((m, n) => ({
+            id: m,
+            label: LABELS[m],
+            hint: `⌘${n + 1}`,
+            checked: mode === m,
+            icon: menuIcon,
+            onselect: () => setMode(m),
+          }))}
+        />
       {/if}
     </div>
     <div class="pill" role="toolbar" aria-label="Window actions">
@@ -759,11 +809,30 @@
       />
     </div>
   {/if}
-  <SideChat bind:this={sideChat} context={sideText} label={sideLabel} visible={hasSide} />
+  <SideChat
+    bind:this={sideChat}
+    context={sideText}
+    label={sideLabel}
+    visible={hasSide}
+    onedit={mode === "notes"
+      ? (edit) => notesPad?.applyEdit(edit.find, edit.replace) ?? "missing"
+      : undefined}
+  />
   {#if actionsOpen}
     <ActionPanel actions={panelActions} more={appRows} onclose={() => (actionsOpen = false)} />
   {/if}
 </div>
+
+{#if taskDialog}
+  <TaskDialog
+    quote=""
+    onClose={() => (taskDialog = false)}
+    onCreated={(issue) => {
+      taskDialog = false;
+      toast(`Created ${issue.identifier}: ${issue.title}`);
+    }}
+  />
+{/if}
 
 <style>
   /* Fills the window, whose size you set by dragging its edges. */
@@ -955,67 +1024,6 @@
   }
   .chooser.plain:hover {
     background: none;
-  }
-  .view-menu.choice-menu {
-    right: var(--space-0);
-    left: var(--space-0);
-    width: max-content;
-    margin-inline: auto;
-  }
-  .view-menu {
-    position: absolute;
-    top: 100%;
-    right: var(--space-0);
-    z-index: var(--z-menu);
-    display: flex;
-    flex-direction: column;
-    min-width: var(--size-menu-min);
-    margin-top: var(--space-1);
-    padding: var(--space-1);
-    /* Frosted glass, so what is behind the menu is blurred rather than showing through. */
-    background: var(--color-glass-menu);
-    backdrop-filter: blur(var(--size-blur-menu)) saturate(1.6);
-    border: var(--border-width) solid var(--color-glass-edge);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-  }
-  .view-menu button {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  .view-menu button:hover,
-  .view-menu button:focus-visible {
-    background: var(--color-glass-lift);
-  }
-  .view-menu button.on {
-    color: var(--color-accent);
-  }
-  .view-menu span {
-    flex: 1;
-  }
-  .view-menu kbd {
-    font: inherit;
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-  }
-  .view-menu svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   /* A column, so the chat's message list takes whatever height the window has (the chat sizes
      itself with flex, not a fixed height) and the message box stays at the bottom when you drag

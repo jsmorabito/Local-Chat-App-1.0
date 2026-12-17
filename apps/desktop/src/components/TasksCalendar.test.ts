@@ -298,7 +298,7 @@ describe("Tasks with a task app", () => {
     expect(await screen.findByText("From Task App")).toBeTruthy();
     expect(await screen.findByText("From GitHub")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Filter tasks" }));
-    await user.click(screen.getByRole("checkbox", { name: "Task App" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Task App" }));
     await waitFor(() => expect(screen.queryByText("From Task App")).toBeNull());
     expect(screen.getByText("From GitHub")).toBeTruthy();
     const saved = fs.calls.filter((c) => c.cmd === "save_task_view").at(-1);
@@ -339,8 +339,8 @@ describe("Tasks with a task app", () => {
     expect(await screen.findByText("Alpha")).toBeTruthy();
     await screen.findByText("Gamma");
     await user.click(screen.getByRole("button", { name: "Filter tasks" }));
-    await user.click(screen.getByRole("checkbox", { name: "Design" }));
-    await user.click(screen.getByRole("checkbox", { name: "acme/api" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Design" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "acme/api" }));
     await waitFor(() => expect(screen.queryByText("Alpha")).toBeNull());
     expect(screen.queryByText("Delta")).toBeNull();
     expect(screen.getByText("Beta")).toBeTruthy();
@@ -350,7 +350,7 @@ describe("Tasks with a task app", () => {
       "GitHub::acme/api",
       "Task App::Design",
     ]);
-    await user.click(screen.getByRole("button", { name: "Show all" }));
+    await user.click(screen.getByRole("menuitem", { name: "Show all" }));
     expect(await screen.findByText("Alpha")).toBeTruthy();
   });
 

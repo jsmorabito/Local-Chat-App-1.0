@@ -3,12 +3,17 @@
 // being re-created (a new chat or branch opening mid-reply) and only the right chat shows it.
 import {
   answerToolApproval,
+  type Remember,
   cancelToolCall,
   onToolApproval,
+  onToolApprovalSettled,
   type ApprovalRequest,
 } from "./backend";
 
 type Listener = (pending: ApprovalRequest[]) => void;
+
+/** Part of Rust's refusal for a call that is no longer waiting (`NOT_WAITING` in gate.rs; a Rust test pins the wording). */
+const GONE = "isn't waiting for approval";
 
 const pending = new Map<string, ApprovalRequest>();
 const listeners = new Set<Listener>();
@@ -21,10 +26,14 @@ function notify() {
 
 /** Start listening for Rust's approval requests (once). */
 export function ensureListening(): Promise<void> {
-  listening ??= onToolApproval((request) => {
-    pending.set(request.invocationId, request);
-    notify();
-  }).then(() => {});
+  listening ??= Promise.all([
+    onToolApproval((request) => {
+      pending.set(request.invocationId, request);
+      notify();
+    }),
+    // Rust ended the call without the user: a stopped reply, a dropped connection.
+    onToolApprovalSettled(settled),
+  ]).then(() => {});
   return listening;
 }
 
@@ -53,11 +62,22 @@ export async function answer(
   invocationId: string,
   allow: boolean,
   reason?: string,
-  always = false,
+  remember?: Remember,
 ): Promise<void> {
+  const request = pending.get(invocationId);
   pending.delete(invocationId);
   notify();
-  await answerToolApproval(invocationId, allow, reason, always);
+  try {
+    await answerToolApproval(invocationId, allow, reason, remember);
+  } catch (e) {
+    // Rust refused the answer (or couldn't save the choice) and still waits: show the prompt again.
+    // A call that is gone has nothing to answer, so its prompt stays dropped.
+    if (request && !String(e instanceof Error ? e.message : e).includes(GONE)) {
+      pending.set(invocationId, request);
+      notify();
+    }
+    throw e;
+  }
 }
 
 /** The call ended (answered, cancelled, or the reply stopped): drop its prompt. */

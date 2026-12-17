@@ -11,6 +11,8 @@
     type WebSettings,
   } from "../lib/backend";
 
+  import SettingRow from "./SettingRow.svelte";
+
   const CUSTOM = "custom";
   /** The choice that follows the launcher's engine. */
   const SAME = "";
@@ -52,8 +54,11 @@
 </script>
 
 {#if web}
-  <label class="field">
-    <span>Search engine for the address bar</span>
+  <SettingRow
+    id="browser-engine"
+    title="Search engine for the address bar"
+    description="Type something that isn't a web address in the Browser view's address bar and it searches with this."
+  >
     {#key refused}
       <select
         id="browser-engine"
@@ -67,11 +72,14 @@
         <option value={CUSTOM}>Custom address…</option>
       </select>
     {/key}
-  </label>
-
+  </SettingRow>
   {#if web.pageEngine === CUSTOM}
-    <label class="field">
-      <span>Search address</span>
+    <SettingRow
+      wide
+      id="browser-address"
+      title="Search address"
+      description={"Put {query} where the words you type should go."}
+    >
       <input
         id="browser-address"
         type="text"
@@ -81,44 +89,20 @@
         bind:value={address}
         onchange={() => void save({ pageCustomUrl: address })}
       />
-    </label>
-    <p class="hint">Put {"{query}"} where the words you type should go.</p>
+    </SettingRow>
   {/if}
-  <p class="hint">
-    Type something that isn't a web address in the Browser view's address bar and it searches with
-    this.
-  </p>
 {/if}
 {#if error}
-  <p class="hint problem" role="alert">{error}</p>
+  <div class="notice-row"><p class="problem" role="alert">{error}</p></div>
 {/if}
 
 <style>
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    max-width: var(--size-field-max);
-    margin-top: var(--space-3);
-  }
-  .field span {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  input {
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .hint {
-    margin: var(--space-2) var(--space-0) var(--space-0);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+  .notice-row {
+    padding: var(--space-3) var(--space-4);
   }
   .problem {
+    margin: var(--space-0);
+    font-size: var(--font-size-sm);
     color: var(--color-danger);
   }
 </style>

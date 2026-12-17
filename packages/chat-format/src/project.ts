@@ -19,6 +19,8 @@ export interface Project {
   /** Reference files: paths relative to the library root, added to every chat in the project. */
   pinnedNotes: string[];
   created?: string;
+  /** The id of the linked Task App (or other task app) project, if any. */
+  taskAppProject?: string;
   /** The body: shared instructions, added before each chat's own system prompt. */
   instructions: string;
 }
@@ -102,6 +104,7 @@ export function parseProject(text: string, slug: string): ParsedProject {
   const name = field("name")?.trim();
   const id = field("id")?.trim();
   const created = field("created");
+  const taskAppProject = field("task-app-project")?.trim();
   return {
     project: {
       name: name || slug,
@@ -109,6 +112,7 @@ export function parseProject(text: string, slug: string): ParsedProject {
       ...(id ? { id } : {}),
       pinnedNotes,
       ...(created !== undefined ? { created } : {}),
+      ...(taskAppProject ? { taskAppProject } : {}),
       instructions: split.body.trim(),
     },
     warnings,
@@ -121,7 +125,7 @@ const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ").trim();
  * Write `project` into an existing `PROJECT.md` (or a new one when `text` is undefined). Keys
  * this code doesn't know, comments and unchanged values are kept as they were.
  */
-export function serializeProject(project: Project, text?: string): string {
+export function serializeProject(project: Project, text?: string, slug?: string): string {
   let doc: Document;
   let before: Partial<Project> = {};
   if (text !== undefined) {
@@ -132,14 +136,18 @@ export function serializeProject(project: Project, text?: string): string {
       split = null;
     }
     doc = split ? readDoc(split.frontmatter) : parseDocument("");
-    if (split) before = parseProject(text, project.name).project;
+    // `slug` is the folder name, what a missing `name` reads as; without it the current name is.
+    if (split) before = parseProject(text, slug ?? project.name).project;
   } else {
     doc = parseDocument("");
   }
   if (doc.contents === null) doc.contents = doc.createNode({}) as never;
   const set = (key: string, value: unknown, previous: unknown) => {
-    // Unchanged values keep their original text (quoting, style, comments).
-    if (doc.has(key) && JSON.stringify(previous) === JSON.stringify(value)) return;
+    // Unchanged values keep their original text (quoting, style, comments). In a file that
+    // exists, a key it never had isn't added just to write down its default (a vault note
+    // used as a project has no `name` or `pinned-notes`).
+    if ((doc.has(key) || text !== undefined) && JSON.stringify(previous) === JSON.stringify(value))
+      return;
     doc.set(key, value);
   };
   set("name", oneLine(project.name), before.name);
@@ -147,6 +155,9 @@ export function serializeProject(project: Project, text?: string): string {
   if (project.id !== undefined) set("id", project.id, before.id);
   set("pinned-notes", [...project.pinnedNotes], before.pinnedNotes);
   if (project.created !== undefined) set("created", project.created, before.created);
+  if (project.taskAppProject)
+    set("task-app-project", project.taskAppProject, before.taskAppProject);
+  else if (doc.has("task-app-project")) doc.delete("task-app-project");
   // The plugin reads `pinned-notes` as a block list (`  - item`), so write it as one.
   const list = doc.get("pinned-notes", true) as { flow?: boolean } | undefined;
   if (list && typeof list === "object" && project.pinnedNotes.length > 0) list.flow = false;

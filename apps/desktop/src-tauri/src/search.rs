@@ -26,6 +26,8 @@ struct Doc {
     project_name: Option<String>,
     /// From frontmatter `updated` (or `created`), else the file's modification time.
     updated_ms: Option<u64>,
+    /// A helper's chat (tagged `subagent`), made by the assistant's `delegate` tool.
+    helper: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -41,6 +43,8 @@ pub struct SearchQuery {
     pub from_ms: Option<u64>,
     pub to_ms: Option<u64>,
     pub limit: Option<usize>,
+    /// Leave out the chats helpers made (the assistant's own search does).
+    pub skip_helpers: bool,
 }
 
 /// A project, for matching its chats: by `project-id`; a chat without one (version 0) by being
@@ -195,7 +199,35 @@ fn make_doc(text: &str, modified_ms: Option<u64>) -> Option<Doc> {
         project_id: frontmatter_value(&fm, "project-id"),
         project_name: frontmatter_value(&fm, "project"),
         updated_ms,
+        helper: has_tag(&fm, "subagent"),
     })
+}
+
+/// Whether the frontmatter's `tags` include `tag`, in any of the ways YAML writes a list.
+pub(crate) fn has_tag(fm: &str, tag: &str) -> bool {
+    let clean = |s: &str| s.trim().trim_matches(['"', '\'']).to_string();
+    let mut lines = fm.lines();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("tags:") else {
+            continue;
+        };
+        let inline = rest.trim().trim_start_matches('[').trim_end_matches(']');
+        if inline.split(',').any(|t| clean(t) == tag) {
+            return true;
+        }
+        for item in lines.by_ref() {
+            match item.trim_start().strip_prefix("- ") {
+                Some(t) if item.starts_with(char::is_whitespace) || item.starts_with('-') => {
+                    if clean(t) == tag {
+                        return true;
+                    }
+                }
+                _ => break,
+            }
+        }
+        return false;
+    }
+    false
 }
 
 /// Search terms: words, and "quoted phrases" kept whole. Lowercased.
@@ -307,6 +339,9 @@ impl SearchIndex {
             if !q.library_ids.is_empty() && !q.library_ids.contains(library_id) {
                 continue;
             }
+            if q.skip_helpers && doc.helper {
+                continue;
+            }
             if let Some(p) = &q.project_id {
                 if doc.project_id.as_ref() != Some(p) {
                     continue;
@@ -365,6 +400,23 @@ impl SearchIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_a_tag_in_every_way_a_list_is_written() {
+        assert!(has_tag(
+            "title: x\ntags:\n  - llm-chats\n  - subagent\nupdated: y",
+            "subagent"
+        ));
+        assert!(has_tag("tags:\n- subagent", "subagent"));
+        assert!(has_tag("tags: [llm-chats, \"subagent\"]", "subagent"));
+        assert!(has_tag("tags: subagent", "subagent"));
+        assert!(!has_tag(
+            "tags:\n  - llm-chats\ntitle: subagent",
+            "subagent"
+        ));
+        assert!(!has_tag("tags: [llm-chats]\nproject: subagent", "subagent"));
+        assert!(!has_tag("title: a\n", "subagent"));
+    }
     use crate::settings::Library;
     use std::fs;
 

@@ -20,7 +20,7 @@ use crate::process::ProcessJob;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 60;
 pub const MAX_TIMEOUT_SECS: u64 = 600;
 pub const MAX_OUTPUT_BYTES: usize = 64 * 1024;
-const MAX_COMMAND_CHARS: usize = 10_000;
+pub const MAX_COMMAND_CHARS: usize = 10_000;
 
 pub struct RunCommand;
 

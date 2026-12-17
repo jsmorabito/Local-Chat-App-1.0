@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Button from "./ui/Button.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import SettingRow from "./SettingRow.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
   import {
     getSettings,
     onModelProgress,
@@ -229,53 +233,58 @@
 </p>
 
 {#if error}
-  <p class="notice danger" role="alert">{error}</p>
+  <Notice tone="danger">{error}</Notice>
 {/if}
 
 {#if status && !status.supported}
-  <p class="notice warning" role="status">Hold-to-talk works on macOS for now. Linux is next.</p>
+  <Notice tone="warning">Hold-to-talk works on macOS for now. Linux is next.</Notice>
 {/if}
 
 {#if voice && status}
-  <fieldset>
-    <legend>Hold to talk</legend>
-    <label class="row">
+  <SettingsCard title="Hold to talk">
+    <SettingRow id="voice-enabled" title="Turn on hold-to-talk">
       <input
+        id="voice-enabled"
         type="checkbox"
+        class="switch"
         checked={voice.enabled}
         disabled={!status.supported}
         onchange={(e) => update({ enabled: e.currentTarget.checked })}
       />
-      Turn on hold-to-talk
-    </label>
-
+    </SettingRow>
     {#if blocker}
-      <p class="notice warning" role="status">
-        {blocker}
-        <a href={href({ name: "settings", section: "providers" })}>Open Providers</a>
-      </p>
-    {/if}
-
-    {#if voice.enabled}
-      {#if status.error || !status.listenerRunning}
+      <div class="note-row">
         <p class="notice warning" role="status">
-          {status.error ??
-            "macOS needs to allow Interfacer to see the trigger key before it can start."}
-          <button type="button" onclick={allowKeys}>Allow…</button>
-          <button type="button" onclick={refresh}>Check again</button>
+          {blocker}
+          <a href={href({ name: "settings", section: "providers" })}>Open Models</a>
         </p>
-      {:else}
-        <p class="hint ok">Listening for your key.</p>
-      {/if}
-      <p class="hint">
-        The first time you talk, macOS also asks to use the microphone. If you said no, turn it on
-        in System Settings › Privacy &amp; Security › Microphone.
-      </p>
+      </div>
     {/if}
-
-    <label class="field">
-      <span>Key to hold</span>
+    {#if voice.enabled}
+      <div class="note-row">
+        {#if status.error || !status.listenerRunning}
+          <p class="notice warning" role="status">
+            {status.error ??
+              "macOS needs to allow Interfacer to see the trigger key before it can start."}
+            <button type="button" onclick={allowKeys}>Allow…</button>
+            <button type="button" onclick={refresh}>Check again</button>
+          </p>
+        {:else}
+          <p class="hint ok">Listening for your key.</p>
+        {/if}
+        <p class="hint">
+          The first time you talk, macOS also asks to use the microphone. If you said no, turn it on
+          in System Settings › Privacy &amp; Security › Microphone.
+        </p>
+      </div>
+    {/if}
+    <SettingRow
+      id="voice-key"
+      title="Key to hold"
+      description="Hold it to talk and let go to send. Or tap it once to keep listening, then tap again (or press Done) to send. Pressing another key while you hold it cancels."
+    >
       <select
+        id="voice-key"
         value={voice.triggerKey}
         onchange={(e) => update({ triggerKey: e.currentTarget.value as TriggerKey })}
       >
@@ -283,71 +292,71 @@
           <option value={k.id}>{k.label}</option>
         {/each}
       </select>
-    </label>
-    <p class="hint">
-      Hold it to talk and let go to send. Or tap it once to keep listening hands-free, then tap it
-      again (or press Done) to send. Pressing another key while you hold it cancels, so shortcuts
-      like Option+E still work.
-    </p>
-
-    <p class="hint">
-      The shortcut that opens the floating window is in
-      <a href={href({ name: "settings", section: "floating" })}>Settings › Floating window</a>.
-    </p>
-
-    <label class="row">
+    </SettingRow>
+    <SettingRow
+      id="voice-type-into"
+      title="Type into the text field you're in"
+      description="When a text box in another app has the cursor, what you say is typed there instead of opening the quick action chat. Password fields are skipped."
+    >
       <input
+        id="voice-type-into"
         type="checkbox"
+        class="switch"
         checked={voice.typeIntoFields}
         onchange={(e) => update({ typeIntoFields: e.currentTarget.checked })}
       />
-      Type into the text field you're in
-    </label>
-    <p class="hint">
-      When a text box in another app has the cursor, what you say is typed there instead of opening
-      the quick action chat. Password fields are skipped.
-    </p>
+    </SettingRow>
     {#if voice.enabled && voice.typeIntoFields && status.supported && !status.accessibility}
-      <p class="notice warning" role="status">
-        macOS needs to allow Interfacer under Accessibility to see which field you're in and type
-        into it. Until then, the talk key always opens the quick action chat.
-        <button type="button" onclick={allowAccessibility}>Allow…</button>
-        <button type="button" onclick={refresh}>Check again</button>
-      </p>
+      <div class="note-row">
+        <p class="notice warning" role="status">
+          macOS needs to allow Interfacer under Accessibility to see which field you're in and type
+          into it. Until then, the talk key always opens the quick action chat.
+          <button type="button" onclick={allowAccessibility}>Allow…</button>
+          <button type="button" onclick={refresh}>Check again</button>
+        </p>
+      </div>
     {/if}
     {#if status.supported}
-      <p class="hint">
-        Does the talk key do nothing, even though Interfacer is allowed in System Settings? After an
-        update macOS can keep an old entry that shows as on but no longer applies.
-        <button type="button" onclick={fixPermissions}>Fix permissions</button>
-      </p>
-      {#if resetDone}
-        <p class="notice warning" role="status">
-          Allow Interfacer under Input Monitoring and Accessibility in the macOS prompts (or System
-          Settings › Privacy &amp; Security), then restart it.
-          <button type="button" onclick={() => void voiceRestartApp()}>Restart Interfacer</button>
-        </p>
-      {/if}
+      <div class="note-row">
+        <details class="more" open={resetDone}>
+          <summary>Troubleshooting</summary>
+          <p class="hint">
+            Does the talk key do nothing, even though Interfacer is allowed in System Settings?
+            After an update macOS can keep an old entry that shows as on but no longer applies.
+            <button type="button" onclick={fixPermissions}>Fix permissions</button>
+          </p>
+          {#if resetDone}
+            <p class="notice warning" role="status">
+              Allow Interfacer under Input Monitoring and Accessibility in the macOS prompts (or
+              System Settings › Privacy &amp; Security), then restart it.
+              <button type="button" onclick={() => void voiceRestartApp()}
+                >Restart Interfacer</button
+              >
+            </p>
+          {/if}
+        </details>
+      </div>
     {/if}
-  </fieldset>
+  </SettingsCard>
 
-  <fieldset>
-    <legend>Quick action</legend>
-    <label class="row">
+  <SettingsCard title="Quick action">
+    <SettingRow
+      id="voice-auto-send"
+      title="Send voice messages automatically"
+      description="Off: what you said goes in the message box so you can read or edit it, then press Send. On: it's sent as soon as you stop talking."
+    >
       <input
+        id="voice-auto-send"
         type="checkbox"
+        class="switch"
+        aria-describedby="voice-auto-send-description"
         checked={voice.autoSend}
         onchange={(e) => update({ autoSend: e.currentTarget.checked })}
       />
-      Send voice messages automatically
-    </label>
-    <p class="hint">
-      Off: what you said goes in the message box so you can read or edit it, then press Send. On:
-      it's sent as soon as you stop talking.
-    </p>
-    <label class="field">
-      <span>Provider</span>
+    </SettingRow>
+    <SettingRow id="voice-provider" title="Provider">
       <select
+        id="voice-provider"
         value={voice.actionProvider ?? ""}
         onchange={(e) => update({ actionProvider: e.currentTarget.value || null, actionModel: "" })}
       >
@@ -358,12 +367,12 @@
           <option value={p.id}>{p.label}</option>
         {/each}
       </select>
-    </label>
+    </SettingRow>
     {#if actionProvider}
-      <label class="field">
-        <span>Model</span>
+      <SettingRow id="voice-model" title="Model">
         {#if (actionModels[actionProvider.id]?.length ?? 0) > 0}
           <select
+            id="voice-model"
             aria-label="Quick action model"
             value={voice.actionModel}
             onchange={(e) => update({ actionModel: e.currentTarget.value })}
@@ -382,6 +391,7 @@
           </select>
         {:else}
           <input
+            id="voice-model"
             aria-label="Quick action model"
             value={voice.actionModel}
             placeholder={actionProvider.defaultModel || "Model id"}
@@ -390,45 +400,48 @@
             onchange={(e) => update({ actionModel: e.currentTarget.value.trim() })}
           />
         {/if}
-      </label>
-      <button type="button" class="secondary" disabled={listingModels} onclick={listActionModels}>
-        {listingModels ? "Looking…" : "List models"}
-      </button>
+        <Button size="sm" loading={listingModels} onclick={listActionModels}>
+          {listingModels ? "Looking…" : "List models"}
+        </Button>
+      </SettingRow>
     {/if}
-    {#if actionSummary}
-      <p class="hint ok" role="status">Quick actions use: {actionSummary}</p>
-    {/if}
-    {#if actionProvider?.preset === "claude-code"}
-      <p class="hint">
-        Claude Code can use your tools for quick actions. Each call asks for your approval in the
-        window, like any other provider's.
-      </p>
-    {:else}
-      <p class="hint">
-        Quick actions call tools, so pick a model that does it well. Small local models often don't;
-        qwen3, llama3.1 and llama3.3 are good starting points, or use an API model or Claude Code.
-      </p>
-    {/if}
-    <label class="field wide">
-      <span>What should the assistant know about you and your tools?</span>
+    <div class="note-row">
+      {#if actionSummary}
+        <p class="hint ok" role="status">Quick actions use: {actionSummary}</p>
+      {/if}
+      {#if actionProvider?.preset === "claude-code"}
+        <p class="hint">
+          Claude Code can use your tools for quick actions. Each call asks for your approval in the
+          window, like any other provider's.
+        </p>
+      {:else}
+        <p class="hint">
+          Quick actions call tools, so pick a model that does it well. Small local models often
+          don't; qwen3, llama3.1 and llama3.3 are good starting points, or use an API model or
+          Claude Code.
+        </p>
+      {/if}
+    </div>
+    <SettingRow
+      wide
+      id="voice-action-prompt"
+      title="What should the assistant know about you and your tools?"
+      description={'Sent with every quick action, so it can pick the right tool. Quick actions are saved as ordinary chats, and "End chat" just closes the window.'}
+    >
       <textarea
+        id="voice-action-prompt"
         rows="4"
         bind:value={actionText}
         onchange={() => update({ actionPrompt: actionText })}
         placeholder="For example: I manage my projects and tasks in Taskly, so “create a task” means add one there."
         spellcheck="true"></textarea>
-    </label>
-    <p class="hint">
-      Sent with every quick action, so it can pick the right tool. Quick actions are saved as
-      ordinary chats, and "End chat" just closes the window.
-    </p>
-  </fieldset>
+    </SettingRow>
+  </SettingsCard>
 
-  <fieldset>
-    <legend>Speech to text</legend>
-    <label class="field">
-      <span>Engine</span>
+  <SettingsCard title="Speech to text">
+    <SettingRow id="voice-engine" title="Engine">
       <select
+        id="voice-engine"
         value={voice.engine}
         onchange={(e) => chooseEngine(e.currentTarget.value as SpeechEngine)}
       >
@@ -437,91 +450,99 @@
           Apple speech recognition (on this Mac)
         </option>
       </select>
-    </label>
+    </SettingRow>
     {#if voice.engine === "apple"}
-      <p class="hint">
-        Uses the speech model macOS keeps for Dictation, on this Mac only. If your language's model
-        isn't installed, turn on Dictation for it in System Settings › Keyboard.
-      </p>
-      {#if status.appleSpeech === "not-determined"}
-        <p class="notice warning row" role="status">
-          macOS needs to allow speech recognition.
-          <button type="button" onclick={allowSpeech}>Allow</button>
+      <div class="note-row">
+        <p class="hint">
+          Uses the speech model macOS keeps for Dictation, on this Mac only. If your language's
+          model isn't installed, turn on Dictation for it in System Settings › Keyboard.
         </p>
-      {:else if status.appleSpeech === "denied" || status.appleSpeech === "restricted"}
-        <p class="notice danger" role="alert">
-          Speech recognition is turned off for Interfacer. Turn it on in System Settings › Privacy
-          &amp; Security › Speech Recognition, then come back here.
-        </p>
-      {/if}
+        {#if status.appleSpeech === "not-determined"}
+          <p class="notice warning row" role="status">
+            macOS needs to allow speech recognition.
+            <button type="button" onclick={allowSpeech}>Allow</button>
+          </p>
+        {:else if status.appleSpeech === "denied" || status.appleSpeech === "restricted"}
+          <p class="notice danger" role="alert">
+            Speech recognition is turned off for Interfacer. Turn it on in System Settings › Privacy
+            &amp; Security › Speech Recognition, then come back here.
+          </p>
+        {/if}
+      </div>
     {/if}
-
-    <label class="field">
-      <span>Language</span>
+    <SettingRow
+      id="voice-language"
+      title="Language"
+      description={voice.engine === "apple"
+        ? "A code such as en, es, fr or pt-BR, or auto for your Mac's language."
+        : "A code such as en, es or fr, or auto to detect it. English-only models need en."}
+    >
       <input
+        id="voice-language"
         type="text"
         value={voice.language}
         onchange={(e) => update({ language: e.currentTarget.value.trim() })}
         spellcheck="false"
         autocomplete="off"
       />
-    </label>
-    <p class="hint">
-      {#if voice.engine === "apple"}
-        A code such as en, es, fr or pt-BR, or auto for your Mac's language.
-      {:else}
-        A code such as en, es or fr, or auto to detect it. English-only models need en.
-      {/if}
-    </p>
-
+    </SettingRow>
     {#if voice.engine === "whisper"}
-      {#if !status.whisperBuiltIn}
-        <p class="notice warning" role="status">
-          This build of the app doesn't include Whisper, so dictation can't run.
-        </p>
+      {#if !status.whisperBuiltIn || !modelReady}
+        <div class="note-row">
+          {#if !status.whisperBuiltIn}
+            <p class="notice warning" role="status">
+              This build of the app doesn't include Whisper, so dictation can't run.
+            </p>
+          {/if}
+          {#if !modelReady}
+            <p class="notice warning" role="status">
+              Download the selected model before you try dictating.
+            </p>
+          {/if}
+        </div>
       {/if}
-
-      {#if !modelReady}
-        <p class="notice warning" role="status">
-          Download the selected model before you try dictating.
-        </p>
-      {/if}
-
-      <ul class="models">
-        {#each status.models as m (m.id)}
-          {@const p = progress[m.id]}
-          {@const busy =
-            status.downloading.includes(m.id) ||
-            p?.phase === "downloading" ||
-            p?.phase === "verifying"}
-          <li>
-            <label class="pick">
-              <input
-                type="radio"
-                name="voice-model"
-                checked={voice.model === m.id}
-                onchange={() => update({ model: m.id })}
-              />
-              <span class="name">
-                {m.label}
-                <small>{m.megabytes} MB · {m.note}</small>
-              </span>
-            </label>
-            {#if m.downloaded}
-              <button type="button" onclick={() => remove(m.id, m.label)}>Delete</button>
-            {:else if busy}
-              <span class="pct" role="status">{percent(p)}</span>
-            {:else}
-              <button type="button" onclick={() => download(m.id)}>Download</button>
-            {/if}
-            {#if p?.phase === "failed" && p.error}
-              <p class="notice danger" role="alert">{p.error}</p>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      <SettingRow
+        wide
+        title="Model"
+        titleId="voice-model-title"
+        description="Pick the one to use, and download it first."
+      >
+        <ul class="models" role="radiogroup" aria-labelledby="voice-model-title">
+          {#each status.models as m (m.id)}
+            {@const p = progress[m.id]}
+            {@const busy =
+              status.downloading.includes(m.id) ||
+              p?.phase === "downloading" ||
+              p?.phase === "verifying"}
+            <li>
+              <label class="pick">
+                <input
+                  type="radio"
+                  name="voice-model"
+                  checked={voice.model === m.id}
+                  onchange={() => update({ model: m.id })}
+                />
+                <span class="name">
+                  {m.label}
+                  <small>{m.megabytes} MB · {m.note}</small>
+                </span>
+              </label>
+              {#if m.downloaded}
+                <button type="button" onclick={() => remove(m.id, m.label)}>Delete</button>
+              {:else if busy}
+                <span class="pct" role="status">{percent(p)}</span>
+              {:else}
+                <button type="button" onclick={() => download(m.id)}>Download</button>
+              {/if}
+              {#if p?.phase === "failed" && p.error}
+                <Notice tone="danger">{p.error}</Notice>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </SettingRow>
     {/if}
-  </fieldset>
+  </SettingsCard>
 {:else if !error}
   <p>Loading…</p>
 {/if}
@@ -531,43 +552,17 @@
     max-width: var(--size-prose-max);
     color: var(--color-text-muted);
   }
-  fieldset {
-    margin: var(--space-6) var(--space-0);
-    padding: var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  legend {
-    padding: var(--space-0) var(--space-2);
-    font-weight: var(--font-weight-semibold);
-  }
   .row {
     display: flex;
     align-items: center;
     gap: var(--space-2);
   }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    max-width: var(--size-field-max);
-    margin-top: var(--space-4);
-  }
-  .field span {
+  .more {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
-  .field.wide {
-    max-width: none;
-  }
-  textarea {
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    resize: vertical;
+  .more summary {
+    cursor: pointer;
   }
   .hint {
     margin: var(--space-1) var(--space-0) var(--space-0);
@@ -577,8 +572,11 @@
   .hint.ok {
     color: var(--color-success);
   }
+  .note-row {
+    padding: var(--space-2) var(--space-4) var(--space-3);
+  }
   .notice {
-    margin: var(--space-3) var(--space-0);
+    margin: var(--space-2) var(--space-0) var(--space-0);
     padding: var(--space-2) var(--space-3);
     font-size: var(--font-size-sm);
     border-radius: var(--radius-md);
@@ -592,7 +590,7 @@
     background: var(--color-danger-subtle);
   }
   .models {
-    margin: var(--space-4) var(--space-0) var(--space-0);
+    margin: var(--space-0);
     padding: var(--space-0);
     list-style: none;
   }
@@ -617,8 +615,5 @@
   .pct {
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-  }
-  .models li .notice {
-    flex-basis: 100%;
   }
 </style>

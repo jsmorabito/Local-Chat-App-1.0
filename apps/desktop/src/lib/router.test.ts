@@ -43,6 +43,18 @@ describe("router", () => {
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
   });
 
+  it("parses and builds artifacts routes", () => {
+    expect(parseRoute("#/artifacts")).toEqual({ name: "artifacts" });
+    expect(parseRoute("#/artifacts/lib-1%2FArtifacts%2Fa.html")).toEqual({
+      name: "artifacts",
+      artifact: "lib-1/Artifacts/a.html",
+    });
+    expect(href({ name: "artifacts" })).toBe("#/artifacts");
+    expect(href({ name: "artifacts", artifact: "lib-1/Artifacts/a.html" })).toBe(
+      "#/artifacts/lib-1%2FArtifacts%2Fa.html",
+    );
+  });
+
   it("parses and builds skills routes", () => {
     expect(parseRoute("#/skills")).toEqual({ name: "skills" });
     expect(parseRoute("#/skills/lib-1%2F.claude%2Fskills%2Fx")).toEqual({

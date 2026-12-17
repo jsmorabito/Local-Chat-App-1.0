@@ -72,10 +72,10 @@ describe("app shell", () => {
     const user = userEvent.setup();
     render(App);
     go("#/settings");
-    await user.click(await screen.findByRole("radio", { name: "Dark" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Theme" }), "dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(localStorage.getItem("local-chat.theme")).toBe("dark");
-    await user.click(screen.getByRole("radio", { name: "Match system" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Theme" }), "system");
     expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 

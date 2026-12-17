@@ -1,5 +1,6 @@
 // Replies in progress, by chat key. They live here rather than in a component so a reply keeps
 // streaming when the view changes (a new chat navigates to its file as soon as it exists).
+import { replyEnded, replyStarted } from "./activity";
 import type { OpenChat } from "./chats";
 import { streamReply, type ReplyTarget, type StreamOptions } from "./streamReply";
 
@@ -33,6 +34,7 @@ export function startStream(
     finished: Promise.resolve(open),
   };
   active.set(key, stream);
+  replyStarted(key);
   stream.finished = streamReply(open, target, {
     ...options,
     signal: controller.signal,
@@ -47,6 +49,7 @@ export function startStream(
     })
     .finally(() => {
       active.delete(key);
+      replyEnded(key);
       for (const l of stream.listeners) l(stream.latest, true);
     });
   return stream.finished;

@@ -57,6 +57,18 @@ pub struct LibraryRef {
     pub label: String,
 }
 
+/// A project, as the artifact tool looks it up by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectRef {
+    pub name: String,
+    pub id: String,
+    /// The project's folder name.
+    pub slug: String,
+    pub library_id: String,
+    /// The project's folder, relative to its library.
+    pub folder: String,
+}
+
 /// What a tool knows while planning and running, besides its input.
 #[derive(Debug, Clone, Default)]
 pub struct ToolEnv {
@@ -71,6 +83,20 @@ pub struct ToolEnv {
     pub web_search: Option<String>,
     /// Settings › Integrations › Browser: the Ladybird WebDriver program, when the tool is on.
     pub browser: Option<std::path::PathBuf>,
+    /// The agent folder's library id, when one is chosen. Memory is kept only there.
+    pub agent_library: Option<String>,
+    /// Command patterns the user chose "Always allow" for (`command_pattern_for`).
+    pub command_patterns: Vec<String>,
+    /// Settings › General › Experimental › "Always allow" for commands: without it no pattern is
+    /// offered and the saved ones don't apply.
+    pub always_allow_commands: bool,
+    /// Settings › General › Experimental › Background commands (needs the shell switch too).
+    pub background_enabled: bool,
+    /// The chat the call is for, so background commands belong to one chat (`background.rs`).
+    pub chat_key: String,
+    /// The projects in `libraries`. Filled only for `create_artifact`, which puts a page in its
+    /// project's folder; scanning for them on every call would be wasted work.
+    pub projects: Vec<ProjectRef>,
 }
 
 impl ToolEnv {
@@ -235,6 +261,22 @@ pub trait Tool: Send + Sync {
     fn run(&self, input: &Value, ctx: &ToolContext) -> Result<String, String>;
 }
 
+/// What a scheduled run tells the model when a call would have asked the user.
+pub const UNATTENDED_REFUSAL: &str =
+    "This is a scheduled run and no one is here to approve this, so it was skipped. Say in your reply that you couldn't do it.";
+
+/// A scheduled run sends its mode as `unattended:plan` or `unattended:accept-edits`. Returns the
+/// mode to use, or None for an ordinary call. Only those two are honoured: anything else after
+/// the prefix is Plan, so a schedule can never run as Auto or Bypass.
+pub fn unattended_mode(mode: &str) -> Option<&'static str> {
+    let rest = mode.strip_prefix("unattended:")?;
+    Some(if rest == "accept-edits" {
+        "accept-edits"
+    } else {
+        "plan"
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Manual,
@@ -284,10 +326,183 @@ pub fn decide_trusted(mode: Mode, action: &Action, guard: &PathGuard, trusted: b
 /// reply, so a change to it is never made without the user's say-so.
 pub const MEMORY_NOTE: &str = "Quick chat memory.md";
 
+/// The shell tool's name: its calls are the ones a command pattern can trust.
+const SHELL_TOOL: &str = "run_command";
+
+/// The command text of a shell call.
+fn command_text(input: &Value) -> Option<String> {
+    input
+        .get("command")?
+        .as_str()
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+}
+
+/// Whether a command uses anything a shell would act on besides a program and its words: chaining,
+/// pipes, redirects, substitution or a new line. A pattern never trusts such a command, since
+/// `git status; rm -rf ~` starts with `git status`.
+pub fn has_shell_tricks(command: &str) -> bool {
+    command.contains([
+        '\n', '\r', ';', '&', '|', '<', '>', '`', '$', '(', ')', '\\',
+    ])
+}
+
+/// Programs and subcommands that only read and never run the project's own code, which "Always
+/// allow" can trust. Anything else is only offered as "Allow for this chat": `rm` and `curl`, and
+/// also `pnpm test` or `cargo build`, which run scripts and build code the assistant could have
+/// written without asking in Accept edits.
+const TRUSTED: &[(&str, &[&str])] = &[
+    ("git", &["status", "diff", "log", "show"]),
+    ("ls", &[]),
+    ("pwd", &[]),
+    ("date", &[]),
+    ("whoami", &[]),
+];
+
+/// Arguments that make a trusted command write somewhere or run another program.
+const RISKY_ARGS: &[&str] = &[
+    "--output",
+    "--exec",
+    "--upload-pack",
+    "--open-files-in-pager",
+    // Run programs set in the repository's own git config.
+    "--ext-diff",
+    "--textconv",
+    "--no-index",
+];
+
+/// The pattern a command falls under, such as `git status` for `git status -s`, or None when no
+/// pattern can trust it (not a listed program and subcommand, shell tricks, or a risky argument).
+/// A stored pattern only ever matches commands this gives it for, so a hand-edited settings file
+/// can't trust anything that isn't listed.
+pub fn command_pattern_for(command: &str) -> Option<String> {
+    if has_shell_tricks(command) {
+        return None;
+    }
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let program = *words.first()?;
+    let (_, subs) = TRUSTED.iter().find(|(p, _)| *p == program)?;
+    if words
+        .iter()
+        .any(|w| RISKY_ARGS.iter().any(|r| w.starts_with(r)))
+    {
+        return None;
+    }
+    if subs.is_empty() {
+        return Some(program.to_string());
+    }
+    let sub = *words.get(1)?;
+    subs.contains(&sub).then(|| format!("{program} {sub}"))
+}
+
+/// The key of one "Allow for this chat": the chat, the tool, and what the call is about: the
+/// command for a shell call, the files it touches, or else its whole input. So allowing one call
+/// never allows the tool with other arguments (another recipient, another file).
+fn chat_allow_key(req: &CallRequest, action: &Action) -> String {
+    let scope = if req.name == SHELL_TOOL {
+        command_text(&req.input).unwrap_or_default()
+    } else if req.name == crate::background::START_TOOL {
+        // A background command is the command and where it runs, not just the folder.
+        let place = action
+            .targets
+            .iter()
+            .map(|t| format!("{}:{}", t.library_id.as_deref().unwrap_or(""), t.path))
+            .collect::<Vec<_>>()
+            .join("\u{1}");
+        format!(
+            "{}\u{1}{place}",
+            command_text(&req.input).unwrap_or_default()
+        )
+    } else if !action.targets.is_empty() {
+        action
+            .targets
+            .iter()
+            .map(|t| format!("{}:{}", t.library_id.as_deref().unwrap_or(""), t.path))
+            .collect::<Vec<_>>()
+            .join("\u{1}")
+    } else {
+        req.input.to_string()
+    };
+    format!("{}\0{}\0{scope}", req.chat_key, req.name)
+}
+
+/// What the user chose to remember with an answer, once checked against what the prompt offered.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Remembered {
+    Nothing,
+    /// A command pattern to save in settings.
+    Pattern(String),
+    /// Always allow this MCP tool in Accept edits.
+    AlwaysTool,
+    /// Turn this MCP tool off.
+    NeverTool,
+}
+
+/// Turns the webview's answer into the gate's, refusing a choice the prompt didn't offer, so an
+/// answer can't ask for more than was shown.
+pub fn parse_answer(
+    offers: &Offers,
+    allow: bool,
+    remember: Option<&str>,
+    reason: Option<String>,
+) -> Result<(Answer, Remembered), String> {
+    let refused = || "That prompt doesn't offer that choice".to_string();
+    Ok(match (allow, remember) {
+        (true, None) => (Answer::Allow, Remembered::Nothing),
+        (true, Some("chat")) if offers.chat => (Answer::AllowForChat, Remembered::Nothing),
+        (true, Some("always")) => {
+            let what = if let Some(p) = &offers.pattern {
+                Remembered::Pattern(p.clone())
+            } else if offers.always_tool {
+                Remembered::AlwaysTool
+            } else {
+                return Err(refused());
+            };
+            (Answer::Allow, what)
+        }
+        (false, Some("never")) if offers.never_tool => (
+            Answer::Deny(Some(
+                "You turned this tool off, so it won't be used. Don't ask for it again.".into(),
+            )),
+            Remembered::NeverTool,
+        ),
+        (false, None) => (
+            Answer::Deny(reason.filter(|r| !r.trim().is_empty())),
+            Remembered::Nothing,
+        ),
+        _ => return Err(refused()),
+    })
+}
+
+/// Whether a call writes to notes the assistant reads its instructions from; those always ask.
+fn touches_memory_note(action: &Action) -> bool {
+    action.kind != ToolKind::Read && action.targets.iter().any(|t| is_memory_note(&t.path))
+}
+
 fn is_memory_note(path: &str) -> bool {
-    path.rsplit('/')
+    let mut parts = path.rsplit('/');
+    let name = parts.next().unwrap_or("");
+    // The agent folder's memory files (`memory.rs`) are sent with every reply too.
+    let in_memory_folder = parts
         .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case(MEMORY_NOTE))
+        .is_some_and(|dir| dir.eq_ignore_ascii_case(crate::memory::FOLDER));
+    // A schedule is a prompt the app runs unattended, so a change to one always asks too.
+    let in_schedules = path.rsplit_once('/').is_some_and(|(dir, _)| {
+        dir.rsplit('/')
+            .next()
+            .is_some_and(|d| d.eq_ignore_ascii_case(crate::schedules::FOLDER))
+    }) && name.to_ascii_lowercase().ends_with(".md");
+    // A skill's SKILL.md is read as instructions in later chats, so it counts too.
+    in_schedules
+        || name.eq_ignore_ascii_case(MEMORY_NOTE)
+        || name.eq_ignore_ascii_case("SKILL.md")
+        // The persona is sent with every chat reply, so a change to it counts too. It is read
+        // from the top of the agent folder, so only a file there counts, not one in a project.
+        || (!path.contains('/') && name.eq_ignore_ascii_case("Persona.md"))
+        || (in_memory_folder
+            && crate::memory::FILES
+                .iter()
+                .any(|f| name.eq_ignore_ascii_case(f)))
 }
 
 pub fn decide_call(
@@ -440,6 +655,14 @@ pub struct ApprovalRequest {
     /// The prompt may offer "always allow this tool in Accept edits" (an MCP tool asked in
     /// Accept edits, task 6.3).
     pub can_always: bool,
+    /// The prompt may offer "Allow for this chat": the same call won't ask again in this chat.
+    pub can_chat: bool,
+    /// For a shell command that a pattern can trust (`git status`), the pattern "Always allow
+    /// commands that start with" would save.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command_pattern: Option<String>,
+    /// The prompt may offer "Never allow this tool" (an MCP tool).
+    pub can_never: bool,
     /// Why the AI reviewer left this to the user, when it was asked first (Auto, task 7.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_reason: Option<String>,
@@ -489,7 +712,32 @@ impl ReviewAnswer {
 #[derive(Debug)]
 pub enum Answer {
     Allow,
+    /// Allow, and don't ask again for the same call in this chat until the app quits.
+    AllowForChat,
     Deny(Option<String>),
+}
+
+/// What the prompt for a call offers beyond Allow and Deny; an answer asking for more is refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offers {
+    /// "Allow for this chat".
+    pub chat: bool,
+    /// The command pattern "Always allow" would save, for a shell command.
+    pub pattern: Option<String>,
+    /// "Always allow this tool in Accept edits" (an MCP tool).
+    pub always_tool: bool,
+    /// "Never allow this tool" (an MCP tool).
+    pub never_tool: bool,
+}
+
+/// What `answer` says for a call that is gone. The window recognises it by this wording
+/// (`GONE` in `src/lib/approvals.ts`), so change both together; a test pins it.
+pub const NOT_WAITING: &str = "That call isn't waiting for approval any more";
+
+struct Pending {
+    tx: oneshot::Sender<Answer>,
+    tool: String,
+    offers: Offers,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -516,7 +764,10 @@ pub struct Gate {
     tools: HashMap<String, std::sync::Arc<dyn Tool>>,
     dynamic: Option<std::sync::Arc<dyn ToolSource>>,
     /// Calls waiting for the user: the answer channel and the tool's name.
-    pending: Mutex<HashMap<String, (oneshot::Sender<Answer>, String)>>,
+    pending: Mutex<HashMap<String, Pending>>,
+    /// "<chat key>\0<tool>\0<scope>" for each "Allow for this chat" the user gave this session.
+    /// The scope is the command for a shell call and empty for any other tool.
+    chat_allows: Mutex<HashSet<String>>,
     /// Calls waiting for the AI reviewer (Auto). Kept apart from `pending`, so a review answer
     /// can't settle an approval prompt, nor an approval answer a review.
     reviews: Mutex<HashMap<String, oneshot::Sender<ReviewAnswer>>>,
@@ -589,6 +840,46 @@ fn check_invocation_id(id: &str) -> Result<(), String> {
 }
 
 impl Gate {
+    /// Whether the user already said yes to this call: "Allow for this chat", or a command
+    /// pattern from "Always allow" (an attended chat only).
+    fn is_remembered(
+        &self,
+        req: &CallRequest,
+        action: &Action,
+        env: &ToolEnv,
+        unattended: bool,
+    ) -> bool {
+        if touches_memory_note(action) {
+            return false;
+        }
+        if self
+            .chat_allows
+            .lock()
+            .is_ok_and(|g| g.contains(&chat_allow_key(req, action)))
+        {
+            return true;
+        }
+        !unattended
+            && env.always_allow_commands
+            && req.name == SHELL_TOOL
+            && command_text(&req.input)
+                .and_then(|c| command_pattern_for(&c))
+                .is_some_and(|p| env.command_patterns.contains(&p))
+    }
+
+    /// A helper's chat shares what its parent chat has already approved for internet tools, since
+    /// a helper can't ask for itself.
+    pub fn inherit_first_use(&self, from: &str, to: &str) {
+        if let Ok(mut granted) = self.first_use.lock() {
+            let prefix = format!("{from}\0");
+            let add: Vec<String> = granted
+                .iter()
+                .filter_map(|k| k.strip_prefix(&prefix).map(|g| format!("{to}\0{g}")))
+                .collect();
+            granted.extend(add);
+        }
+    }
+
     /// The mode a call really runs in: Bypass only for a chat confirmed this session.
     pub fn effective_mode(&self, chat_key: &str, requested: &str) -> Mode {
         match Mode::parse(requested) {
@@ -798,12 +1089,20 @@ impl Gate {
         &self,
         guard: &Mutex<PathGuard>,
         env: &ToolEnv,
-        req: CallRequest,
+        mut req: CallRequest,
         ask: impl FnOnce(ApprovalRequest),
         review: Option<impl FnOnce(ReviewRequest)>,
         note: &mut Option<ReviewNote>,
         fallback: &mut bool,
     ) -> Outcome {
+        // A scheduled run has no one to ask: whatever would ask is refused instead.
+        let unattended = match unattended_mode(&req.mode) {
+            Some(mode) => {
+                req.mode = mode.into();
+                true
+            }
+            None => false,
+        };
         if let Err(e) = check_invocation_id(&req.invocation_id) {
             return Outcome::of(OutcomeStatus::Error, Some(e), None);
         }
@@ -861,6 +1160,16 @@ impl Gate {
                     None,
                 )
             }
+        };
+        // What the user already trusted skips the prompt, and Auto's reviewer: "Allow for this
+        // chat", and an "Always allow" command pattern (never in a scheduled run). Notes the
+        // assistant learns from always ask, and a block or refusal is never overridden.
+        let decision = if matches!(decision, Decision::Ask | Decision::Review(_))
+            && self.is_remembered(&req, &action, env, unattended)
+        {
+            Decision::Allow
+        } else {
+            decision
         };
         let mut review_reason = None;
         let decision = match (decision, review) {
@@ -951,8 +1260,23 @@ impl Gate {
             }
             Decision::Allow => {}
             Decision::Review(_) => unreachable!("settled above"),
+            Decision::Ask if unattended => {
+                return Outcome::of(OutcomeStatus::Denied, None, Some(UNATTENDED_REFUSAL.into()))
+            }
             Decision::Ask => {
                 let (tx, rx) = oneshot::channel();
+                let eff_mode = self.effective_mode(&req.chat_key, &req.mode);
+                let from_mcp = tool.server_id().is_some();
+                let offers = Offers {
+                    chat: first_use.is_none() && !touches_memory_note(&action),
+                    pattern: if req.name == SHELL_TOOL && env.always_allow_commands {
+                        command_text(&req.input).and_then(|c| command_pattern_for(&c))
+                    } else {
+                        None
+                    },
+                    always_tool: from_mcp && eff_mode == Mode::AcceptEdits,
+                    never_tool: from_mcp,
+                };
                 {
                     let Ok(mut pending) = self.pending.lock() else {
                         return Outcome::of(
@@ -968,15 +1292,24 @@ impl Gate {
                             None,
                         );
                     }
-                    pending.insert(req.invocation_id.clone(), (tx, req.name.clone()));
+                    pending.insert(
+                        req.invocation_id.clone(),
+                        Pending {
+                            tx,
+                            tool: req.name.clone(),
+                            offers: offers.clone(),
+                        },
+                    );
                 }
                 ask(ApprovalRequest {
                     invocation_id: req.invocation_id.clone(),
                     chat_key: req.chat_key.clone(),
                     tool: req.name.clone(),
                     action: action.clone(),
-                    can_always: tool.server_id().is_some()
-                        && self.effective_mode(&req.chat_key, &req.mode) == Mode::AcceptEdits,
+                    can_always: offers.always_tool,
+                    can_chat: offers.chat,
+                    command_pattern: offers.pattern.clone(),
+                    can_never: offers.never_tool,
                     review_reason,
                 });
                 let answer = rx.await;
@@ -985,6 +1318,14 @@ impl Gate {
                 }
                 match answer {
                     Ok(Answer::Allow) => {
+                        if let (Some(key), Ok(mut granted)) = (first_use, self.first_use.lock()) {
+                            granted.insert(key);
+                        }
+                    }
+                    Ok(Answer::AllowForChat) => {
+                        if let Ok(mut granted) = self.chat_allows.lock() {
+                            granted.insert(chat_allow_key(&req, &action));
+                        }
                         if let (Some(key), Ok(mut granted)) = (first_use, self.first_use.lock()) {
                             granted.insert(key);
                         }
@@ -1081,19 +1422,26 @@ impl Gate {
             .lock()
             .ok()?
             .get(invocation_id)
-            .map(|(_, t)| t.clone())
+            .map(|p| p.tool.clone())
+    }
+
+    /// What a waiting call's prompt offered.
+    pub fn pending_offers(&self, invocation_id: &str) -> Option<Offers> {
+        self.pending
+            .lock()
+            .ok()?
+            .get(invocation_id)
+            .map(|p| p.offers.clone())
     }
 
     pub fn answer(&self, invocation_id: &str, answer: Answer) -> Result<(), String> {
-        let (sender, _) = self
+        let pending = self
             .pending
             .lock()
             .map_err(|_| "internal lock poisoned".to_string())?
             .remove(invocation_id)
-            .ok_or("That call isn't waiting for approval any more")?;
-        sender
-            .send(answer)
-            .map_err(|_| "That call isn't waiting for approval any more".to_string())
+            .ok_or(NOT_WAITING)?;
+        pending.tx.send(answer).map_err(|_| NOT_WAITING.to_string())
     }
 
     /// The reviewer's verdict for a call waiting on review. Refused for any other call, so it
@@ -1596,6 +1944,17 @@ mod tests {
     }
 
     #[test]
+    fn the_gone_call_message_keeps_the_wording_the_window_looks_for() {
+        // `GONE` in src/lib/approvals.ts matches this text.
+        assert!(NOT_WAITING.contains("isn't waiting for approval"));
+        let gate = Gate::default();
+        assert_eq!(
+            gate.answer("nope", Answer::Allow),
+            Err(NOT_WAITING.to_string())
+        );
+    }
+
+    #[test]
     fn cancelling_while_waiting_ends_the_call() {
         let f = fx();
         let gate = f.gate.clone();
@@ -1793,6 +2152,75 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_chat_inherits_what_its_parent_approved() {
+        let f = fx();
+        {
+            let mut g = f.gate.first_use.lock().unwrap();
+            g.insert("lib/chat.md\0web".into());
+            g.insert("lib/other.md\0browser".into());
+        }
+        f.gate.inherit_first_use("lib/chat.md", "lib/helper.md");
+        let g = f.gate.first_use.lock().unwrap();
+        assert!(g.contains("lib/helper.md\0web"));
+        // Only what that parent approved.
+        assert!(!g.contains("lib/helper.md\0browser"));
+    }
+
+    #[test]
+    fn schedule_files_count_as_notes_that_always_ask() {
+        assert!(is_memory_note("Schedules/weekly.md"));
+        assert!(is_memory_note("Agent/schedules/weekly.md"));
+        assert!(!is_memory_note("Schedules/sub/weekly.txt"));
+        assert!(!is_memory_note("Notes/weekly.md"));
+    }
+
+    #[test]
+    fn a_scheduled_run_never_asks_and_never_runs_above_accept_edits() {
+        assert_eq!(unattended_mode("manual"), None);
+        assert_eq!(
+            unattended_mode("unattended:accept-edits"),
+            Some("accept-edits")
+        );
+        // Anything else after the prefix is Plan, never Auto or Bypass.
+        for m in [
+            "unattended:plan",
+            "unattended:bypass",
+            "unattended:auto",
+            "unattended:",
+        ] {
+            assert_eq!(unattended_mode(m), Some("plan"), "{m}");
+        }
+        let f = fx();
+        // Accept edits still writes, without asking.
+        let (out, asked) = outcome_and_asked(&f, "unattended:accept-edits", "a");
+        assert_eq!((out.status, asked), (OutcomeStatus::Ok, false));
+        // A bypass request is Plan: the write is refused, nobody is asked.
+        f.gate.confirm_bypass("a");
+        let (out, asked) = outcome_and_asked(&f, "unattended:bypass", "a");
+        assert_eq!((out.status, asked), (OutcomeStatus::Denied, false));
+        // A call that would ask in Accept edits is refused with the scheduled-run reason.
+        let mut f = fx();
+        Arc::get_mut(&mut f.gate)
+            .unwrap()
+            .register(Box::new(FakeMcp { touches: None }));
+        let mut asked = false;
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req(
+                "u1",
+                "unattended:accept-edits",
+                "mcp__tasks__list_projects",
+                json!({}),
+            ),
+            |_| asked = true,
+        ));
+        assert!(!asked);
+        assert_eq!(out.status, OutcomeStatus::Denied);
+        assert_eq!(out.reason.as_deref(), Some(UNATTENDED_REFUSAL));
+    }
+
+    #[test]
     fn bypass_needs_confirming_for_that_chat_this_session() {
         let f = fx();
         // Asked for in the file or by the webview, but not confirmed: Manual.
@@ -1897,6 +2325,41 @@ mod tests {
             decide_call(Mode::AcceptEdits, &memory, &g, false, false),
             Decision::Ask
         );
+        // The agent folder's memory files are asked about too, and only those.
+        for path in ["Memory/MEMORY.md", "memory/user.md"] {
+            assert_eq!(
+                decide_call(Mode::AcceptEdits, &write_to(path), &g, false, false),
+                Decision::Ask,
+                "{path}"
+            );
+        }
+        // So is any skill's SKILL.md, which later chats read as instructions.
+        assert_eq!(
+            decide_call(
+                Mode::Auto,
+                &write_to("Skills/weekly/SKILL.md"),
+                &g,
+                false,
+                false
+            ),
+            Decision::Ask
+        );
+        // And the persona, which is sent with every chat reply.
+        for path in ["Persona.md", "persona.md"] {
+            assert_eq!(
+                decide_call(Mode::Auto, &write_to(path), &g, false, false),
+                Decision::Ask,
+                "{path}"
+            );
+        }
+        // A Persona.md inside a folder isn't the agent folder's, so it is an ordinary note.
+        for path in ["Projects/Persona.md", "Notes/MEMORY.md", "Memory/other.md"] {
+            assert_eq!(
+                decide_call(Mode::AcceptEdits, &write_to(path), &g, false, false),
+                Decision::Allow,
+                "{path}"
+            );
+        }
         // The same in any folder, whatever the case.
         assert_eq!(
             decide_call(
@@ -2373,5 +2836,372 @@ mod tests {
             assert!(!out.fallback);
         }
         assert!(!f.gate.fell_back("lib/chat.md"));
+    }
+
+    /// Stands in for the shell tool: an Execute tool named `run_command`, with no targets.
+    struct FakeShell;
+
+    impl Tool for FakeShell {
+        fn name(&self) -> &str {
+            "run_command"
+        }
+        fn description(&self) -> &str {
+            "Run"
+        }
+        fn input_schema(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn kind(&self) -> ToolKind {
+            ToolKind::Execute
+        }
+        fn plan(&self, input: &Value, _env: &ToolEnv) -> Result<Action, String> {
+            Ok(Action {
+                kind: ToolKind::Execute,
+                summary: "Run a command".into(),
+                details: input["command"].as_str().unwrap_or("").into(),
+                targets: vec![],
+            })
+        }
+        fn run(&self, _input: &Value, _ctx: &ToolContext) -> Result<String, String> {
+            Ok("ran".into())
+        }
+    }
+
+    fn shell_fx(patterns: &[&str]) -> Fx {
+        let mut f = fx();
+        let mut gate = Gate::default();
+        gate.register(Box::new(FakeShell));
+        gate.register(Box::new(WriteFile));
+        f.gate = Arc::new(gate);
+        f.env.command_patterns = patterns.iter().map(|p| p.to_string()).collect();
+        f.env.always_allow_commands = true;
+        f
+    }
+
+    /// Runs one call and answers its prompt, if it asks. Returns the outcome and what it showed.
+    fn ask_and_answer(
+        f: &Fx,
+        id: &str,
+        mode: &str,
+        chat: &str,
+        name: &str,
+        input: Value,
+        answer: Answer,
+    ) -> (Outcome, Option<ApprovalRequest>) {
+        let mut r = req(id, mode, name, input);
+        r.chat_key = chat.into();
+        let seen = std::cell::RefCell::new(None);
+        let gate = f.gate.clone();
+        let id = id.to_string();
+        let out = run(async {
+            let call = f.gate.call(&f.guard, &f.env, r, |a| {
+                *seen.borrow_mut() = Some(a);
+            });
+            let reply = async {
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
+                let _ = gate.answer(&id, answer);
+            };
+            tokio::join!(call, reply).0
+        });
+        (out, seen.into_inner())
+    }
+
+    #[test]
+    fn command_patterns_cover_listed_commands_only() {
+        let p = command_pattern_for;
+        assert_eq!(p("git status"), Some("git status".into()));
+        assert_eq!(p("git status -s"), Some("git status".into()));
+        assert_eq!(p("git log --oneline"), Some("git log".into()));
+        assert_eq!(p("ls -la"), Some("ls".into()));
+        // Not listed, or a subcommand that isn't.
+        assert_eq!(p("rm -rf build"), None);
+        assert_eq!(p("curl example.com"), None);
+        assert_eq!(p("git push"), None);
+        assert_eq!(p("git"), None);
+        // Programs that run the project's own code.
+        for c in [
+            "pnpm test",
+            "npm run build",
+            "yarn lint",
+            "cargo check",
+            "cargo build",
+        ] {
+            assert_eq!(p(c), None, "{c}");
+        }
+        // Anything a shell would act on besides words.
+        for c in [
+            "git status; rm -rf ~",
+            "git status && rm x",
+            "git status | sh",
+            "git status > out",
+            "git status `id`",
+            "git status $(id)",
+            "git status\nrm x",
+            "ls \\; rm x",
+        ] {
+            assert_eq!(p(c), None, "{c}");
+        }
+        // Arguments that write or run another program.
+        assert_eq!(p("git diff --output=/tmp/x"), None);
+        assert_eq!(p("git log --exec=sh"), None);
+        assert_eq!(p("git diff --ext-diff"), None);
+        assert_eq!(p("git show --textconv HEAD:x"), None);
+        assert_eq!(p("git diff --no-index a b"), None);
+    }
+
+    #[test]
+    fn allow_for_this_chat_skips_the_next_ask_for_the_same_call_only() {
+        let f = shell_fx(&[]);
+        let input = json!({"command": "rm -rf build"});
+        let (out, seen) = ask_and_answer(
+            &f,
+            "a1",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            input.clone(),
+            Answer::AllowForChat,
+        );
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        let seen = seen.unwrap();
+        assert!(seen.can_chat);
+        // `rm` can't be a pattern, so only this chat's allow is offered.
+        assert_eq!(seen.command_pattern, None);
+        // The same command in the same chat runs without asking.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "a2",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            input,
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_none()), (OutcomeStatus::Ok, true));
+        // Another command, and the same command in another chat, still ask.
+        for (chat, command) in [
+            ("lib/one.md", "rm -rf other"),
+            ("lib/two.md", "rm -rf build"),
+        ] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "a3",
+                "manual",
+                chat,
+                "run_command",
+                json!({"command": command}),
+                Answer::Deny(None),
+            );
+            assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+        }
+    }
+
+    #[test]
+    fn without_the_experimental_switch_no_pattern_is_offered_or_trusted() {
+        let mut f = shell_fx(&["git status"]);
+        f.env.always_allow_commands = false;
+        // A saved pattern doesn't apply, so the command asks.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "p1",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            json!({"command": "git status -s"}),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+        // And the prompt doesn't offer "Always allow".
+        assert_eq!(seen.unwrap().command_pattern, None);
+    }
+
+    #[test]
+    fn a_trusted_pattern_runs_in_a_chat_but_not_a_command_with_tricks() {
+        let f = shell_fx(&["git status"]);
+        let (out, seen) = ask_and_answer(
+            &f,
+            "p1",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            json!({"command": "git status -s"}),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_none()), (OutcomeStatus::Ok, true));
+        let (out, seen) = ask_and_answer(
+            &f,
+            "p2",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            json!({"command": "git status; rm -rf ~"}),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+        // The prompt for a command that fits a pattern says which.
+        let f = shell_fx(&[]);
+        let (_, seen) = ask_and_answer(
+            &f,
+            "p3",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            json!({"command": "git diff HEAD"}),
+            Answer::Deny(None),
+        );
+        assert_eq!(seen.unwrap().command_pattern, Some("git diff".into()));
+    }
+
+    #[test]
+    fn a_trusted_pattern_never_applies_to_a_scheduled_run() {
+        let f = shell_fx(&["git status"]);
+        let (out, _) = ask_and_answer(
+            &f,
+            "s1",
+            "unattended:accept-edits",
+            "lib/one.md",
+            "run_command",
+            json!({"command": "git status"}),
+            Answer::Deny(None),
+        );
+        assert_eq!(out.status, OutcomeStatus::Denied);
+    }
+
+    #[test]
+    fn notes_the_assistant_learns_from_always_ask_and_offer_no_chat_allow() {
+        let f = shell_fx(&[]);
+        let input = json!({"library": "v", "path": "Schedules/w.md", "text": "x"});
+        let (_, seen) = ask_and_answer(
+            &f,
+            "n1",
+            "accept-edits",
+            "lib/one.md",
+            "write_file",
+            input.clone(),
+            Answer::AllowForChat,
+        );
+        assert!(!seen.unwrap().can_chat);
+        // So an "allow for this chat" can't have been saved for it: it asks again.
+        let (_, seen) = ask_and_answer(
+            &f,
+            "n2",
+            "accept-edits",
+            "lib/one.md",
+            "write_file",
+            input,
+            Answer::Deny(None),
+        );
+        assert!(seen.is_some());
+        let _ = fs::remove_file(f.root.join("Schedules/w.md"));
+    }
+
+    #[test]
+    fn plan_still_refuses_what_was_allowed_for_the_chat() {
+        let f = shell_fx(&[]);
+        let input = json!({"command": "rm x"});
+        let _ = ask_and_answer(
+            &f,
+            "l1",
+            "manual",
+            "lib/one.md",
+            "run_command",
+            input.clone(),
+            Answer::AllowForChat,
+        );
+        let (out, seen) = ask_and_answer(
+            &f,
+            "l2",
+            "plan",
+            "lib/one.md",
+            "run_command",
+            input,
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_none()), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    fn allow_for_this_chat_is_for_that_call_not_the_tool() {
+        let f = shell_fx(&[]);
+        let write = |text: &str, path: &str| json!({"library": "v", "path": path, "text": text});
+        let (out, _) = ask_and_answer(
+            &f,
+            "w1",
+            "manual",
+            "lib/one.md",
+            "write_file",
+            write("a", "a.md"),
+            Answer::AllowForChat,
+        );
+        assert_eq!(out.status, OutcomeStatus::Ok);
+        // The same file runs without asking; another file asks.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "w2",
+            "manual",
+            "lib/one.md",
+            "write_file",
+            write("b", "a.md"),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_none()), (OutcomeStatus::Ok, true));
+        let (out, seen) = ask_and_answer(
+            &f,
+            "w3",
+            "manual",
+            "lib/one.md",
+            "write_file",
+            write("b", "other.md"),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    fn an_answer_can_only_ask_for_what_the_prompt_offered() {
+        let none = Offers::default();
+        let chat = Offers {
+            chat: true,
+            ..Default::default()
+        };
+        let command = Offers {
+            chat: true,
+            pattern: Some("git status".into()),
+            ..Default::default()
+        };
+        let mcp = Offers {
+            chat: true,
+            always_tool: true,
+            never_tool: true,
+            ..Default::default()
+        };
+        assert!(parse_answer(&none, true, Some("chat"), None).is_err());
+        assert!(parse_answer(&none, true, Some("always"), None).is_err());
+        assert!(parse_answer(&chat, true, Some("always"), None).is_err());
+        assert!(parse_answer(&none, false, Some("never"), None).is_err());
+        assert!(parse_answer(&chat, false, Some("chat"), None).is_err());
+        assert!(parse_answer(&chat, true, Some("nonsense"), None).is_err());
+        assert!(matches!(
+            parse_answer(&chat, true, Some("chat"), None),
+            Ok((Answer::AllowForChat, Remembered::Nothing))
+        ));
+        assert!(matches!(
+            parse_answer(&command, true, Some("always"), None),
+            Ok((Answer::Allow, Remembered::Pattern(p))) if p == "git status"
+        ));
+        assert!(matches!(
+            parse_answer(&mcp, true, Some("always"), None),
+            Ok((Answer::Allow, Remembered::AlwaysTool))
+        ));
+        assert!(matches!(
+            parse_answer(&mcp, false, Some("never"), None),
+            Ok((Answer::Deny(Some(_)), Remembered::NeverTool))
+        ));
+        assert!(matches!(
+            parse_answer(&none, false, None, Some("  ".into())),
+            Ok((Answer::Deny(None), Remembered::Nothing))
+        ));
     }
 }

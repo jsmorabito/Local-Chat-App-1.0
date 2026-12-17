@@ -5,9 +5,12 @@
   import { href } from "../lib/router";
   import type { Integration } from "../lib/integrations";
   import IntegrationIcon from "./IntegrationIcon.svelte";
+  import LinkRow from "./LinkRow.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
 
   let { settings }: { settings: Settings | null } = $props();
   let query = $state("");
+  let status = $state<"all" | "enabled" | "attention" | "off">("all");
   // Connected services are known from the saved connectors, not from settings.
   let servers = $state<McpServer[]>([]);
   $effect(() => {
@@ -22,9 +25,18 @@
     };
   });
 
+  function matchesStatus(i: Integration): boolean {
+    if (status === "all") return true;
+    if (needsYou(i, servers)) return status === "attention";
+    const on = !!settings && i.enabled(settings, servers);
+    return status === (on ? "enabled" : "off");
+  }
+
   const matching = $derived(
-    allIntegrations(servers).filter((i) =>
-      `${i.name} ${i.summary}`.toLowerCase().includes(query.trim().toLowerCase()),
+    allIntegrations(servers).filter(
+      (i) =>
+        `${i.name} ${i.summary}`.toLowerCase().includes(query.trim().toLowerCase()) &&
+        matchesStatus(i),
     ),
   );
   // Waiting for you to sign in, or not working: first, so it isn't missed.
@@ -34,114 +46,70 @@
   );
 </script>
 
-<input
-  class="search"
-  type="search"
-  placeholder="Search integrations"
-  aria-label="Search integrations"
-  autocomplete="off"
-  spellcheck="false"
-  bind:value={query}
-/>
+<div class="filters">
+  <input
+    class="search"
+    type="search"
+    placeholder="Search integrations"
+    aria-label="Search integrations"
+    autocomplete="off"
+    spellcheck="false"
+    bind:value={query}
+  />
+  <select aria-label="Show" bind:value={status}>
+    <option value="all">All</option>
+    <option value="enabled">Enabled</option>
+    <option value="attention">Needs attention</option>
+    <option value="off">Off</option>
+  </select>
+</div>
 
-{#snippet tile(i: Integration)}
-  <a class="card" href={href({ name: "settings", section: "integrations", item: i.id })}>
-    <span class="top">
+{#snippet row(i: Integration)}
+  <LinkRow
+    href={href({ name: "settings", section: "integrations", item: i.id })}
+    title={i.name}
+    description={i.summary}
+    status={needsYou(i, servers)
+      ? { tone: "attention", text: "Needs attention" }
+      : settings && i.enabled(settings, servers)
+        ? { tone: "on", text: "Enabled" }
+        : { tone: "off", text: "Off" }}
+  >
+    {#snippet icon()}
       <IntegrationIcon icon={i.icon} site={siteOf(i, servers)} />
-      <span class="name">
-        <span class="title">{i.name}</span>
-        {#if needsYou(i, servers)}
-          <span class="state attention">Needs attention</span>
-        {:else if settings && i.enabled(settings, servers)}
-          <span class="state">Enabled</span>
-        {/if}
-      </span>
-    </span>
-    <span class="summary">{i.summary}</span>
-  </a>
+    {/snippet}
+  </LinkRow>
 {/snippet}
 
 {#if attention.length > 0}
-  <h2>Needs attention</h2>
-  <div class="grid">
-    {#each attention as i (i.id)}{@render tile(i)}{/each}
-  </div>
+  <SettingsCard title="Needs attention">
+    {#each attention as i (i.id)}{@render row(i)}{/each}
+  </SettingsCard>
 {/if}
 {#if on.length > 0}
-  <h2>Enabled</h2>
-  <div class="grid">
-    {#each on as i (i.id)}{@render tile(i)}{/each}
-  </div>
+  <SettingsCard title="Enabled">
+    {#each on as i (i.id)}{@render row(i)}{/each}
+  </SettingsCard>
 {/if}
-<h2>All integrations</h2>
-<div class="grid">
-  {#each matching as i (i.id)}{@render tile(i)}{:else}
+<SettingsCard title="All integrations">
+  {#each matching as i (i.id)}{@render row(i)}{:else}
     <p class="none">No integrations match.</p>
   {/each}
-</div>
+</SettingsCard>
 
 <style>
+  .filters {
+    display: flex;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
   .search {
-    width: 100%;
-    margin-bottom: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    font: inherit;
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  h2 {
-    margin: var(--space-6) var(--space-0) var(--space-2);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-    color: var(--color-text-muted);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-  }
-  .card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    color: inherit;
-    text-decoration: none;
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
-  }
-  .card:hover {
-    border-color: var(--color-border-strong);
-  }
-  .top {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .name {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .title {
-    font-weight: var(--font-weight-medium);
-  }
-  .state {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  .state.attention {
-    color: var(--color-danger);
-  }
-  .summary {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+    flex: 1;
+    min-width: var(--space-0);
   }
   .none {
+    margin: var(--space-0);
+    padding: var(--space-3) var(--space-4);
     color: var(--color-text-muted);
   }
 </style>

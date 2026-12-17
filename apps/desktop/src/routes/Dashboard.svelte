@@ -3,8 +3,10 @@
   // grip to move it, and drag its corner to resize it (or use the arrow keys on either). The
   // layout is kept between launches (docs/decisions.md D18, lib/dashboardLayout.ts).
   import WidgetHost from "../components/WidgetHost.svelte";
+  import { href } from "../lib/router";
   import {
     getDashboardLayout,
+    getSettings,
     listWidgets,
     setDashboardLayout,
     type WidgetInfo,
@@ -24,6 +26,8 @@
   let problems = $state<string[]>([]);
   let tiles = $state<Tile[]>([]);
   let loaded = $state(false);
+  /** Turned off in Settings › General › Experimental. */
+  let off = $state(false);
   let error = $state<string | null>(null);
   let editing = $state(false);
   /** The tile being dragged or resized by the pointer, and which. */
@@ -57,6 +61,8 @@
 
   async function load() {
     try {
+      off = (await getSettings().catch(() => null))?.settings.experimental?.dashboard !== true;
+      if (off) return;
       const [list, saved] = await Promise.all([
         listWidgets(),
         getDashboardLayout().catch(() => []),
@@ -187,6 +193,13 @@
     {/if}
   </header>
 
+  {#if off}
+    <p class="hint">
+      The Dashboard is turned off. Turn it on in <a
+        href={href({ name: "settings", section: "general" })}>Settings › General › Experimental</a
+      >.
+    </p>
+  {/if}
   {#if editing}
     <p class="hint">
       Drag a widget by its grip to move it, and drag its corner to resize it. With the keyboard,
@@ -328,7 +341,7 @@
     border-radius: var(--radius-lg);
   }
   .tile.dragging {
-    opacity: 0.6;
+    opacity: var(--opacity-soft);
     z-index: var(--z-raised);
   }
   .grip,

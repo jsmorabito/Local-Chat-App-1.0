@@ -1,7 +1,7 @@
 // What the sidebar's "⋯" menu does to a chat: pin, archive, rename, move, delete. Pin and archive
 // are tags in the chat's frontmatter, so they travel with the file and show in Obsidian too.
 import { autoChats } from "./modes";
-import { listChats } from "./backend";
+import { listChats, moveChatProcesses } from "./backend";
 import { toItem, type SidebarItem } from "./chatList";
 import {
   deleteChatFile,
@@ -13,6 +13,7 @@ import {
   type ChatRef,
 } from "./chats";
 import { CHANNEL_TAG, MAIN_TAG, TOPIC_TAG } from "./quickThread";
+import { SUBAGENT_TAG } from "./subagent";
 
 export const PIN_TAG = "pinned";
 export const ARCHIVE_TAG = "archived";
@@ -34,6 +35,8 @@ export interface ChatSections {
   channels: SidebarItem[];
   /** Pinned chats that aren't archived. */
   pinned: SidebarItem[];
+  /** Chats helpers made (tagged `subagent`), apart from the rest. */
+  helpers: SidebarItem[];
   /** Everything else that isn't archived. */
   rest: SidebarItem[];
   archived: SidebarItem[];
@@ -44,9 +47,11 @@ export interface ChatSections {
  * the channels group even when pinned; an archived chat is never pinned or a channel here.
  */
 export function splitChats(items: SidebarItem[]): ChatSections {
-  const out: ChatSections = { channels: [], pinned: [], rest: [], archived: [] };
+  const out: ChatSections = { channels: [], pinned: [], rest: [], archived: [], helpers: [] };
   for (const item of items) {
-    if (isArchived(item)) out.archived.push(item);
+    // A helper's chat is kept out of the main list so it doesn't bury yours.
+    if (item.tags?.includes(SUBAGENT_TAG)) out.helpers.push(item);
+    else if (isArchived(item)) out.archived.push(item);
     else if (isMain(item) && !out.main) out.main = item;
     else if (isChannel(item)) out.channels.push(item);
     else if (isPinned(item)) out.pinned.push(item);
@@ -99,16 +104,23 @@ export async function setArchived(ref: ChatRef, archived: boolean): Promise<void
   await saveChatFile(open, false);
 }
 
+/** A chat's key changed (it was renamed or moved): what is kept per key follows it. Approvals and
+ *  the commands it started in the background would otherwise be left under the old key. */
+export async function chatKeyChanged(from: string, to: string): Promise<void> {
+  autoChats.follow(from, to);
+  await moveChatProcesses(from, to).catch(() => {});
+}
+
 /** Renames the chat (its title and its file). Returns where it is now. */
 export async function renameChat(ref: ChatRef, title: string): Promise<ChatRef> {
   const renamed = await renameChatFile(await openChatFile(ref), title);
-  autoChats.follow(keyOf(ref), keyOf(renamed.ref));
+  await chatKeyChanged(keyOf(ref), keyOf(renamed.ref));
   return renamed.ref;
 }
 
 export async function moveChat(ref: ChatRef, libraryId: string): Promise<ChatRef> {
   const moved = await moveChatFile(await openChatFile(ref), libraryId);
-  autoChats.follow(keyOf(ref), keyOf(moved.ref));
+  await chatKeyChanged(keyOf(ref), keyOf(moved.ref));
   return moved.ref;
 }
 

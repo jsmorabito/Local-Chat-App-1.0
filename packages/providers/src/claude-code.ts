@@ -57,6 +57,15 @@ export interface ClaudeCodeOptions {
 /** Claude Code's name for a tool from this app's server; the app shows the plain name. */
 const TOOL_PREFIX = "mcp__localchat__";
 
+/** The tool that runs another by name when connector tools are held back (`tool_loading.rs`). */
+const USE_TOOL = "use_tool";
+
+function unwrapUseTool(input: unknown): { name: string; input: unknown } | null {
+  if (!input || typeof input !== "object") return null;
+  const { name, input: inner } = input as { name?: unknown; input?: unknown };
+  return typeof name === "string" && name ? { name, input: inner ?? {} } : null;
+}
+
 /** How the app's side words a denial or block (`claude_tools.rs`), read back for the call's status. */
 const DENIED = "Denied by the user";
 const BLOCKED = "Blocked by Interfacer's safety rules";
@@ -311,11 +320,15 @@ export class ClaudeCodeProvider implements Provider {
         }
         for (const b of blocks) {
           if (b.type === "tool_use" && b.id && b.name) {
+            const name = b.name.startsWith(TOOL_PREFIX) ? b.name.slice(TOOL_PREFIX.length) : b.name;
+            // `use_tool` runs a connector tool that was held back from the list: show the tool
+            // that really ran, with its own input.
+            const inner = name === USE_TOOL ? unwrapUseTool(b.input) : null;
             yield {
               type: "tool_started",
               id: b.id,
-              name: b.name.startsWith(TOOL_PREFIX) ? b.name.slice(TOOL_PREFIX.length) : b.name,
-              input: b.input ?? {},
+              name: inner?.name ?? name,
+              input: inner ? inner.input : (b.input ?? {}),
             };
           }
         }

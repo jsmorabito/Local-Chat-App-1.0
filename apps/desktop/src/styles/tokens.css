@@ -142,10 +142,28 @@
   --shadow-lg: 0 12px 32px rgb(15 15 25 / 0.14), 0 2px 6px rgb(15 15 25 / 0.08);
 
   /* Sizes */
+  /* An on/off switch: its track, the round knob, and the gap between knob and track edge. */
+  --size-switch-width: 2.25rem;
+  --size-switch-height: 1.25rem;
+  --size-switch-knob: 1rem;
+  --size-switch-inset: 0.125rem;
   --size-sidebar: 280px;
   /* The browser pane beside the chat, when the assistant has opened a page. */
   --size-browser-pane: 640px;
   --size-content-max: 760px;
+  /* The narrowest a project card gets before the grid drops a column. */
+  --size-card-min: 220px;
+  /* Height of the live preview on an Artifacts card; the page inside is drawn four times as big and scaled down to a quarter. */
+  --size-artifact-preview: 11rem;
+  /* How much bigger than its card the page in a preview is drawn (scaled down by the inverse). */
+  --size-artifact-zoom: 400%;
+  /* The widest a tab in the side panel gets before its name is cut short. */
+  --size-panel-tab-max: 12rem;
+  /* The width of a short form in a dialog (New project). */
+  --size-dialog-form: 360px;
+  /* The marker before a project's status, and the width of a board column. */
+  --size-status-dot: 10px;
+  --size-board-column: 230px;
   /* The message box's width inside that column (it has side padding). */
   --size-input-max: calc(var(--size-content-max) - 2 * var(--space-4));
   /* The messages are a little narrower than the box, so it reads as the widest thing in the
@@ -181,9 +199,21 @@
   --size-icon: 16px;
   /* The Latest button's pulsing dots while a reply is being written. */
   --size-latest-dot: 4px;
+  /* The dot beside a chat in the sidebar that is replying or has a reply you haven't seen. */
+  --size-activity-dot: 8px;
   /* Scroll bars: a thin rounded thumb on a clear track, like Linear's. */
   --size-scrollbar: 10px;
   --size-control: 32px;
+  /* A small action at the end of a row, like Edit or Remove. */
+  --size-control-sm: 24px;
+  /* How faded a disabled control is. */
+  --opacity-disabled: 0.5;
+  /* Resting and dimmed states that are not disabled: icons that wake on hover, hints, idle text. */
+  --opacity-faint: 0.35;
+  --opacity-quiet: 0.4;
+  --opacity-dim: 0.5;
+  --opacity-soft: 0.6;
+  --opacity-strong: 0.8;
   /* One row of the Dashboard's grid; a widget's height is a number of these. */
   --size-dashboard-row: 5rem;
   --size-composer-max: 240px;
@@ -195,6 +225,8 @@
   --size-icon-stroke: 1.75;
   /* The model id under the message box: at least this wide while empty. */
   --size-model-min: 5rem;
+  /* The width of the status word ("Needs attention") at the left of a Check setup line. */
+  --size-status-badge: 7.5rem;
   /* Tallest the tool checklist in a provider's settings grows before it scrolls. */
   --size-tool-picker-max: 18rem;
   /* Dialogs over the window: the usual width, and a wider one for reading. */
@@ -229,6 +261,23 @@
     rgb(0 0 0) var(--size-quick-bar),
     rgb(0 0 0) calc(100% - var(--size-quick-composer) - var(--space-4)),
     transparent calc(100% - var(--space-4))
+  );
+  /* The same, for a window whose message box sits under the list instead of floating over it
+     (the side chat, the floating chat): only a short fade at the bottom. The first has the
+     header floating over the top; the second ("flush") starts right under its own header. */
+  --size-fade-boxed: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0) var(--size-quick-bar),
+    rgb(0 0 0) calc(100% - var(--space-3)),
+    transparent
+  );
+  --size-fade-boxed-flush: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0) var(--space-3),
+    rgb(0 0 0) calc(100% - var(--space-3)),
+    transparent
   );
   /* The pixel-art horse is 30 art pixels wide, so 30px is one CSS pixel each: two device pixels
      on a 2x screen. Any other width puts the art's edges between device pixels, and the renderer
@@ -274,6 +323,8 @@
   /* Motion */
   --duration-fast: 120ms;
   --duration-normal: 200ms;
+  /* Scroll bars fading out. */
+  --duration-fade: 350ms;
   --duration-pulse: 1000ms;
   --duration-pulse-fast: 600ms;
   --duration-slide: 150ms;
@@ -402,21 +453,21 @@
    macOS blurs what is behind them, so their own background is only a light tint, and each
    message is a soft translucent bubble. Kept last so it wins over the dark themes. */
 :root.quick-window {
-  --color-panel-glass: rgb(246 246 248 / 0.25);
+  --color-panel-glass: rgb(246 246 248 / 0.4);
   --color-orb-glass: rgb(246 246 248 / 0.62);
   --color-message-assistant: rgb(120 120 128 / 0.16);
   --color-message-user: rgb(120 130 255 / 0.18);
   --radius-card: 14px;
 }
 :root.quick-window[data-theme="dark"] {
-  --color-panel-glass: rgb(28 28 36 / 0.3);
+  --color-panel-glass: rgb(18 18 24 / 0.5);
   --color-orb-glass: rgb(44 44 54 / 0.6);
   --color-message-assistant: rgb(255 255 255 / 0.08);
   --color-message-user: rgb(110 120 255 / 0.22);
 }
 @media (prefers-color-scheme: dark) {
   :root.quick-window:not([data-theme="light"]) {
-    --color-panel-glass: rgb(28 28 36 / 0.3);
+    --color-panel-glass: rgb(18 18 24 / 0.5);
     --color-orb-glass: rgb(44 44 54 / 0.6);
     --color-message-assistant: rgb(255 255 255 / 0.08);
     --color-message-user: rgb(110 120 255 / 0.22);

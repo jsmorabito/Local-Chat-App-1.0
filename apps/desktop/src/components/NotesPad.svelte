@@ -143,6 +143,29 @@
     picked = null;
   }
 
+  /** The words last highlighted in the note, for the side chat; kept until the note changes. */
+  let lastPicked = $state("");
+  $effect(() => {
+    const now = picked?.text.trim();
+    if (now) lastPicked = now;
+  });
+  $effect(() => {
+    // Highlighted words that are no longer in the note are not what is meant.
+    if (lastPicked && !text.includes(lastPicked)) lastPicked = "";
+  });
+  export function selected(): string {
+    return lastPicked;
+  }
+
+  /** Makes a change the side chat suggested. Only a unique match is changed, so it can't land in
+   *  the wrong place. */
+  export function applyEdit(
+    find: string,
+    insert: string,
+  ): "done" | "already" | "missing" | "ambiguous" {
+    return editor?.replaceExact(find, insert) ?? "missing";
+  }
+
   /** What the note says right now, for the side chat. */
   export function content(): string {
     return text;
@@ -282,7 +305,12 @@
         // The talk key dictates into the note while it has the keyboard, not into the quick
         // action window.
         onFocusChange: (focused) => void voiceNoteFocus(focused),
-        onSelect: (selection) => (picked = selection),
+        onSelect: (selection) => {
+          picked = selection;
+          // A click in the note that leaves nothing highlighted: what was highlighted is no longer
+          // what you mean. (Leaving the note, to use the side chat, keeps it.)
+          if (!selection && editor?.view.hasFocus) lastPicked = "";
+        },
       });
     }
     const scope = createScope();

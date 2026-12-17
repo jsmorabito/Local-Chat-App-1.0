@@ -121,21 +121,6 @@ pub fn chat_library_ids(settings: &Settings) -> Vec<String> {
         .collect()
 }
 
-/// Makes a library a chat folder or a vault. The folder stays approved either way.
-pub fn set_library_role(
-    settings: &mut Settings,
-    id: &str,
-    role: LibraryRole,
-) -> Result<(), String> {
-    let lib = settings
-        .libraries
-        .iter_mut()
-        .find(|l| l.id == id)
-        .ok_or_else(|| format!("There is no library with id \"{id}\""))?;
-    lib.role = role;
-    Ok(())
-}
-
 pub fn relabel_library(settings: &mut Settings, id: &str, label: &str) -> Result<(), String> {
     let label = label.trim();
     if label.is_empty() || label.chars().count() > 80 {
@@ -253,6 +238,26 @@ pub fn chat_folders_of(guard: &PathGuard, chat_key: &str) -> Option<Vec<String>>
         None if prefix.len() >= FRONTMATTER_BYTES && opens_frontmatter(&prefix) => Some(Vec::new()),
         None => None,
     }
+}
+
+/// Whether `to` is a helper's chat (tagged `subagent`) saved next to `from`, in the same library.
+/// Read from the files, never taken from the webview.
+pub fn is_helper_of(guard: &PathGuard, from: &str, to: &str) -> bool {
+    let (Some((lib_a, path_a)), Some((lib_b, path_b))) = (from.split_once('/'), to.split_once('/'))
+    else {
+        return false;
+    };
+    let dir = |p: &str| p.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+    if lib_a != lib_b || dir(path_a) != dir(path_b) {
+        return false;
+    }
+    let Ok(file) = guard.resolve(Some(lib_b), path_b) else {
+        return false;
+    };
+    let Ok(prefix) = guard.read_prefix(&file, FRONTMATTER_BYTES) else {
+        return false;
+    };
+    chat_frontmatter(&prefix).is_some_and(|fm| crate::search::has_tag(&fm, "subagent"))
 }
 
 /// Whether a file starts a frontmatter block (`---` on its first line).
@@ -517,13 +522,6 @@ mod tests {
         assert_eq!(paths(&settings), vec!["a.md"]);
         // The assistant can still reach the vault.
         assert!(guard.resolve(Some(&notes.id), "b.md").is_ok());
-
-        // Made a chat folder, its chats are listed too.
-        set_library_role(&mut settings, &notes.id, LibraryRole::Chats).unwrap();
-        let mut both = paths(&settings);
-        both.sort();
-        assert_eq!(both, vec!["a.md", "b.md"]);
-        assert!(set_library_role(&mut settings, "missing", LibraryRole::Vault).is_err());
     }
 
     #[test]
@@ -543,6 +541,32 @@ mod tests {
         // Unreadable lists limit the chat to nothing rather than to everything.
         assert_eq!(chat_folders("folders: lib-1\n"), Some(vec![]));
         assert_eq!(chat_folders("folders:\n  - \"broken\n"), Some(vec![]));
+    }
+
+    #[test]
+    fn only_a_tagged_chat_next_to_its_parent_is_a_helper() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Chats");
+        fs::create_dir_all(dir.join("Sub")).unwrap();
+        let chat = |tags: &str| format!("---\ntype: Chat\ntags:\n{tags}---\n");
+        fs::write(dir.join("main.md"), chat("  - llm-chats\n")).unwrap();
+        fs::write(dir.join("helper.md"), chat("  - llm-chats\n  - subagent\n")).unwrap();
+        fs::write(dir.join("other.md"), chat("  - llm-chats\n")).unwrap();
+        fs::write(dir.join("Sub/helper.md"), chat("  - subagent\n")).unwrap();
+        let mut settings = Settings::default();
+        let mut guard = PathGuard::new(vec![]);
+        let lib = add_library(&mut settings, &mut guard, &dir, None, LibraryRole::Chats).unwrap();
+        let key = |p: &str| format!("{}/{p}", lib.id);
+        assert!(is_helper_of(&guard, &key("main.md"), &key("helper.md")));
+        // Not tagged, not next to its parent, or not a chat key at all.
+        assert!(!is_helper_of(&guard, &key("main.md"), &key("other.md")));
+        assert!(!is_helper_of(
+            &guard,
+            &key("main.md"),
+            &key("Sub/helper.md")
+        ));
+        assert!(!is_helper_of(&guard, &key("main.md"), &key("missing.md")));
+        assert!(!is_helper_of(&guard, &key("main.md"), "no-slash"));
     }
 
     #[test]

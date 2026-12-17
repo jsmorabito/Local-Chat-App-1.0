@@ -55,6 +55,37 @@ function pluginRead(raw: string) {
   };
 }
 
+describe("a vault home note used as a project", () => {
+  const HOME =
+    "---\ntype: index\ntags: [project, interfacer]\nstatus: active\n---\n# Interfacer\n\nStart here.\n";
+  it("takes its name from the folder, keeps its own keys and gets an id when saved", () => {
+    const { project } = parseProject(HOME, "Interfacer");
+    expect(project.name).toBe("Interfacer");
+    expect(project.instructions).toContain("Start here.");
+    const out = serializeProject({ ...project, id: "abc" }, HOME);
+    expect(out).toContain("type: index");
+    expect(out).toMatch(/tags: \[ ?project, interfacer ?\]/);
+    expect(out).toContain("id: abc");
+  });
+
+  it("adds only the keys that changed, and links and unlinks a task app project", () => {
+    const { project } = parseProject(HOME, "Interfacer");
+    const same = serializeProject({ ...project, id: "abc" }, HOME, "Interfacer");
+    expect(same).not.toMatch(/^name:/m);
+    expect(same).not.toMatch(/^description:/m);
+    expect(same).not.toMatch(/^pinned-notes:/m);
+    const linked = serializeProject({ ...project, taskAppProject: "t-1" }, HOME, "Interfacer");
+    expect(linked).toContain("task-app-project: t-1");
+    expect(parseProject(linked, "Interfacer").project.taskAppProject).toBe("t-1");
+    const { taskAppProject: _gone, ...rest } = parseProject(linked, "Interfacer").project;
+    expect(serializeProject(rest, linked, "Interfacer")).not.toContain("task-app-project");
+    // Renaming it does write a name.
+    expect(serializeProject({ ...project, name: "Other" }, HOME, "Interfacer")).toContain(
+      "name: Other",
+    );
+  });
+});
+
 describe("reading PROJECT.md", () => {
   it("reads the fixture project", () => {
     const { project, warnings } = parseProject(fixture, "apollo-research");

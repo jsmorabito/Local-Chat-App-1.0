@@ -82,6 +82,38 @@ export interface WebSettings {
   pageCustomUrl: string;
 }
 
+/** Features still being tried out (Settings › General › Experimental); each is off until turned on. */
+export interface Experimental {
+  /** A suggested task in the Everything thread. */
+  suggestionCard: boolean;
+  /** Scheduled tasks run on their own. */
+  schedules: boolean;
+  /** The `delegate` tool, which hands a task to a helper chat. */
+  subagents: boolean;
+  /** Old parts of a long chat are folded into a summary before the model's window fills. */
+  compaction: boolean;
+  /** Long-running commands the assistant starts and stops (needs the shell switch too). */
+  backgroundCommands: boolean;
+  /** "Always allow" on command prompts, and the saved patterns it makes. */
+  alwaysAllowCommands: boolean;
+  /** The Dashboard page and its sidebar link. */
+  dashboard: boolean;
+  /** The sidebar's Channels section. */
+  channels: boolean;
+}
+
+/** Every switch at its starting value: off. */
+export const NO_EXPERIMENTS: Experimental = {
+  suggestionCard: false,
+  schedules: false,
+  subagents: false,
+  compaction: false,
+  backgroundCommands: false,
+  alwaysAllowCommands: false,
+  dashboard: false,
+  channels: false,
+};
+
 export interface Settings {
   version: number;
   theme: Theme;
@@ -110,6 +142,13 @@ export interface Settings {
     browserEngine: "ladybird" | "builtin";
     /** The built-in browser asks sites for their phone layouts, which suit its narrow pane. */
     browserMobile: boolean;
+    /** Shell command patterns you chose "Always allow" for; changed only by the prompt. */
+    commandPatterns: string[];
+    /**
+     * Whether connector tools are held back until the model asks for them: "auto" when they are
+     * big, "always", or "off" to send every tool with every message.
+     */
+    toolLoading: "auto" | "always" | "off";
   };
   /** Obsidian vaults in the floating note; off until turned on. */
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
@@ -122,15 +161,19 @@ export interface Settings {
   /** The launcher's web search: the engine, and the browser that opens the results. */
   web: WebSettings;
   /** Features still being tried out; each is off until turned on in Settings › General. */
-  experimental: { suggestionCard: boolean };
+  experimental: Experimental;
   /** Where the floating window's Add a task saves: "local" (the checklist) or a task app's name. */
   taskAddTo?: string;
   /** Sources hidden in the floating window's Tasks: a connection's name, or "local" for the checklist. */
   taskSourcesHidden?: string[];
   /** Repositories and teams hidden in Tasks, each as "<connection>::<repository or team>". */
   taskScopesHidden?: string[];
+  /** The floating window's side chat: "off" (not kept), a chat folder's id, or unset for the first one. */
+  sideChatSave?: string;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
+  /** The model for background work (summaries, `delegate` helpers); unset uses the chat's model. */
+  helperModel?: { providerId: string; model: string } | null;
   [unknownKey: string]: unknown;
 }
 
@@ -157,7 +200,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkUpdates: true,
   menuBarIcon: true,
   web: { engine: "google", customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
-  experimental: { suggestionCard: false },
+  experimental: { ...NO_EXPERIMENTS },
   tools: {
     shell: false,
     webSearch: false,
@@ -166,6 +209,8 @@ export const DEFAULT_SETTINGS: Settings = {
     browserPath: null,
     browserEngine: "ladybird",
     browserMobile: false,
+    commandPatterns: [],
+    toolLoading: "auto",
   },
   voice: {
     enabled: false,
@@ -405,6 +450,8 @@ export function resetMemoryBackend(): void {
 
 /** Fired on window when libraries change, so the sidebar reloads its list. */
 export const LIBRARIES_CHANGED = "local-chat:libraries-changed";
+/** Fired on `window` when a switch in Settings › General › Experimental changes, so the sidebar follows. */
+export const EXPERIMENTS_CHANGED = "local-chat:experiments-changed";
 /** Fired on window when a chat file is created, renamed, moved or deleted. */
 export const CHATS_CHANGED = "local-chat:chats-changed";
 
@@ -448,21 +495,6 @@ export async function removeLibrary(id: string): Promise<Settings> {
     return structuredClone(memorySettings);
   }
   const settings = await invoke<Settings>("remove_library", { id });
-  librariesChanged();
-  return settings;
-}
-
-/** Makes a library a chat folder or a vault. */
-export async function setLibraryRole(id: string, role: LibraryRole): Promise<Settings> {
-  if (!inTauri()) {
-    memorySettings = {
-      ...memorySettings,
-      libraries: memorySettings.libraries.map((l) => (l.id === id ? { ...l, role } : l)),
-    };
-    librariesChanged();
-    return structuredClone(memorySettings);
-  }
-  const settings = await invoke<Settings>("set_library_role", { id, role });
   librariesChanged();
   return settings;
 }
@@ -688,6 +720,17 @@ export async function onChatFileChanged(
 ): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<ChatFileChange>("chat-file-changed", (event) => handler(event.payload));
+}
+
+/** A helper's chat takes on what its parent chat approved for internet tools (web search, browser). */
+export async function shareApprovals(from: string, to: string): Promise<void> {
+  if (inTauri()) await invoke("share_approvals", { from, to });
+}
+
+/** Every 30 seconds from the app itself, to wake the scheduler even if the window is hidden. */
+export async function onScheduleTick(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("schedule-tick", () => handler());
 }
 
 /** Hide the launcher window (it hides itself when it loses the keyboard, too). */
@@ -990,6 +1033,12 @@ export interface ApprovalRequest {
   action: ToolAction;
   /** The prompt may offer "always allow this tool in Accept edits" (MCP tools, task 6.3). */
   canAlways?: boolean;
+  /** The prompt may offer "Allow for this chat". */
+  canChat?: boolean;
+  /** For a shell command a pattern can trust: the pattern "Always allow" would save. */
+  commandPattern?: string;
+  /** The prompt may offer "Never allow this tool" (MCP tools). */
+  canNever?: boolean;
   /** Why Auto's reviewer left this call to the user (task 7.2). */
   reviewReason?: string;
 }
@@ -1015,12 +1064,58 @@ export interface GateOutcome {
 }
 
 export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
+export const TOOL_APPROVAL_SETTLED = "tool-approval-settled";
 export const TOOL_REVIEW_REQUESTED = "tool-review-requested";
+
+/** A command the assistant started in the background (the strip under the message box). */
+export interface BackgroundProcess {
+  id: string;
+  name: string;
+  command: string;
+  running: boolean;
+  /** "running", "exited with code 0", "stopped" or "stopped at the time limit". */
+  status: string;
+  seconds: number;
+}
+
+export async function listProcesses(chatKey: string): Promise<BackgroundProcess[]> {
+  if (!inTauri()) return [];
+  return (await invoke<BackgroundProcess[] | null>("list_processes", { chatKey })) ?? [];
+}
+
+export async function stopProcess(chatKey: string, id: string): Promise<void> {
+  if (inTauri()) await invoke("stop_process", { chatKey, id });
+}
+
+/** The chat was closed or its reply stopped: its background commands end. */
+export async function endChatProcesses(chatKey: string): Promise<void> {
+  if (inTauri()) await invoke("end_chat_processes", { chatKey });
+}
+
+/** The chat's file was renamed or moved, so its key changed: its background commands follow. */
+export async function moveChatProcesses(from: string, to: string): Promise<void> {
+  if (inTauri()) await invoke("move_chat_processes", { from, to });
+}
+
+/** A background command started, wrote nothing new but ended, or was stopped. */
+export async function onProcessesChanged(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("processes-changed", () => handler());
+}
 
 /** The tools the model may use in this chat (a chat in a small window can also close it). */
 export async function listTools(chatKey?: string): Promise<ToolInfo[]> {
   if (!inTauri()) return [];
   return invoke("list_tools", { chatKey: chatKey ?? null });
+}
+
+/**
+ * The tools Claude Code is offered for a chat right now: with connector tools held back, the
+ * app's own tools, the connectors the chat has used and `load_tools` / `use_tool`.
+ */
+export async function listClaudeCodeTools(chatKey: string): Promise<ToolInfo[]> {
+  if (!inTauri()) return [];
+  return invoke("list_claude_code_tools", { chatKey });
 }
 
 export async function toolCall(request: {
@@ -1034,14 +1129,47 @@ export async function toolCall(request: {
   return invoke("tool_call", { request });
 }
 
+/** What to remember about an answer: "chat" (don't ask again in this chat), "always" (a command
+ * pattern, or an MCP tool in Accept edits) or "never" (turn an MCP tool off). Only what the
+ * request offered is accepted. */
+export type Remember = "chat" | "always" | "never";
+
 export async function answerToolApproval(
   invocationId: string,
   allow: boolean,
   reason?: string,
-  /** Also always allow this MCP tool in Accept edits (only when the request offered it). */
-  always = false,
+  remember?: Remember,
 ): Promise<void> {
-  await invoke("answer_tool_approval", { invocationId, allow, reason: reason ?? null, always });
+  await invoke("answer_tool_approval", {
+    invocationId,
+    allow,
+    reason: reason ?? null,
+    remember: remember ?? null,
+  });
+}
+
+/** An MCP tool named in the approvals list. */
+export interface McpToolRef {
+  serverId: string;
+  serverName: string;
+  tool: string;
+}
+
+/** What you trusted or turned off for good, for Settings › Permissions. */
+export interface ApprovalsGiven {
+  commandPatterns: string[];
+  mcpAlways: McpToolRef[];
+  mcpNever: McpToolRef[];
+}
+
+export async function listApprovals(): Promise<ApprovalsGiven> {
+  if (!inTauri()) return { commandPatterns: [], mcpAlways: [], mcpNever: [] };
+  return invoke("list_approvals");
+}
+
+export async function removeCommandPattern(pattern: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("remove_command_pattern", { pattern });
 }
 
 /** Turn one MCP tool on or off, or give or take back "always allow in Accept edits". */
@@ -1069,6 +1197,14 @@ export async function onToolApproval(
 ): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<ApprovalRequest>(TOOL_APPROVAL_REQUESTED, (e) => handler(e.payload));
+}
+
+/** A call stopped waiting for approval (answered, cancelled, or its reply ended). */
+export async function onToolApprovalSettled(
+  handler: (invocationId: string) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>(TOOL_APPROVAL_SETTLED, (e) => handler(e.payload));
 }
 
 export async function onToolReview(handler: (request: ReviewRequest) => void): Promise<() => void> {
@@ -1272,6 +1408,247 @@ export interface McpImportScan {
   problems: { app: string; file: string; problem: string }[];
 }
 
+/** A skill another tool has, that can be copied into the agent folder. */
+export interface ImportSkill {
+  id: string;
+  tool: string;
+  name: string;
+  description: string;
+  /** Where it is, with the home folder written as `~`. */
+  path: string;
+  files: number;
+  /** Files that would be left out, and why. */
+  skipped: string[];
+  /** It has files that run (`.sh`, `.py`, …). */
+  scripts: boolean;
+  /** A skill with this name or folder is already in the agent folder. */
+  exists: boolean;
+}
+
+/** A file of instructions or memory another tool has. */
+export interface ImportMemory {
+  id: string;
+  tool: string;
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface ImportScan {
+  skills: ImportSkill[];
+  memory: ImportMemory[];
+}
+
+export interface ImportResult {
+  id: string;
+  name: string;
+  status: "copied" | "skipped" | "failed";
+  message: string;
+}
+
+/** What "Check setup" reads from the file system and the OS. Nothing is written. */
+export interface DoctorProbe {
+  appVersion: string;
+  os: string;
+  libraries: {
+    id: string;
+    exists: boolean;
+    isDir: boolean;
+    readable: boolean;
+    writable: boolean;
+  }[];
+  usageLogBytes: number;
+}
+
+export async function doctorProbe(): Promise<DoctorProbe> {
+  if (!inTauri()) return { appVersion: "", os: "", libraries: [], usageLogBytes: 0 };
+  return invoke("doctor_probe");
+}
+
+/** What a model call was for, in the usage log. */
+export type UsagePurpose = "chat" | "scheduled" | "subagent" | "helper" | "compaction";
+
+export interface UsageTotals {
+  calls: number;
+  input: number;
+  output: number;
+  /** Calls whose provider reported no tokens. */
+  unknown: number;
+}
+export interface UsageRow extends UsageTotals {
+  name: string;
+}
+export interface UsagePeriod extends UsageTotals {
+  byModel: UsageRow[];
+  byPurpose: UsageRow[];
+}
+export interface UsageSummary {
+  enabled: boolean;
+  today: UsagePeriod;
+  week: UsagePeriod;
+  month: UsagePeriod;
+  /** The last 30 days, oldest first. */
+  days: (UsageTotals & { start: number; day: string })[];
+}
+
+/** Count one model call in the local usage log. Tokens only; never text. */
+export async function recordUsage(
+  provider: string,
+  model: string,
+  input: number | undefined,
+  output: number | undefined,
+  purpose: UsagePurpose,
+): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("record_usage", { provider, model, input, output, purpose });
+}
+
+export async function usageSummary(): Promise<UsageSummary> {
+  const empty = { calls: 0, input: 0, output: 0, unknown: 0, byModel: [], byPurpose: [] };
+  if (!inTauri()) return { enabled: true, today: empty, week: empty, month: empty, days: [] };
+  // Each day's own midnight, worked out here, so a 23 or 25 hour day (daylight saving) ends at
+  // your midnight and no day is shifted by an hour: 30 days, then the start of tomorrow.
+  const now = new Date();
+  const starts = Array.from({ length: 31 }, (_, i) =>
+    Math.floor(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + i).getTime() / 1000,
+    ),
+  );
+  const found = await invoke<Omit<UsageSummary, "days"> & { days: { start: number }[] }>(
+    "usage_summary",
+    { starts },
+  );
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    ...found,
+    days: (found.days as UsageSummary["days"]).map((d) => {
+      const date = new Date(d.start * 1000);
+      return {
+        ...d,
+        day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+      };
+    }),
+  };
+}
+
+export async function setUsageLog(on: boolean): Promise<void> {
+  if (inTauri()) await invoke("set_usage_log", { on });
+}
+
+export async function clearUsageLog(): Promise<void> {
+  if (inTauri()) await invoke("clear_usage_log");
+}
+
+/** A skill in a GitHub repository, before it is installed. */
+export interface HubSkill {
+  /** The skill's folder in the repository (empty for the root); also its id. */
+  path: string;
+  folder: string;
+  name: string;
+  description: string;
+  files: number;
+  bytes: number;
+  skipped: string[];
+  scripts: boolean;
+  /** A skill with this name or folder is already in the agent folder. */
+  exists: boolean;
+}
+
+export interface HubFound {
+  repository: string;
+  gitRef: string | null;
+  commit: string;
+  skills: HubSkill[];
+  /** More skills than are listed. */
+  more: number;
+  /** Skills whose SKILL.md couldn't be downloaded, so they aren't listed. */
+  unread: number;
+}
+
+export interface HubUpdateStatus {
+  repository: string;
+  commit: string;
+  latest: string;
+  status: "current" | "available";
+  /** Files changed here since the install; an update would erase them. */
+  modified: string[];
+  /** The skill's folder in the repository, for reading its new SKILL.md. */
+  path: string;
+  /** The new version has files that run. */
+  scripts: boolean;
+}
+
+/** List the skills in a GitHub repository or folder link. Downloads only each SKILL.md. */
+export async function skillHubFind(input: string): Promise<HubFound> {
+  if (!inTauri()) throw new Error("Skills can only be added in the desktop app");
+  return invoke("skill_hub_find", { input });
+}
+
+/** A skill's SKILL.md at the commit the listing showed. */
+export async function skillHubText(
+  repository: string,
+  commit: string,
+  path: string,
+): Promise<string> {
+  if (!inTauri()) throw new Error("Skills can only be added in the desktop app");
+  return invoke("skill_hub_text", { repository, commit, path });
+}
+
+/** Install the picked skills (their folder paths) into the agent folder. */
+export async function skillHubInstall(found: HubFound, paths: string[]): Promise<ImportResult[]> {
+  if (!inTauri()) throw new Error("Skills can only be added in the desktop app");
+  return invoke("skill_hub_install", {
+    repository: found.repository,
+    gitRef: found.gitRef,
+    commit: found.commit,
+    paths,
+  });
+}
+
+/** Where an installed skill came from, or null when it wasn't installed from GitHub. */
+export async function skillHubSource(
+  library: string,
+  folder: string,
+): Promise<{ repository: string; commit: string } | null> {
+  if (!inTauri()) return null;
+  return invoke("skill_hub_source", { library, folder });
+}
+
+export async function skillHubCheck(library: string, folder: string): Promise<HubUpdateStatus> {
+  if (!inTauri()) throw new Error("Skills can only be updated in the desktop app");
+  return invoke("skill_hub_check", { library, folder });
+}
+
+/** Replace the skill with `commit`, the version you were shown; refused if it was changed here or the branch moved on. Returns the commit. */
+export async function skillHubUpdate(
+  library: string,
+  folder: string,
+  commit: string,
+): Promise<string> {
+  if (!inTauri()) throw new Error("Skills can only be updated in the desktop app");
+  return invoke("skill_hub_update", { library, folder, commit });
+}
+
+/** List the skills and memory files other tools keep under the home folder. Copies nothing. */
+export async function scanAgentImport(): Promise<ImportScan> {
+  if (!inTauri()) return { skills: [], memory: [] };
+  return invoke("scan_agent_import");
+}
+
+/** Copy the picked skills (ids from the scan) into the agent folder's `Skills`. */
+export async function importAgentSkills(ids: string[]): Promise<ImportResult[]> {
+  if (!inTauri()) throw new Error("Skills can only be imported in the desktop app");
+  return invoke("import_agent_skills", { ids });
+}
+
+/** The text of a memory file from the scan (the first 64 KB). */
+export async function readAgentImportMemory(
+  id: string,
+): Promise<{ name: string; text: string; truncated: boolean }> {
+  if (!inTauri()) throw new Error("Memory can only be imported in the desktop app");
+  return invoke("read_agent_import_memory", { id });
+}
+
 /** Look in Claude Desktop, Claude Code, Cursor, Windsurf and VS Code for MCP servers. */
 export async function scanMcpImports(): Promise<McpImportScan> {
   if (!inTauri()) return { candidates: [], problems: [] };
@@ -1309,6 +1686,57 @@ export interface ProjectList {
 export async function listProjects(): Promise<ProjectList> {
   if (!inTauri()) return { projects: [], projectsFolders: [], problems: [] };
   return invoke("list_projects");
+}
+
+// ── Artifacts ──────────────────────────────────────────────────────────────────────────
+
+/** An HTML page the assistant made: in a project's Artifacts folder or the agent folder's. */
+export interface ArtifactListing {
+  libraryId: string;
+  libraryLabel: string;
+  /** Relative to the library, for example `AI/Projects/apollo/Artifacts/plan.html`. */
+  path: string;
+  title: string;
+  /** The project it belongs to; null for one in the agent folder's own Artifacts folder. */
+  project: string | null;
+  modifiedMs: number | null;
+}
+
+/** Every artifact, newest first. */
+export async function listArtifacts(): Promise<ArtifactListing[]> {
+  if (!inTauri()) return [];
+  const found = await invoke<{ artifacts: ArtifactListing[] }>("list_artifacts");
+  return found.artifacts;
+}
+
+/** Take an artifact off the page: Rust moves it to the library's `.trash`. */
+export async function trashArtifact(library: string, path: string): Promise<void> {
+  await invoke("trash_artifact", { library, path });
+}
+
+/** An artifact the assistant just saved, in the chat with this key. */
+export interface ArtifactCreated {
+  chatKey: string;
+  libraryId: string;
+  path: string;
+  title: string;
+}
+
+export async function onArtifactCreated(
+  handler: (made: ArtifactCreated) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<ArtifactCreated>("artifact-created", (e) => handler(e.payload));
+}
+
+/** Where a page is served (Rust's `artifact://` scheme; Windows uses an http form). */
+export function artifactUrl(
+  library: string,
+  path: string,
+  windows = /Windows/.test(navigator.userAgent),
+): string {
+  const rest = [library, ...path.split("/")].map(encodeURIComponent).join("/");
+  return windows ? `http://artifact.localhost/${rest}` : `artifact://localhost/${rest}`;
 }
 
 export async function readProjectFile(library: string, path: string): Promise<ChatFileData> {
@@ -1353,6 +1781,40 @@ export interface SkillInfo {
 export async function listSkills(library: string): Promise<SkillInfo[]> {
   if (!inTauri()) return [];
   return invoke("list_skills", { library });
+}
+
+/** A scheduled task's file in a library's `Schedules` folder, as written. */
+export interface ScheduleFile {
+  path: string;
+  text: string;
+}
+
+export async function listScheduleFiles(library: string): Promise<ScheduleFile[]> {
+  if (!inTauri()) return [];
+  return invoke("list_schedules", { library });
+}
+
+/** Saves `Schedules/<name>.md`, replacing the file of that name. `name` is a plain slug. */
+export async function writeScheduleFile(
+  library: string,
+  name: string,
+  text: string,
+): Promise<string> {
+  return invoke("write_schedule", { library, name, text });
+}
+
+export async function deleteScheduleFile(library: string, name: string): Promise<void> {
+  return invoke("delete_schedule", { library, name });
+}
+
+/** Makes a skill in a library's `Skills` folder; refused when the name is taken. */
+export async function createSkill(
+  library: string,
+  name: string,
+  description: string,
+  instructions: string,
+): Promise<SkillInfo> {
+  return invoke("create_skill", { library, name, description, instructions });
 }
 
 /** A skill's SKILL.md, and the paths of its other files. */

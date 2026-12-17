@@ -2,7 +2,7 @@
 // The note editor draws Markdown styled while the text stays plain.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { continueList, createNoteEditor, type NoteEditor } from "./noteEditor";
-import { applyMove } from "./noteDrag";
+import { applyMove, handlesPlugin } from "./noteDrag";
 import { moveItem } from "./listDrag";
 
 describe("note editor", () => {
@@ -55,6 +55,33 @@ describe("note editor", () => {
     expect(editor.view.state.doc.toString()).toContain("# Title\n\n- first");
   });
 
+  it("crosses out text between double tildes and fades the tildes away from the cursor", () => {
+    const text = "plain\n\n~~done~~ and more";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: 0 },
+    });
+    expect(parent.querySelector(".note-strike")?.textContent).toContain("done");
+    expect(editor.view.state.doc.toString()).toBe(text);
+  });
+
+  it("changes a suggested piece of text only when it appears exactly once", () => {
+    const set = (text: string) =>
+      editor.view.dispatch({
+        changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      });
+    set("call the bank\nbuy milk");
+    expect(editor.replaceExact("call the bank", "~~call the bank~~")).toBe("done");
+    expect(editor.view.state.doc.toString()).toBe("~~call the bank~~\nbuy milk");
+    // The same change again must not wrap it a second time.
+    expect(editor.replaceExact("call the bank", "~~call the bank~~")).toBe("already");
+    expect(editor.view.state.doc.toString()).toBe("~~call the bank~~\nbuy milk");
+    expect(editor.replaceExact("not there", "x")).toBe("missing");
+    set("milk\nmilk");
+    expect(editor.replaceExact("milk", "")).toBe("ambiguous");
+    expect(editor.view.state.doc.toString()).toBe("milk\nmilk");
+  });
+
   it("shows the Markdown marks only on the line your cursor is on", () => {
     // The heading's "# " is hidden while the cursor is elsewhere.
     expect(parent.querySelector(".note-h1")?.textContent).toBe("Title");
@@ -104,13 +131,26 @@ describe("note editor", () => {
       onChange: () => {},
     });
     const handle = parent.querySelector<HTMLElement>(".note-drag-handle");
+    const grips = editor.view.plugin(handlesPlugin);
+    grips?.place(0);
+    expect(handle?.hidden).toBe(false);
+    grips?.place(3);
+    expect(handle?.hidden).toBe(true);
+  });
+
+  it("hides the grip when the pointer leaves the text, even with the cursor on a bullet", () => {
+    const handle = parent.querySelector<HTMLElement>(".note-drag-handle");
+    const grips = editor.view.plugin(handlesPlugin);
     editor.view.focus();
-    editor.view.dispatch({ selection: { anchor: 0 } });
-    return Promise.resolve().then(() => {
-      expect(handle?.hidden).toBe(false);
-      editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(4).from } });
-      return Promise.resolve().then(() => expect(handle?.hidden).toBe(true));
-    });
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(3).from } });
+    grips?.pointer(0);
+    grips?.place(2);
+    expect(handle?.hidden).toBe(false);
+    grips?.pointer(null);
+    expect(handle?.hidden).toBe(true);
+    // Typing or moving the cursor doesn't bring it back.
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.line(3).to } });
+    return Promise.resolve().then(() => expect(handle?.hidden).toBe(true));
   });
 
   it("draws a link to an issue as a chip, and shows the words when the cursor is on its line", () => {

@@ -610,7 +610,7 @@
     cursor: pointer;
   }
   button:disabled {
-    opacity: 0.5;
+    opacity: var(--opacity-dim);
     cursor: default;
   }
   button.primary {

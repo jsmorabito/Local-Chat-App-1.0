@@ -64,6 +64,10 @@ describe("chat menu in the sidebar", () => {
     fs.files.set("lib-1/alpha.md", chat("Alpha", "id-alpha"));
     fs.files.set("lib-1/beta.md", chat("Beta", "id-beta"));
     fs.files.set("lib-1/old.md", chat("Old news", "id-old", ["llm-chats", "archived"]));
+    fs.files.set(
+      "lib-1/helper.md",
+      chat("Helper: read notes", "id-helper", ["llm-chats", "subagent"]),
+    );
   });
   afterEach(async () => {
     cleanup();
@@ -84,6 +88,16 @@ describe("chat menu in the sidebar", () => {
     expect(screen.getByRole("button", { name: "Actions for Beta" })).toBeTruthy();
     expect(screen.queryByText("Old news")).toBeNull();
     expect(screen.getByRole("button", { name: "Show archived (1)" })).toBeTruthy();
+  });
+
+  it("keeps helper chats in a group of their own that you can open and delete from", async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    expect(await screen.findByRole("button", { name: "Actions for Alpha" })).toBeTruthy();
+    expect(screen.queryByText("Helper: read notes")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show helper chats (1)" }));
+    expect(screen.getByText("Helper: read notes")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Actions for Helper: read notes" })).toBeTruthy();
   });
 
   it("opens a chat in the floating window from its menu", async () => {

@@ -50,8 +50,7 @@ describe("Widgets in Settings", () => {
 
   it("lists each widget with the tools it uses and what's allowed", async () => {
     render(WidgetsSettings);
-    const list = await screen.findByRole("list", { name: "Widgets" });
-    expect(await within(list).findByText("Active projects")).toBeTruthy();
+    const list = await screen.findByRole("group", { name: "Active projects" });
     const task = within(list).getByLabelText("list_projects on Task App") as HTMLInputElement;
     const linear = within(list).getByLabelText(
       "list_projects on Linear (Fielder)",
@@ -137,7 +136,7 @@ describe("Widgets in Settings", () => {
     const asked: string[] = [];
     const user = userEvent.setup();
     render(WidgetsSettings, { onConnect: (c: string) => asked.push(c) });
-    const list = await screen.findByRole("list", { name: "Widgets" });
+    const list = await screen.findByRole("group", { name: "Active projects" });
     // Only the connector that isn't connected (Linear) has it.
     await user.click(await within(list).findByRole("button", { name: "Connect…" }));
     expect(asked).toEqual(["Linear (Fielder)"]);

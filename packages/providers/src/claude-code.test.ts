@@ -250,6 +250,38 @@ describe("claude code provider", () => {
       expect(response.toolCalls).toEqual([]);
     });
 
+    it("shows a tool run through use_tool under its own name and input", async () => {
+      const p = provider([
+        toolUse("t2", "mcp__localchat__use_tool", {
+          name: "mcp__Task_App__create_issue",
+          input: { title: "Fix" },
+        }),
+        toolResult("t2", "Created TSK-2"),
+        done,
+      ]);
+      const events: unknown[] = [];
+      for await (const e of p.stream(request)) events.push(e);
+      expect(events).toContainEqual({
+        type: "tool_started",
+        id: "t2",
+        name: "mcp__Task_App__create_issue",
+        input: { title: "Fix" },
+      });
+      // load_tools is shown as it is.
+      const loads = provider([
+        toolUse("t3", "mcp__localchat__load_tools", { names: ["Task App"] }),
+        done,
+      ]);
+      const seen: unknown[] = [];
+      for await (const e of loads.stream(request)) seen.push(e);
+      expect(seen).toContainEqual({
+        type: "tool_started",
+        id: "t3",
+        name: "load_tools",
+        input: { names: ["Task App"] },
+      });
+    });
+
     it("takes a plain-string result and a tool the app didn't name", async () => {
       const p = provider([toolUse("t9", "SomethingElse"), toolResult("t9", "plain text"), done]);
       const events: unknown[] = [];

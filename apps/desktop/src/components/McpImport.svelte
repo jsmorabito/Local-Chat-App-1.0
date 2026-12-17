@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "./ui/Notice.svelte";
   // Finding MCP servers other apps already have (task 6.2b). Nothing is selected by default and
   // nothing is added until "Add selected"; secret values stay in Rust.
   import {
@@ -53,13 +54,13 @@
     trust. Their saved tokens are copied into the keychain, never shown here.
   </p>
   {#if error}
-    <p class="notice danger" role="alert">{error}</p>
+    <Notice tone="danger">{error}</Notice>
   {/if}
   {#if !scan}
     <p class="hint" role="status">Looking…</p>
   {:else}
     {#each scan.problems as p (p.file)}
-      <p class="notice warning" role="status">{p.app} ({p.file}): {p.problem}</p>
+      <Notice tone="warning">{p.app} ({p.file}): {p.problem}</Notice>
     {/each}
     {#if scan.candidates.length === 0}
       <p class="hint">No connectors found in other apps.</p>
@@ -188,19 +189,5 @@
     color: var(--color-text);
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
-  }
-  .notice {
-    margin: var(--space-0);
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
-  }
-  .notice.danger {
-    color: var(--color-danger);
-    background: var(--color-danger-subtle);
-  }
-  .notice.warning {
-    color: var(--color-warning);
-    background: var(--color-warning-subtle);
   }
 </style>

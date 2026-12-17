@@ -6,7 +6,12 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { DashboardTile, WidgetInfo } from "../lib/backend";
+import {
+  DEFAULT_SETTINGS,
+  NO_EXPERIMENTS,
+  type DashboardTile,
+  type WidgetInfo,
+} from "../lib/backend";
 import Dashboard from "./Dashboard.svelte";
 
 const widget = (id: string, name: string, size?: { cols: number; rows: number }): WidgetInfo => ({
@@ -36,6 +41,12 @@ describe("the Dashboard", () => {
     failLoad = false;
     mockIPC((cmd, args) => {
       calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      // The Dashboard is an experimental switch, off until turned on.
+      if (cmd === "get_settings")
+        return {
+          settings: { ...DEFAULT_SETTINGS, experimental: { ...NO_EXPERIMENTS, dashboard: true } },
+          warnings: [],
+        };
       if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
       if (cmd === "get_dashboard_layout") {
         if (failLoad) throw "no layout";

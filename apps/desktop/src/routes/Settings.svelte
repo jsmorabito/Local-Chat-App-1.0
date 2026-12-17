@@ -1,5 +1,8 @@
 <script lang="ts">
+  import Button from "../components/ui/Button.svelte";
+  import Notice from "../components/ui/Notice.svelte";
   import {
+    DEFAULT_SETTINGS,
     browserProgramPath,
     chatLibraries,
     chooseBrowserProgram,
@@ -10,14 +13,22 @@
     type McpServer,
     relabelLibrary,
     removeLibrary,
-    setLibraryRole,
     type Library,
     type LibraryRole,
+    EXPERIMENTS_CHANGED,
+    NO_EXPERIMENTS,
     saveSettings,
     secretStorageStatus,
+    type Experimental,
     type Settings,
     type StorageStatus,
   } from "../lib/backend";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
+  import SettingRow from "../components/SettingRow.svelte";
+  import SkillsSettings from "../components/SkillsSettings.svelte";
+  import UsageSettings from "../components/UsageSettings.svelte";
+  import DoctorSettings from "../components/DoctorSettings.svelte";
+  import SettingsCard from "../components/SettingsCard.svelte";
   import IntegrationConnector from "../components/IntegrationConnector.svelte";
   import WidgetsSettings from "../components/WidgetsSettings.svelte";
   import { attentionCount } from "../lib/connectorGroups";
@@ -29,11 +40,16 @@
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import ProviderPage from "../components/ProviderPage.svelte";
   import ProviderSettings from "../components/ProviderSettings.svelte";
+  import ImportFromTools from "../components/ImportFromTools.svelte";
+  import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
+  import { EXPERIMENTS } from "../lib/experiments";
+  import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
   import VoiceSettings from "../components/VoiceSettings.svelte";
   import { CATEGORY_LABELS, CATEGORY_ORDER } from "../lib/redaction";
   import { AGENT_FILE, REPORTS_FOLDER, agentLibrary, reportsFolder } from "../lib/agentFolder";
   import { href } from "../lib/router";
+  import { searchSettings } from "../lib/settingsIndex";
   import { createProvider } from "../lib/providerFactory";
   import { listsOwnModels } from "../lib/replyTarget";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
@@ -50,17 +66,52 @@
     ["mcp", "connectors", "plugins"].includes(requested) ? "integrations" : requested,
   );
 
-  const sections = [
-    { id: "general", label: "General" },
-    { id: "libraries", label: "Libraries" },
-    { id: "providers", label: "Models" },
-    { id: "launcher", label: "Launcher" },
-    { id: "floating", label: "Floating window" },
-    { id: "voice", label: "Voice" },
-    { id: "integrations", label: "Integrations" },
-    { id: "widgets", label: "Widgets" },
-    { id: "permissions", label: "Permissions" },
+  /** The nav, grouped so related pages sit together. Labels match the page titles. */
+  const groups = [
+    {
+      label: "App",
+      sections: [
+        { id: "general", label: "General" },
+        { id: "libraries", label: "Libraries" },
+        { id: "usage", label: "Usage" },
+      ],
+    },
+    {
+      label: "Assistant",
+      sections: [
+        { id: "providers", label: "Models" },
+        { id: "skills", label: "Skills" },
+        { id: "permissions", label: "Permissions" },
+        { id: "integrations", label: "Integrations" },
+        { id: "widgets", label: "Widgets" },
+      ],
+    },
+    {
+      label: "Quick access",
+      sections: [
+        { id: "launcher", label: "Launcher" },
+        { id: "floating", label: "Floating window" },
+        { id: "voice", label: "Voice" },
+      ],
+    },
   ];
+
+  // Each page's icon, as path data on a 24-pixel grid (circles are drawn with arcs).
+  const circle = (cx: number, cy: number, r: number) =>
+    `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+  const ICONS: Record<string, string[]> = {
+    general: ["M4 7h9M17 7h3M4 17h3M11 17h9", circle(15, 7, 2), circle(9, 17, 2)],
+    libraries: ["M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"],
+    providers: ["M7 7h10v10H7z", "M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"],
+    usage: ["M5 20V10M12 20V4M19 20v-7"],
+    skills: ["m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16v4M17 18h4"],
+    permissions: ["M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"],
+    integrations: ["M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z", "M12 17v4"],
+    widgets: ["M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"],
+    launcher: [circle(11, 11, 6), "m20 20-4.5-4.5"],
+    floating: ["M3 6h18v12H3z", "M3 10h18"],
+    voice: ["M9 3h6v11H9z", "M5 11a7 7 0 0 0 14 0M12 18v3"],
+  };
 
   /** Connectors that need you (to sign in, or that stopped working), shown beside Integrations. */
   let attention = $state(0);
@@ -82,11 +133,85 @@
   }
   $effect(loadServers);
 
+  /** An error for the banner: what didn't happen, then the reason the system gave. */
+  function failed(e: unknown, what = "That change wasn't saved."): string {
+    const reason = (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "").trim();
+    return reason ? `${what} ${reason}` : what;
+  }
+
+  /** Shows "Saved" for a moment after a change is kept, so you know it took. */
+  let saved = $state(false);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  function flashSaved() {
+    saved = true;
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => (saved = false), 2000);
+  }
+  $effect(() => () => clearTimeout(savedTimer));
+  async function persist(next: Settings): Promise<Settings> {
+    const result = await saveSettings(next);
+    flashSaved();
+    return result;
+  }
+
+  /** A change waiting for your yes: it is hard to undo, or it widens what the assistant can do. */
+  type Ask =
+    | { kind: "forget"; id: string; label: string; vault: boolean }
+    | { kind: "shell" }
+    | { kind: "reset-general" };
+  let ask = $state<Ask | null>(null);
+
+  let query = $state("");
+  const results = $derived(searchSettings(query));
+
+  /** Puts every General option back, after asking (it clears your default system prompt too). */
+  async function resetGeneral() {
+    if (!settings) return;
+    const d = DEFAULT_SETTINGS;
+    const next = {
+      ...($state.snapshot(settings) as Settings),
+      theme: d.theme,
+      rendering: { ...d.rendering },
+      checkUpdates: d.checkUpdates,
+      menuBarIcon: d.menuBarIcon,
+      experimental: { ...d.experimental },
+      defaultSystemPrompt: d.defaultSystemPrompt,
+      redaction: { ...d.redaction },
+    };
+    try {
+      theme = d.theme;
+      applyTheme(theme);
+      saveTheme(theme);
+      settings = await persist(next);
+      error = null;
+    } catch (e) {
+      error = failed(e);
+    }
+  }
+
+  /** The starting modes back to Manual for new chats and "same as new chats" for quick ones. */
+  async function resetModes() {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.defaultPermissionMode = DEFAULT_SETTINGS.defaultPermissionMode;
+    next.voice = { ...next.voice, quickPermissionMode: null };
+    try {
+      settings = await persist(next);
+      error = null;
+    } catch (e) {
+      error = failed(e);
+    }
+  }
+
   let theme = $state<Theme>(loadTheme());
   let settings = $state<Settings | null>(null);
   let warnings = $state<string[]>([]);
   let error = $state<string | null>(null);
   let storage = $state<StorageStatus | null>(null);
+  const modesChanged = $derived(
+    (settings?.defaultPermissionMode ?? "manual") !== DEFAULT_SETTINGS.defaultPermissionMode ||
+      (settings?.voice?.quickPermissionMode ?? null) !== null,
+  );
 
   $effect(() => {
     getSettings()
@@ -96,10 +221,10 @@
         theme = r.settings.theme;
         applyTheme(theme);
       })
-      .catch((e: unknown) => (error = String(e)));
+      .catch((e: unknown) => (error = failed(e, "Couldn't load your settings.")));
     secretStorageStatus()
       .then((s) => (storage = s))
-      .catch((e: unknown) => (error = String(e)));
+      .catch((e: unknown) => (error = failed(e, "Couldn't check where API keys are stored.")));
   });
 
   let browserProgram = $state<string | null>(null);
@@ -115,9 +240,12 @@
     error = null;
     try {
       const updated = await chooseBrowserProgram();
-      if (updated) settings = updated;
+      if (updated) {
+        settings = updated;
+        flashSaved();
+      }
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -128,9 +256,12 @@
     error = null;
     try {
       const updated = await chooseLibraryFolder(role);
-      if (updated) settings = updated;
+      if (updated) {
+        settings = updated;
+        flashSaved();
+      }
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     } finally {
       adding = false;
     }
@@ -142,31 +273,16 @@
     try {
       settings = await relabelLibrary(id, label);
       error = null;
+      flashSaved();
     } catch (e) {
-      error = String(e);
-    }
-  }
-
-  async function changeRole(id: string, role: LibraryRole) {
-    const lib = settings?.libraries.find((l) => l.id === id);
-    if (
-      role === "vault" &&
-      !confirm(
-        `Make “${lib?.label ?? "this folder"}” a vault? Its chats stop showing in Interfacer (they stay on disk), and new chats won't be saved there.`,
-      )
-    )
-      return;
-    try {
-      settings = await setLibraryRole(id, role);
-      error = null;
-    } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
   const vaults = $derived((settings?.libraries ?? []).filter((l) => l.role === "vault"));
 
   const agent = $derived(settings ? agentLibrary(settings) : undefined);
+  let importing = $state(false);
   /** Whether the agent folder has its instructions file yet. */
   let agentFile = $state<"found" | "missing" | null>(null);
   $effect(() => {
@@ -184,10 +300,10 @@
     if (id) next.agentLibrary = id;
     else delete next.agentLibrary;
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -199,10 +315,10 @@
     if (tidy === REPORTS_FOLDER) delete next.agentReportsFolder;
     else next.agentReportsFolder = tidy;
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -220,20 +336,23 @@
       if (added) await setAgentFolder(added.id);
       else error = "That folder is already one of your libraries. Pick it in the list above.";
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     } finally {
       adding = false;
     }
   }
 
-  async function forgetLibrary(id: string, label: string, vault: boolean) {
-    const kept = vault ? "its notes" : "its chats";
-    if (!confirm(`Remove “${label}” from Interfacer? The folder and ${kept} stay on disk.`)) return;
+  function forgetLibrary(id: string, label: string, vault: boolean) {
+    ask = { kind: "forget", id, label, vault };
+  }
+
+  async function removeConfirmedLibrary(id: string) {
     try {
       settings = await removeLibrary(id);
       error = null;
+      flashSaved();
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -243,9 +362,9 @@
     saveTheme(next);
     if (!settings) return;
     try {
-      settings = await saveSettings({ ...$state.snapshot(settings), theme: next });
+      settings = await persist({ ...$state.snapshot(settings), theme: next });
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -255,10 +374,10 @@
     next.defaultSystemPrompt = text.trim() ? text : null;
     if (next.defaultSystemPrompt === settings.defaultSystemPrompt) return;
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -267,10 +386,10 @@
     const next = $state.snapshot(settings) as Settings;
     next.tools = { ...next.tools, shell: on };
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -279,10 +398,10 @@
     const next = $state.snapshot(settings) as Settings;
     next.tools = { ...next.tools, ...change };
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -297,10 +416,10 @@
         quickPermissionMode: (value || null) as Settings["voice"]["quickPermissionMode"],
       };
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -313,10 +432,10 @@
       ? { providerId, model: model.trim() || (provider.defaultModel ?? "") }
       : null;
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -327,11 +446,23 @@
   const reviewerProvider = $derived(
     settings?.providers.find((p) => p.id === settings?.reviewer?.providerId),
   );
+  /**
+   * Why the reviewer's provider couldn't list its models. It is kept apart from the page banner:
+   * the list is asked for as soon as Settings opens, on any page, so a server that is off would
+   * otherwise show a red bar over General. The Models and Permissions pages show it instead.
+   */
+  let reviewerModelsFailure = $state<{ providerId: string; reason: string } | null>(null);
+  const reviewerProblem = $derived(
+    reviewerProvider && reviewerModelsFailure?.providerId === reviewerProvider.id
+      ? { provider: reviewerProvider, reason: reviewerModelsFailure.reason }
+      : null,
+  );
 
   async function listReviewerModels() {
     const p = reviewerProvider;
     if (!p) return;
     listingReviewerModels = true;
+    reviewerModelsFailure = null;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 5000);
     try {
@@ -342,7 +473,8 @@
       const r = settings?.reviewer;
       if (r?.providerId === p.id && !r.model.trim() && ids[0]) await setReviewer(p.id, ids[0]);
     } catch (e) {
-      error = `Couldn't list models: ${e instanceof Error ? e.message : String(e)}`;
+      const reason = (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "").trim();
+      reviewerModelsFailure = { providerId: p.id, reason };
     } finally {
       clearTimeout(timer);
       listingReviewerModels = false;
@@ -362,10 +494,10 @@
     const next = $state.snapshot(settings) as Settings;
     next.redaction = { ...next.redaction, [category]: on };
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
       error = null;
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -374,20 +506,21 @@
     const next = $state.snapshot(settings) as Settings;
     next.checkUpdates = on;
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
-  async function setSuggestionCard(on: boolean) {
+  async function setExperiment(key: keyof Experimental, on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
-    next.experimental = { ...next.experimental, suggestionCard: on };
+    next.experimental = { ...NO_EXPERIMENTS, ...next.experimental, [key]: on };
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
+      window.dispatchEvent(new Event(EXPERIMENTS_CHANGED));
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -396,9 +529,9 @@
     const next = $state.snapshot(settings) as Settings;
     next.menuBarIcon = on;
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -407,9 +540,9 @@
     const next = $state.snapshot(settings) as Settings;
     next.rendering = { ...next.rendering, [key]: on };
     try {
-      settings = await saveSettings(next);
+      settings = await persist(next);
     } catch (e) {
-      error = String(e);
+      error = failed(e);
     }
   }
 
@@ -422,7 +555,7 @@
 </script>
 
 {#snippet libraryRow(lib: Library, vault: boolean)}
-  <li>
+  <div class="library">
     <label class="label-field">
       <span class="visually-hidden">Label for {lib.path}</span>
       <input
@@ -436,575 +569,856 @@
     <code class="path">{lib.path}</code>
     <button
       type="button"
-      class="secondary"
-      title={vault
-        ? "Save and list chats here too"
-        : "Only for the assistant to work in; chats here stop showing in the list"}
-      onclick={() => changeRole(lib.id, vault ? "chats" : "vault")}
-      >{vault ? "Make chat folder" : "Make vault"}</button
+      class="secondary small"
+      aria-label={`Remove ${lib.label}`}
+      onclick={() => forgetLibrary(lib.id, lib.label, vault)}>Remove</button
     >
-    <button type="button" class="secondary" onclick={() => forgetLibrary(lib.id, lib.label, vault)}
-      >Remove</button
-    >
-  </li>
+  </div>
 {/snippet}
 
 <div class="settings">
   <nav aria-label="Settings sections">
     <a href={href({ name: "chat" })} class="back">← Back to chat</a>
-    <ul>
-      {#each sections as s (s.id)}
-        <li>
-          <a
-            href={href({ name: "settings", section: s.id })}
-            aria-current={section === s.id ? "page" : undefined}
-          >
-            {s.label}
-            {#if s.id === "integrations" && attention > 0}
-              <span class="count" role="img" aria-label={`${attention} need attention`}
-                >{attention}</span
+    <input
+      type="search"
+      class="search"
+      bind:value={query}
+      placeholder="Search settings"
+      aria-label="Search settings"
+      autocomplete="off"
+    />
+    {#if query.trim()}
+      <ul aria-label="Search results" class="results">
+        {#each results as r (r.label)}
+          <li>
+            <a
+              href={href({ name: "settings", section: r.section, item: r.item })}
+              onclick={() => (query = "")}>{r.label}<span class="where">{r.page}</span></a
+            >
+          </li>
+        {:else}
+          <li class="none">Nothing matches “{query.trim()}”.</li>
+        {/each}
+      </ul>
+    {:else}
+      {#each groups as group (group.label)}
+        <h2 class="group">{group.label}</h2>
+        <ul aria-label={group.label}>
+          {#each group.sections as s (s.id)}
+            <li>
+              <a
+                href={href({ name: "settings", section: s.id })}
+                aria-current={section === s.id ? "page" : undefined}
               >
-            {/if}
-          </a>
-        </li>
+                <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  {#each ICONS[s.id] ?? [] as d (d)}<path {d} />{/each}
+                </svg>
+                {s.label}
+                {#if s.id === "providers" && reviewerProblem}
+                  <span class="count" role="img" aria-label="1 needs attention">1</span>
+                {:else if s.id === "integrations" && attention > 0}
+                  <span class="count" role="img" aria-label={`${attention} need attention`}
+                    >{attention}</span
+                  >
+                {/if}
+              </a>
+            </li>
+          {/each}
+        </ul>
       {/each}
-    </ul>
+    {/if}
   </nav>
 
   <main>
-    {#each warnings as warning (warning)}
-      <p class="notice warning" role="status">{warning}</p>
-    {/each}
-    {#if error}
-      <p class="notice danger" role="alert">{error}</p>
-    {/if}
-    {#if section === "general"}
-      <h1>General</h1>
-      <fieldset>
-        <legend>Theme</legend>
-        {#each ["system", "light", "dark"] as const as option (option)}
-          <label>
+    <div class="page">
+      {#each warnings as warning (warning)}
+        <Notice tone="warning">{warning}</Notice>
+      {/each}
+      {#if error}
+        <p class="notice danger sticky" role="alert">{error}</p>
+      {/if}
+      <div class="status" role="status">
+        {#if saved}<span class="saved">Saved</span>{/if}
+      </div>
+      {#if section === "general"}
+        <h1>General</h1>
+        <SettingsCard>
+          <SettingRow
+            id="theme"
+            title="Theme"
+            description="Match your system, or always use light or dark."
+          >
+            <select
+              id="theme"
+              aria-describedby="theme-description"
+              value={theme}
+              onchange={(e) => chooseTheme(e.currentTarget.value as Theme)}
+            >
+              <option value="system">Match system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </SettingRow>
+        </SettingsCard>
+        <SettingsCard title="Messages" description="How replies are drawn.">
+          <SettingRow
+            id="rendering-math"
+            title="Show math as formulas"
+            description="TeX between $ signs is drawn as a formula."
+          >
             <input
-              type="radio"
-              name="theme"
-              value={option}
-              checked={theme === option}
-              onchange={() => chooseTheme(option)}
-            />
-            {option === "system" ? "Match system" : option === "light" ? "Light" : "Dark"}
-          </label>
-        {/each}
-      </fieldset>
-      <fieldset>
-        <legend>Messages</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.rendering?.math ?? false}
-            disabled={!settings}
-            onchange={(e) => setRendering("math", e.currentTarget.checked)}
-          />
-          Show math (TeX between $ signs) as formulas
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.rendering?.diagrams ?? false}
-            disabled={!settings}
-            onchange={(e) => setRendering("diagrams", e.currentTarget.checked)}
-          />
-          Draw Mermaid diagrams
-        </label>
-      </fieldset>
-      <fieldset>
-        <legend>Updates</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.checkUpdates ?? true}
-            disabled={!settings}
-            onchange={(e) => setCheckUpdates(e.currentTarget.checked)}
-          />
-          Look for a newer version when the app starts
-        </label>
-        <p class="hint">
-          It asks this app's releases on GitHub and nothing else, and installs only when you say so.
-          Help › Check for updates does it any time.
-        </p>
-      </fieldset>
-      <fieldset>
-        <legend>Menu bar</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.menuBarIcon ?? true}
-            disabled={!settings}
-            onchange={(e) => setMenuBarIcon(e.currentTarget.checked)}
-          />
-          Show an icon in the menu bar while Interfacer is running
-        </label>
-        <p class="hint">
-          Its menu opens the app, the launcher, the floating window or Settings, and quits Local
-          Chat. Without it, the Dock icon (and your shortcuts) are the only sign it is running.
-        </p>
-      </fieldset>
-      <fieldset>
-        <legend>Experimental</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={settings?.experimental?.suggestionCard ?? false}
-            disabled={!settings}
-            onchange={(e) => setSuggestionCard(e.currentTarget.checked)}
-          />
-          Suggest a task in Everything
-        </label>
-        <p class="hint">
-          When Everything is empty, a card suggests the next thing to do from your open issues, with
-          Hide and Start. It needs a task connector (Linear or the Task App) in Integrations. This
-          may change or go away.
-        </p>
-      </fieldset>
-      <label class="prompt-field">
-        <span>Default system prompt</span>
-        <textarea
-          rows="5"
-          maxlength="100000"
-          value={settings?.defaultSystemPrompt ?? ""}
-          disabled={!settings}
-          placeholder="For example: Answer briefly. Use British spelling."
-          aria-describedby="default-prompt-hint"
-          onchange={(e) => setDefaultPrompt(e.currentTarget.value)}></textarea>
-      </label>
-      <p class="hint prompt-hint" id="default-prompt-hint">
-        Sent with every chat that doesn't set its own. Saved when you leave the field.
-      </p>
-      <fieldset class="stacked">
-        <legend>Hide secrets before sending</legend>
-        <p class="hint">
-          Found secrets are replaced with placeholders in what the model receives. Your chat files
-          keep what you typed.
-        </p>
-        {#each CATEGORY_ORDER as category (category)}
-          <label>
-            <input
+              id="rendering-math"
               type="checkbox"
-              checked={settings?.redaction?.[category] ?? true}
+              class="switch"
+              aria-describedby="rendering-math-description"
+              checked={settings?.rendering?.math ?? false}
               disabled={!settings}
-              onchange={(e) => setRedaction(category, e.currentTarget.checked)}
+              onchange={(e) => setRendering("math", e.currentTarget.checked)}
             />
-            {CATEGORY_LABELS[category].setting}
-          </label>
-        {/each}
-      </fieldset>
-      <p class="hint"><a href={href({ name: "styleguide" })}>View design tokens</a></p>
-    {:else if section === "libraries"}
-      <h1>Libraries</h1>
-      <p class="hint">
-        Folders on this Mac that Interfacer can read and write inside, and nowhere else. Chat
-        folders hold your chats. Vaults are for the assistant to work in: it can read and change
-        their notes, but Interfacer doesn't look through them for chats.
-      </p>
-      <h2>Agent folder</h2>
-      <p class="hint">
-        The one folder every model starts from. Interfacer sends its {AGENT_FILE} to the model as instructions
-        with every reply, and tells the model to save the reports and files it makes there, under the
-        reports folder below.
-      </p>
-      <fieldset class="stacked">
-        <label>
-          <span>Agent folder</span>
-          <select
-            value={agent?.id ?? ""}
-            disabled={!settings}
-            onchange={(e) => setAgentFolder(e.currentTarget.value || null)}
+          </SettingRow>
+          <SettingRow
+            id="rendering-diagrams"
+            title="Draw Mermaid diagrams"
+            description="Mermaid code blocks are shown as diagrams."
           >
-            <option value="">None</option>
-            {#each settings?.libraries ?? [] as lib (lib.id)}
-              <option value={lib.id}>{lib.label}</option>
-            {/each}
-          </select>
-        </label>
-        <label>
-          <span>Reports folder</span>
-          <input
-            type="text"
-            value={reportsFolder({ agentReportsFolder: settings?.agentReportsFolder })}
-            placeholder={REPORTS_FOLDER}
-            disabled={!settings || !agent}
-            onchange={(e) => setReportsFolder(e.currentTarget.value)}
-          />
-        </label>
-        {#if agent}
-          <p class="hint">
-            {agent.path} ·
-            {#if agentFile === "found"}
-              {AGENT_FILE} found
-            {:else if agentFile === "missing"}
-              No {AGENT_FILE} yet. Add one to the folder to give the models standing instructions.
-            {:else}
-              Checking for {AGENT_FILE}…
-            {/if}
-          </p>
-        {/if}
-        <div>
-          <button type="button" onclick={chooseAgentFolder} disabled={adding}>Choose folder…</button
+            <input
+              id="rendering-diagrams"
+              type="checkbox"
+              class="switch"
+              aria-describedby="rendering-diagrams-description"
+              checked={settings?.rendering?.diagrams ?? false}
+              disabled={!settings}
+              onchange={(e) => setRendering("diagrams", e.currentTarget.checked)}
+            />
+          </SettingRow>
+        </SettingsCard>
+        <SettingsCard title="App" description="Updates and the menu bar.">
+          <SettingRow
+            id="check-updates"
+            title="Look for a newer version at start"
+            description="Asks this app's GitHub releases and nothing else. It installs only when you say so."
           >
-        </div>
-      </fieldset>
-      <h2>Chat folders</h2>
-      {#if settings && chatLibraries(settings.libraries).length > 0}
-        <p class="hint">New chats are saved in the first one.</p>
-        <ul class="libraries" aria-label="Chat folders">
-          {#each chatLibraries(settings.libraries) as lib (lib.id)}
-            {@render libraryRow(lib, false)}
-          {/each}
-        </ul>
-      {:else if settings}
-        <p class="hint">No chat folders yet.</p>
-      {/if}
-      <button type="button" onclick={() => addLibrary("chats")} disabled={adding}
-        >Add chat folder…</button
-      >
-      <h2>Vaults</h2>
-      {#if vaults.length > 0}
-        <ul class="libraries" aria-label="Vaults">
-          {#each vaults as lib (lib.id)}
-            {@render libraryRow(lib, true)}
-          {/each}
-        </ul>
-      {:else if settings}
-        <p class="hint">
-          No vaults yet. Add an Obsidian vault, or any folder of notes, for the assistant to work
-          in.
-        </p>
-      {/if}
-      <button type="button" onclick={() => addLibrary("vault")} disabled={adding}>Add vault…</button
-      >
-    {:else if section === "providers" && item}
-      <a class="back" href={href({ name: "settings", section: "providers" })}>‹ Models</a>
-      {#if settings}
-        <ProviderPage {settings} providerId={item} onChange={(next) => (settings = next)} />
-      {/if}
-    {:else if section === "providers"}
-      <h1>Models</h1>
-      {#if storage}
-        <p class="hint">
-          API keys are stored in {storageLabel[storage.backend]}. They never leave the app's Rust
-          side.
-        </p>
-        {#if storage.warning}
-          <p class="notice warning" role="status">{storage.warning}</p>
-        {/if}
-      {/if}
-      {#if settings}
-        <ProviderSettings {settings} onChange={(next) => (settings = next)} />
-      {/if}
-    {:else if section === "widgets"}
-      <h1>Widgets</h1>
-      <WidgetsSettings
-        onConnect={(connection) => {
-          // To the page of the connector it needs, or the list of them when it isn't one we know.
-          const page = integrationForConnection(connection, mcpServers);
-          location.hash = href({ name: "settings", section: "integrations", item: page?.id });
-        }}
-      />
-    {:else if section === "launcher"}
-      <LauncherSettings />
-    {:else if section === "floating"}
-      <FloatingSettings />
-    {:else if section === "voice"}
-      <VoiceSettings />
-    {:else if section === "integrations"}
-      {#if current}
-        <a class="back" href={href({ name: "settings", section: "integrations" })}>‹ Integrations</a
+            <input
+              id="check-updates"
+              type="checkbox"
+              class="switch"
+              aria-describedby="check-updates-description"
+              checked={settings?.checkUpdates ?? true}
+              disabled={!settings}
+              onchange={(e) => setCheckUpdates(e.currentTarget.checked)}
+            />
+          </SettingRow>
+          <SettingRow
+            id="menu-bar-icon"
+            title="Menu bar icon"
+            description="Its menu opens the app, the launcher, the floating window or Settings, and quits Interfacer."
+          >
+            <input
+              id="menu-bar-icon"
+              type="checkbox"
+              class="switch"
+              aria-describedby="menu-bar-icon-description"
+              checked={settings?.menuBarIcon ?? true}
+              disabled={!settings}
+              onchange={(e) => setMenuBarIcon(e.currentTarget.checked)}
+            />
+          </SettingRow>
+        </SettingsCard>
+        <SettingsCard
+          title="Experimental"
+          description="Features still being tried out. Each is off until you turn it on, and may change or go away."
         >
-        <header class="integration">
-          <IntegrationIcon
-            icon={current.icon}
-            site={current ? siteOf(current, mcpServers) : undefined}
-            large
-          />
-          <div>
-            <h1>{current.name}</h1>
-            <p class="hint">{current.about}</p>
-          </div>
-        </header>
-        {#if current.steps}
-          <ol class="steps">
-            {#each current.steps as step (step)}<li>{step}</li>{/each}
-          </ol>
-        {/if}
-        {#if current.connector || current.custom}
-          {#key current.id}
-            <IntegrationConnector
-              integration={current}
-              onServers={useServers}
-              onSaved={(server) => {
-                // An edit can make it another service's (a new name or address): follow it.
-                const page = integrationForConnection(server.name, [server]);
-                if (!page || page.id === current.id) return;
-                if (current.custom === "new" && page.custom) return;
-                location.hash = href({ name: "settings", section: "integrations", item: page.id });
-              }}
-            />
-          {/key}
-        {:else if current.id === "obsidian"}
-          {#if settings}
-            <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
-          {/if}
-        {:else if current.id === "web-search"}
-          <fieldset class="stacked">
-            <legend>Web search</legend>
-            <label>
+          {#each EXPERIMENTS as item (item.key)}
+            <SettingRow id={item.id} title={item.title} description={item.description}>
               <input
+                id={item.id}
                 type="checkbox"
-                checked={settings?.tools?.webSearch ?? false}
+                class="switch"
+                aria-describedby="{item.id}-description"
+                checked={settings?.experimental?.[item.key] ?? NO_EXPERIMENTS[item.key]}
                 disabled={!settings}
-                onchange={(e) => setTools({ webSearch: e.currentTarget.checked })}
+                onchange={(e) => setExperiment(item.key, e.currentTarget.checked)}
               />
-              Let the assistant search the web
-            </label>
-            <label>
-              <span>SearXNG URL</span>
+            </SettingRow>
+          {/each}
+        </SettingsCard>
+        <SettingsCard
+          title="Tools"
+          description="Every tool's description is sent with every message, and connectors have many. This holds a connector's tools back until the assistant needs them, so replies start faster."
+        >
+          <SettingRow
+            id="tool-loading"
+            title="Load connector tools on demand"
+            description="Automatic does it only when connector tools are big. The assistant's own tools are always sent. Behind the scenes (in a chat's ⋯ menu) shows what a chat sends."
+          >
+            <select
+              id="tool-loading"
+              aria-describedby="tool-loading-description"
+              value={settings?.tools?.toolLoading ?? "auto"}
+              disabled={!settings}
+              onchange={(e) =>
+                setTools({
+                  toolLoading: e.currentTarget.value as Settings["tools"]["toolLoading"],
+                })}
+            >
+              <option value="auto">Automatic</option>
+              <option value="always">Always</option>
+              <option value="off">Never: send every tool</option>
+            </select>
+          </SettingRow>
+        </SettingsCard>
+        <SettingsCard title="Instructions" description="Text the assistant gets with every chat.">
+          <SettingRow
+            wide
+            id="default-prompt"
+            title="Default system prompt"
+            description="Sent with every chat that doesn't set its own. Saved when you leave the field."
+          >
+            <textarea
+              id="default-prompt"
+              rows="5"
+              maxlength="100000"
+              value={settings?.defaultSystemPrompt ?? ""}
+              disabled={!settings}
+              placeholder="For example: Answer briefly. Use British spelling."
+              aria-describedby="default-prompt-description"
+              onchange={(e) => setDefaultPrompt(e.currentTarget.value)}></textarea>
+          </SettingRow>
+        </SettingsCard>
+        <SettingsCard
+          title="Hide secrets before sending"
+          description="Found secrets are replaced with placeholders in what the model receives. Your chat files keep what you typed."
+        >
+          {#each CATEGORY_ORDER as category (category)}
+            <SettingRow id={`redact-${category}`} title={CATEGORY_LABELS[category].setting}>
               <input
-                value={settings?.tools?.searxngUrl ?? ""}
+                id={`redact-${category}`}
+                type="checkbox"
+                class="switch"
+                checked={settings?.redaction?.[category] ?? true}
                 disabled={!settings}
-                placeholder="http://127.0.0.1:8080"
-                onchange={(e) => setTools({ searxngUrl: e.currentTarget.value.trim() })}
+                onchange={(e) => setRedaction(category, e.currentTarget.checked)}
               />
-            </label>
+            </SettingRow>
+          {/each}
+        </SettingsCard>
+        <DoctorSettings />
+        <p>
+          <button type="button" class="secondary" onclick={() => (ask = { kind: "reset-general" })}
+            >Reset General to defaults…</button
+          >
+        </p>
+      {:else if section === "libraries"}
+        <h1>Libraries</h1>
+        <p class="hint">
+          Folders on this Mac that Interfacer can read and write in, and nowhere else. Chat folders
+          hold your chats. Vaults are folders of notes for the assistant to work in. They don't show
+          up in your chat list.
+        </p>
+        <SettingsCard
+          title="Agent"
+          description={`The folder every model starts from. Its ${AGENT_FILE} is sent as instructions with every reply, the model saves the reports it makes in the reports folder inside it, and what it learns about the work and about you is kept in its Memory folder. Without an agent folder, nothing is remembered between chats.`}
+        >
+          <SettingRow
+            id="agent-folder"
+            title="Agent folder"
+            description={agent
+              ? `${agent.path} · ${
+                  agentFile === "found"
+                    ? `${AGENT_FILE} found`
+                    : agentFile === "missing"
+                      ? `No ${AGENT_FILE} yet. Add one to give the models standing instructions.`
+                      : `Checking for ${AGENT_FILE}…`
+                }`
+              : undefined}
+          >
+            <select
+              id="agent-folder"
+              value={agent?.id ?? ""}
+              disabled={!settings}
+              onchange={(e) => setAgentFolder(e.currentTarget.value || null)}
+            >
+              <option value="">None</option>
+              {#each settings?.libraries ?? [] as lib (lib.id)}
+                <option value={lib.id}>{lib.label}</option>
+              {/each}
+            </select>
+            <button
+              type="button"
+              class="secondary small"
+              onclick={chooseAgentFolder}
+              disabled={adding}>Choose folder…</button
+            >
+          </SettingRow>
+          <SettingRow
+            id="import-from-tools"
+            title="Import from other tools"
+            description={agent
+              ? "Copy skills, and merge memory, from Claude Code, Codex, Cursor or Hermes. Nothing is copied until you pick it."
+              : "Choose an agent folder first."}
+          >
+            <button
+              type="button"
+              id="import-from-tools"
+              class="secondary small"
+              disabled={!agent}
+              onclick={() => (importing = true)}>Import…</button
+            >
+          </SettingRow>
+          <SettingRow
+            id="reports-folder"
+            title="Reports folder"
+            description={agent
+              ? undefined
+              : "Reports are saved inside the agent folder. Choose one first."}
+          >
+            <input
+              id="reports-folder"
+              type="text"
+              value={reportsFolder({ agentReportsFolder: settings?.agentReportsFolder })}
+              placeholder={REPORTS_FOLDER}
+              disabled={!settings || !agent}
+              onchange={(e) => setReportsFolder(e.currentTarget.value)}
+            />
+          </SettingRow>
+        </SettingsCard>
+        {#if importing}
+          <ImportFromTools onClose={() => (importing = false)} />
+        {/if}
+        {#if settings}
+          <SettingsCard
+            title="Chat folders"
+            description="New chats are saved in the first one."
+            add={{
+              label: "Add chat folder…",
+              onclick: () => addLibrary("chats"),
+              disabled: adding,
+            }}
+          >
+            {#each chatLibraries(settings?.libraries ?? []) as lib (lib.id)}
+              {@render libraryRow(lib, false)}
+            {:else}
+              <p class="empty">No chat folders yet.</p>
+            {/each}
+          </SettingsCard>
+          <SettingsCard
+            title="Vaults"
+            description="Folders of notes for the assistant to work in."
+            add={{ label: "Add vault…", onclick: () => addLibrary("vault"), disabled: adding }}
+          >
+            {#each vaults as lib (lib.id)}
+              {@render libraryRow(lib, true)}
+            {:else}
+              <p class="empty">
+                No vaults yet. Add an Obsidian vault, or any folder of notes, for the assistant to
+                work in.
+              </p>
+            {/each}
+          </SettingsCard>
+        {/if}
+      {:else if section === "providers" && item}
+        <a class="back" href={href({ name: "settings", section: "providers" })}>‹ Models</a>
+        {#if settings}
+          <ProviderPage {settings} providerId={item} onChange={(next) => (settings = next)} />
+        {/if}
+      {:else if section === "providers"}
+        <h1>Models</h1>
+        {#if storage}
+          <p class="hint">
+            API keys are stored in {storageLabel[storage.backend]}. They never leave the app's Rust
+            side.
+          </p>
+          {#if storage.warning}
+            <Notice tone="warning">{storage.warning}</Notice>
+          {/if}
+        {/if}
+        {#if reviewerProblem}
+          {@const { provider, reason } = reviewerProblem}
+          <Notice tone="warning">
+            Auto mode's reviewer can't reach {provider.label}. {reason}
+            {#snippet actions()}
+              <Button size="sm" loading={listingReviewerModels} onclick={listReviewerModels}
+                >Try again</Button
+              >
+              <Button
+                size="sm"
+                href={href({ name: "settings", section: "providers", item: provider.id })}
+                >Open {provider.label}</Button
+              >
+              <Button size="sm" href={href({ name: "settings", section: "permissions" })}
+                >Change reviewer</Button
+              >
+            {/snippet}
+          </Notice>
+        {/if}
+        {#if settings}
+          <ProviderSettings {settings} onChange={(next) => (settings = next)} />
+          <HelperModelSettings {settings} onChange={(next) => (settings = next)} />
+        {/if}
+      {:else if section === "usage"}
+        <UsageSettings />
+      {:else if section === "skills"}
+        {#if settings}
+          <SkillsSettings {settings} creating={item === "new"} onSaved={flashSaved} />
+        {/if}
+      {:else if section === "widgets"}
+        <h1>Widgets</h1>
+        <WidgetsSettings
+          onConnect={(connection) => {
+            // To the page of the connector it needs, or the list of them when it isn't one we know.
+            const page = integrationForConnection(connection, mcpServers);
+            location.hash = href({ name: "settings", section: "integrations", item: page?.id });
+          }}
+        />
+      {:else if section === "launcher"}
+        <LauncherSettings />
+      {:else if section === "floating"}
+        <FloatingSettings />
+      {:else if section === "voice"}
+        <VoiceSettings />
+      {:else if section === "integrations"}
+        {#if current}
+          <a class="back" href={href({ name: "settings", section: "integrations" })}
+            >‹ Integrations</a
+          >
+          <header class="integration">
+            <IntegrationIcon
+              icon={current.icon}
+              site={current ? siteOf(current, mcpServers) : undefined}
+              large
+            />
+            <div>
+              <h1>{current.name}</h1>
+              <p class="hint">{current.about}</p>
+            </div>
+          </header>
+          {#if current.steps}
+            <ol class="steps">
+              {#each current.steps as step (step)}<li>{step}</li>{/each}
+            </ol>
+          {/if}
+          {#if current.connector || current.custom}
+            {#key current.id}
+              <IntegrationConnector
+                integration={current}
+                onServers={useServers}
+                onSaved={(server) => {
+                  // An edit can make it another service's (a new name or address): follow it.
+                  const page = integrationForConnection(server.name, [server]);
+                  if (!page || page.id === current.id) return;
+                  if (current.custom === "new" && page.custom) return;
+                  location.hash = href({
+                    name: "settings",
+                    section: "integrations",
+                    item: page.id,
+                  });
+                }}
+              />
+            {/key}
+          {:else if current.id === "obsidian"}
+            {#if settings}
+              <ObsidianSettings {settings} onsettings={(updated) => (settings = updated)} />
+            {/if}
+          {:else if current.id === "web-search"}
+            <SettingsCard>
+              <SettingRow
+                id="web-search-on"
+                title="Let the assistant search the web"
+                description="Searches go only to the SearXNG instance below, which you run. The assistant asks the first time a chat searches, and what comes back is treated as text to read, not instructions."
+              >
+                <input
+                  id="web-search-on"
+                  type="checkbox"
+                  class="switch"
+                  aria-describedby="web-search-on-description"
+                  checked={settings?.tools?.webSearch ?? false}
+                  disabled={!settings}
+                  onchange={(e) => setTools({ webSearch: e.currentTarget.checked })}
+                />
+              </SettingRow>
+              <SettingRow id="searxng-url" title="SearXNG URL">
+                <input
+                  id="searxng-url"
+                  value={settings?.tools?.searxngUrl ?? ""}
+                  disabled={!settings}
+                  placeholder="http://127.0.0.1:8080"
+                  onchange={(e) => setTools({ searxngUrl: e.currentTarget.value.trim() })}
+                />
+              </SettingRow>
+            </SettingsCard>
             {#if settings}
               <SearxngSetup
                 url={settings.tools.searxngUrl}
                 onsettings={(updated) => (settings = updated)}
               />
             {/if}
-            <p class="hint">
-              Searches go only to this SearXNG instance, which you run. The assistant asks the first
-              time a chat searches, and what comes back is treated as text to read, not
-              instructions.
-            </p>
-          </fieldset>
-        {:else if current.id === "browser"}
-          <fieldset class="stacked">
-            <legend>Browser</legend>
-            <label>
-              <input
-                type="checkbox"
-                checked={settings?.tools?.browser ?? false}
-                disabled={!settings}
-                onchange={(e) => setTools({ browser: e.currentTarget.checked })}
-              />
-              Let the assistant browse the web
-            </label>
-            <fieldset class="engine" disabled={!settings}>
-              <legend>Browser to use</legend>
-              <label>
+          {:else if current.id === "browser"}
+            <SettingsCard>
+              <SettingRow
+                id="browser-on"
+                title="Let the assistant browse the web"
+                description="It opens and reads pages in a private browser. It asks the first time a chat opens a page, and every time before it clicks or types."
+              >
                 <input
-                  type="radio"
-                  name="browser-engine"
-                  checked={(settings?.tools?.browserEngine ?? "ladybird") === "ladybird"}
-                  onchange={() => setTools({ browserEngine: "ladybird" })}
-                />
-                Ladybird, hidden
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="browser-engine"
-                  checked={settings?.tools?.browserEngine === "builtin"}
-                  onchange={() => setTools({ browserEngine: "builtin" })}
-                />
-                Built-in browser, in a pane beside the chat
-              </label>
-            </fieldset>
-            {#if settings?.tools?.browserEngine === "builtin"}
-              <label>
-                <input
+                  id="browser-on"
                   type="checkbox"
-                  checked={settings?.tools?.browserMobile ?? false}
-                  onchange={(e) => setTools({ browserMobile: e.currentTarget.checked })}
+                  class="switch"
+                  aria-describedby="browser-on-description"
+                  checked={settings?.tools?.browser ?? false}
+                  disabled={!settings}
+                  onchange={(e) => setTools({ browser: e.currentTarget.checked })}
                 />
-                Ask sites for their phone layouts
-              </label>
-              <p class="hint">
-                Shows a pane of this computer's web view (WebKit on a Mac) beside the chat. It has
-                no sign-ins, cookies or storage of yours and is cleared when you quit. You can see
-                what the assistant opens, and close the pane whenever you like. Phone layouts fit
-                the narrow pane, but sites may show less on them.
-              </p>
-            {:else}
-              <p class="hint">
-                {#if browserProgram}
-                  Uses Ladybird's WebDriver program at <code>{browserProgram}</code>.
-                {:else}
-                  Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program
-                  (in Ladybird.app it is Contents/MacOS/WebDriver).
-                {/if}
-              </p>
-              <button type="button" class="secondary pick" onclick={pickBrowserProgram}
-                >Choose WebDriver program…</button
+              </SettingRow>
+              <SettingRow
+                title="Browser to use"
+                titleId="browser-engine-label"
+                description={settings?.tools?.browserEngine === "builtin"
+                  ? "A pane beside the chat shows what the assistant opens, using this computer's web view. It is cleared when you quit, and you can close it any time."
+                  : browserProgram
+                    ? `Uses Ladybird's WebDriver program at ${browserProgram}.`
+                    : "Ladybird's WebDriver program wasn't found. Install Ladybird, or choose the program (in Ladybird.app it is Contents/MacOS/WebDriver)."}
               >
-            {/if}
-            <p class="hint">
-              The assistant opens and reads pages in a private browser with nothing of yours in it:
-              no sign-ins, cookies or files, and a fresh profile each time it starts. It asks the
-              first time a chat opens a page, and every time before it clicks or types. Pages on
-              your own computer or network are refused. Page text is treated as text to read, not
-              instructions. The browser stops after five idle minutes and when you quit.
-            </p>
-          </fieldset>
-        {:else if current.id === "shell"}
-          <fieldset class="stacked">
-            <legend>Commands</legend>
-            <label>
-              <input
-                type="checkbox"
-                checked={settings?.tools?.shell ?? false}
-                disabled={!settings}
-                onchange={(e) => setShell(e.currentTarget.checked)}
-              />
-              Let the assistant run shell commands
-            </label>
-            <p class="hint">
-              Each command is shown to you and runs only after you allow it (except in Bypass). It
-              runs in a folder of one of your libraries, with a time limit and without your API
-              keys, but a shell command can reach anything your user account can, so read each one
-              before allowing it.
-            </p>
-          </fieldset>
-        {/if}
-      {:else}
-        <h1>Integrations</h1>
-        {#if item && serversRead}
-          <p class="notice warning" role="status">There is no integration called “{item}”.</p>
-        {/if}
-        <p class="hint">
-          Optional features, and the services the assistant can connect to. Each is off until you
-          turn it on, and the assistant asks before using the ones it can reach (see Permissions).
-        </p>
-        <IntegrationsIndex {settings} />
-      {/if}
-    {:else if section === "permissions"}
-      <h1>Permissions</h1>
-      <p class="hint">
-        New chats start in the mode below (<strong>Manual</strong> unless you change it): the app
-        asks before every write, delete, shell command or MCP tool call. You can still switch any
-        chat's mode from the menu above its message box. Shell commands, web search and the browser
-        are switched on in
-        <a href={href({ name: "settings", section: "integrations" })}>Integrations</a>.
-      </p>
-      <fieldset class="stacked">
-        <legend>Starting mode</legend>
-        <label>
-          <span>New chats</span>
-          <select
-            value={settings?.defaultPermissionMode ?? "manual"}
-            disabled={!settings}
-            onchange={(e) => setDefaultMode("chats", e.currentTarget.value)}
-          >
-            <option value="manual">Manual</option>
-            <option value="accept-edits">Accept edits</option>
-            <option value="plan">Plan</option>
-            <option value="auto">Auto</option>
-          </select>
-        </label>
-        <label>
-          <span>Quick chats</span>
-          <select
-            value={settings?.voice?.quickPermissionMode ?? ""}
-            disabled={!settings}
-            onchange={(e) => setDefaultMode("quick", e.currentTarget.value)}
-          >
-            <option value="">Same as new chats</option>
-            <option value="manual">Manual</option>
-            <option value="accept-edits">Accept edits</option>
-            <option value="plan">Plan</option>
-            <option value="auto">Auto</option>
-          </select>
-        </label>
-        <p class="hint">
-          Quick chats are the talk-key action window and the floating panel. Auto needs a reviewer
-          below; without one it asks you like Manual. Bypass can't be a starting mode: turn it on
-          per chat, behind its warning.
-        </p>
-      </fieldset>
-      <fieldset class="stacked">
-        <legend>Auto mode reviewer</legend>
-        <p class="hint">
-          In Auto, reads in your libraries run, anything outside them is blocked, and everything
-          else is first shown to this model with the last few messages. It can allow, deny or leave
-          it to you. Without a reviewer, Auto asks you like Manual.
-        </p>
-        <label>
-          <span>Provider</span>
-          <select
-            value={settings?.reviewer?.providerId ?? ""}
-            disabled={!settings}
-            onchange={(e) => setReviewer(e.currentTarget.value, "")}
-          >
-            <option value="">No reviewer (ask me)</option>
-            {#each settings?.providers ?? [] as p (p.id)}
-              <option value={p.id}>{p.label}</option>
-            {/each}
-          </select>
-        </label>
-        {#if settings?.reviewer}
-          <label>
-            <span>Reviewer model</span>
-            {#if reviewerProvider && (reviewerModels[reviewerProvider.id]?.length ?? 0) > 0}
-              <select
-                value={settings.reviewer.model}
-                onchange={(e) =>
-                  setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+                <div class="engine" role="radiogroup" aria-labelledby="browser-engine-label">
+                  <label>
+                    <input
+                      type="radio"
+                      name="browser-engine"
+                      disabled={!settings}
+                      checked={(settings?.tools?.browserEngine ?? "ladybird") === "ladybird"}
+                      onchange={() => setTools({ browserEngine: "ladybird" })}
+                    />
+                    Ladybird, hidden
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="browser-engine"
+                      disabled={!settings}
+                      checked={settings?.tools?.browserEngine === "builtin"}
+                      onchange={() => setTools({ browserEngine: "builtin" })}
+                    />
+                    Built-in browser, in a pane beside the chat
+                  </label>
+                </div>
+              </SettingRow>
+              {#if settings?.tools?.browserEngine === "builtin"}
+                <SettingRow
+                  id="browser-mobile"
+                  title="Ask sites for their phone layouts"
+                  description="Phone layouts fit the narrow pane, but sites may show less on them."
+                >
+                  <input
+                    id="browser-mobile"
+                    type="checkbox"
+                    class="switch"
+                    aria-describedby="browser-mobile-description"
+                    checked={settings?.tools?.browserMobile ?? false}
+                    onchange={(e) => setTools({ browserMobile: e.currentTarget.checked })}
+                  />
+                </SettingRow>
+              {:else}
+                <SettingRow title="WebDriver program">
+                  <button type="button" class="secondary" onclick={pickBrowserProgram}
+                    >Choose WebDriver program…</button
+                  >
+                </SettingRow>
+              {/if}
+            </SettingsCard>
+            <details class="more">
+              <summary>How the browser is kept private</summary>
+              <p class="hint">
+                The assistant uses a private browser with nothing of yours in it: no sign-ins,
+                cookies or files, and a fresh profile each time it starts. Pages on your own
+                computer or network are refused. Page text is treated as text to read, not
+                instructions. The browser stops after five idle minutes and when you quit.
+              </p>
+            </details>
+          {:else if current.id === "shell"}
+            <SettingsCard>
+              <SettingRow
+                id="shell-on"
+                title="Let the assistant run shell commands"
+                description="Each command is shown to you first and runs only after you allow it. It can reach anything your user account can, so read each one before allowing it."
               >
-                {#if settings.reviewer.model && !reviewerModels[reviewerProvider.id]?.includes(settings.reviewer.model)}
-                  <option value={settings.reviewer.model}>{settings.reviewer.model}</option>
-                {/if}
-                {#each reviewerModels[reviewerProvider.id] ?? [] as m (m)}
-                  <option value={m}>{m}</option>
-                {/each}
-              </select>
-            {:else}
-              <input
-                value={settings.reviewer.model}
-                autocomplete="off"
-                spellcheck="false"
-                onchange={(e) =>
-                  setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
-              />
-            {/if}
-          </label>
-          <button
-            type="button"
-            class="secondary"
-            disabled={listingReviewerModels}
-            onclick={listReviewerModels}
-          >
-            {listingReviewerModels ? "Looking…" : "List models"}
-          </button>
-          <p class="hint">
-            The reviewer sees what the assistant wants to do, so pick a provider you trust with this
-            chat's content. A fast, inexpensive model is usually enough.
+                <input
+                  id="shell-on"
+                  type="checkbox"
+                  class="switch"
+                  aria-describedby="shell-on-description"
+                  checked={settings?.tools?.shell ?? false}
+                  disabled={!settings}
+                  onchange={(e) => {
+                    // Turning it on waits for your yes; the box stays off until then.
+                    if (e.currentTarget.checked) {
+                      e.currentTarget.checked = false;
+                      ask = { kind: "shell" };
+                    } else void setShell(false);
+                  }}
+                />
+              </SettingRow>
+            </SettingsCard>
+          {/if}
+        {:else}
+          <h1>Integrations</h1>
+          {#if item && serversRead}
+            <Notice tone="warning">There is no integration called “{item}”.</Notice>
+          {/if}
+          <p class="lede">
+            Optional features, and the services the assistant can connect to. Each is off until you
+            turn it on, and the assistant asks before using the ones it can reach (see Permissions).
+          </p>
+          <IntegrationsIndex {settings} />
+        {/if}
+      {:else if section === "permissions"}
+        <h1>Permissions</h1>
+        <p class="hint">
+          New chats start in the mode below (<strong>Manual</strong> unless you change it): the app
+          asks before every write, delete, shell command or MCP tool call. You can still switch any
+          chat's mode from the menu above its message box. Shell commands, web search and the
+          browser are switched on in
+          <a href={href({ name: "settings", section: "integrations" })}>Integrations</a>.
+        </p>
+        <SettingsCard
+          title="Starting mode"
+          description="Quick chats are the talk-key action window and the floating panel. Bypass can't be a starting mode: turn it on per chat, behind its warning."
+        >
+          <SettingRow id="mode-chats" title="New chats">
+            <select
+              id="mode-chats"
+              value={settings?.defaultPermissionMode ?? "manual"}
+              disabled={!settings}
+              onchange={(e) => setDefaultMode("chats", e.currentTarget.value)}
+            >
+              <option value="manual">Manual</option>
+              <option value="accept-edits">Accept edits</option>
+              <option value="plan">Plan</option>
+              <option value="auto"
+                >Auto{settings?.reviewer ? "" : " (needs a reviewer, set below)"}</option
+              >
+            </select>
+          </SettingRow>
+          <SettingRow id="mode-quick" title="Quick chats">
+            <select
+              id="mode-quick"
+              value={settings?.voice?.quickPermissionMode ?? ""}
+              disabled={!settings}
+              onchange={(e) => setDefaultMode("quick", e.currentTarget.value)}
+            >
+              <option value="">Same as new chats</option>
+              <option value="manual">Manual</option>
+              <option value="accept-edits">Accept edits</option>
+              <option value="plan">Plan</option>
+              <option value="auto"
+                >Auto{settings?.reviewer ? "" : " (needs a reviewer, set below)"}</option
+              >
+            </select>
+          </SettingRow>
+        </SettingsCard>
+        {#if modesChanged}
+          <p>
+            <button type="button" class="secondary" onclick={resetModes}
+              >Reset starting modes to default</button
+            >
           </p>
         {/if}
-      </fieldset>
-    {:else}
-      <h1>Not found</h1>
-      <p class="hint">There is no settings section called “{section}”.</p>
-    {/if}
+        <ApprovalsSettings />
+        <SettingsCard
+          title="Auto mode reviewer"
+          description="In Auto, reads in your libraries run, anything outside them is blocked, and everything else is first shown to this model with the last few messages. It can allow, deny or leave it to you. Without a reviewer, Auto asks you like Manual."
+        >
+          <SettingRow
+            id="reviewer-provider"
+            title="Provider"
+            description={settings?.reviewer
+              ? undefined
+              : "Pick a provider to choose the model that reviews."}
+          >
+            <select
+              id="reviewer-provider"
+              value={settings?.reviewer?.providerId ?? ""}
+              disabled={!settings}
+              onchange={(e) => setReviewer(e.currentTarget.value, "")}
+            >
+              <option value="">No reviewer (ask me)</option>
+              {#each settings?.providers ?? [] as p (p.id)}
+                <option value={p.id}>{p.label}</option>
+              {/each}
+            </select>
+          </SettingRow>
+          {#if settings?.reviewer}
+            <SettingRow
+              id="reviewer-model"
+              title="Reviewer model"
+              description="The reviewer sees what the assistant wants to do, so pick a provider you trust with this chat's content. A fast, inexpensive model is usually enough."
+            >
+              {#if reviewerProvider && (reviewerModels[reviewerProvider.id]?.length ?? 0) > 0}
+                <select
+                  id="reviewer-model"
+                  value={settings.reviewer.model}
+                  onchange={(e) =>
+                    setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+                >
+                  {#if settings.reviewer.model && !reviewerModels[reviewerProvider.id]?.includes(settings.reviewer.model)}
+                    <option value={settings.reviewer.model}>{settings.reviewer.model}</option>
+                  {/if}
+                  {#each reviewerModels[reviewerProvider.id] ?? [] as m (m)}
+                    <option value={m}>{m}</option>
+                  {/each}
+                </select>
+              {:else}
+                <input
+                  id="reviewer-model"
+                  value={settings.reviewer.model}
+                  autocomplete="off"
+                  spellcheck="false"
+                  onchange={(e) =>
+                    setReviewer(settings?.reviewer?.providerId ?? "", e.currentTarget.value)}
+                />
+              {/if}
+              <Button size="sm" loading={listingReviewerModels} onclick={listReviewerModels}>
+                {listingReviewerModels ? "Looking…" : "List models"}
+              </Button>
+            </SettingRow>
+            {#if reviewerProblem}
+              <Notice tone="warning">
+                Couldn't list models from {reviewerProblem.provider.label}. {reviewerProblem.reason}
+                {#snippet actions()}
+                  <Button
+                    size="sm"
+                    href={href({
+                      name: "settings",
+                      section: "providers",
+                      item: reviewerProblem.provider.id,
+                    })}>Open {reviewerProblem.provider.label}</Button
+                  >
+                {/snippet}
+              </Notice>
+            {/if}
+          {/if}
+        </SettingsCard>
+      {:else}
+        <h1>Not found</h1>
+        <p class="hint">There is no settings section called “{section}”.</p>
+      {/if}
+      {#if ask}
+        {@const pending = ask}
+        {#if pending.kind === "forget"}
+          <ConfirmDialog
+            title={`Remove “${pending.label}” from Interfacer?`}
+            confirmLabel="Remove folder"
+            cancelLabel="Keep folder"
+            danger
+            onCancel={() => (ask = null)}
+            onConfirm={() => {
+              void removeConfirmedLibrary(pending.id);
+              ask = null;
+            }}
+          >
+            <p>The folder and {pending.vault ? "its notes" : "its chats"} stay on disk.</p>
+          </ConfirmDialog>
+        {:else if pending.kind === "reset-general"}
+          <ConfirmDialog
+            title="Reset General settings?"
+            confirmLabel="Reset to defaults"
+            cancelLabel="Keep my settings"
+            danger
+            onCancel={() => (ask = null)}
+            onConfirm={() => {
+              void resetGeneral();
+              ask = null;
+            }}
+          >
+            <p>
+              The theme, message options, updates, menu bar, secret hiding and your default system
+              prompt go back to how they were at install.
+            </p>
+          </ConfirmDialog>
+        {:else}
+          <ConfirmDialog
+            title="Let the assistant run shell commands?"
+            confirmLabel="Turn on shell commands"
+            cancelLabel="Leave off"
+            danger
+            onCancel={() => (ask = null)}
+            onConfirm={() => {
+              void setShell(true);
+              ask = null;
+            }}
+          >
+            <p>
+              A shell command can reach anything your user account can. Each one is shown to you and
+              runs only after you allow it (except in Bypass).
+            </p>
+          </ConfirmDialog>
+        {/if}
+      {/if}
+    </div>
   </main>
 </div>
 
 <style>
-  .pick {
-    align-self: flex-start;
+  .more {
+    margin-bottom: var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .more summary {
+    cursor: pointer;
   }
   .settings {
     display: grid;
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
     height: 100%;
+  }
+  .search {
+    width: 100%;
+    margin-top: var(--space-2);
+  }
+  .results {
+    margin-top: var(--space-3);
+  }
+  .where {
+    display: block;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+  }
+  .none {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .lede {
+    max-width: var(--size-prose-max);
+    color: var(--color-text-muted);
+  }
+  .group {
+    margin: var(--space-4) var(--space-0) var(--space-1);
+    padding: var(--space-0) var(--space-2);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-muted);
+  }
+  /* Stays in view while you scroll, so a failed change is never off-screen. */
+  .sticky {
+    position: sticky;
+    top: var(--size-titlebar);
+    z-index: var(--z-raised);
+  }
+  .status {
+    position: sticky;
+    top: var(--size-titlebar);
+    z-index: var(--z-raised);
+    height: var(--space-0);
+  }
+  .saved {
+    position: absolute;
+    top: var(--space-0);
+    right: var(--space-0);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-success);
+    background: var(--color-success-subtle);
+    border-radius: var(--radius-full);
   }
   nav {
     padding: var(--space-4);
@@ -1014,13 +1428,9 @@
   }
   .engine {
     margin: var(--space-0) var(--space-0) var(--space-3);
-    padding: var(--space-0);
-    border: none;
-  }
-  .engine legend {
-    margin-bottom: var(--space-1);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
   }
   .steps {
     margin: var(--space-0) var(--space-0) var(--space-4);
@@ -1044,7 +1454,9 @@
     padding: var(--space-0);
   }
   li a {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-sm);
     color: var(--color-text);
@@ -1054,8 +1466,19 @@
     background: var(--color-accent-subtle);
   }
   /* How many connectors need you: a small red count beside the name. */
+  .nav-icon {
+    flex-shrink: 0;
+    width: var(--size-icon);
+    height: var(--size-icon);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--size-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--color-text-muted);
+  }
   .count {
-    float: right;
+    margin-left: auto;
     min-width: var(--space-4);
     padding: var(--space-0) var(--space-1);
     color: var(--color-on-accent);
@@ -1067,8 +1490,12 @@
   main {
     padding: var(--space-8);
     padding-top: calc(var(--size-titlebar) + var(--space-8));
-    max-width: var(--size-content-max);
     overflow-y: auto;
+  }
+  /* The content sits in a centered column, as wide as reading comfortably allows. */
+  .page {
+    max-width: var(--size-content-max);
+    margin: var(--space-0) auto;
   }
   .back {
     display: inline-block;
@@ -1094,74 +1521,29 @@
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
   }
-  fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  legend {
-    padding: var(--space-0) var(--space-1);
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
-  }
-  .prompt-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    font-weight: var(--font-weight-medium);
-  }
-  fieldset.stacked {
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-  .prompt-hint {
-    margin-bottom: var(--space-4);
-  }
-  .prompt-field textarea {
-    resize: vertical;
-    padding: var(--space-2);
-    font: inherit;
-    font-weight: var(--font-weight-regular);
-    line-height: var(--line-height-normal);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
-  }
   .hint {
     color: var(--color-text-muted);
-  }
-  .libraries {
-    display: grid;
-    gap: var(--space-2);
-    margin-bottom: var(--space-4);
   }
   h2 {
     margin: var(--space-6) var(--space-0) var(--space-2);
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
   }
-  .libraries li {
+  .library {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
     align-items: center;
     gap: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+  }
+  .empty {
+    margin: var(--space-0);
+    padding: var(--space-3) var(--space-4);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
   }
   .label-field input {
     width: 100%;
-    padding: var(--space-1) var(--space-2);
-    font: inherit;
-    color: var(--color-text);
-    background: var(--color-bg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
   }
   .path {
     overflow: hidden;
@@ -1179,6 +1561,9 @@
     border: none;
     border-radius: var(--radius-md);
     cursor: pointer;
+  }
+  button:hover:not(:disabled, .secondary) {
+    background: var(--color-accent-hover);
   }
   button:disabled {
     background: var(--color-border-strong);
@@ -1201,10 +1586,6 @@
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
     font-size: var(--font-size-sm);
-  }
-  .notice.warning {
-    color: var(--color-warning);
-    background: var(--color-warning-subtle);
   }
   .notice.danger {
     color: var(--color-danger);

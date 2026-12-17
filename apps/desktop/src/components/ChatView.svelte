@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MenuList from "./ui/MenuList.svelte";
+  import Notice from "./ui/Notice.svelte";
   import { untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
   import HorseOrb from "./HorseOrb.svelte";
@@ -9,6 +11,7 @@
   import {
     chatsChanged,
     getSettings,
+    listArtifacts,
     listChats,
     onChatFileChanged,
     readChat,
@@ -24,19 +27,27 @@
     inTauri,
     chatLibraries,
     claudeCodeSignIn,
+    listSkills,
+    endChatProcesses,
     onVoiceLevel,
     onVoiceMainKey,
     voiceMainInputFocus,
     onVoiceMainTranscript,
     onVoicePartial,
     onVoiceState,
+    calendarAccessStatus,
+    listClaudeCodeTools,
+    openCalendarPrivacySettings,
+    requestCalendarAccess,
     voiceCancel,
     voiceStartMain,
     voiceStop,
     type ApprovalRequest,
     type AttachmentInfo,
     type Library,
+    type ProviderConfig,
     type Settings,
+    type SkillInfo,
   } from "../lib/backend";
   import { toItem } from "../lib/chatList";
   import {
@@ -61,9 +72,14 @@
     messageText,
   } from "../lib/messageParts";
   import { isPathModel, modelDisplayName } from "../lib/modelName";
-  import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
+  import { helperProvider, pickHelperModel } from "../lib/helperModel";
+  import { helperRunnerFor } from "../lib/helperRunner";
+  import { subagentTools } from "../lib/subagent";
+  import { holdsConnectorTools, restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { onDemandTools } from "../lib/toolCatalog";
-  import { agentContext } from "../lib/agentFolder";
+  import { agentContext, agentLibrary } from "../lib/agentFolder";
+  import { saveSkillPrompt } from "../lib/skillPrompt";
+  import { skillCommands, type SlashCommand } from "../lib/slashCommands";
   import { createProvider } from "../lib/providerFactory";
   import { describeCounts, hiddenFor, rememberHidden } from "../lib/redaction";
   import {
@@ -78,8 +94,13 @@
   import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
+  import ProcessStrip from "./ProcessStrip.svelte";
+  import { chatKeyChanged } from "../lib/chatActions";
   import Markdown from "./Markdown.svelte";
+  import NoteEditCard from "./NoteEditCard.svelte";
+  import { parseNoteEdits, type EditResult, type NoteEdit } from "../lib/sideChat";
   import SystemPrompt from "./SystemPrompt.svelte";
+  import { describeRequest } from "../lib/behindTheScenes";
   import ChatFolders from "./ChatFolders.svelte";
   import Thinking from "./Thinking.svelte";
   import TypingDots from "./TypingDots.svelte";
@@ -97,23 +118,37 @@
   import ConnectCard from "./ConnectCard.svelte";
   import IssueCard from "./IssueCard.svelte";
   import { collectIssues, createdIssue, issuesKey } from "../lib/issues";
-  import { continueMessage, mayContinue, offerOf } from "../lib/connect";
+  import { calendarAccessNote, continueMessage, mayContinue, offerOf } from "../lib/connect";
   import { suggestedReplies } from "../lib/replies";
   import { groupReply, thinkingAfterTools } from "../lib/toolSummary";
   import ApprovalPrompt from "./ApprovalPrompt.svelte";
   import { answer as answerApproval, watchApprovals } from "../lib/approvals";
-  import { gateHost } from "../lib/gateHost";
+  import { gateHost, toDefinition } from "../lib/gateHost";
   import { review } from "../lib/reviewer";
   import { FALLBACK_CONSECUTIVE, FALLBACK_TOTAL } from "../lib/modes";
   import type { ReviewHandler } from "../lib/reviews";
   import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
   import { screenResult } from "../lib/injection";
-  import { chatProject, projectContext } from "../lib/projectContext";
+  import {
+    artifactsIn,
+    legacyArtifactsIn,
+    closeInspectionTab,
+    openInspectionTab,
+    setRelated,
+    sidePanel,
+    updateInspection,
+  } from "../lib/sidePanel.svelte";
+  import { artifactNote, chatProject, projectContext, SECTION_BREAK } from "../lib/projectContext";
   import { projectFolderOf } from "@local-chat/chat-format";
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
-  import ProjectPicker from "./ProjectPicker.svelte";
   import type { ResultScreen, ToolHost } from "../lib/tools";
-  import { CLAUDE_CODE_MODELS, CLAUDE_SIGN_IN_MESSAGE, type Provider } from "@local-chat/providers";
+  import { toast } from "../lib/toast.svelte";
+  import {
+    CLAUDE_CODE_MODELS,
+    CLAUDE_SIGN_IN_MESSAGE,
+    type Provider,
+    type ToolDefinition,
+  } from "@local-chat/providers";
   import HeldResult from "./HeldResult.svelte";
   import {
     APPROVE_PLAN_MESSAGE,
@@ -133,6 +168,11 @@
     /** A chat beside another view (the floating window's side chat): laid out like the quick
      *  panel, but it is not the chat the app thinks the window shows. */
     side?: boolean;
+    /** The chat folder new chats go in (a library id); the first chat folder when absent. */
+    saveTo?: string;
+    /** Makes a change to the note the side chat sits over; given, replies show their suggested
+     *  changes as cards with an Apply button. */
+    onNoteEdit?: (edit: NoteEdit) => EditResult;
     /** Extra text for the model on every reply, read fresh each time (what the view beside the
      *  side chat holds). It is sent, not saved in the chat file. */
     context?: () => string;
@@ -157,6 +197,8 @@
     chatId,
     quick = false,
     side = false,
+    saveTo,
+    onNoteEdit,
     context,
     onChatKey,
     newChat,
@@ -337,7 +379,7 @@
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
   /** Settings section the notice links to. */
-  let noticeLink = $state<"libraries" | "providers" | null>(null);
+  let noticeLink = $state<"libraries" | "providers" | "calendar" | null>(null);
   let saving = false;
   /** A reply is streaming into this chat. */
   let streaming = $state(false);
@@ -452,6 +494,72 @@
   let streamStarts = $state(0);
 
   const messages = $derived(open?.chat.body.messages ?? []);
+  // A calendar call that failed while macOS isn't letting Interfacer read calendars: say so, with a
+  // button to the page in System Settings where it is turned on.
+  /** Asks macOS for access if it hasn't been asked yet; otherwise opens the page that turns it on. */
+  async function fixCalendarAccess() {
+    try {
+      if ((await calendarAccessStatus()) === "not-determined") await requestCalendarAccess();
+      else await openCalendarPrivacySettings();
+    } catch {
+      /* the notice stays; the user can open System Settings by hand */
+    }
+  }
+  let wasStreaming = false;
+  $effect(() => {
+    // Only a reply that has just finished is looked at, so opening an old chat shows nothing.
+    const finished = wasStreaming && !streaming;
+    wasStreaming = streaming;
+    if (quick || side || !finished) return;
+    const last = messages.at(-1);
+    const calls = (last?.role === "assistant" ? (last.parts ?? []) : []).filter(
+      (p) => p.type === "tool" && p.name?.startsWith("mcp__Apple_Calendar__"),
+    );
+    if (calls.some((p) => p.type === "tool" && p.meta?.status === "error")) {
+      void calendarAccessStatus()
+        .then((status) => {
+          const note = calendarAccessNote(status);
+          if (note) setNotice(note, "calendar");
+        })
+        .catch(() => {});
+    } else if (calls.length > 0 && noticeLink === "calendar") {
+      // A calendar call worked since: the access notice no longer applies.
+      setNotice(null);
+    }
+  });
+  // The Behind the scenes tab belongs to one chat: it closes when you open another.
+  $effect(() => {
+    if (quick || side || !open) return;
+    const inspected = sidePanel.inspection?.chatKey;
+    if (inspected && inspected !== keyOf(open.ref)) closeInspectionTab();
+  });
+  // The side panel lists the artifacts this chat made (the small windows have no panel).
+  $effect(() => {
+    if (quick || side) return;
+    const key = open ? keyOf(open.ref) : null;
+    const parts = messages.flatMap((m) => (m.role === "assistant" ? (m.parts ?? []) : []));
+    const made = artifactsIn(parts);
+    setRelated(key, made);
+    // Older results don't say which library the page is in: look it up by its path.
+    const legacy = legacyArtifactsIn(parts);
+    if (key === null || legacy.length === 0) return;
+    let stale = false;
+    void listArtifacts()
+      .then((all) => {
+        if (stale) return;
+        const more = legacy.flatMap((l) => {
+          const hit = all.find((a) => a.path === l.path);
+          return hit ? [{ libraryId: hit.libraryId, path: hit.path, title: l.title }] : [];
+        });
+        if (more.length > 0) setRelated(key, [...more, ...made]);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
+  /** The agent folder, where a chat's "Save as skill" puts the skill. */
+  const agentFolder = $derived(settings ? agentLibrary(settings) : undefined);
   /**
    * Issues the chat's tool results mention, for issue chips. Rebuilt only when a result changes
    * (`issuesKey`), so the chips don't redraw on every token of a reply being written.
@@ -550,6 +658,17 @@
       : `${when.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
   });
   const otherLibraries = $derived(libraries.filter((l) => l.id !== open?.ref.libraryId));
+
+  // A window left open (the floating or quick chat) picks up what Settings changed, such as the
+  // Experimental switches, when you come back to it.
+  $effect(() => {
+    const again = () =>
+      void getSettings()
+        .then((r) => (settings = r.settings))
+        .catch(() => {});
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  });
 
   $effect(() => {
     getSettings()
@@ -730,7 +849,10 @@
     else location.hash = href({ name: "chat", chatId: key });
   }
 
-  function setNotice(text: string | null, link: "libraries" | "providers" | null = null) {
+  function setNotice(
+    text: string | null,
+    link: "libraries" | "providers" | "calendar" | null = null,
+  ) {
     notice = text;
     noticeLink = link;
   }
@@ -743,14 +865,100 @@
     chatKey: string,
   ): ToolHost {
     const chosen = allowed ? restrictTools(host, allowed) : host;
-    if (!onDemand) return chosen;
-    // What was loaded for an earlier reply stays loaded for the next one in this chat.
-    let loaded = loadedTools.get(chatKey);
-    if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
-    return onDemandTools(chosen, loaded);
+    // Not set for this provider: connector tools are held back when they are big (Settings ›
+    // General › Tools), and the app's own tools always go.
+    if (!onDemand)
+      return settings?.tools?.toolLoading === "off"
+        ? chosen
+        : onDemandTools(chosen, loadedFor(chatKey), {
+            core: true,
+            engage: (defs) => holdsConnectorTools(settings?.tools?.toolLoading, defs),
+          });
+    return onDemandTools(chosen, loadedFor(chatKey));
+  }
+  /** Adds the `delegate` tool, which hands a task to a helper in its own chat. */
+  function withHelpers(host: ToolHost, o: OpenChat, config: ProviderConfig, model: string) {
+    // A provider set to send only chosen tools gets just those: its list can't name `delegate`.
+    if (!settings?.experimental?.subagents || config.allowedTools) return host;
+    return subagentTools(host, helperRunnerFor({ parent: o.ref, mode, config, model, settings }), {
+      helperModel: pickHelperModel(settings) !== null,
+    });
   }
   /** The tools loaded so far in each chat, by chat key. */
   const loadedTools = new Map<string, Set<string>>();
+  /** What was loaded for an earlier reply stays loaded for the next one in this chat. */
+  function loadedFor(chatKey: string): Set<string> {
+    let loaded = loadedTools.get(chatKey);
+    if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
+    return loaded;
+  }
+
+  /** Everything placed before the chat's own system prompt: instructions, project, memory. */
+  async function fullContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
+    const project = await projectContextFor(o);
+    // The agent folder's instructions come first, then the project's.
+    const agent = settings
+      ? await agentContext(settings, undefined, undefined, { persona: true })
+      : { text: "", notices: [] };
+    const base = {
+      text: [agent.text, project.text].filter(Boolean).join("\n\n"),
+      notices: [...agent.notices, ...project.notices],
+    };
+    const extra = context?.().trim();
+    return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
+  }
+
+  /** The tools a reply in this chat is offered, behind the permission gate. */
+  function toolHostFor(o: OpenChat, config: ProviderConfig, model: string): ToolHost {
+    return withHelpers(
+      withSelection(
+        gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
+        config.allowedTools,
+        config.lazyTools,
+        keyOf(o.ref),
+      ),
+      o,
+      config,
+      model,
+    );
+  }
+
+  // ── Behind the scenes ────────────────────────────────────────────────────────────────
+  async function showScenes() {
+    if (!open) return;
+    const o = open;
+    const chatKey = keyOf(o.ref);
+    const config = pickedProvider;
+    const model = pick?.model.trim() ?? "";
+    const id = openInspectionTab({
+      chatKey,
+      breakdown: null,
+      problem: null,
+      fileText: o.baseText,
+      path: o.ref.path,
+      target: config ? `${config.label} (${model})` : "the model",
+    });
+    try {
+      let tools: ToolDefinition[] = [];
+      if (config && model && toolsEnabled(config, model)) {
+        // Claude Code gets its tools from the app's own tool server, so ask that for the real list.
+        tools =
+          config.preset === "claude-code"
+            ? (await listClaudeCodeTools(chatKey)).map(toDefinition)
+            : await toolHostFor(o, config, model).definitions();
+      }
+      updateInspection(id, {
+        breakdown: describeRequest({
+          chat: o.chat,
+          context: (await fullContextFor(o)).text,
+          defaultPrompt: settings?.defaultSystemPrompt ?? null,
+          tools,
+        }),
+      });
+    } catch (e) {
+      updateInspection(id, { problem: `Couldn't read what would be sent: ${String(e)}` });
+    }
+  }
 
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
   function reply(o: OpenChat) {
@@ -793,28 +1001,16 @@
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
-        projectContext: async () => {
-          const project = await projectContextFor(o);
-          // The agent folder's instructions come first, then the project's.
-          const agent = settings ? await agentContext(settings) : { text: "", notices: [] };
-          const base = {
-            text: [agent.text, project.text].filter(Boolean).join("\n\n"),
-            notices: [...agent.notices, ...project.notices],
-          };
-          const extra = context?.().trim();
-          return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
-        },
+        projectContext: () => fullContextFor(o),
         ...(toolsEnabled(config, model)
           ? {
-              tools: withSelection(
-                gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
-                config.allowedTools,
-                config.lazyTools,
-                keyOf(o.ref),
-              ),
+              tools: toolHostFor(o, config, model),
             }
           : {}),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
+        // The summary of an old part of a long chat is written by the helper model, when set.
+        helper: settings ? helperProvider(settings) : null,
+        compaction: settings?.experimental?.compaction === true,
       },
     ).catch((e: unknown) => (error = `The reply couldn't be saved: ${String(e)}`));
     streamStarts++;
@@ -862,7 +1058,7 @@
     const base = folders ? { ...own, text: [own.text, folders].filter(Boolean).join("\n\n") } : own;
     // A channel keeps its own project context and also shares the quick chat's memory note.
     if (!isTopicChannel(o.chat.frontmatter.fields.tags)) return base;
-    const memory = await channelMemory(o.ref.libraryId);
+    const memory = await channelMemory(o.ref.libraryId, undefined, !!agentFolder);
     return memory ? { ...base, text: [base.text, memory].filter(Boolean).join("\n\n") } : base;
   }
 
@@ -871,7 +1067,13 @@
     // The quick chat's threads carry its assistant instructions and memory note.
     if (isQuickChat(fields.tags)) {
       return {
-        text: await quickContext(o.ref.libraryId, fields.tags, settings?.voice.actionPrompt),
+        text: await quickContext(
+          o.ref.libraryId,
+          fields.tags,
+          settings?.voice.actionPrompt,
+          undefined,
+          !!agentFolder,
+        ),
         notices: [],
       };
     }
@@ -889,7 +1091,11 @@
             }
           : { text: "", notices: [] };
       }
-      return await projectContext(project);
+      const context = await projectContext(project);
+      return {
+        ...context,
+        text: [context.text, artifactNote(project)].filter(Boolean).join(SECTION_BREAK),
+      };
     } catch (e) {
       return { text: "", notices: [`The project couldn't be read: ${String(e)}`] };
     }
@@ -903,7 +1109,12 @@
     if (!config || !model) return null;
     try {
       return {
-        provider: createProvider(config, undefined, { categories: settings?.redaction ?? {} }),
+        provider: createProvider(
+          config,
+          undefined,
+          { categories: settings?.redaction ?? {} },
+          { purpose: "helper" },
+        ),
         model,
       };
     } catch {
@@ -942,6 +1153,77 @@
   /** The channel's Folders dialog (which folders its tools may use). */
   let foldersOpen = $state(false);
   const chatFolders = $derived(open?.chat.frontmatter.fields.folders);
+  /**
+   * "Save as skill" only shows when it can work: an agent folder the chat may use, and a model
+   * that is given tools (the assistant saves the skill with a tool).
+   */
+  const toolsOn = $derived(
+    !!pickedProvider && toolsEnabled(pickedProvider, pick?.model.trim() ?? ""),
+  );
+  const canSaveSkill = $derived(
+    !!agentFolder &&
+      messages.length > 0 &&
+      toolsOn &&
+      (!chatFolders || chatFolders.includes(agentFolder.id)),
+  );
+  /** Whether the chat may use the agent folder (a chat limited to some folders may not). */
+  const agentUsable = $derived(
+    !!agentFolder && toolsOn && (!chatFolders || chatFolders.includes(agentFolder.id)),
+  );
+
+  // The agent folder's skills, for the slash menu. Read again when a reply ends, since the
+  // assistant may have saved one.
+  let skills = $state<SkillInfo[]>([]);
+  $effect(() => {
+    void streaming;
+    const id = agentUsable ? agentFolder?.id : undefined;
+    if (!id) {
+      skills = [];
+      return;
+    }
+    let stale = false;
+    listSkills(id).then(
+      (list) => {
+        if (!stale) skills = list;
+      },
+      () => {
+        if (!stale) skills = [];
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  });
+
+  /** What "/" offers in the message box: the app's own commands, then the agent folder's skills. */
+  const slashCommands = $derived.by((): SlashCommand[] => {
+    const own: SlashCommand[] = [];
+    if (agentUsable)
+      own.push({
+        name: "remember",
+        description: "Keep something in memory for every chat",
+        insert: "Remember that ",
+      });
+    if (toolsOn)
+      own.push({
+        name: "search",
+        description: "Look through your past chats and notes",
+        insert: "Search my past chats and notes for ",
+      });
+    if (canSaveSkill && agentFolder && !streaming && !readOnly)
+      own.push({
+        name: "save-skill",
+        description: "Turn this chat into a skill",
+        run: () => void send(saveSkillPrompt(agentFolder.label), true),
+      });
+    if (open && !quick && !readOnly)
+      own.push({
+        name: "prompt",
+        description: "Edit this chat's system prompt",
+        run: () => (promptOpen = true),
+      });
+    return [...own, ...skillCommands(skills, own)];
+  });
   const chatPrompt = $derived(
     open ? open.chat.frontmatter.fields.systemPrompt : (pendingPrompt ?? undefined),
   );
@@ -956,32 +1238,52 @@
       .catch(() => (projectList = []))
       .finally(() => (projectsLoaded = true));
   });
+  /** The project picked before the chat has a file; it goes into the file when it's created. */
+  let pendingProject = $state<LoadedProject | null>(null);
   const currentProject = $derived(
     open
       ? chatProject(open.chat.frontmatter.fields, open.ref.libraryId, open.ref.path, projectList)
-      : undefined,
+      : (pendingProject ?? undefined),
   );
+
+  /** A plugin or vault project has no id yet: give it one, so a chat can point to it. */
+  async function withProjectId(project: LoadedProject): Promise<LoadedProject | null> {
+    if (project.id) return project;
+    const r = await saveProject(project, {});
+    if (r.status === "conflict") {
+      error = "That project was changed outside Interfacer. Try again.";
+      projectList = (await loadProjects()).projects;
+      return null;
+    }
+    const saved = r.project;
+    projectList = projectList.map((x) =>
+      x.path === saved.path && x.libraryId === saved.libraryId ? saved : x,
+    );
+    return saved;
+  }
+
+  /** The new chat's project for `createChatFile`, once any id it needs is written. */
+  async function pendingProjectRef(): Promise<{ project?: { id: string; name: string } }> {
+    if (!pendingProject) return {};
+    const p = await withProjectId(pendingProject);
+    if (!p) throw new Error("The project changed outside Interfacer. Pick it again.");
+    return { project: { id: p.id!, name: p.name } };
+  }
 
   /** Put the chat in a project (its id and name go in the chat file), or take it out. */
   async function chooseProject(project: LoadedProject | null) {
-    if (!open) return;
+    // A new chat has no file yet: remember the pick for when it's created.
+    if (!open) {
+      pendingProject = project;
+      return;
+    }
     error = null;
     saving = true;
     try {
       let p = project;
-      // A plugin project has no id yet: give it one, so the chat can point to it.
-      if (p && !p.id) {
-        const r = await saveProject(p, {});
-        if (r.status === "conflict") {
-          error = "That project was changed outside Interfacer. Try again.";
-          projectList = (await loadProjects()).projects;
-          return;
-        }
-        const saved = r.project;
-        projectList = projectList.map((x) =>
-          x.path === saved.path && x.libraryId === saved.libraryId ? saved : x,
-        );
-        p = saved;
+      if (p) {
+        p = await withProjectId(p);
+        if (!p) return;
       }
       const next = $state.snapshot(open) as OpenChat;
       const fields = next.chat.frontmatter.fields;
@@ -1043,8 +1345,18 @@
   }
 
   function stop() {
-    if (open) stopStream(keyOf(open.ref));
+    if (!open) return;
+    stopStream(keyOf(open.ref));
+    // Stopping the reply also ends any command it started in the background.
+    void endChatProcesses(keyOf(open.ref)).catch(() => {});
   }
+
+  // Closing the chat (or switching this view to another) ends its background commands.
+  $effect(() => {
+    const key = openKey;
+    if (!key) return;
+    return () => void endChatProcesses(key).catch(() => {});
+  });
 
   // ── Tool approvals (task 5.2) ─────────────────────────────────────────────────────────
   let approvals = $state<ApprovalRequest[]>([]);
@@ -1294,7 +1606,7 @@
   /** The open chat, or a new file for it (attachments need a folder next to a chat). */
   async function ensureChat(): Promise<OpenChat | null> {
     if (open) return $state.snapshot(open) as OpenChat;
-    const library = libraries[0];
+    const library = libraries.find((l) => l.id === saveTo) ?? libraries[0];
     if (!library) {
       setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
       return null;
@@ -1302,8 +1614,10 @@
     const created = await createChatFile(library.id, {
       permissionMode: mode,
       ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
+      ...(await pendingProjectRef()),
     });
     pendingPrompt = null;
+    pendingProject = null;
     if (mode === "auto") autoChats.add(keyOf(created.ref));
     chatsChanged();
     return created;
@@ -1420,11 +1734,13 @@
         reply($state.snapshot(open) as OpenChat);
         return true;
       }
-      const library = libraries[0];
+      const library = libraries.find((l) => l.id === saveTo) ?? libraries[0];
       if (!library) {
         setNotice("Add a chat folder in Settings › Libraries to save chats.", "libraries");
         return false;
       }
+      // Before the draft is cleared: a project that changed on disk stops the send with it intact.
+      const projectRef = await pendingProjectRef();
       if (!clicked) clearDraft(draftKey);
       const created = await createChatFile(library.id, {
         permissionMode: mode,
@@ -1432,8 +1748,10 @@
         ...(newChat?.title ? { title: newChat.title } : {}),
         ...(newChat?.tags ? { tags: newChat.tags } : {}),
         ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
+        ...projectRef,
       });
       pendingPrompt = null;
+      pendingProject = null;
       if (mode === "auto") autoChats.add(keyOf(created.ref));
       chatsChanged();
       reply(created);
@@ -1449,7 +1767,7 @@
     if (!open || next.trim() === title || !next.trim()) return;
     try {
       const renamed = await renameChatFile($state.snapshot(open) as OpenChat, next);
-      autoChats.follow(keyOf(open.ref), keyOf(renamed.ref));
+      await chatKeyChanged(keyOf(open.ref), keyOf(renamed.ref));
       chatsChanged();
       go(keyOf(renamed.ref));
     } catch (e) {
@@ -1461,7 +1779,7 @@
     if (!open || !libraryId) return;
     try {
       const moved = await moveChatFile($state.snapshot(open) as OpenChat, libraryId);
-      autoChats.follow(keyOf(open.ref), keyOf(moved.ref));
+      await chatKeyChanged(keyOf(open.ref), keyOf(moved.ref));
       chatsChanged();
       go(keyOf(moved.ref));
     } catch (e) {
@@ -1471,10 +1789,6 @@
 
   let menuOpen = $state(false);
   /** The menu's "Move to" submenu is open. */
-  let moveOpen = $state(false);
-  $effect(() => {
-    if (!menuOpen) moveOpen = false;
-  });
 
   async function remove() {
     if (!open) return;
@@ -1506,16 +1820,6 @@
     }
   }
 </script>
-
-<!-- The ⋯ menu closes on any press outside it (caught before anything else can stop it, and
-     before a press in the title bar turns into a window drag) and when the window loses focus. -->
-<svelte:window
-  onpointerdowncapture={(e) => {
-    if (menuOpen && !(e.target as Element).closest?.(".menu-wrap")) menuOpen = false;
-  }}
-  onblur={() => (menuOpen = false)}
-  onkeydown={(e) => e.key === "Escape" && (menuOpen = false)}
-/>
 
 <section
   class="chat"
@@ -1566,77 +1870,56 @@
               </svg>
             </button>
             {#if menuOpen}
-              <div class="menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => {
-                    menuOpen = false;
-                    promptOpen = true;
-                  }}
-                  >System prompt…{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
-                >
-                {#if otherLibraries.length > 0}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-haspopup="menu"
-                    aria-expanded={moveOpen}
-                    onclick={() => (moveOpen = !moveOpen)}
-                    >Move to<span class="chevron" class:open={moveOpen} aria-hidden="true">›</span
-                    ></button
-                  >
-                  {#if moveOpen}
-                    <div class="submenu" role="menu" aria-label="Move to library">
-                      {#each otherLibraries as lib (lib.id)}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onclick={() => {
-                            menuOpen = false;
-                            moveTo(lib.id);
-                          }}>{lib.label}</button
-                        >
-                      {/each}
-                    </div>
-                  {/if}
-                {/if}
-                {#if topic}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onclick={() => {
-                      menuOpen = false;
-                      foldersOpen = true;
-                    }}
-                    >Folders…{#if chatFolders}<span class="tag">Limited</span>{/if}</button
-                  >
-                {/if}
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="danger"
-                  onclick={() => {
-                    menuOpen = false;
-                    remove();
-                  }}>Delete chat</button
-                >
-              </div>
+              <MenuList
+                label="Chat actions"
+                placement="below-start"
+                ignore=".menu-wrap"
+                onclose={() => (menuOpen = false)}
+                items={[
+                  {
+                    label: "System prompt…",
+                    tag: hasOwnPrompt ? "Custom" : undefined,
+                    onselect: () => (promptOpen = true),
+                  },
+                  { label: "Behind the scenes…", onselect: () => void showScenes() },
+                  ...(agentFolder && canSaveSkill
+                    ? [
+                        {
+                          label: "Save as skill",
+                          onselect: () => void send(saveSkillPrompt(agentFolder.label), true),
+                        },
+                      ]
+                    : []),
+                  ...(otherLibraries.length > 0
+                    ? [
+                        {
+                          type: "submenu" as const,
+                          label: "Move to",
+                          menuLabel: "Move to library",
+                          items: otherLibraries.map((lib) => ({
+                            label: lib.label,
+                            onselect: () => moveTo(lib.id),
+                          })),
+                        },
+                      ]
+                    : []),
+                  ...(topic
+                    ? [
+                        {
+                          label: "Folders…",
+                          tag: chatFolders ? "Limited" : undefined,
+                          onselect: () => (foldersOpen = true),
+                        },
+                      ]
+                    : []),
+                  { label: "Delete chat", danger: true, onselect: remove },
+                ]}
+              />
             {/if}
           </div>
         {/if}
       </div>
     </header>
-  {/if}
-
-  {#if !quick}
-    <ProjectPicker
-      projects={projectList}
-      current={currentProject}
-      missing={!!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
-      disabled={!open || readOnly || streaming || loading}
-      onChange={chooseProject}
-    />
   {/if}
 
   {#if readOnly}
@@ -1646,7 +1929,7 @@
     </p>
   {/if}
   {#if error}
-    <p class="notice danger" role="alert">{error}</p>
+    <Notice tone="danger">{error}</Notice>
   {/if}
   {#if notice}
     <p class="notice warning" role="status">
@@ -1654,7 +1937,11 @@
       {#if noticeLink === "libraries"}
         <a href={href({ name: "settings", section: "libraries" })}>Open Libraries</a>
       {:else if noticeLink === "providers"}
-        <a href={href({ name: "settings", section: "providers" })}>Open Providers</a>
+        <a href={href({ name: "settings", section: "providers" })}>Open Models</a>
+      {:else if noticeLink === "calendar"}
+        <button type="button" class="link" onclick={() => void fixCalendarAccess()}
+          >Open Calendar privacy settings</button
+        >
       {/if}
     </p>
   {/if}
@@ -1662,7 +1949,16 @@
   {#if !loading && messages.length === 0 && !quick && !channel}
     <GlyphBackground />
   {/if}
-  <div class="messages" role="log" aria-live="polite" bind:this={list}>
+  <div
+    class="messages autohide-scroll"
+    role="log"
+    aria-live="polite"
+    bind:this={list}
+    onscroll={() => {
+      // These windows never scroll sideways; undo a shift left over from an earlier layout.
+      if (quick && list && list.scrollLeft !== 0) list.scrollLeft = 0;
+    }}
+  >
     {#if loading}
       <p class="empty-hint">Loading…</p>
     {:else if messages.length === 0}
@@ -1766,12 +2062,19 @@
               <!-- Each run of tool calls folds into one line between the text. -->
               {#each groupReply(message.parts ?? []) as item (item.key)}
                 {#if item.kind === "text"}
+                  {@const parsed = parseNoteEdits(item.text)}
                   <Markdown
-                    text={item.text}
+                    text={parsed.text}
                     rendering={settings?.rendering}
                     streaming={streaming && i === messages.length - 1}
                     {issues}
                   />
+                  {#if onNoteEdit}
+                    {#each parsed.edits as edit, e (e)}<NoteEditCard
+                        {edit}
+                        onapply={onNoteEdit}
+                      />{/each}
+                  {/if}
                 {:else}
                   <ToolGroup calls={item.calls} />
                   {#each item.calls as call, c (c)}
@@ -1800,12 +2103,19 @@
                 <Thinking />
               {/if}
             {:else if message.role === "assistant"}
+              {@const parsed = parseNoteEdits(messageText(message))}
               <Markdown
-                text={messageText(message)}
+                text={parsed.text}
                 rendering={settings?.rendering}
                 streaming={streaming && i === messages.length - 1}
                 {issues}
               />
+              {#if onNoteEdit}
+                {#each parsed.edits as edit, e (e)}<NoteEditCard
+                    {edit}
+                    onapply={onNoteEdit}
+                  />{/each}
+              {/if}
             {:else if editingIndex === i}
               <form
                 class="edit"
@@ -1942,13 +2252,18 @@
     {#each approvals as request (request.invocationId)}
       <ApprovalPrompt
         {request}
-        onAnswer={(allow, reason, always) =>
-          void answerApproval(request.invocationId, allow, reason, always)}
+        onAnswer={(allow, reason, remember) =>
+          void answerApproval(request.invocationId, allow, reason, remember).catch((e) =>
+            toast(`Couldn't answer: ${e instanceof Error ? e.message : String(e)}`, {
+              tone: "danger",
+            }),
+          )}
       />
     {/each}
     <!-- The quick window keeps these above its floating pill; the main window puts them under
          the message box as quiet text, like the Claude app. -->
     {#if quick && !boxed}{@render modelBar()}{/if}
+    {#if openKey}<ProcessStrip chatKey={openKey} />{/if}
     <Composer
       bind:this={composer}
       onSend={send}
@@ -1962,6 +2277,7 @@
       onPasteFiles={readOnly ? undefined : pasteFiles}
       onRemoveAttachment={removePending}
       {attaching}
+      commands={slashCommands}
       plain={boxed}
       tools={boxed ? modelBar : undefined}
       redaction={{ categories: settings?.redaction ?? {} }}
@@ -2010,7 +2326,10 @@
   {@const showPick = providers.length > 0 && pick && !(action && (messages.length > 0 || chatId))}
   <!-- A new chat has no ⋯ menu yet, so its system prompt is set from here. -->
   {@const showPrompt = !quick && !action && !open && !readOnly}
-  {#if showPrompt || showPick}
+  {@const missingProject =
+    !!open?.chat.frontmatter.fields.projectId && !currentProject && projectsLoaded}
+  {@const showProject = !quick && (projectList.length > 0 || !!currentProject || missingProject)}
+  {#if showPrompt || showPick || showProject}
     <div class="model-bar">
       {#if showPrompt}
         <button
@@ -2027,6 +2346,43 @@
           >System prompt{#if hasOwnPrompt}<span class="tag">Custom</span>{/if}</button
         >
         <span class="bar-gap"></span>
+      {/if}
+      {#if showProject}
+        <span class="pick">
+          <select
+            aria-label="Project"
+            class="project"
+            value={currentProject
+              ? `${currentProject.libraryId}/${currentProject.folder}`
+              : missingProject
+                ? "missing"
+                : ""}
+            disabled={readOnly || streaming || loading}
+            onchange={(e) => {
+              const key = e.currentTarget.value;
+              if (key === "missing") return;
+              void chooseProject(
+                projectList.find((p) => `${p.libraryId}/${p.folder}` === key) ?? null,
+              );
+            }}
+          >
+            <option value="">No project</option>
+            {#if missingProject}<option value="missing" disabled>A project that wasn't found</option
+              >{/if}
+            {#each projectList as p (`${p.libraryId}/${p.folder}`)}
+              <option value={`${p.libraryId}/${p.folder}`}>{p.name}</option>
+            {/each}
+          </select>
+        </span>
+        {#if currentProject}
+          <a
+            class="project-link"
+            href={href({
+              name: "projects",
+              project: `${currentProject.libraryId}/${currentProject.folder}`,
+            })}>Open project</a
+          >
+        {/if}
       {/if}
       {#if showPick && pick}
         <span class="pick">
@@ -2167,6 +2523,9 @@
     padding: calc(var(--quick-header-room, var(--size-quick-bar)) + var(--space-3)) var(--space-4)
       calc(var(--size-quick-composer) + var(--space-2));
     overflow-y: auto;
+    /* A wide card inside a message must not make the list scroll sideways, which pushes the
+       messages against the window's edge. */
+    overflow-x: hidden;
     /* The main window's room for the scroll bar on both sides would only narrow these windows. */
     scrollbar-gutter: auto;
     mask-image: var(--size-fade-edges);
@@ -2195,13 +2554,14 @@
     display: flex;
     align-items: flex-end;
     gap: var(--space-1);
-    margin-bottom: var(--space-0);
+    margin-bottom: var(--space-2);
   }
   .chat.quick .turn.user {
     flex-direction: row-reverse;
   }
   .chat.quick .turn .message {
-    margin-inline: var(--space-0);
+    min-width: var(--space-0);
+    margin: var(--space-0);
   }
   .chat.quick .actions {
     flex: none;
@@ -2228,6 +2588,7 @@
      over it, since it has no fill of its own. Its settings are behind a gear inside it. */
   .chat.boxed .messages {
     padding-bottom: var(--space-3);
+    mask-image: var(--size-fade-boxed);
   }
   .chat.boxed .input {
     max-width: none;
@@ -2307,9 +2668,6 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  button.danger {
-    color: var(--color-danger);
-  }
   .menu-wrap {
     position: relative;
   }
@@ -2327,40 +2685,6 @@
     color: var(--color-text);
     background: var(--color-bg-subtle);
   }
-  .menu {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: var(--z-raised);
-    min-width: var(--size-menu-compact);
-    margin-top: var(--space-1);
-    padding: var(--space-1);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .menu button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    text-align: left;
-    white-space: nowrap;
-    border: none;
-  }
-  /* The libraries under "Move to", indented below it. */
-  .submenu {
-    margin-left: var(--space-3);
-    padding-left: var(--space-1);
-    border-left: var(--border-width) solid var(--color-border);
-  }
-  .chevron {
-    margin-left: var(--space-3);
-    color: var(--color-text-muted);
-  }
-  .chevron.open {
-    transform: rotate(90deg);
-  }
   .notice {
     margin: var(--space-2) var(--space-4) var(--space-0);
     padding: var(--space-2) var(--space-3);
@@ -2375,8 +2699,17 @@
     color: var(--color-danger);
     background: var(--color-danger-subtle);
   }
-  .notice a {
+  .notice a,
+  .notice .link {
     color: inherit;
+  }
+  .notice .link {
+    padding: var(--space-0);
+    font: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    cursor: pointer;
   }
   .messages {
     position: relative;
@@ -2785,9 +3118,6 @@
     background: var(--color-accent-subtle);
     border-radius: var(--radius-sm);
   }
-  .menu .tag {
-    margin-left: var(--space-3);
-  }
   .chat.quick .model-bar {
     justify-content: flex-start;
     margin: var(--space-0) var(--space-0) var(--space-2);
@@ -2829,6 +3159,7 @@
     padding-right: calc(var(--space-2) + var(--size-chevron) + var(--space-1));
     cursor: pointer;
   }
+  .model-bar select.project,
   .model-bar select.provider,
   .model-bar select.model {
     color: var(--color-text-muted);
@@ -2850,7 +3181,13 @@
   .model-bar select:disabled,
   .model-bar input:disabled {
     cursor: default;
-    opacity: 0.6;
+    opacity: var(--opacity-soft);
+  }
+  .model-bar a.project-link {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-sm);
+    color: var(--color-accent);
+    text-decoration: none;
   }
   .model-bar select.mode.bypass {
     color: var(--color-danger);
@@ -2884,7 +3221,7 @@
     background: var(--color-accent-hover);
   }
   .message .sign-in button:disabled {
-    opacity: 0.6;
+    opacity: var(--opacity-soft);
     cursor: default;
   }
   .message .sign-in .note {

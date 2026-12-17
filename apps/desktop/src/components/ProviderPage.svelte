@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from "./ui/Notice.svelte";
   // One provider's page (Settings › Models › a provider, or a new one): where it connects, which
   // model it uses, and which tools it may send. The list of providers is ProviderSettings.
   import {
@@ -19,6 +20,8 @@
   import { PRESETS, canListModels, presetInfo } from "../lib/presets";
   import { createProvider } from "../lib/providerFactory";
   import { href } from "../lib/router";
+  import SettingRow from "./SettingRow.svelte";
+  import SettingsCard from "./SettingsCard.svelte";
   import ToolPicker from "./ToolPicker.svelte";
 
   interface Props {
@@ -195,27 +198,24 @@
   <h1>{isNew ? "New provider" : label || existing?.label}</h1>
 
   {#if error}
-    <p class="notice danger" role="alert">{error}</p>
+    <Notice tone="danger">{error}</Notice>
   {/if}
   {#if notice}
-    <p class="notice warning" role="status">{notice}</p>
+    <Notice tone="warning">{notice}</Notice>
   {/if}
 
   <form onsubmit={save} aria-label={isNew ? "New provider" : "Edit provider"}>
-    <section>
-      <h2>Connection</h2>
-      <label>
-        <span>Type</span>
-        <select bind:value={preset}>
+    <SettingsCard title="Connection">
+      <SettingRow title="Type" id="provider-type">
+        <select id="provider-type" bind:value={preset}>
           {#each PRESETS as option (option.id)}
             <option value={option.id}>{option.label}</option>
           {/each}
         </select>
-      </label>
-      <label>
-        <span>Name</span>
-        <input bind:value={label} placeholder={info.label} maxlength="80" />
-      </label>
+      </SettingRow>
+      <SettingRow title="Name" id="provider-name">
+        <input id="provider-name" bind:value={label} placeholder={info.label} maxlength="80" />
+      </SettingRow>
       {#if viaClaudeCode}
         <div class="claude-note" role="status">
           {#if claudeStatus === null}
@@ -244,9 +244,12 @@
           </p>
         </div>
       {:else}
-        <label>
-          <span>Base URL{preset === "generic" ? "" : " (optional)"}</span>
+        <SettingRow
+          title={`Base URL${preset === "generic" ? "" : " (optional)"}`}
+          id="provider-base-url"
+        >
           <input
+            id="provider-base-url"
             bind:value={baseUrl}
             placeholder={info.baseUrl || "https://example.com/v1"}
             required={preset === "generic"}
@@ -254,22 +257,26 @@
             autocomplete="off"
             spellcheck="false"
           />
-        </label>
-        <label>
-          <span>API key{info.local ? " (usually not needed)" : ""}</span>
+        </SettingRow>
+        <SettingRow
+          title={`API key${info.local ? " (usually not needed)" : ""}`}
+          description={hasKey ? "A key is saved. Paste a new one to replace it." : undefined}
+          id="provider-key"
+        >
+          {#if hasKey}
+            <button type="button" class="secondary small" onclick={forgetKey}
+              >Delete the saved key</button
+            >
+          {/if}
           <input
+            id="provider-key"
             type="password"
             bind:value={key}
             autocomplete="off"
             spellcheck="false"
-            placeholder={hasKey ? "Saved. Type a new key to replace it" : "Paste the key"}
+            placeholder="Paste the key"
           />
-        </label>
-        {#if hasKey}
-          <button type="button" class="secondary link" onclick={forgetKey}>
-            Delete the saved key
-          </button>
-        {/if}
+        </SettingRow>
         {#if preset === "anthropic"}
           <p class="hint">
             Get a key at console.anthropic.com. Claude Max, Ultra and Team plans include monthly API
@@ -282,24 +289,22 @@
           key is never sent somewhere it wasn't entered for.
         </p>
       {/if}
-    </section>
+    </SettingsCard>
 
-    <section>
-      <h2>Model</h2>
+    <SettingsCard title="Model">
       {#if pathModels}
-        <label>
-          <span>Default model</span>
-          <select bind:value={model}>
+        <SettingRow title="Default model" id="provider-model">
+          <select id="provider-model" bind:value={model}>
             <option value="">Choose a model…</option>
             {#each pathChoices as id (id)}
               <option value={id}>{modelDisplayName(id)}</option>
             {/each}
           </select>
-        </label>
+        </SettingRow>
       {:else}
-        <label>
-          <span>Default model</span>
+        <SettingRow title="Default model" id="provider-model">
           <input
+            id="provider-model"
             bind:value={model}
             list="provider-models"
             placeholder="Model id, for example gpt-4.1"
@@ -311,7 +316,7 @@
               <option value={m}></option>
             {/each}
           </datalist>
-        </label>
+        </SettingRow>
       {/if}
       {#if existing && canListModels(existing.preset)}
         <button type="button" class="secondary" onclick={fetchModels} disabled={loadingModels}>
@@ -323,20 +328,18 @@
       {:else if isNew}
         <p class="hint">Save first to fetch the model list.</p>
       {/if}
-    </section>
+    </SettingsCard>
 
     {#if !viaClaudeCode}
-      <section>
-        <h2>Tools</h2>
-        <label>
-          <span>Send tools</span>
-          <select bind:value={tools}>
+      <SettingsCard title="Tools">
+        <SettingRow title="Send tools" id="provider-tools">
+          <select id="provider-tools" bind:value={tools}>
             <option value="auto">Automatic</option>
             <option value="on">Always on (all tools)</option>
             <option value="selected">Selected tools…</option>
             <option value="off">Off</option>
           </select>
-        </label>
+        </SettingRow>
         <p class="hint">
           Tools let the model use your connected apps and notes. Their definitions are sent with
           every message and can run to over a hundred thousand tokens, more than a small local model
@@ -347,17 +350,16 @@
           <ToolPicker {available} bind:allowed />
         {/if}
         {#if tools !== "off"}
-          <label class="check">
-            <input type="checkbox" bind:checked={lazy} />
-            <span>Load tools as needed</span>
-          </label>
+          <SettingRow title="Load tools as needed" id="provider-lazy">
+            <input id="provider-lazy" type="checkbox" class="switch" bind:checked={lazy} />
+          </SettingRow>
           <p class="hint">
             Sends the model a short list of its tools instead of every definition, and gives it a
             <code>load_tools</code> tool to fetch the ones it uses. This keeps small models within their
             context. The model needs one extra step the first time it uses a tool.
           </p>
         {/if}
-      </section>
+      </SettingsCard>
     {/if}
 
     <div class="actions">
@@ -373,52 +375,14 @@
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
   }
-  h2 {
-    margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
-  }
   form {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
     max-width: var(--size-content-max);
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-  }
-  label.check {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  input,
-  select {
-    padding: var(--space-1) var(--space-2);
-    font: inherit;
-    font-weight: var(--font-weight-regular);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
-  }
-  input[type="checkbox"] {
-    padding: var(--space-0);
   }
   .hint {
     margin: var(--space-0);
+    padding: var(--space-3) var(--space-4);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
   }
@@ -428,7 +392,6 @@
   .claude-note {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
   }
   .claude-note code,
   .hint code {
@@ -449,6 +412,9 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
+  button:hover:not(:disabled, .secondary) {
+    background: var(--color-accent-hover);
+  }
   button:disabled {
     background: var(--color-border-strong);
     cursor: default;
@@ -458,12 +424,6 @@
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
   }
-  button.link {
-    padding: var(--space-0);
-    color: var(--color-danger);
-    background: transparent;
-    border: none;
-  }
   .notice {
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
@@ -472,9 +432,5 @@
   .notice.warning {
     color: var(--color-warning);
     background: var(--color-warning-subtle);
-  }
-  .notice.danger {
-    color: var(--color-danger);
-    background: var(--color-danger-subtle);
   }
 </style>

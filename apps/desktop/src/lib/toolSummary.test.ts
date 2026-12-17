@@ -48,7 +48,35 @@ describe("saying what a call did", () => {
       "Moved One to Two",
     );
     expect(describeCall(call("list_notes", {}))).toBe("Listed notes");
+    expect(describeCall(call("search_chats", { query: "trip to Rome" }))).toBe(
+      "Searched past chats for “trip to Rome”",
+    );
+    expect(describeCall(call("search_chats", {}), true)).toBe("Searching past chats");
+    expect(describeCall(call("memory", { action: "add" }), true)).toBe("Updating memory");
+    expect(describeCall(call("delegate", { task: "Read the Apollo notes" }), true)).toBe(
+      "Handing a task to a helper “Read the Apollo notes”",
+    );
+    expect(describeCall(call("add_schedule", { name: "Monday summary" }))).toBe(
+      "Added a schedule “Monday summary”",
+    );
+    expect(describeCall(call("save_skill", { name: "Weekly report" }))).toBe(
+      "Saved the skill “Weekly report”",
+    );
     expect(describeCall(call("close_window", {}))).toBe("Closed the window");
+  });
+
+  it("says what a background command did", () => {
+    expect(describeCall(call("process_start", { command: "npm run dev" }), true)).toBe(
+      "Starting in the background “npm run dev”",
+    );
+    expect(describeCall(call("process_start", { command: "npm run dev" }))).toBe(
+      "Started in the background “npm run dev”",
+    );
+    expect(describeCall(call("process_read", { id: "p1" }))).toBe("Read a background command");
+    expect(describeCall(call("process_list", {}))).toBe("Listed background commands");
+    expect(describeCall(call("process_stop", { id: "p1" }), true)).toBe(
+      "Stopping a background command",
+    );
   });
 
   it("names a tool it doesn't know by its name, in words", () => {

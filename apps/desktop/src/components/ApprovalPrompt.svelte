@@ -1,11 +1,11 @@
 <script lang="ts">
   // Asks the user about one tool call held by Rust's permission gate (task 5.2b). Shows exactly
   // what will happen, as the tool described it in Rust: the summary, every path, the details.
-  import type { ApprovalRequest } from "../lib/backend";
+  import type { ApprovalRequest, Remember } from "../lib/backend";
 
   interface Props {
     request: ApprovalRequest;
-    onAnswer: (allow: boolean, reason?: string, always?: boolean) => void;
+    onAnswer: (allow: boolean, reason?: string, remember?: Remember) => void;
   }
   let { request, onAnswer }: Props = $props();
 
@@ -60,12 +60,11 @@
   {:else}
     <div class="actions">
       <button type="button" class="primary" onclick={() => onAnswer(true)}>Allow</button>
-      {#if request.canAlways}
+      {#if request.canChat}
         <button
           type="button"
-          title="This tool won't ask again in Accept edits. Take it back in Settings › Integrations."
-          onclick={() => onAnswer(true, undefined, true)}
-          >Always allow this tool in Accept edits</button
+          title="This same command, file or call won't ask again in this chat, until you quit the app."
+          onclick={() => onAnswer(true, undefined, "chat")}>Allow for this chat</button
         >
       {/if}
       <button type="button" onclick={() => onAnswer(false)}>Deny</button>
@@ -73,6 +72,33 @@
         >Deny with a reason…</button
       >
     </div>
+    {#if request.commandPattern || request.canAlways || request.canNever}
+      <div class="actions more">
+        {#if request.commandPattern}
+          <button
+            type="button"
+            title="Commands that start like this run without asking, in any chat. Take it back in Settings › Permissions."
+            onclick={() => onAnswer(true, undefined, "always")}
+            >Always allow <code>{request.commandPattern}</code></button
+          >
+        {:else if request.canAlways}
+          <button
+            type="button"
+            title="This tool won't ask again in Accept edits. Take it back in Settings › Permissions."
+            onclick={() => onAnswer(true, undefined, "always")}
+            >Always allow this tool in Accept edits</button
+          >
+        {/if}
+        {#if request.canNever}
+          <button
+            type="button"
+            class="danger"
+            title="Turns the tool off, and the assistant is told. Turn it back on in Settings › Permissions."
+            onclick={() => onAnswer(false, undefined, "never")}>Never allow this tool</button
+          >
+        {/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -125,6 +151,7 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
   button {

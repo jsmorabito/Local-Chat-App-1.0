@@ -45,6 +45,7 @@ describe("streaming in the chat view", () => {
     let send: ((e: HttpEvent) => void) | null = null;
     let finish = () => {};
     const cancelled: string[] = [];
+    const ended: string[] = [];
     fs = fakeFs(undefined, {
       settings: { providers: [PROVIDER] },
       extra: (cmd, args) => {
@@ -52,6 +53,11 @@ describe("streaming in the chat view", () => {
           const channel = args.onEvent as { onmessage: (e: HttpEvent) => void };
           send = (e) => channel.onmessage(e);
           return new Promise<void>((r) => (finish = r));
+        }
+        if (cmd === "list_processes") return [];
+        if (cmd === "end_chat_processes") {
+          ended.push(args.chatKey as string);
+          return null;
         }
         if (cmd === "provider_cancel") {
           cancelled.push(args.requestId as string);
@@ -65,6 +71,7 @@ describe("streaming in the chat view", () => {
     fs.files.set("lib-1/stream.md", HEAD);
     return {
       cancelled,
+      ended,
       emit: async (e: HttpEvent) => {
         await waitFor(() => expect(send).not.toBeNull());
         send!(e);
@@ -110,8 +117,19 @@ describe("streaming in the chat view", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(screen.getByText("Stopped")).toBeTruthy());
     expect(backend.cancelled).toHaveLength(1);
+    // Stopping the reply also ends what it started in the background.
+    expect(backend.ended).toContain("lib-1/stream.md");
     const reply = parseChat(fs.files.get("lib-1/stream.md")!).chat.body.messages.at(-1)!;
     expect(reply).toMatchObject({ text: "Once upon", meta: { status: "cancelled" } });
+  });
+
+  it("ends the chat's background commands when the chat is closed", async () => {
+    const backend = withProvider();
+    const view = render(ChatView, { chatId: "lib-1/stream.md" });
+    await waitFor(() => expect(screen.getByRole("log").textContent).toContain("Hello"));
+    expect(backend.ended).toEqual([]);
+    view.unmount();
+    await waitFor(() => expect(backend.ended).toContain("lib-1/stream.md"));
   });
 
   it("shows a reply left streaming by a crash as interrupted", async () => {
@@ -133,7 +151,7 @@ describe("streaming in the chat view", () => {
     await waitFor(() => expect(screen.getByRole("log").textContent).toContain("Hello"));
     await userEvent.type(screen.getByLabelText("Message"), "Anyone?{Enter}");
     await waitFor(() => expect(screen.getByText(/Add a provider/)).toBeTruthy());
-    expect(screen.getByRole("link", { name: "Open Providers" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Open Models" }).getAttribute("href")).toBe(
       "#/settings/providers",
     );
   });

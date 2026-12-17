@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MenuList from "./ui/MenuList.svelte";
+  import Notice from "./ui/Notice.svelte";
   import {
     addMcpServer,
     calendarAccessStatus,
@@ -294,22 +296,17 @@
         onclick={() => (addMenu = !addMenu)}>+ Add ▾</button
       >
       {#if addMenu}
-        <div class="menu" role="menu">
-          <button type="button" role="menuitem" onclick={() => startAdd("url")}
-            >Custom connector (URL)</button
-          >
-          <button type="button" role="menuitem" onclick={() => startAdd("command")}
-            >Local command</button
-          >
-          <button
-            type="button"
-            role="menuitem"
-            onclick={() => {
-              importing = true;
-              addMenu = false;
-            }}>Import from other apps</button
-          >
-        </div>
+        <MenuList
+          label="Add a connector"
+          placement="below-start"
+          ignore=".add-menu"
+          onclose={() => (addMenu = false)}
+          items={[
+            { label: "Custom connector (URL)", onselect: () => startAdd("url") },
+            { label: "Local command", onselect: () => startAdd("command") },
+            { label: "Import from other apps", onselect: () => (importing = true) },
+          ]}
+        />
       {/if}
     </div>
   </div>
@@ -321,7 +318,7 @@
 </p>
 
 {#if error}
-  <p class="notice danger" role="alert">{error}</p>
+  <Notice tone="danger">{error}</Notice>
   {#if calendarDenied}
     <button type="button" class="link" onclick={() => void openCalendarPrivacySettings()}
       >Open Privacy settings ↗</button
@@ -478,39 +475,32 @@
   {/each}
 </ul>
 
-<!-- Closes on any press outside the menu, and when the window loses focus. -->
-<svelte:window
-  onpointerdowncapture={(e) => {
-    if (menu && !(e.target as Element).closest?.(".menu, .more")) menu = null;
-  }}
-  onblur={() => (menu = null)}
-  onkeydown={(e) => e.key === "Escape" && (menu = null)}
-/>
-
 {#if menu && menuServer}
-  <div class="menu" role="menu" style:left={`${menu.x}px`} style:top={`${menu.y}px`}>
-    <button type="button" role="menuitem" onclick={() => menuAction("edit")}>Edit</button>
-    <button
-      type="button"
-      role="menuitem"
-      disabled={busy !== null}
-      onclick={() => menuAction("toggle")}
-    >
-      {menuServer.enabled ? "Turn off" : "Turn on"}
-    </button>
-    {#if menuServer.enabled}
-      <button
-        type="button"
-        role="menuitem"
-        disabled={busy !== null}
-        onclick={() => menuAction("reconnect")}>Reconnect</button
-      >
-    {/if}
-    <hr />
-    <button type="button" role="menuitem" class="danger" onclick={() => menuAction("remove")}
-      >Remove</button
-    >
-  </div>
+  <MenuList
+    label={`Actions for ${menuServer.name}`}
+    at={{ x: menu.x, y: menu.y }}
+    ignore=".more"
+    onclose={() => (menu = null)}
+    items={[
+      { label: "Edit", onselect: () => menuAction("edit") },
+      {
+        label: menuServer.enabled ? "Turn off" : "Turn on",
+        disabled: busy !== null,
+        onselect: () => menuAction("toggle"),
+      },
+      ...(menuServer.enabled
+        ? [
+            {
+              label: "Reconnect",
+              disabled: busy !== null,
+              onselect: () => menuAction("reconnect"),
+            },
+          ]
+        : []),
+      { type: "separator" },
+      { label: "Remove", danger: true, onselect: () => menuAction("remove") },
+    ]}
+  />
 {/if}
 
 {#if importing}
@@ -608,25 +598,6 @@
   }
   .add-menu {
     position: relative;
-  }
-  /* The Add menu opens under its button; the ⋯ menu below is fixed, placed by script. */
-  .add-menu .menu {
-    position: absolute;
-    left: var(--space-0);
-    z-index: var(--z-above);
-    display: flex;
-    flex-direction: column;
-    min-width: max-content;
-    margin-top: var(--space-1);
-    padding: var(--space-1);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .menu button {
-    color: var(--color-text);
-    text-align: left;
-    background: transparent;
   }
   .row {
     display: flex;
@@ -778,45 +749,6 @@
     color: var(--color-text);
     background: var(--color-bg-subtle);
   }
-  .menu {
-    position: fixed;
-    z-index: var(--z-menu);
-    min-width: var(--size-menu-min);
-    padding: var(--space-1);
-    background: var(--color-surface-raised);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-  }
-  .menu button {
-    display: block;
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    color: var(--color-text);
-    text-align: left;
-    background: none;
-    border: none;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-  }
-  .menu button:hover:not(:disabled),
-  .menu button:focus-visible {
-    background: var(--color-bg-subtle);
-  }
-  .menu button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .menu button.danger {
-    color: var(--color-danger);
-  }
-  .menu hr {
-    margin: var(--space-1) var(--space-0);
-    border: none;
-    border-top: var(--border-width) solid var(--color-border);
-  }
   .server-form {
     display: flex;
     flex-direction: column;
@@ -878,17 +810,5 @@
     color: var(--color-text);
     background: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
-  }
-  button.danger {
-    color: var(--color-danger);
-  }
-  .notice {
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
-  }
-  .notice.danger {
-    color: var(--color-danger);
-    background: var(--color-danger-subtle);
   }
 </style>

@@ -4,7 +4,8 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { answer } from "../lib/approvals";
+import { emit } from "@tauri-apps/api/event";
+import { answer, resetApprovals, watchApprovals } from "../lib/approvals";
 import type { ApprovalRequest, McpServer } from "../lib/backend";
 import ApprovalPrompt from "./ApprovalPrompt.svelte";
 import ConnectorServers from "./ConnectorServers.svelte";
@@ -112,7 +113,7 @@ describe("always allow in the approval prompt", () => {
     await user.click(
       screen.getByRole("button", { name: "Always allow this tool in Accept edits" }),
     );
-    expect(onAnswer).toHaveBeenCalledWith(true, undefined, true);
+    expect(onAnswer).toHaveBeenCalledWith(true, undefined, "always");
     cleanup();
     render(ApprovalPrompt, { request: request(false), onAnswer });
     expect(screen.queryByRole("button", { name: /Always allow/ })).toBeNull();
@@ -124,17 +125,42 @@ describe("always allow in the approval prompt", () => {
       calls.push({ cmd, a });
       return null;
     });
-    await answer("call-1", true, undefined, true);
+    await answer("call-1", true, undefined, "always");
     await answer("call-2", true);
     expect(calls).toEqual([
       {
         cmd: "answer_tool_approval",
-        a: { invocationId: "call-1", allow: true, reason: null, always: true },
+        a: { invocationId: "call-1", allow: true, reason: null, remember: "always" },
       },
       {
         cmd: "answer_tool_approval",
-        a: { invocationId: "call-2", allow: true, reason: null, always: false },
+        a: { invocationId: "call-2", allow: true, reason: null, remember: null },
       },
     ]);
+  });
+
+  it("puts the prompt back when Rust refuses the answer", async () => {
+    const seen: number[] = [];
+    mockIPC(
+      (cmd) => {
+        if (cmd === "answer_tool_approval") throw new Error("nope");
+        return null;
+      },
+      { shouldMockEvents: true },
+    );
+    const stop = watchApprovals("lib/chat.md", (r) => seen.push(r.length));
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 20));
+    await emit("tool-approval-requested", {
+      invocationId: "call-9",
+      chatKey: "lib/chat.md",
+      tool: "t",
+      action: { kind: "execute", summary: "s", details: "", targets: [] },
+    });
+    await waitFor(() => expect(seen.at(-1)).toBe(1));
+    await expect(answer("call-9", true)).rejects.toBeTruthy();
+    expect(seen.at(-1)).toBe(1);
+    stop();
+    resetApprovals();
   });
 });
