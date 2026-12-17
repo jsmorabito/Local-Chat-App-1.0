@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-17
+
 - **The floating window is darker in dark mode.** Its glass is now close to black, like Raycast's notes window, so text stands out more over a busy desktop.
 - **A button to the Calendars privacy page.** When an Apple Calendar call fails and macOS isn't letting Interfacer read your calendars, the chat shows why with a button that opens System Settings › Privacy & Security › Calendars (or asks macOS for access if it hasn't been asked yet).
 - **Connector tools load when needed.** Every tool's description is sent with every message, and connectors like Apple Calendar and Task App add dozens, which made replies slow (one chat sent 80 tools, about 85% of each request). Now, once connector tools are big, the assistant is sent only its own tools and a short list of connectors. It loads a connector's tools when it needs them, and the chat keeps them loaded for its next replies. With Claude Code the assistant runs a held-back tool through `use_tool`, and the chat shows the tool's own name. Change it in Settings › General › Tools: Automatic (the default), Always, or Never to send every tool as before. Providers set to load tools on demand keep doing so.

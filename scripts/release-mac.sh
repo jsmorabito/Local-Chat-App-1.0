@@ -44,7 +44,7 @@ DMG="$(ls "$BUNDLE"/dmg/*_"$VERSION"_*.dmg | head -1)"
 [ -f "$ARCHIVE" ] && [ -f "$SIG" ] || { echo "The build made no updater archive." >&2; exit 1; }
 
 # GitHub turns spaces in an uploaded file's name into dots.
-URL="https://github.com/jsmorabito/Local-Chat-App-1.0/releases/download/v$VERSION/Local.Chat.app.tar.gz"
+URL="https://github.com/jsmorabito/Local-Chat-App-1.0/releases/download/v$VERSION/Interfacer.app.tar.gz"
 OUT="$BUNDLE/latest.json"
 node scripts/make-latest-json.mjs "$VERSION" "$URL" "$SIG" "$NOTES" > "$OUT"
 
