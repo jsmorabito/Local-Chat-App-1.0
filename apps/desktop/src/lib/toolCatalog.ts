@@ -67,9 +67,9 @@ function loadToolsDefinition(all: ToolDefinition[]): ToolDefinition {
 }
 
 /** An app with more tools than this isn't loaded by its name: its tools fill the context again. */
-export const APP_LOAD_LIMIT = 8;
+export const APP_LOAD_LIMIT = 20;
 /** Most tools loaded at once; asking for more is refused with a message. */
-export const LOADED_LIMIT = 15;
+export const LOADED_LIMIT = 40;
 
 interface Match {
   tools: ToolDefinition[];
@@ -129,20 +129,42 @@ function namesIn(input: unknown): string[] {
   return typeof value === "string" ? [value] : [];
 }
 
+export interface OnDemandOptions {
+  /**
+   * Keep the app's own tools always loaded and hold back only connector tools (`mcp__…`). The
+   * list the model reads then names only connectors.
+   */
+  core?: boolean;
+  /** Asked with every tool each time the list is made: false sends everything, as without this. */
+  engage?: (all: ToolDefinition[]) => boolean;
+}
+
+const isConnectorTool = (name: string) => toolGroup(name) !== "Built in";
+
 /**
  * Wraps a host so its tools are listed up front and loaded one by one as the model asks. Pass a
  * `loaded` set to keep what is loaded from one reply to the next in the same chat.
  */
-export function onDemandTools(host: ToolHost, loaded: Set<string> = new Set()): ToolHost {
+export function onDemandTools(
+  host: ToolHost,
+  loaded: Set<string> = new Set(),
+  options: OnDemandOptions = {},
+): ToolHost {
+  const held = (d: ToolDefinition) => !options.core || isConnectorTool(d.name);
+  const engaged = (all: ToolDefinition[]) => !options.engage || options.engage(all);
   return {
     dynamic: true,
     definitions: async () => {
       const all = await host.definitions();
-      return [loadToolsDefinition(all), ...all.filter((d) => loaded.has(d.name))];
+      if (!engaged(all)) return all;
+      return [
+        loadToolsDefinition(all.filter(held)),
+        ...all.filter((d) => !held(d) || loaded.has(d.name)),
+      ];
     },
     execute: async (call: ToolCallRequest, signal?: AbortSignal): Promise<ToolOutcome> => {
       if (call.name === LOAD_TOOLS) {
-        const all = await host.definitions();
+        const all = (await host.definitions()).filter(held);
         const found: string[] = [];
         const already: string[] = [];
         const missing: string[] = [];
@@ -192,8 +214,9 @@ export function onDemandTools(host: ToolHost, loaded: Set<string> = new Set()): 
             .join(" "),
         };
       }
-      if (!loaded.has(call.name)) {
-        const def = (await host.definitions()).find((d) => d.name === call.name);
+      if (!loaded.has(call.name) && held({ name: call.name } as ToolDefinition)) {
+        const everything = await host.definitions();
+        const def = engaged(everything) ? everything.find((d) => d.name === call.name) : undefined;
         if (def) {
           // Not loaded, so the call was made without its schema: load it and show the schema.
           if (loaded.size >= LOADED_LIMIT)

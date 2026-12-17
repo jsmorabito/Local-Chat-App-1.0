@@ -9,10 +9,12 @@
 
 use crate::gate;
 use crate::mcp_bridge::{ToolBackend, ToolReply, ToolSpec};
+use crate::tool_loading;
 use crate::AppState;
 use async_trait::async_trait;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -80,6 +82,14 @@ pub fn reply_for(outcome: gate::Outcome) -> ToolReply {
     }
 }
 
+/// What a call to `load_tools` or `use_tool` turns into.
+enum Unwrapped {
+    /// Answered here, without the gate.
+    Reply(ToolReply),
+    /// The real tool to run through the gate.
+    Call(String, Value),
+}
+
 pub struct GateBackend<R: Runtime = tauri::Wry> {
     app: AppHandle<R>,
     chat_key: String,
@@ -102,6 +112,83 @@ impl<R: Runtime> GateBackend<R> {
             count: AtomicU64::new(0),
             redact_timeout: REDACT_TIMEOUT,
         }
+    }
+
+    /// The connectors this chat has loaded, when connector tools are held back for it; none when
+    /// every tool is sent.
+    fn held_back(&self, all: &[gate::ToolInfo]) -> Option<BTreeSet<String>> {
+        let state = self.app.state::<AppState>();
+        let mode = crate::lock(&state.settings)
+            .ok()
+            .and_then(|s| s.load().ok())
+            .map(|l| l.settings.tools.tool_loading)
+            .unwrap_or_default();
+        if !tool_loading::engaged(mode, all) {
+            return None;
+        }
+        Some(
+            crate::lock(&state.loaded_connectors)
+                .ok()
+                .and_then(|m| m.get(&self.chat_key).cloned())
+                .unwrap_or_default(),
+        )
+    }
+
+    fn remember(&self, connectors: BTreeSet<String>) {
+        if connectors.is_empty() {
+            return;
+        }
+        let state = self.app.state::<AppState>();
+        let mut map = match crate::lock(&state.loaded_connectors) {
+            Ok(map) => map,
+            Err(_) => return,
+        };
+        map.entry(self.chat_key.clone())
+            .or_default()
+            .extend(connectors);
+    }
+
+    fn unwrap_loading(&self, name: &str, input: Value) -> Unwrapped {
+        if name != tool_loading::LOAD_TOOLS && name != tool_loading::USE_TOOL {
+            return Unwrapped::Call(name.to_string(), input);
+        }
+        let all = crate::visible_tools(&self.app, Some(&self.chat_key)).unwrap_or_default();
+        let error = |text: String| {
+            Unwrapped::Reply(ToolReply {
+                text,
+                is_error: true,
+            })
+        };
+        if name == tool_loading::LOAD_TOOLS {
+            let names: Vec<String> = match input.get("names") {
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect(),
+                Some(Value::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            let (text, connectors) = tool_loading::load(&all, &names);
+            self.remember(connectors);
+            return Unwrapped::Reply(ToolReply {
+                text,
+                is_error: false,
+            });
+        }
+        let Some(real) = input.get("name").and_then(Value::as_str) else {
+            return error("use_tool needs the name of the tool to run.".into());
+        };
+        // Only a tool this chat could have been offered runs.
+        let Some(tool) = all.iter().find(|t| t.name == real) else {
+            return error(format!(
+                "There is no tool called {real}. Use the names load_tools gave you."
+            ));
+        };
+        if let Some(c) = tool_loading::connector_of(&tool.name) {
+            self.remember(BTreeSet::from([c.to_string()]));
+        }
+        let inner = input.get("input").cloned().unwrap_or_else(|| json!({}));
+        Unwrapped::Call(tool.name.clone(), inner)
     }
 
     /// Asks the webview to redact `text` and waits briefly for the answer.
@@ -143,9 +230,12 @@ impl<R: Runtime> GateBackend<R> {
 #[async_trait]
 impl<R: Runtime> ToolBackend for GateBackend<R> {
     async fn list(&self) -> Vec<ToolSpec> {
-        crate::visible_tools(&self.app, Some(&self.chat_key))
-            .unwrap_or_default()
-            .into_iter()
+        let all = crate::visible_tools(&self.app, Some(&self.chat_key)).unwrap_or_default();
+        let all = match self.held_back(&all) {
+            Some(loaded) => tool_loading::exposed(all, &loaded),
+            None => all,
+        };
+        all.into_iter()
             .map(|t| ToolSpec {
                 name: t.name,
                 description: t.description,
@@ -155,6 +245,13 @@ impl<R: Runtime> ToolBackend for GateBackend<R> {
     }
 
     async fn call(&self, name: &str, input: Value) -> ToolReply {
+        // `load_tools` and `use_tool` stand in for connector tools held back from the list
+        // (`tool_loading`); a call through `use_tool` runs under the tool's real name.
+        let (name, input) = match self.unwrap_loading(name, input) {
+            Unwrapped::Reply(reply) => return reply,
+            Unwrapped::Call(name, input) => (name, input),
+        };
+        let name = name.as_str();
         let n = self.count.fetch_add(1, Ordering::SeqCst);
         let invocation_id = format!("cc-{}-{n}", self.request_id);
         if let Ok(mut issued) = self.issued.lock() {
@@ -392,6 +489,7 @@ mod tests {
             voice: crate::voice::VoiceState::default(),
             redactions: Mutex::new(Default::default()),
             offers: Default::default(),
+            loaded_connectors: Default::default(),
             device: Default::default(),
             procs: Default::default(),
         });
@@ -584,6 +682,32 @@ mod tests {
             .await;
         assert!(outside.text.starts_with(BLOCKED), "{}", outside.text);
         assert!(!w.tmp.path().join("escape.md").exists());
+    }
+
+    #[tokio::test]
+    async fn use_tool_runs_a_listed_tool_through_the_gate_and_refuses_an_unknown_one() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let b = backend(&w, "plan");
+        // A write through `use_tool` is held to the mode like a direct one.
+        let reply = b
+            .call(
+                "use_tool",
+                json!({"name": "create_note", "input": {"path": "New", "content": "hi"}}),
+            )
+            .await;
+        assert!(
+            reply.is_error && reply.text.starts_with(DENIED),
+            "{}",
+            reply.text
+        );
+        assert!(!w.library.join("New.md").exists());
+        let unknown = b.call("use_tool", json!({"name": "nope"})).await;
+        assert!(unknown.is_error && unknown.text.contains("no tool called nope"));
+        let missing = b.call("use_tool", json!({})).await;
+        assert!(missing.is_error);
+        let load = b.call("load_tools", json!({"names": ["nope"]})).await;
+        assert!(!load.is_error && load.text.contains("Not found: nope"));
     }
 
     #[tokio::test]

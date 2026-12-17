@@ -298,6 +298,9 @@ pub struct ToolSettings {
     /// They let a command run without asking, so only the approval answer and its own command
     /// change them, never a plain settings update.
     pub command_patterns: Vec<String>,
+    /// Whether connector tools are held back until the model asks for them (Claude Code, and the
+    /// providers set to send tools on demand): when they are big, always, or never.
+    pub tool_loading: crate::tool_loading::ToolLoading,
 }
 
 /// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
@@ -321,6 +324,7 @@ impl Default for ToolSettings {
             browser_engine: BrowserEngine::default(),
             browser_mobile: false,
             command_patterns: Vec::new(),
+            tool_loading: Default::default(),
         }
     }
 }

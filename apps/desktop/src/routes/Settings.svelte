@@ -742,6 +742,31 @@
             </SettingRow>
           {/each}
         </SettingsCard>
+        <SettingsCard
+          title="Tools"
+          description="Every tool's description is sent with every message, and connectors have many. This holds a connector's tools back until the assistant needs them, so replies start faster."
+        >
+          <SettingRow
+            id="tool-loading"
+            title="Load connector tools on demand"
+            description="Automatic does it only when connector tools are big. The assistant's own tools are always sent. Behind the scenes (in a chat's ⋯ menu) shows what a chat sends."
+          >
+            <select
+              id="tool-loading"
+              aria-describedby="tool-loading-description"
+              value={settings?.tools?.toolLoading ?? "auto"}
+              disabled={!settings}
+              onchange={(e) =>
+                setTools({
+                  toolLoading: e.currentTarget.value as Settings["tools"]["toolLoading"],
+                })}
+            >
+              <option value="auto">Automatic</option>
+              <option value="always">Always</option>
+              <option value="off">Never: send every tool</option>
+            </select>
+          </SettingRow>
+        </SettingsCard>
         <SettingsCard title="Instructions" description="Text the assistant gets with every chat.">
           <SettingRow
             wide

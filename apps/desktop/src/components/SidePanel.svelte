@@ -6,7 +6,9 @@
   import { href } from "../lib/router";
   import {
     BROWSER_KEY,
+    INSPECT_KEY,
     closeBrowserTab,
+    closeInspectionTab,
     closePanel,
     closeTab,
     openBrowserTab,
@@ -15,6 +17,7 @@
     sidePanel,
     tabKey,
   } from "../lib/sidePanel.svelte";
+  import BehindTheScenes from "./BehindTheScenes.svelte";
   import BrowserPane from "./BrowserPane.svelte";
 
   interface Props {
@@ -42,6 +45,7 @@
   const active = $derived(sidePanel.tabs.find((t) => tabKey(t) === sidePanel.active));
   const home = $derived(sidePanel.active === null);
   const browserShown = $derived(sidePanel.active === BROWSER_KEY);
+  const inspectShown = $derived(sidePanel.active === INSPECT_KEY);
 
   function closeBrowser() {
     closeBrowserTab();
@@ -104,6 +108,25 @@
           </button>
         </span>
       {/if}
+      {#if sidePanel.inspection}
+        <span class="tab" class:selected={inspectShown}>
+          <button
+            type="button"
+            role="tab"
+            class="name"
+            aria-selected={inspectShown}
+            onclick={() => (sidePanel.active = INSPECT_KEY)}>Behind the scenes</button
+          >
+          <button
+            type="button"
+            class="x"
+            aria-label="Close Behind the scenes"
+            onclick={closeInspectionTab}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </span>
+      {/if}
       {#each sidePanel.tabs as tab (tabKey(tab))}
         <span class="tab" class:selected={tabKey(tab) === sidePanel.active}>
           <button
@@ -135,6 +158,16 @@
 
   {#if sidePanel.browser}
     <BrowserPane active={browserShown} opened={sidePanel.browserOpens} />
+  {/if}
+
+  {#if sidePanel.inspection && inspectShown}
+    <BehindTheScenes
+      breakdown={sidePanel.inspection.breakdown}
+      problem={sidePanel.inspection.problem}
+      fileText={sidePanel.inspection.fileText}
+      path={sidePanel.inspection.path}
+      target={sidePanel.inspection.target}
+    />
   {/if}
 
   {#each sidePanel.tabs as tab (tabKey(tab))}

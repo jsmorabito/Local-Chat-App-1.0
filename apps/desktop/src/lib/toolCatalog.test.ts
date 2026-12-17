@@ -206,4 +206,44 @@ describe("tools on demand", () => {
     expect(out.result).toContain("the most at once");
     expect(await lazy.definitions()).toHaveLength(LOADED_LIMIT + 1);
   });
+
+  it("keeps the app's own tools always loaded and holds back only connectors, when told to", async () => {
+    const { h, ran } = host(["read_note", "mcp__Task_App__add_task", "mcp__Task_App__list_tasks"]);
+    const lazy = onDemandTools(h, new Set(), { core: true });
+    const first = await lazy.definitions();
+    expect(first.map((d) => d.name)).toEqual([LOAD_TOOLS, "read_note"]);
+    // The list names the connector, not the app's own tools.
+    expect(first[0]!.description).toContain("Task App");
+    expect(first[0]!.description).not.toContain("read_note");
+    // An own tool runs without loading; a whole connector loads by name.
+    expect((await lazy.execute(call("read_note", {}))).status).toBe("ok");
+    expect(ran).toEqual(["read_note"]);
+    const loaded = await lazy.execute(call(LOAD_TOOLS, { names: ["task-app"] }));
+    expect(loaded.status).toBe("ok");
+    expect((await lazy.definitions()).map((d) => d.name)).toEqual([
+      LOAD_TOOLS,
+      "read_note",
+      "mcp__Task_App__add_task",
+      "mcp__Task_App__list_tasks",
+    ]);
+  });
+
+  it("sends everything while `engage` says not to, and holds back once it does", async () => {
+    const { h, ran } = host(["read_note", "mcp__Task_App__add_task"]);
+    let on = false;
+    const lazy = onDemandTools(h, new Set(), { core: true, engage: () => on });
+    expect((await lazy.definitions()).map((d) => d.name)).toEqual([
+      "read_note",
+      "mcp__Task_App__add_task",
+    ]);
+    // A connector tool runs straight away when nothing is held back.
+    expect((await lazy.execute(call("mcp__Task_App__add_task", {}))).status).toBe("ok");
+    expect(ran).toEqual(["mcp__Task_App__add_task"]);
+    on = true;
+    expect((await lazy.definitions()).map((d) => d.name)).toEqual([LOAD_TOOLS, "read_note"]);
+    // Called without loading: it doesn't run, and its definition comes back.
+    const miss = await lazy.execute(call("mcp__Task_App__add_task", {}));
+    expect(miss.status).toBe("error");
+    expect(miss.result).toContain("wasn't loaded");
+  });
 });

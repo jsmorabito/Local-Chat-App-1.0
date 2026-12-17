@@ -7,6 +7,7 @@ import {
   estimateToolTokens,
   groupLabel,
   groupTools,
+  holdsConnectorTools,
   restrictTools,
   toolGroup,
   toolsEnabled,
@@ -148,5 +149,25 @@ describe("choosing tools", () => {
     expect(one).toBeGreaterThan(0);
     expect(estimateToolTokens([tool("a"), tool("b")])).toBeGreaterThan(one);
     expect(estimateToolTokens([])).toBe(0);
+  });
+});
+
+describe("holdsConnectorTools", () => {
+  const small = { name: "mcp__A__x", description: "x", inputSchema: {} };
+  const big = { name: "mcp__B__y", description: "y".repeat(25_000), inputSchema: {} };
+  const own = { name: "read_note", description: "z".repeat(30_000), inputSchema: {} };
+
+  it("holds back connector tools only when they are big, in auto", () => {
+    expect(holdsConnectorTools("auto", [small])).toBe(false);
+    expect(holdsConnectorTools("auto", [small, big])).toBe(true);
+    expect(holdsConnectorTools(undefined, [small, big])).toBe(true);
+    // The app's own tools never count toward it.
+    expect(holdsConnectorTools("auto", [small, own])).toBe(false);
+  });
+
+  it("follows always and off, and has nothing to hold without connectors", () => {
+    expect(holdsConnectorTools("always", [small])).toBe(true);
+    expect(holdsConnectorTools("off", [small, big])).toBe(false);
+    expect(holdsConnectorTools("always", [own])).toBe(false);
   });
 });

@@ -31,6 +31,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     words: "experimental beta subagents delegate",
   },
   {
+    label: "Load connector tools on demand",
+    section: "general",
+    page: "General",
+    words: "tools connectors mcp speed context tokens slow",
+  },
+  {
     label: "Summarize long chats",
     section: "general",
     page: "General",

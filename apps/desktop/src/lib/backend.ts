@@ -144,6 +144,11 @@ export interface Settings {
     browserMobile: boolean;
     /** Shell command patterns you chose "Always allow" for; changed only by the prompt. */
     commandPatterns: string[];
+    /**
+     * Whether connector tools are held back until the model asks for them: "auto" when they are
+     * big, "always", or "off" to send every tool with every message.
+     */
+    toolLoading: "auto" | "always" | "off";
   };
   /** Obsidian vaults in the floating note; off until turned on. */
   obsidian: { enabled: boolean; vaults?: { id: string; path: string }[] };
@@ -205,6 +210,7 @@ export const DEFAULT_SETTINGS: Settings = {
     browserEngine: "ladybird",
     browserMobile: false,
     commandPatterns: [],
+    toolLoading: "auto",
   },
   voice: {
     enabled: false,

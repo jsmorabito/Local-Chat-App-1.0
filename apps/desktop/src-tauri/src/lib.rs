@@ -48,6 +48,7 @@ pub mod settings;
 pub mod shell_tool;
 pub mod skill_hub;
 pub mod skills;
+pub mod tool_loading;
 pub mod tray;
 pub mod updates;
 pub mod usage;
@@ -103,6 +104,9 @@ pub struct AppState {
     redactions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
     /// Connect cards offered in each chat this session (`offer_connection`).
     offers: connections::Offers,
+    /// The connectors whose tools each chat has loaded (`tool_loading`), by chat key. Kept while
+    /// the app is open, so a chat's next reply lists them directly.
+    loaded_connectors: Mutex<HashMap<String, std::collections::BTreeSet<String>>>,
     /// Device sign-ins waiting for the user to enter their code, by catalog id.
     device: Mutex<HashMap<String, DeviceSignIn>>,
 }
@@ -2888,6 +2892,7 @@ pub fn run() {
                 voice: voice::VoiceState::default(),
                 redactions: Mutex::new(HashMap::new()),
                 offers: connections::Offers::default(),
+                loaded_connectors: Mutex::default(),
                 device: Mutex::new(HashMap::new()),
                 search: search_index.clone(),
                 mcp: mcp_manager.clone(),

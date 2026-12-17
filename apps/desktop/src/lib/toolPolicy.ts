@@ -100,3 +100,24 @@ export function estimateToolTokens(tools: ToolInfo[]): number {
   );
   return Math.round(chars / 4);
 }
+
+/** Connector tools past this many characters are held back in "auto" (`tool_loading.rs` too). */
+export const AUTO_LOAD_LIMIT_CHARS = 20_000;
+
+/**
+ * Whether connector tools are held back until asked for: when set to always, or in "auto" when
+ * they are big. The app's own tools are never held back, and without connectors there is nothing to.
+ */
+export function holdsConnectorTools(
+  mode: "auto" | "always" | "off" | undefined,
+  defs: { name: string; description: string; inputSchema: unknown }[],
+): boolean {
+  const connector = defs.filter((d) => toolGroup(d.name) !== "Built in");
+  if (connector.length === 0 || mode === "off") return false;
+  if (mode === "always") return true;
+  const chars = connector.reduce(
+    (n, d) => n + d.name.length + d.description.length + JSON.stringify(d.inputSchema).length,
+    0,
+  );
+  return chars > AUTO_LOAD_LIMIT_CHARS;
+}

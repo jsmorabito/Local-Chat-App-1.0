@@ -7,6 +7,9 @@ import { artifactUrl } from "../lib/backend";
 import {
   BROWSER_KEY,
   closeBrowserTab,
+  closeInspectionTab,
+  openInspectionTab,
+  updateInspection,
   closePanel,
   closeTab,
   openBrowserTab,
@@ -35,6 +38,7 @@ beforeEach(() => {
     return null;
   });
   closeBrowserTab();
+  closeInspectionTab();
   sidePanel.tabs = [];
   sidePanel.versions = {};
   setRelated(null, []);
@@ -87,6 +91,35 @@ describe("side panel", () => {
     expect(screen.queryByRole("tab", { name: "Browser" })).toBeNull();
     expect(calls).toContain("browser_pane_hide");
     expect(screen.getByRole("tab", { name: "Plan", selected: true })).toBeTruthy();
+  });
+
+  it("opens Behind the scenes as a tab, fills it in when read, and closes it again", async () => {
+    render(SidePanel, { chatKey: "lib-1/chat.md" });
+    openInspectionTab({
+      chatKey: "lib-1/chat.md",
+      breakdown: null,
+      problem: null,
+      fileText: "raw file",
+      path: "Chats/a.md",
+      target: "Claude Code",
+    });
+    expect(await screen.findByText("Reading…")).toBeTruthy();
+    updateInspection("lib-1/chat.md", {
+      breakdown: {
+        parts: [{ label: "System prompt for this chat", text: "Use the vault" }],
+        systemChars: 13,
+        tools: [],
+        toolChars: 0,
+        messageCount: 1,
+        messageChars: 2,
+        totalChars: 15,
+        approxTokens: 4,
+      },
+    });
+    expect(await screen.findByText("Use the vault")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Close Behind the scenes" }));
+    expect(screen.queryByRole("tab", { name: "Behind the scenes" })).toBeNull();
+    expect(sidePanel.active).toBeNull();
   });
 
   it("opens the browser from the home view's Browser row", async () => {

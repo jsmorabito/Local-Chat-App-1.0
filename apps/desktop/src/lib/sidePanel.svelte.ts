@@ -1,11 +1,24 @@
 // The panel beside the chat: a home view that lists the artifacts made in the chat you are looking
 // at, and a tab for each artifact you opened. The chat reports its artifacts with `setRelated`; the
-// window opens a tab when the assistant makes one (`openTab`). The built-in browser is a tab too.
+// window opens a tab when the assistant makes one (`openTab`). The built-in browser and the
+// Behind the scenes view are tabs too.
+import type { Breakdown } from "./behindTheScenes";
 
 export interface PanelTab {
   libraryId: string;
   path: string;
   title: string;
+}
+
+/** What the Behind the scenes tab shows: what a chat would send, read when it was opened. */
+export interface Inspection {
+  /** The chat it was read from. */
+  chatKey: string;
+  breakdown: Breakdown | null;
+  problem: string | null;
+  fileText: string;
+  path: string;
+  target: string;
 }
 
 export const sidePanel = $state<{
@@ -22,6 +35,8 @@ export const sidePanel = $state<{
   browser: boolean;
   /** Bumped each time the browser is opened, so its web view is put in its place again. */
   browserOpens: number;
+  /** The Behind the scenes tab, when it is open. */
+  inspection: Inspection | null;
 }>({
   open: false,
   tabs: [],
@@ -31,10 +46,13 @@ export const sidePanel = $state<{
   versions: {},
   browser: false,
   browserOpens: 0,
+  inspection: null,
 });
 
 /** The key the browser's tab goes by (a page's key always has a library id before a slash). */
 export const BROWSER_KEY = "browser";
+/** The key the Behind the scenes tab goes by. */
+export const INSPECT_KEY = "inspect";
 
 export const tabKey = (t: Pick<PanelTab, "libraryId" | "path">) => `${t.libraryId}/${t.path}`;
 
@@ -53,7 +71,11 @@ export function openTab(tab: PanelTab, reload = false): void {
 
 /** The keys of the tabs in the order they show: the browser first, then the pages. */
 function tabOrder(): string[] {
-  return [...(sidePanel.browser ? [BROWSER_KEY] : []), ...sidePanel.tabs.map(tabKey)];
+  return [
+    ...(sidePanel.browser ? [BROWSER_KEY] : []),
+    ...(sidePanel.inspection ? [INSPECT_KEY] : []),
+    ...sidePanel.tabs.map(tabKey),
+  ];
 }
 
 /** After `key` is gone from `before` (the order it had), shows its neighbour, or home. */
@@ -86,6 +108,25 @@ export function closeBrowserTab(): void {
   const before = tabOrder();
   sidePanel.browser = false;
   showNeighbour(BROWSER_KEY, before);
+}
+
+/** Shows what a chat would send in its own tab (opening it again replaces what it shows). */
+export function openInspectionTab(inspection: Inspection): void {
+  sidePanel.inspection = inspection;
+  sidePanel.active = INSPECT_KEY;
+  sidePanel.open = true;
+}
+
+/** Fills in the open tab once what would be sent has been read (ignored if it was replaced). */
+export function updateInspection(chatKey: string, change: Partial<Inspection>): void {
+  if (sidePanel.inspection?.chatKey === chatKey) Object.assign(sidePanel.inspection, change);
+}
+
+export function closeInspectionTab(): void {
+  if (!sidePanel.inspection) return;
+  const before = tabOrder();
+  sidePanel.inspection = null;
+  showNeighbour(INSPECT_KEY, before);
 }
 
 /** Shows the panel's home view. */

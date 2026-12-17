@@ -71,7 +71,7 @@
   import { helperProvider, pickHelperModel } from "../lib/helperModel";
   import { helperRunnerFor } from "../lib/helperRunner";
   import { subagentTools } from "../lib/subagent";
-  import { restrictTools, toolsEnabled } from "../lib/toolPolicy";
+  import { holdsConnectorTools, restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { onDemandTools } from "../lib/toolCatalog";
   import { agentContext, agentLibrary } from "../lib/agentFolder";
   import { saveSkillPrompt } from "../lib/skillPrompt";
@@ -96,6 +96,7 @@
   import NoteEditCard from "./NoteEditCard.svelte";
   import { parseNoteEdits, type EditResult, type NoteEdit } from "../lib/sideChat";
   import SystemPrompt from "./SystemPrompt.svelte";
+  import { describeRequest } from "../lib/behindTheScenes";
   import ChatFolders from "./ChatFolders.svelte";
   import Thinking from "./Thinking.svelte";
   import TypingDots from "./TypingDots.svelte";
@@ -124,7 +125,13 @@
   import type { ReviewHandler } from "../lib/reviews";
   import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
   import { screenResult } from "../lib/injection";
-  import { artifactsIn, legacyArtifactsIn, setRelated } from "../lib/sidePanel.svelte";
+  import {
+    artifactsIn,
+    legacyArtifactsIn,
+    openInspectionTab,
+    setRelated,
+    updateInspection,
+  } from "../lib/sidePanel.svelte";
   import { artifactNote, chatProject, projectContext, SECTION_BREAK } from "../lib/projectContext";
   import { projectFolderOf } from "@local-chat/chat-format";
   import { loadProjects, saveProject, type LoadedProject } from "../lib/projects";
@@ -805,11 +812,16 @@
     chatKey: string,
   ): ToolHost {
     const chosen = allowed ? restrictTools(host, allowed) : host;
-    if (!onDemand) return chosen;
-    // What was loaded for an earlier reply stays loaded for the next one in this chat.
-    let loaded = loadedTools.get(chatKey);
-    if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
-    return onDemandTools(chosen, loaded);
+    // Not set for this provider: connector tools are held back when they are big (Settings ›
+    // General › Tools), and the app's own tools always go.
+    if (!onDemand)
+      return settings?.tools?.toolLoading === "off"
+        ? chosen
+        : onDemandTools(chosen, loadedFor(chatKey), {
+            core: true,
+            engage: (defs) => holdsConnectorTools(settings?.tools?.toolLoading, defs),
+          });
+    return onDemandTools(chosen, loadedFor(chatKey));
   }
   /** Adds the `delegate` tool, which hands a task to a helper in its own chat. */
   function withHelpers(host: ToolHost, o: OpenChat, config: ProviderConfig, model: string) {
@@ -821,6 +833,75 @@
   }
   /** The tools loaded so far in each chat, by chat key. */
   const loadedTools = new Map<string, Set<string>>();
+  /** What was loaded for an earlier reply stays loaded for the next one in this chat. */
+  function loadedFor(chatKey: string): Set<string> {
+    let loaded = loadedTools.get(chatKey);
+    if (!loaded) loadedTools.set(chatKey, (loaded = new Set()));
+    return loaded;
+  }
+
+  /** Everything placed before the chat's own system prompt: instructions, project, memory. */
+  async function fullContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
+    const project = await projectContextFor(o);
+    // The agent folder's instructions come first, then the project's.
+    const agent = settings
+      ? await agentContext(settings, undefined, undefined, { persona: true })
+      : { text: "", notices: [] };
+    const base = {
+      text: [agent.text, project.text].filter(Boolean).join("\n\n"),
+      notices: [...agent.notices, ...project.notices],
+    };
+    const extra = context?.().trim();
+    return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
+  }
+
+  /** The tools a reply in this chat is offered, behind the permission gate. */
+  function toolHostFor(o: OpenChat, config: ProviderConfig, model: string): ToolHost {
+    return withHelpers(
+      withSelection(
+        gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
+        config.allowedTools,
+        config.lazyTools,
+        keyOf(o.ref),
+      ),
+      o,
+      config,
+      model,
+    );
+  }
+
+  // ── Behind the scenes ────────────────────────────────────────────────────────────────
+  async function showScenes() {
+    if (!open) return;
+    const o = open;
+    const chatKey = keyOf(o.ref);
+    const config = pickedProvider;
+    const model = pick?.model.trim() ?? "";
+    openInspectionTab({
+      chatKey,
+      breakdown: null,
+      problem: null,
+      fileText: o.baseText,
+      path: o.ref.path,
+      target: config ? `${config.label} (${model})` : "the model",
+    });
+    try {
+      const tools =
+        config && model && toolsEnabled(config, model)
+          ? await toolHostFor(o, config, model).definitions()
+          : [];
+      updateInspection(chatKey, {
+        breakdown: describeRequest({
+          chat: o.chat,
+          context: (await fullContextFor(o)).text,
+          defaultPrompt: settings?.defaultSystemPrompt ?? null,
+          tools,
+        }),
+      });
+    } catch (e) {
+      updateInspection(chatKey, { problem: `Couldn't read what would be sent: ${String(e)}` });
+    }
+  }
 
   /** Ask the configured provider for a reply (OpenAI-compatible presets for now). */
   function reply(o: OpenChat) {
@@ -863,32 +944,10 @@
         onNotice: (notices) => setNotice(notices.join(" ")),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
-        projectContext: async () => {
-          const project = await projectContextFor(o);
-          // The agent folder's instructions come first, then the project's.
-          const agent = settings
-            ? await agentContext(settings, undefined, undefined, { persona: true })
-            : { text: "", notices: [] };
-          const base = {
-            text: [agent.text, project.text].filter(Boolean).join("\n\n"),
-            notices: [...agent.notices, ...project.notices],
-          };
-          const extra = context?.().trim();
-          return extra ? { ...base, text: [base.text, extra].filter(Boolean).join("\n\n") } : base;
-        },
+        projectContext: () => fullContextFor(o),
         ...(toolsEnabled(config, model)
           ? {
-              tools: withHelpers(
-                withSelection(
-                  gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
-                  config.allowedTools,
-                  config.lazyTools,
-                  keyOf(o.ref),
-                ),
-                o,
-                config,
-                model,
-              ),
+              tools: toolHostFor(o, config, model),
             }
           : {}),
         ...(mode === "auto" ? { screen: screenFor(keyOf(o.ref)) } : {}),
@@ -1765,6 +1824,7 @@
                     tag: hasOwnPrompt ? "Custom" : undefined,
                     onselect: () => (promptOpen = true),
                   },
+                  { label: "Behind the scenes…", onselect: () => void showScenes() },
                   ...(agentFolder && canSaveSkill
                     ? [
                         {
