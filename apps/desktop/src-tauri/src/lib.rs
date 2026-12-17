@@ -2818,6 +2818,12 @@ pub fn run() {
             if let tauri::WindowEvent::Focused(true) = event {
                 voice::ensure_listener(window.app_handle());
             }
+            // Dragged by the user: the pill comes back where they left it.
+            if let (window_label, tauri::WindowEvent::Moved(pos)) = (window.label(), event) {
+                if window_label == voice::pill::LABEL {
+                    voice::pill::on_moved(pos.x, pos.y);
+                }
+            }
             let Some(kind) = voice::panel::Kind::from_label(window.label()) else {
                 return;
             };

@@ -67,7 +67,20 @@ export interface VoiceSettings {
   quickPermissionMode: DefaultPermissionMode | null;
   /** Type what you said into another app's focused text field instead of opening the quick chat. */
   typeIntoFields: boolean;
+  /** Where the dictation pill shows; "custom" is where you dragged it (`pillSpot`). */
+  pillPosition: PillPosition;
+  /** Where you dragged the pill to (physical pixels); used when `pillPosition` is "custom". */
+  pillSpot: { x: number; y: number } | null;
 }
+
+export type PillPosition =
+  | "bottom-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "top-right"
+  | "top-left"
+  | "top-center"
+  | "custom";
 
 export interface WebSettings {
   /** An engine's id from `webOptions`, or "custom". */
@@ -226,6 +239,8 @@ export const DEFAULT_SETTINGS: Settings = {
     actionModel: "",
     quickPermissionMode: null,
     typeIntoFields: true,
+    pillPosition: "bottom-right",
+    pillSpot: null,
   },
 };
 

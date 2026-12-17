@@ -18,6 +18,7 @@
     type ModelProgress,
     type Settings,
     type SpeechEngine,
+    type PillPosition,
     type TriggerKey,
     type VoiceStatus,
   } from "../lib/backend";
@@ -37,6 +38,15 @@
     { id: "right-command", label: "Right Command" },
     { id: "right-control", label: "Right Control" },
     { id: "fn", label: "Fn / Globe" },
+  ];
+
+  const PILL_POSITIONS: Array<{ id: PillPosition; label: string }> = [
+    { id: "bottom-right", label: "Lower right" },
+    { id: "bottom-left", label: "Lower left" },
+    { id: "bottom-center", label: "Lower center" },
+    { id: "top-right", label: "Upper right" },
+    { id: "top-left", label: "Upper left" },
+    { id: "top-center", label: "Upper center" },
   ];
 
   async function refresh() {
@@ -306,6 +316,27 @@
         onchange={(e) => update({ typeIntoFields: e.currentTarget.checked })}
       />
     </SettingRow>
+    {#if voice.typeIntoFields}
+      <SettingRow
+        id="voice-pill-position"
+        title="Dictation pill position"
+        description="Where the small pill shows while you dictate into a field. You can also drag it to put it anywhere; it remembers the spot."
+      >
+        <select
+          id="voice-pill-position"
+          value={voice.pillPosition}
+          onchange={(e) =>
+            update({ pillPosition: e.currentTarget.value as PillPosition, pillSpot: null })}
+        >
+          {#each PILL_POSITIONS as p (p.id)}
+            <option value={p.id}>{p.label}</option>
+          {/each}
+          {#if voice.pillPosition === "custom"}
+            <option value="custom">Where you dragged it</option>
+          {/if}
+        </select>
+      </SettingRow>
+    {/if}
     {#if voice.enabled && voice.typeIntoFields && status.supported && !status.accessibility}
       <div class="note-row">
         <p class="notice warning" role="status">

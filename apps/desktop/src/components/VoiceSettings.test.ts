@@ -131,6 +131,21 @@ describe("Settings › Voice", () => {
     await waitFor(() => expect(saved.at(-1)?.voice.typeIntoFields).toBe(false));
   });
 
+  it("lets you choose where the dictation pill shows, dropping a dragged spot", async () => {
+    settings.voice.enabled = true;
+    settings.voice.pillPosition = "custom";
+    settings.voice.pillSpot = { x: 10, y: 20 };
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    const select = (await screen.findByLabelText(/Dictation pill position/)) as HTMLSelectElement;
+    expect(select.value).toBe("custom");
+    await user.selectOptions(select, "top-center");
+    await waitFor(() => {
+      expect(saved.at(-1)?.voice.pillPosition).toBe("top-center");
+      expect(saved.at(-1)?.voice.pillSpot).toBeNull();
+    });
+  });
+
   it("starts the permissions over from a button, then offers a restart", async () => {
     settings.voice.enabled = true;
     status = { ...status, keyPermission: true, listenerRunning: true };

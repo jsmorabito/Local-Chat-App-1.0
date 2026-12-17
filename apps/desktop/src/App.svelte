@@ -2,6 +2,7 @@
   import ChatFolderSetup from "./components/ChatFolderSetup.svelte";
   import ChatView from "./components/ChatView.svelte";
   import Launcher from "./components/Launcher.svelte";
+  import VoicePill from "./components/VoicePill.svelte";
   import ActionWindow from "./components/ActionWindow.svelte";
   import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -89,7 +90,10 @@
    * window instead. */
   const firstPage = parseRoute(location.hash).name;
   const smallWindowHash =
-    firstPage === "quick" || firstPage === "action" || firstPage === "launcher"
+    firstPage === "quick" ||
+    firstPage === "action" ||
+    firstPage === "launcher" ||
+    firstPage === "pill"
       ? location.hash
       : null;
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
@@ -112,7 +116,12 @@
     keep(
       onOpenRoute((hash) => {
         const target = parseRoute(hash);
-        if (target.name !== "quick" && target.name !== "action" && target.name !== "launcher")
+        if (
+          target.name !== "quick" &&
+          target.name !== "action" &&
+          target.name !== "launcher" &&
+          target.name !== "pill"
+        )
           location.hash = href(target);
       }),
     );
@@ -219,6 +228,9 @@
 {:else if route.name === "launcher"}
   <!-- The launcher window its shortcut opens. -->
   <Launcher />
+{:else if route.name === "pill"}
+  <!-- The pill shown while you dictate into a field in another app. -->
+  <VoicePill />
 {:else}
   <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
   <div class="titlebar" data-tauri-drag-region></div>
@@ -230,7 +242,7 @@
   <UpdateDialog initial={found} onClose={laterForUpdate} />
 {/if}
 
-{#if route.name === "quick" || route.name === "action" || route.name === "launcher"}
+{#if route.name === "quick" || route.name === "action" || route.name === "launcher" || route.name === "pill"}
   <!-- nothing else: the window above is everything -->
 {:else if route.name === "settings"}
   <Settings section={route.section} item={route.item} />

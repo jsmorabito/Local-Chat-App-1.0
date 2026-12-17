@@ -39,6 +39,7 @@ describe("router", () => {
       { name: "quick" },
       { name: "action" },
       { name: "launcher" },
+      { name: "pill" },
     ];
     for (const r of routes) expect(parseRoute(href(r))).toEqual(r);
   });
