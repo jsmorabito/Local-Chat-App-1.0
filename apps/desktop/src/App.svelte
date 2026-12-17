@@ -7,16 +7,21 @@
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
   import { createScope } from "./lib/scope";
-  import { openTab, showHome, sidePanel, closePanel } from "./lib/sidePanel.svelte";
+  import {
+    closeBrowserTab,
+    openBrowserTab,
+    openTab,
+    showHome,
+    sidePanel,
+  } from "./lib/sidePanel.svelte";
   import SidePanel from "./components/SidePanel.svelte";
-  import BrowserPane from "./components/BrowserPane.svelte";
   import UpdateDialog from "./components/UpdateDialog.svelte";
   import ToastHost from "./components/ui/Toast.svelte";
   import {
-    browserPaneHide,
     checkForUpdate,
     getSettings,
     onArtifactCreated,
+    onBrowserPane,
     onOpenChat,
     onOpenRoute,
     openInMainWindow,
@@ -118,6 +123,8 @@
         if (here.name === "chat" && here.chatId === made.chatKey) showArtifact(made);
       }),
     );
+    // The assistant opened a page in the browser (or it was closed): it is a tab in the side panel.
+    keep(onBrowserPane((open) => (open ? openBrowserTab() : closeBrowserTab())));
     return scope.dispose;
   });
 
@@ -150,28 +157,13 @@
     }
   }
   let collapsed = $state(loadCollapsed());
-  /** The browser pane is open beside the chat. */
-  let browserOpen = $state(false);
-  /** The side panel (a page the assistant made, or its home) shares the browser's column. */
-  const paneOpen = $derived(browserOpen || sidePanel.open);
+  /** The side panel (the browser, a page the assistant made, or its home) takes a column. */
+  const paneOpen = $derived(sidePanel.open);
   function showArtifact(made: { libraryId: string; path: string; title: string }) {
-    stepBrowserAside();
     openTab(made, true);
   }
-  /** The browser is a native view over the same column, so it steps aside. */
-  function stepBrowserAside() {
-    if (browserOpen) {
-      browserOpen = false;
-      void browserPaneHide().catch(() => {});
-    }
-  }
   function openSidePanel() {
-    stepBrowserAside();
     showHome();
-  }
-  function openBrowser() {
-    closePanel();
-    browserOpen = true;
   }
   /** The pane's width in pixels, as you dragged it (the token's width until then). */
   let browserWidth = $state<number | null>(savedBrowserWidth());
@@ -313,10 +305,8 @@
       <SidePanel
         chatKey={route.name === "chat" ? (route.chatId ?? null) : null}
         onresize={resizeBrowser}
-        onbrowser={openBrowser}
       />
     {/if}
-    <BrowserPane bind:open={browserOpen} onresize={resizeBrowser} />
   </div>
 {/if}
 

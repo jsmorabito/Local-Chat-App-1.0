@@ -114,6 +114,9 @@ struct DeviceSignIn {
 
 /// Event asking the user to approve a tool call (payload: `gate::ApprovalRequest`).
 pub const TOOL_APPROVAL_REQUESTED: &str = "tool-approval-requested";
+/// Event telling the webview a call is no longer waiting for approval, however it ended
+/// (payload: the invocation id). The webview drops that call's prompt.
+pub const TOOL_APPROVAL_SETTLED: &str = "tool-approval-settled";
 /// Auto mode: a call the rules engine wants the AI reviewer to look at (task 7.2).
 pub const TOOL_REVIEW_REQUESTED: &str = "tool-review-requested";
 
@@ -1382,6 +1385,10 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     let approval_app = app.clone();
     let review_app = app.clone();
     let chat_key = env.chat_key.clone();
+    let invocation_id = request.invocation_id.clone();
+    // A call refused for reusing an id that is already waiting must not clear the prompt of the
+    // call that owns it.
+    let duplicate = state.gate.pending_tool(&invocation_id).is_some();
     let outcome = state
         .gate
         .call_reviewed(
@@ -1396,6 +1403,11 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
             }),
         )
         .await;
+    // Calls from Claude Code have no webview tool loop to clear their prompt when they end (the
+    // reply was stopped, the connection dropped), so say so here for every call.
+    if !duplicate {
+        let _ = app.emit(TOOL_APPROVAL_SETTLED, invocation_id);
+    }
     // A page the assistant just made opens beside the chat (the window decides whether to).
     if let Some(made) = artifacts::take_created(&chat_key) {
         if outcome.status == gate::OutcomeStatus::Ok {

@@ -1058,6 +1058,7 @@ export interface GateOutcome {
 }
 
 export const TOOL_APPROVAL_REQUESTED = "tool-approval-requested";
+export const TOOL_APPROVAL_SETTLED = "tool-approval-settled";
 export const TOOL_REVIEW_REQUESTED = "tool-review-requested";
 
 /** A command the assistant started in the background (the strip under the message box). */
@@ -1181,6 +1182,14 @@ export async function onToolApproval(
 ): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<ApprovalRequest>(TOOL_APPROVAL_REQUESTED, (e) => handler(e.payload));
+}
+
+/** A call stopped waiting for approval (answered, cancelled, or its reply ended). */
+export async function onToolApprovalSettled(
+  handler: (invocationId: string) => void,
+): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>(TOOL_APPROVAL_SETTLED, (e) => handler(e.payload));
 }
 
 export async function onToolReview(handler: (request: ReviewRequest) => void): Promise<() => void> {

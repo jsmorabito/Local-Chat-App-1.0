@@ -730,6 +730,10 @@ pub struct Offers {
     pub never_tool: bool,
 }
 
+/// What `answer` says for a call that is gone. The window recognises it by this wording
+/// (`GONE` in `src/lib/approvals.ts`), so change both together; a test pins it.
+pub const NOT_WAITING: &str = "That call isn't waiting for approval any more";
+
 struct Pending {
     tx: oneshot::Sender<Answer>,
     tool: String,
@@ -1436,11 +1440,8 @@ impl Gate {
             .lock()
             .map_err(|_| "internal lock poisoned".to_string())?
             .remove(invocation_id)
-            .ok_or("That call isn't waiting for approval any more")?;
-        pending
-            .tx
-            .send(answer)
-            .map_err(|_| "That call isn't waiting for approval any more".to_string())
+            .ok_or(NOT_WAITING)?;
+        pending.tx.send(answer).map_err(|_| NOT_WAITING.to_string())
     }
 
     /// The reviewer's verdict for a call waiting on review. Refused for any other call, so it
@@ -1940,6 +1941,17 @@ mod tests {
             Outcome::of(OutcomeStatus::Denied, None, Some("Not now".into()))
         );
         assert_eq!(fs::read_to_string(f.root.join("note.md")).unwrap(), "hello");
+    }
+
+    #[test]
+    fn the_gone_call_message_keeps_the_wording_the_window_looks_for() {
+        // `GONE` in src/lib/approvals.ts matches this text.
+        assert!(NOT_WAITING.contains("isn't waiting for approval"));
+        let gate = Gate::default();
+        assert_eq!(
+            gate.answer("nope", Answer::Allow),
+            Err(NOT_WAITING.to_string())
+        );
     }
 
     #[test]

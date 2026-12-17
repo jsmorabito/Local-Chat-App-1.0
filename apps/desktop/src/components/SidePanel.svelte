@@ -2,26 +2,28 @@
   // The panel beside the chat. Its home view lists the artifacts made in the chat you are looking
   // at; each one you open gets a tab. Every page runs in a frame with no network and no access to
   // the app (see routes/Artifacts.svelte).
-  import { artifactUrl } from "../lib/backend";
+  import { artifactUrl, browserPaneHide } from "../lib/backend";
   import { href } from "../lib/router";
   import {
+    BROWSER_KEY,
+    closeBrowserTab,
     closePanel,
     closeTab,
+    openBrowserTab,
     openTab,
     showHome,
     sidePanel,
     tabKey,
   } from "../lib/sidePanel.svelte";
+  import BrowserPane from "./BrowserPane.svelte";
 
   interface Props {
     /** Told the width you dragged the panel's edge to, in pixels. */
     onresize?: (width: number) => void;
-    /** Opens the browser in this place instead. */
-    onbrowser: () => void;
     /** The chat on screen, so only its artifacts are listed. */
     chatKey?: string | null;
   }
-  let { onresize, onbrowser, chatKey = null }: Props = $props();
+  let { onresize, chatKey = null }: Props = $props();
 
   /** The chat keeps at least this much, and the panel at least this much of the window. */
   const MIN_CHAT = 360;
@@ -38,6 +40,13 @@
     chatKey !== null && sidePanel.relatedChat === chatKey ? sidePanel.related : [],
   );
   const active = $derived(sidePanel.tabs.find((t) => tabKey(t) === sidePanel.active));
+  const home = $derived(sidePanel.active === null);
+  const browserShown = $derived(sidePanel.active === BROWSER_KEY);
+
+  function closeBrowser() {
+    closeBrowserTab();
+    void browserPaneHide().catch(() => {});
+  }
 </script>
 
 <aside class="pane" aria-label="Side panel">
@@ -59,7 +68,7 @@
         type="button"
         role="tab"
         class="tab home"
-        aria-selected={!active}
+        aria-selected={home}
         aria-label="Home"
         title="Home"
         onclick={showHome}
@@ -81,6 +90,20 @@
           />
         </svg>
       </button>
+      {#if sidePanel.browser}
+        <span class="tab" class:selected={browserShown}>
+          <button
+            type="button"
+            role="tab"
+            class="name"
+            aria-selected={browserShown}
+            onclick={() => (sidePanel.active = BROWSER_KEY)}>Browser</button
+          >
+          <button type="button" class="x" aria-label="Close Browser" onclick={closeBrowser}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </span>
+      {/if}
       {#each sidePanel.tabs as tab (tabKey(tab))}
         <span class="tab" class:selected={tabKey(tab) === sidePanel.active}>
           <button
@@ -110,6 +133,10 @@
     </button>
   </header>
 
+  {#if sidePanel.browser}
+    <BrowserPane active={browserShown} opened={sidePanel.browserOpens} />
+  {/if}
+
   {#each sidePanel.tabs as tab (tabKey(tab))}
     {#key sidePanel.versions[tabKey(tab)] ?? 0}
       <iframe
@@ -121,7 +148,7 @@
     {/key}
   {/each}
 
-  {#if !active}
+  {#if home}
     <div class="home">
       <h2>Related artifacts</h2>
       {#if related.length === 0}
@@ -150,7 +177,7 @@
           </a>
         </li>
         <li>
-          <button type="button" class="row" onclick={onbrowser}>
+          <button type="button" class="row" onclick={openBrowserTab}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="9" /><path
                 d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"

@@ -1,6 +1,6 @@
 // The panel beside the chat: a home view that lists the artifacts made in the chat you are looking
 // at, and a tab for each artifact you opened. The chat reports its artifacts with `setRelated`; the
-// window opens a tab when the assistant makes one (`openTab`).
+// window opens a tab when the assistant makes one (`openTab`). The built-in browser is a tab too.
 
 export interface PanelTab {
   libraryId: string;
@@ -18,7 +18,23 @@ export const sidePanel = $state<{
   related: PanelTab[];
   /** Bumped for a tab whose page was changed, so its frame loads it again. */
   versions: Record<string, number>;
-}>({ open: false, tabs: [], active: null, relatedChat: null, related: [], versions: {} });
+  /** The browser has a tab. */
+  browser: boolean;
+  /** Bumped each time the browser is opened, so its web view is put in its place again. */
+  browserOpens: number;
+}>({
+  open: false,
+  tabs: [],
+  active: null,
+  relatedChat: null,
+  related: [],
+  versions: {},
+  browser: false,
+  browserOpens: 0,
+});
+
+/** The key the browser's tab goes by (a page's key always has a library id before a slash). */
+export const BROWSER_KEY = "browser";
 
 export const tabKey = (t: Pick<PanelTab, "libraryId" | "path">) => `${t.libraryId}/${t.path}`;
 
@@ -35,14 +51,41 @@ export function openTab(tab: PanelTab, reload = false): void {
   sidePanel.open = true;
 }
 
+/** The keys of the tabs in the order they show: the browser first, then the pages. */
+function tabOrder(): string[] {
+  return [...(sidePanel.browser ? [BROWSER_KEY] : []), ...sidePanel.tabs.map(tabKey)];
+}
+
+/** After `key` is gone from `before` (the order it had), shows its neighbour, or home. */
+function showNeighbour(key: string, before: string[]): void {
+  if (sidePanel.active !== key) return;
+  const left = tabOrder();
+  const at = before.indexOf(key);
+  sidePanel.active = left[Math.min(at, left.length - 1)] ?? null;
+}
+
 export function closeTab(key: string): void {
   const at = sidePanel.tabs.findIndex((t) => tabKey(t) === key);
   if (at < 0) return;
+  const before = tabOrder();
   sidePanel.tabs.splice(at, 1);
-  if (sidePanel.active === key) {
-    const next = sidePanel.tabs[Math.min(at, sidePanel.tabs.length - 1)];
-    sidePanel.active = next ? tabKey(next) : null;
-  }
+  showNeighbour(key, before);
+}
+
+/** Shows the browser in its own tab, opening the panel if it is closed. */
+export function openBrowserTab(): void {
+  sidePanel.browser = true;
+  sidePanel.browserOpens += 1;
+  sidePanel.active = BROWSER_KEY;
+  sidePanel.open = true;
+}
+
+/** Takes the browser's tab away; the tab beside it (or home) is shown if it was on screen. */
+export function closeBrowserTab(): void {
+  if (!sidePanel.browser) return;
+  const before = tabOrder();
+  sidePanel.browser = false;
+  showNeighbour(BROWSER_KEY, before);
 }
 
 /** Shows the panel's home view. */

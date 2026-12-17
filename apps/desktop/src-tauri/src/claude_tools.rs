@@ -668,4 +668,55 @@ mod tests {
         assert_eq!(reply.text, CANCELLED);
         assert!(!w.library.join("Late.md").exists());
     }
+
+    /// The ids the window is told have settled.
+    fn settled_ids(w: &World) -> std::sync::Arc<Mutex<Vec<String>>> {
+        let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let keep = seen.clone();
+        w.app.listen(crate::TOOL_APPROVAL_SETTLED, move |event| {
+            let id: String = serde_json::from_str(event.payload()).unwrap();
+            keep.lock().unwrap().push(id);
+        });
+        seen
+    }
+
+    #[tokio::test]
+    async fn the_window_is_told_when_a_call_ends() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let seen = settled_ids(&w);
+        backend(&w, "manual")
+            .call("read_note", json!({"path": "Launch"}))
+            .await;
+        assert_eq!(*seen.lock().unwrap(), vec!["cc-req-0".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_call_refused_for_a_reused_id_does_not_clear_the_waiting_one() {
+        let w = world();
+        window_redacts(&w, "zzz");
+        let seen = settled_ids(&w);
+        let first = Arc::new(backend(&w, "manual"));
+        let waiting = {
+            let b = first.clone();
+            tokio::spawn(async move {
+                b.call("create_note", json!({"path": "Late", "content": "x"}))
+                    .await
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Same request id and count, so the same invocation id.
+        let second = backend(&w, "manual")
+            .call("create_note", json!({"path": "Other", "content": "x"}))
+            .await;
+        assert!(second.is_error);
+        assert!(second.text.contains("already waiting"), "{}", second.text);
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "the first call is still waiting"
+        );
+        first.cancel_all();
+        let _ = waiting.await;
+        assert_eq!(*seen.lock().unwrap(), vec!["cc-req-0".to_string()]);
+    }
 }

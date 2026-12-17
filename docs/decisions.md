@@ -650,7 +650,7 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 
 **Why:** you can watch what the assistant does, and nothing has to be installed. A webview has no WebDriver of its own, so a shim kept the tools unchanged and testable.
 
-**The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`). The app reports the box's place (`browser_pane_bounds`) and that shows the webview; leaving the screen or closing the pane hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the pane. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
+**The pane:** the page is a native webview that floats over an empty box in the app (`BrowserPane.svelte`), which is the content of the Browser tab in the side panel. The app reports the box's place (`browser_pane_bounds`) and that shows the webview; closing the tab, showing another tab or closing the panel hides it (`browser_pane_hide`). The assistant opening a page sends `browser-pane` to the main window, which opens the panel's Browser tab. A native webview is drawn above the app's own content, so a menu or dialog that overlaps the pane is hidden behind it.
 
 **Phone layouts:** an option (`tools.browserMobile`) gives the webview an iPhone user agent, so sites serve their narrow layouts. Changing it makes a new webview the next time a page opens.
 
