@@ -16,6 +16,7 @@
     openInMainWindow,
     openLink,
     openRouteInMainWindow,
+    signInMcpServer,
     type McpServer,
   } from "../lib/backend";
   import { sourcesOf } from "../lib/connectorData";
@@ -44,6 +45,8 @@
     loadCompleted,
     loadDescription,
     loadTasks,
+    needsSignIn,
+    splitError,
     readers,
     writers,
     LOCAL_TASKS,
@@ -119,6 +122,8 @@
   /** Your task apps are being asked, which is the slow part; a local checklist read isn't. */
   let asking = $state(false);
   let problem = $state<string | null>(null);
+  /** The connector being signed in to in the browser (from an error line), if any. */
+  let signingIn = $state<string | null>(null);
   let draft = $state("");
   let adding = $state(false);
   let dueToday = $state(true);
@@ -366,6 +371,23 @@
     filterAt = { x: Math.max(8, Math.min(box.left, window.innerWidth - 264)), y: box.bottom + 4 };
     menuFor = null;
     filterOpen = true;
+  }
+
+  /** Opens the connector's sign-in page, then reads the tasks again. */
+  async function signInTo(connection: string) {
+    signingIn = connection;
+    problem = null;
+    try {
+      const servers = await listMcpServers();
+      const server = servers.find((s) => s.name === connection || s.id === connection);
+      if (!server) throw new Error("That connector isn't set up. Add it in Settings › Connectors.");
+      await signInMcpServer(server.id);
+      await load();
+    } catch (e) {
+      problem = `Couldn't sign in to ${connection}: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      signingIn = null;
+    }
   }
 
   /** Runs a change and shows its error, if any, in place of the usual list. */
@@ -1004,7 +1026,21 @@
         </section>
       {/each}
       {#each errors as line (line)}
-        <p class="error">{line}</p>
+        {@const err = splitError(line)}
+        <div class="error" role="alert">
+          {#if needsSignIn(err.message) && err.connection}
+            <p>{err.connection} needs you to sign in again.</p>
+            <button
+              type="button"
+              class="primary"
+              disabled={signingIn !== null}
+              onclick={() => void signInTo(err.connection)}
+              >{signingIn === err.connection ? "Waiting for your browser…" : "Sign in"}</button
+            >
+          {:else}
+            <p>{line}</p>
+          {/if}
+        </div>
       {/each}
       {#if asking && rows.length > 0}
         <div class="asking">
@@ -1583,6 +1619,24 @@
   .app .summary {
     font-size: var(--font-size-xs);
     color: var(--color-text-muted);
+  }
+  .error p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .error button {
+    margin-top: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-on-accent);
+    background: var(--color-accent);
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .error button:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
   .error {
     margin: var(--space-2) var(--space-4);

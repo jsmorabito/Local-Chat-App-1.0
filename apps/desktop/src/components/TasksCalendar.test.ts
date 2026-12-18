@@ -165,7 +165,8 @@ describe("Tasks when the task app can't be used", () => {
     failing = true;
     showTasks();
     expect(await screen.findByText("still here")).toBeTruthy();
-    expect(await screen.findByText(/Task App: Sign in again/)).toBeTruthy();
+    expect(await screen.findByText(/Task App needs you to sign in again/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
   });
 });
 
