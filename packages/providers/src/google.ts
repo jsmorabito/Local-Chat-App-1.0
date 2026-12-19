@@ -4,6 +4,7 @@
 import { ProviderError, errorFromResponse } from "./errors.js";
 import { bodyText, joinUrl, send, type FetchLike } from "./http.js";
 import { parseSse } from "./sse.js";
+import { withRetry, type RetryOptions } from "./retry.js";
 import { assertSupported, guardStream } from "./stream.js";
 import type {
   Capabilities,
@@ -24,6 +25,8 @@ export interface GoogleOptions {
   fetch: FetchLike;
   /** Defaults to https://generativelanguage.googleapis.com/v1beta. */
   baseUrl?: string;
+  /** Trying again when the server is busy or unreachable; `false` turns it off. */
+  retry?: RetryOptions | false;
 }
 
 const DEFAULT_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -281,7 +284,7 @@ export class GoogleProvider implements Provider {
       `models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse`,
     );
     const body = JSON.stringify(buildGeminiBody(request));
-    const run = async function* (this: GoogleProvider): AsyncGenerator<StreamEvent> {
+    const attempt = async function* (this: GoogleProvider): AsyncGenerator<StreamEvent> {
       const response = await send(this.options.fetch, this.id, url, {
         method: "POST",
         headers: { ...this.headers(), Accept: "text/event-stream" },
@@ -297,7 +300,10 @@ export class GoogleProvider implements Provider {
         );
       }
       yield* parseGeminiStream(bodyText(response));
-    }.call(this);
-    return guardStream(run, request.signal);
+    }.bind(this);
+    return guardStream(
+      withRetry(() => attempt(), request.signal, this.options.retry),
+      request.signal,
+    );
   }
 }

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import MenuList from "./ui/MenuList.svelte";
   import Notice from "./ui/Notice.svelte";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import GlyphBackground from "./GlyphBackground.svelte";
   import HorseOrb from "./HorseOrb.svelte";
   import { loadSuggestion, type Suggestion } from "../lib/suggestion";
@@ -91,10 +92,12 @@
     type Pick,
   } from "../lib/replyTarget";
   import { href } from "../lib/router";
-  import { isStreaming, startStream, stopStream, subscribe } from "../lib/streams";
+  import { isStreaming, redirectStream, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
   import ProcessStrip from "./ProcessStrip.svelte";
+  import QueuedStrip from "./QueuedStrip.svelte";
+  import { modKey } from "../lib/shortcuts";
   import { chatKeyChanged } from "../lib/chatActions";
   import Markdown from "./Markdown.svelte";
   import NoteEditCard from "./NoteEditCard.svelte";
@@ -168,6 +171,8 @@
     /** A chat beside another view (the floating window's side chat): laid out like the quick
      *  panel, but it is not the chat the app thinks the window shows. */
     side?: boolean;
+    /** Put the keyboard in the message box when the view appears (the "New chat" button). */
+    focusOnMount?: boolean;
     /** The chat folder new chats go in (a library id); the first chat folder when absent. */
     saveTo?: string;
     /** Makes a change to the note the side chat sits over; given, replies show their suggested
@@ -195,6 +200,7 @@
   }
   let {
     chatId,
+    focusOnMount = false,
     quick = false,
     side = false,
     saveTo,
@@ -297,6 +303,12 @@
   export function isReplying(): boolean {
     return streaming;
   }
+
+  // Once the box exists, "New chat" lets you type at once.
+  $effect(() => {
+    if (!untrack(() => focusOnMount)) return;
+    void tick().then(() => composer?.focus());
+  });
 
   /** Move the keyboard to the message box. */
   export function focusComposer() {
@@ -696,6 +708,7 @@
     return subscribe(key, (o, done) => {
       open = copyForView(o);
       streaming = !done;
+      if (done) waitingNote = null;
       if (done) {
         if (fellBackPending) {
           fellBackPending = false;
@@ -849,6 +862,9 @@
     else location.hash = href({ name: "chat", chatId: key });
   }
 
+  /** Set while the provider is busy and the request waits to be tried again. */
+  let waitingNote = $state<string | null>(null);
+
   function setNotice(
     text: string | null,
     link: "libraries" | "providers" | "calendar" | null = null,
@@ -953,6 +969,7 @@
           context: (await fullContextFor(o)).text,
           defaultPrompt: settings?.defaultSystemPrompt ?? null,
           tools,
+          model,
         }),
       });
     } catch (e) {
@@ -999,6 +1016,7 @@
         defaultSystemPrompt: settings?.defaultSystemPrompt ?? null,
         redaction: { categories: settings?.redaction ?? {} },
         onNotice: (notices) => setNotice(notices.join(" ")),
+        onWaiting: (note) => (waitingNote = note),
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
         projectContext: () => fullContextFor(o),
@@ -1344,8 +1362,69 @@
     }
   }
 
+  /**
+   * A message sent while a reply runs, held until it can go. `redirect`: the reply was asked to
+   * wrap up at its next safe point so this goes next; otherwise it waits for the reply to end.
+   */
+  let queued = $state<{ key: string; text: string; redirect: boolean } | null>(null);
+
+  /** Hold a message sent while a reply runs. Enter redirects the reply; Cmd+Enter (Ctrl+Enter off a Mac) waits. */
+  function queueMessage(text: string, redirect: boolean): boolean {
+    if (!open || !streaming) return false;
+    const key = keyOf(open.ref);
+    const earlier = queued?.key === key ? queued : null;
+    queued = {
+      key,
+      text: earlier ? `${earlier.text}\n\n${text}` : text,
+      redirect: redirect || earlier?.redirect === true,
+    };
+    if (queued.redirect) redirectStream(key);
+    return true;
+  }
+
+  /** Take the held message back into the message box. */
+  function undoQueued() {
+    const held = queued;
+    queued = null;
+    if (!held) return;
+    if (held.redirect) redirectStream(held.key, false);
+    composer?.draftText(held.text);
+  }
+
+  /** The message can't go from this view any more: it becomes the chat's draft, and its reply is
+   *  no longer asked to wrap up for it. */
+  function keepAsDraft(held: { key: string; text: string; redirect: boolean }) {
+    if (held.redirect) redirectStream(held.key, false);
+    const draft = getDraft(held.key);
+    setDraft(held.key, { ...draft, text: [draft.text, held.text].filter(Boolean).join("\n\n") });
+  }
+
+  // Leaving the chat (New chat, Settings, another chat) with a message held keeps it as a draft.
+  $effect(() => () => {
+    const held = untrack(() => queued);
+    if (held) keepAsDraft(held);
+  });
+
+  // When the reply ends, the held message goes, unless the reply failed: then it goes back in the
+  // box. In another chat by then (the view moved on), it is kept as that chat's draft.
+  $effect(() => {
+    if (streaming || !queued) return;
+    const held = queued;
+    untrack(() => {
+      queued = null;
+      if (!open || keyOf(open.ref) !== held.key) {
+        keepAsDraft(held);
+        return;
+      }
+      if (messages.at(-1)?.meta?.status === "error") composer?.draftText(held.text);
+      else void send(held.text);
+    });
+  });
+
   function stop() {
     if (!open) return;
+    // Stop means stop: what was waiting to be sent goes back in the box.
+    if (queued?.key === keyOf(open.ref)) undoQueued();
     stopStream(keyOf(open.ref));
     // Stopping the reply also ends any command it started in the background.
     void endChatProcesses(keyOf(open.ref)).catch(() => {});
@@ -1855,19 +1934,7 @@
               aria-expanded={menuOpen}
               onclick={() => (menuOpen = !menuOpen)}
             >
-              <svg
-                viewBox="0 0 16 16"
-                width="16"
-                height="16"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle
-                  cx="13"
-                  cy="8"
-                  r="1.4"
-                />
-              </svg>
+              <Icon name="ellipsis" />
             </button>
             {#if menuOpen}
               <MenuList
@@ -1997,11 +2064,7 @@
             {/if}
             {#if card}
               <section class="suggestion" aria-label="Suggestion">
-                <svg class="bulb" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"
-                  />
-                </svg>
+                <Icon name="lightbulb" class="bulb" />
                 <h2>{card.title}</h2>
                 <p>{card.detail}</p>
                 <div class="card-actions">
@@ -2092,7 +2155,7 @@
                 {#if quick}
                   <TypingDots />
                 {:else}
-                  <Thinking />
+                  <Thinking label={waitingNote ?? "Thinking"} />
                 {/if}
               {/if}
             {:else if message.role === "assistant" && streaming && i === messages.length - 1 && !messageText(message).trim()}
@@ -2100,7 +2163,7 @@
               {#if quick}
                 <TypingDots />
               {:else}
-                <Thinking />
+                <Thinking label={waitingNote ?? "Thinking"} />
               {/if}
             {:else if message.role === "assistant"}
               {@const parsed = parseNoteEdits(messageText(message))}
@@ -2182,9 +2245,7 @@
             <div class="actions">
               {#if message.role === "user"}
                 <button type="button" aria-label="Edit" title="Edit" onclick={() => startEdit(i)}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"
-                    ><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></svg
-                  >
+                  <Icon name="pencil" />
                 </button>
               {:else}
                 <button
@@ -2193,9 +2254,7 @@
                   title="Regenerate"
                   onclick={() => branchFrom(i, "regenerate")}
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden="true"
-                    ><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4h-4" /></svg
-                  >
+                  <Icon name="rotate-cw" />
                 </button>
               {/if}
             </div>
@@ -2228,7 +2287,7 @@
           <span class="latest-dots" aria-hidden="true"><span></span><span></span><span></span></span
           >
         {:else}
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+          <Icon name="arrow-down" />
         {/if}
         Latest
       </button>
@@ -2264,9 +2323,13 @@
          the message box as quiet text, like the Claude app. -->
     {#if quick && !boxed}{@render modelBar()}{/if}
     {#if openKey}<ProcessStrip chatKey={openKey} />{/if}
+    {#if queued && queued.key === openKey}
+      <QueuedStrip text={queued.text} redirecting={queued.redirect} onUndo={undoQueued} />
+    {/if}
     <Composer
       bind:this={composer}
-      onSend={send}
+      onSend={(text) => (streaming ? queueMessage(text, true) : send(text))}
+      onSendLater={(text) => queueMessage(text, false)}
       disabled={readOnly || loading}
       busy={streaming}
       onStop={stop}
@@ -2295,7 +2358,9 @@
             ? `Message #${title}`
             : messages.length === 0
               ? "How can I help today?"
-              : "Reply…"}
+              : streaming
+                ? `Redirect it, or ${modKey()}+Enter to send when it's done`
+                : "Reply…"}
     />
     {#if !quick}{@render modelBar()}{/if}
     {#if !quick && !action && !chatId && !loading && messages.length === 0}
@@ -2764,14 +2829,8 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
   }
-  .suggestion .bulb {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: var(--color-text-muted);
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  .suggestion :global(.bulb) {
+    color: var(--color-text-muted);
   }
   .suggestion h2 {
     margin: var(--space-3) var(--space-0) var(--space-1);
@@ -2981,14 +3040,9 @@
     color: var(--color-text);
     background: var(--color-surface);
   }
-  .actions svg {
+  .actions :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .edit-actions button {
     padding: var(--space-0) var(--space-2);
@@ -3296,13 +3350,8 @@
       animation: none;
     }
   }
-  .latest svg {
+  .latest :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 </style>

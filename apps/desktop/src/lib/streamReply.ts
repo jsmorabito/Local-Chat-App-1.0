@@ -49,6 +49,29 @@ export interface ReplyTarget {
   model: string;
 }
 
+/** Most times a reply cut off by the length limit is asked to carry on, and empty ones retried. */
+const MAX_CONTINUES = 3;
+const MAX_EMPTY_RETRIES = 2;
+const CONTINUE_NOTE =
+  "Your last message was cut off by the length limit. Continue exactly where you stopped, without repeating anything.";
+export const CUT_OFF_ERROR =
+  "The reply kept hitting the model's length limit and was cut off. Send a message to let it continue.";
+export const EMPTY_REPLY_ERROR = "The model returned an empty reply. Try sending it again.";
+
+/** What to tell the user while a request waits to be tried again. */
+export function retryNote(e: { kind: string; delayMs: number; attempt: number; max: number }) {
+  const why =
+    e.kind === "rate_limit"
+      ? "Rate limited"
+      : e.kind === "network"
+        ? "Can't reach the provider"
+        : e.kind === "timeout"
+          ? "The provider timed out"
+          : "The provider is busy";
+  const secs = Math.max(1, Math.round(e.delayMs / 1000));
+  return `${why}, trying again in ${secs}s (${e.attempt} of ${e.max})`;
+}
+
 export interface StreamOptions {
   signal?: AbortSignal;
   /** Used when the chat has no system prompt of its own. */
@@ -56,6 +79,8 @@ export interface StreamOptions {
   redaction?: RedactionOptions;
   /** Called after every change (text arriving, saves). */
   onUpdate?: (open: OpenChat) => void;
+  /** The provider is busy or unreachable and the request will be tried again; null once it ends. */
+  onWaiting?: (note: string | null) => void;
   saveEveryMs?: number;
   /** Reads an attachment for sending; defaults to the Rust command. */
   loadAttachment?: AttachmentLoader;
@@ -88,7 +113,16 @@ export interface StreamOptions {
    * sidebar channels), which always have a message limit, are cut down.
    */
   compaction?: boolean;
+  /**
+   * Asked while text arrives and between tool calls. True means you sent a new message and the
+   * reply should wrap up at the next safe point: a tool already running finishes, the calls
+   * after it are skipped, and the reply is kept as complete so the model sees what it did.
+   */
+  shouldYield?: () => boolean;
 }
+
+/** Why a call was left unrun when the user sent a new message first. */
+export const SKIPPED_FOR_NEW_MESSAGE = "You sent a new message, so this call was skipped.";
 
 /** The conversation to send: completed messages only (stopped, failed or interrupted replies are left out). */
 export function toProviderMessages(chat: Chat): ChatMessage[] {
@@ -300,6 +334,22 @@ export async function streamReply(
   const maxSteps = options.maxToolSteps ?? DEFAULT_MAX_TOOL_STEPS;
   let conversation = [...request.messages];
   const aborted = () => options.signal?.aborted === true;
+  // The model's stream is ended through its own controller, so a new message can end it without
+  // counting as Stop (which keeps nothing of the reply for the model).
+  const wrap = new AbortController();
+  if (aborted()) wrap.abort();
+  else options.signal?.addEventListener("abort", () => wrap.abort(), { once: true });
+  let yielded = false;
+  const wantsYield = () => {
+    if (!yielded && options.shouldYield?.() === true) yielded = true;
+    return yielded;
+  };
+  // The model can be silent for a while, so a new message is also looked for on a timer.
+  const poll = options.shouldYield
+    ? setInterval(() => {
+        if (wantsYield()) wrap.abort();
+      }, 150)
+    : undefined;
   // Room for messages inside one reply: the same budget, less what tools loaded since the start
   // add to every request.
   const toolCharsAtStart = JSON.stringify(tools).length;
@@ -328,10 +378,12 @@ export async function streamReply(
         for await (const event of target.provider.stream({
           ...request,
           messages: conversation,
-          ...(tools.length > 0 ? { tools, system: withToolNote(request.system) } : {}),
-          ...(options.signal ? { signal: options.signal } : {}),
+          ...(tools.length > 0
+            ? { tools, system: withToolNote(request.system, target.model) }
+            : {}),
+          signal: wrap.signal,
         })) {
-          emitted = true;
+          if (event.type !== "retry") emitted = true;
           yield event;
         }
         return;
@@ -362,6 +414,8 @@ export async function streamReply(
     }
   }
 
+  let cutOffs = 0;
+  let emptyReplies = 0;
   try {
     for (let step = 0; ; step++) {
       if (step > 0 && host?.dynamic) tools = await host.definitions();
@@ -384,7 +438,20 @@ export async function streamReply(
       let stepText = "";
       const calls: ToolCallBlock[] = [];
       let stopReason: string | undefined;
+      // The provider ran tools itself in this step (Claude Code): repeating the request would
+      // run them again, so an empty or cut-off step is never retried.
+      let providerRanTools = false;
       for await (const event of modelEvents()) {
+        // A new message came in: what the model writes from here on is dropped.
+        if ((event.type === "text" || event.type === "tool_call") && wantsYield()) {
+          wrap.abort();
+          continue;
+        }
+        if (event.type === "retry") {
+          options.onWaiting?.(retryNote(event));
+          continue;
+        }
+        options.onWaiting?.(null);
         if (event.type === "text") {
           stepText += event.text;
           appendText(event.text);
@@ -394,9 +461,20 @@ export async function streamReply(
         } else if (event.type === "tool_call") {
           calls.push({ ...event, type: "tool_call" });
         } else if (event.type === "tool_started") {
+          providerRanTools = true;
           // A tool the provider runs itself (Claude Code, through the permission gate): shown
           // as it starts and as it finishes, never run here. Told twice, it is still one call.
-          if (segments.some((p) => p.type === "tool" && p.meta.id === event.id)) continue;
+          const known = segments.findIndex((p) => p.type === "tool" && p.meta.id === event.id);
+          if (known >= 0) {
+            // The call was shown when it began, with no input yet; now it has its input.
+            const earlier = segments[known];
+            if (earlier?.type === "tool" && earlier.meta.status === "pending") {
+              segments[known] = { ...earlier, input: event.input };
+              options.onUpdate?.(open);
+              await save();
+            }
+            continue;
+          }
           segments.push({
             type: "tool",
             name: event.name,
@@ -430,6 +508,8 @@ export async function streamReply(
         }
       }
       if (stopReason === "cancelled") {
+        // A new message ended it, not Stop: what it wrote stays, as a complete reply.
+        if (yielded && !aborted()) break;
         status = "cancelled";
         break;
       }
@@ -437,6 +517,32 @@ export async function streamReply(
         status = "error";
         error = "The model declined to answer.";
         break;
+      }
+      if (calls.length === 0 && !providerRanTools && !wantsYield()) {
+        // The model ran into its length limit mid-answer: ask it to carry on instead of saving a
+        // half-finished reply as complete.
+        if (stopReason === "max_tokens" && stepText.trim() !== "") {
+          if (cutOffs++ >= MAX_CONTINUES) {
+            status = "error";
+            error = CUT_OFF_ERROR;
+            break;
+          }
+          conversation.push(
+            { role: "assistant", content: [{ type: "text", text: stepText }] },
+            { role: "user", content: [{ type: "text", text: CONTINUE_NOTE }] },
+          );
+          continue;
+        }
+        // Nothing came back at all: often a one-off, so the same request is tried again.
+        if ((stopReason === "end" || stopReason === "max_tokens") && stepText.trim() === "") {
+          if (emptyReplies++ < MAX_EMPTY_RETRIES) continue;
+          // After tool work the reply stands as it is; with nothing done it is a failure.
+          if (toolParts().length === 0 && replyText().trim() === "") {
+            status = "error";
+            error = EMPTY_REPLY_ERROR;
+          }
+          break;
+        }
       }
       if (stopReason !== "tool_calls" || calls.length === 0 || !host) break;
 
@@ -462,6 +568,7 @@ export async function streamReply(
         await save();
         let outcome: ToolOutcome;
         if (aborted()) outcome = { status: "cancelled" };
+        else if (wantsYield()) outcome = { status: "cancelled", reason: SKIPPED_FOR_NEW_MESSAGE };
         else if (call.invalidInput !== undefined)
           outcome = {
             status: "error",
@@ -539,6 +646,7 @@ export async function streamReply(
         status = "cancelled";
         break;
       }
+      if (wantsYield()) break;
       if (step + 1 >= maxSteps) {
         options.onNotice?.([
           `The reply stopped after ${maxSteps} tool steps. Send a message to let it continue.`,
@@ -555,6 +663,11 @@ export async function streamReply(
         (e instanceof ProviderError ? e.message : String(e));
     }
   }
+
+  clearInterval(poll);
+  // A new message that came before the model wrote anything leaves nothing to keep.
+  if (yielded && status === "complete" && replyText().trim() === "" && toolParts().length === 0)
+    status = "cancelled";
 
   // A call written out as text, with tools on offer and none run, never happened. Say so rather
   // than let the reply read as done; the text stays, and the failed reply isn't sent back later.

@@ -4,6 +4,7 @@
 import { ProviderError, errorFromResponse } from "./errors.js";
 import { bodyText, joinUrl, send, type FetchLike } from "./http.js";
 import { parseSse } from "./sse.js";
+import { withRetry, type RetryOptions } from "./retry.js";
 import { assertSupported, guardStream } from "./stream.js";
 import type {
   Capabilities,
@@ -47,6 +48,8 @@ export interface OpenAICompatibleOptions {
   headers?: Record<string, string>;
   /** Overrides the preset's capabilities, for a generic endpoint the user describes. */
   capabilities?: Partial<Capabilities> | ((model: string) => Partial<Capabilities>);
+  /** Trying again when the server is busy or unreachable; `false` turns it off. */
+  retry?: RetryOptions | false;
 }
 
 const caps = (toolCalls: boolean, images: boolean): Capabilities => ({
@@ -505,7 +508,7 @@ export class OpenAICompatibleProvider implements Provider {
   stream(request: ChatRequest): AsyncIterable<StreamEvent> {
     assertSupported(this.id, request, this.capabilities(request.model));
     const body = JSON.stringify(buildRequestBody(this.preset, request));
-    const run = async function* (this: OpenAICompatibleProvider): AsyncGenerator<StreamEvent> {
+    const attempt = async function* (this: OpenAICompatibleProvider): AsyncGenerator<StreamEvent> {
       const response = await send(
         this.options.fetch,
         this.id,
@@ -527,7 +530,10 @@ export class OpenAICompatibleProvider implements Provider {
       }
       if (this.preset.noStreaming) yield* parseChatCompletion(this.id, await response.text());
       else yield* parseChatCompletionStream(this.id, bodyText(response));
-    }.call(this);
-    return guardStream(run, request.signal);
+    }.bind(this);
+    return guardStream(
+      withRetry(() => attempt(), request.signal, this.options.retry),
+      request.signal,
+    );
   }
 }

@@ -59,6 +59,16 @@
   --color-rainbow-4: #30a46c;
   --color-rainbow-5: #0090ff;
   --color-rainbow-6: #8e4ec6;
+  /* The glass orb on the help button, after the first Xbox dashboard: a green shell around a hot yellow core, a halo, and three glowing lights. */
+  --color-sphere-glass: #3fbf2a;
+  --color-sphere-deep: #0b3a10;
+  --color-sphere-core: #f4f23c;
+  --color-sphere-rim: #8dff5c;
+  --color-sphere-halo: #4fe636;
+  --color-sphere-shine: #ffffff;
+  --color-sphere-glow-1: #c9ff3a;
+  --color-sphere-glow-2: #22e05a;
+  --color-sphere-glow-3: #fff55c;
   --color-focus-ring: #6366f1;
   --color-selection: #c7d2fe;
 
@@ -200,6 +210,8 @@
   /* How tall a widget's frame is on the Widgets page. */
   --size-widget-height: 24rem;
   --size-icon: 16px;
+  /* The stop icon: a filled square, drawn small inside a round button so it reads as a stop mark. */
+  --size-icon-stop: 0.6rem;
   /* The Latest button's pulsing dots while a reply is being written. */
   --size-latest-dot: 4px;
   /* The dot beside a chat in the sidebar that is replying or has a reply you haven't seen. */
@@ -296,6 +308,13 @@
      on a 2x screen. Any other width puts the art's edges between device pixels, and the renderer
      rounds them unevenly, which thickens the horse and fuses its legs. Keep it a multiple of 30. */
   --size-orb-icon: 30px;
+  /* The glass orb on the help button, and how long each of its lights takes to drift around. */
+  --size-sphere: 22px;
+  --size-sphere-glow: 11px;
+  --duration-sphere-1: 7s;
+  --duration-sphere-2: 11s;
+  --duration-sphere-3: 9s;
+  --duration-sphere-spin: 16s;
   --size-listen-stage: 72px;
   --size-icon-md: 1.25rem;
   --size-horse-width: 45px;
@@ -304,6 +323,12 @@
   /* The floating window's side chat: its panel, and the round button that opens it. */
   --size-side-chat-width: 22rem;
   --size-side-chat-height: 30rem;
+  /* The documentation: the reading column, the "on this page" outline, and the smallest a card of
+     the landing page gets before the grid drops a column. */
+  --size-docs-column: 44rem;
+  --size-docs-toc: 14rem;
+  --size-docs-card-min: 12rem;
+  --size-docs-card-icon: 5rem;
   --size-side-chat-button: 2rem;
   --size-picker-max: 260px;
   /* The floating window's ⌘K action panel. */
@@ -375,6 +400,15 @@
     --color-rainbow-4: #4cc38a;
     --color-rainbow-5: #52a9ff;
     --color-rainbow-6: #bf7af0;
+    --color-sphere-glass: #3fbf2a;
+    --color-sphere-deep: #0b3a10;
+    --color-sphere-core: #f4f23c;
+    --color-sphere-rim: #8dff5c;
+    --color-sphere-halo: #4fe636;
+    --color-sphere-shine: #ffffff;
+    --color-sphere-glow-1: #c9ff3a;
+    --color-sphere-glow-2: #22e05a;
+    --color-sphere-glow-3: #fff55c;
     --color-focus-ring: #a5b4fc;
     --color-selection: #3b3f7a;
     --color-danger: #ef6b6b;
@@ -433,6 +467,15 @@
   --color-rainbow-4: #4cc38a;
   --color-rainbow-5: #52a9ff;
   --color-rainbow-6: #bf7af0;
+  --color-sphere-glass: #3fbf2a;
+  --color-sphere-deep: #0b3a10;
+  --color-sphere-core: #f4f23c;
+  --color-sphere-rim: #8dff5c;
+  --color-sphere-halo: #4fe636;
+  --color-sphere-shine: #ffffff;
+  --color-sphere-glow-1: #c9ff3a;
+  --color-sphere-glow-2: #22e05a;
+  --color-sphere-glow-3: #fff55c;
   --color-focus-ring: #a5b4fc;
   --color-selection: #3b3f7a;
   --color-danger: #ef6b6b;

@@ -282,6 +282,30 @@ describe("claude code provider", () => {
       });
     });
 
+    it("shows a call as soon as the model starts writing it, then again with its input", async () => {
+      const start = j({
+        type: "stream_event",
+        event: {
+          type: "content_block_start",
+          content_block: { type: "tool_use", id: "t5", name: "mcp__localchat__create_issue" },
+        },
+      });
+      const p = provider([
+        delta("Building it. "),
+        start,
+        toolUse("t5", "mcp__localchat__create_issue", { title: "Big" }),
+        toolResult("t5", "ok"),
+        done,
+      ]);
+      const events: unknown[] = [];
+      for await (const e of p.stream(request)) events.push(e);
+      const started = (events as { type: string }[]).filter((e) => e.type === "tool_started");
+      expect(started).toEqual([
+        { type: "tool_started", id: "t5", name: "create_issue", input: {} },
+        { type: "tool_started", id: "t5", name: "create_issue", input: { title: "Big" } },
+      ]);
+    });
+
     it("takes a plain-string result and a tool the app didn't name", async () => {
       const p = provider([toolUse("t9", "SomethingElse"), toolResult("t9", "plain text"), done]);
       const events: unknown[] = [];

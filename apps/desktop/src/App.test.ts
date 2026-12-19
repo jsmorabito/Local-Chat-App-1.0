@@ -57,6 +57,15 @@ describe("app shell", () => {
     expect(window.location.hash === "" || window.location.hash === "#/").toBe(true);
   });
 
+  it("puts the keyboard in the message box when New chat is pressed", async () => {
+    const user = userEvent.setup();
+    render(App);
+    await user.click(await screen.findByRole("button", { name: "New chat" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message" })),
+    );
+  });
+
   it("routes to settings and back", async () => {
     render(App);
     go("#/settings");

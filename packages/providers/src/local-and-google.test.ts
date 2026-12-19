@@ -21,7 +21,7 @@ const KEY = "AIza-test-not-a-real-key-000000000000";
 
 function gemini(...responses: (CannedResponse | Error)[]) {
   const f = fakeFetch(...responses);
-  return { p: new GoogleProvider({ apiKey: KEY, fetch: f.fetch }), f };
+  return { p: new GoogleProvider({ apiKey: KEY, fetch: f.fetch, retry: false }), f };
 }
 
 const ask = (over: Partial<ChatRequest> = {}): ChatRequest => ({

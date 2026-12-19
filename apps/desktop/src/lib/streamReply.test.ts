@@ -364,4 +364,26 @@ describe("tools a provider ran itself", () => {
     expect(parts.filter((p) => p.type === "tool")).toHaveLength(1);
     expect(parts[0]).toMatchObject({ result: "first", meta: { status: "ok" } });
   });
+
+  it("fills in a call's input when it is told again after it began without one", async () => {
+    const open = await createChatFile("lib-1", { firstMessage: "Go" });
+    const provider = new MockProvider({
+      scripts: [
+        [
+          { type: "tool_started", id: "t1", name: "create_issue", input: {} },
+          { type: "tool_started", id: "t1", name: "create_issue", input: { title: "Big" } },
+          { type: "tool_finished", id: "t1", status: "ok", result: "ok" },
+          { type: "done", stopReason: "end" },
+        ],
+      ],
+    });
+    const final = await streamReply(
+      open,
+      { provider, providerId: "p1", model: "sonnet" },
+      { saveEveryMs: 0 },
+    );
+    const parts = lastMessage(fs, final).parts ?? [];
+    expect(parts.filter((p) => p.type === "tool")).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ input: { title: "Big" }, meta: { status: "ok" } });
+  });
 });

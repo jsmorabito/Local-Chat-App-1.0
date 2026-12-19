@@ -36,6 +36,8 @@ function provider(
     fetch: f.fetch,
     apiKey: KEY,
     capabilities: { toolCalls: true, images: true },
+    // These tests look at the first failure; retrying has its own tests (retry.test.ts).
+    retry: false,
   });
   return { p, f };
 }
