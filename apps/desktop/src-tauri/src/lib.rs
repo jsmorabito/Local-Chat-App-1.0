@@ -40,6 +40,7 @@ pub mod projects;
 pub mod provider_http;
 pub mod providers;
 pub mod replies;
+pub mod reports;
 pub mod rules;
 pub mod schedules;
 pub mod search;
@@ -1000,6 +1001,28 @@ fn list_artifacts(state: tauri::State<'_, AppState>) -> Result<artifacts::Artifa
         .map_err(|e| e.to_string())?
         .settings;
     Ok(artifacts::list(&*lock(&state.guard)?, &settings.libraries))
+}
+
+/// The reports in the agent folder's reports folder, for the Artifacts page.
+#[tauri::command]
+fn list_reports(state: tauri::State<'_, AppState>) -> Result<reports::ReportList, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    let agent = settings.extra.get("agentLibrary").and_then(|v| v.as_str());
+    let folder = reports::folder_of(
+        settings
+            .extra
+            .get("agentReportsFolder")
+            .and_then(|v| v.as_str()),
+    );
+    Ok(reports::list(
+        &*lock(&state.guard)?,
+        &settings.libraries,
+        agent,
+        &folder,
+    ))
 }
 
 /// Takes an artifact off the Artifacts page: it moves to the library's `.trash`.
@@ -3276,6 +3299,7 @@ pub fn run() {
             canvas_read_image,
             canvas_remove_image,
             list_artifacts,
+            list_reports,
             trash_artifact,
             read_attachment,
             remove_attachment,

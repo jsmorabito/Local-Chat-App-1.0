@@ -300,7 +300,7 @@
     {:else if route.name === "projects"}
       <Projects project={route.project} />
     {:else if route.name === "artifacts"}
-      <Artifacts artifact={route.artifact} />
+      <Artifacts artifact={route.artifact} report={route.report} />
     {:else if route.name === "skills"}
       <Skills skill={route.skill} />
     {:else if route.name === "schedules"}

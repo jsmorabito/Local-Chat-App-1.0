@@ -1777,6 +1777,30 @@ export async function listArtifacts(): Promise<ArtifactListing[]> {
   return found.artifacts;
 }
 
+/** A report: a note in the agent folder's reports folder. */
+export interface ReportListing {
+  libraryId: string;
+  libraryLabel: string;
+  /** Relative to the library, for example `Reports/weekly.md`. */
+  path: string;
+  title: string;
+  /** The folder it is in below the reports folder; null for one directly in it. */
+  group: string | null;
+  modifiedMs: number | null;
+}
+
+/** The reports folder's notes, newest first. `libraryLabel` is null when no agent folder is chosen. */
+export interface ReportList {
+  libraryLabel: string | null;
+  folder: string;
+  reports: ReportListing[];
+}
+
+export async function listReports(): Promise<ReportList> {
+  if (!inTauri()) return { libraryLabel: null, folder: "Reports", reports: [] };
+  return invoke<ReportList>("list_reports");
+}
+
 /** Take an artifact off the page: Rust moves it to the library's `.trash`. */
 export async function trashArtifact(library: string, path: string): Promise<void> {
   await invoke("trash_artifact", { library, path });
