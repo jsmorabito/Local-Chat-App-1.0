@@ -2,6 +2,7 @@
   // What the dictation pills draw inside them: a waveform while you talk, dots while the words
   // are written out, a tick once they are typed. Shared by the pill over other apps and the
   // floating note's own pill.
+  import Icon from "./Icon.svelte";
   let {
     kind,
     levels = [],
@@ -15,7 +16,7 @@
 {#if kind === "transcribing"}
   <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
 {:else if kind === "typed"}
-  <svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+  <Icon name="check" class="voice-tick" />
 {:else}
   <span class="wave" aria-hidden="true">
     {#each levels as level, i (i)}
@@ -55,14 +56,10 @@
   .dots i:nth-child(3) {
     animation-delay: calc(var(--duration-fast) * 2);
   }
-  .tick {
+  :global(.voice-tick) {
     width: var(--size-pill-bar-max);
     height: var(--size-pill-bar-max);
-    fill: none;
-    stroke: var(--color-text);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    color: var(--color-text);
   }
   @keyframes pulse {
     0%,

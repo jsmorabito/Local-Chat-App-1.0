@@ -18,6 +18,8 @@ export type Route =
   /** The hub of widgets (it was the Widgets page; #/widgets still opens it). */
   | { name: "dashboard" }
   | { name: "styleguide" }
+  /** The built-in documentation. `page` is a page's slug, `heading` an anchor in it. */
+  | { name: "docs"; page?: string; heading?: string }
   /** The floating chat's own window. */
   | { name: "quick" }
   /** The quick action window the talk key opens. */
@@ -44,6 +46,12 @@ export function parseRoute(hash: string): Route {
     return { name: "dashboard" };
   if (parts[0] === "schedules" && parts.length === 1) return { name: "schedules" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
+  if (parts[0] === "docs" && parts.length <= 3) {
+    if (!parts[1]) return { name: "docs" };
+    return parts[2]
+      ? { name: "docs", page: parts[1], heading: parts[2] }
+      : { name: "docs", page: parts[1] };
+  }
   if (parts[0] === "quick" && parts.length === 1) return { name: "quick" };
   if (parts[0] === "action" && parts.length === 1) return { name: "action" };
   if (parts[0] === "launcher" && parts.length === 1) return { name: "launcher" };
@@ -72,6 +80,11 @@ export function href(route: Route): string {
       return "#/dashboard";
     case "styleguide":
       return "#/styleguide";
+    case "docs":
+      if (!route.page) return "#/docs";
+      return route.heading
+        ? `#/docs/${encodeURIComponent(route.page)}/${encodeURIComponent(route.heading)}`
+        : `#/docs/${encodeURIComponent(route.page)}`;
     case "quick":
       return "#/quick";
     case "action":

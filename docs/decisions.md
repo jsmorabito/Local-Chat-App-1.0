@@ -1206,3 +1206,36 @@ names is the one on screen.
 **Not done:** artifacts can't call tools or read your notes (a widget can, with grants, D18); there is no
 "Show in Finder" button (the main window has no opener permission), so the page offers Copy path; the page
 doesn't refresh while it is open, only on Refresh or when the window gets focus.
+
+## D32 — Built-in docs are Markdown files the app renders itself (2026-12-19)
+
+**Decision:** the documentation (user, design and developer pages) is a folder of Markdown files, `apps/desktop/src/docs/`, bundled at build time with `import.meta.glob` and shown by a Docs page (`routes/Docs.svelte`, route `#/docs/<page>/<heading>`) that Help › Docs opens. It uses the app's own `renderMarkdown`, so code blocks, tables and sanitizing behave as in chat. Each file has frontmatter (`title`, `section`, `order`, `icon`, `summary`, and optionally `parent` and `featured`); `lib/docs.ts` turns the files into the sidebar, outlines, links and search. The look follows Linear's docs: grouped sidebar with search, breadcrumb, centered column, "On this page" outline, and a landing page of cards.
+
+**Options considered:**
+
+1. _A docs framework (VitePress, Starlight, Docusaurus, mdBook)_. These build a separate static site with their own router, theme, search index and build step. Inside a Tauri window that means a second app to load (an iframe or a second dist), a second set of styles that ignores our tokens and the app's light and dark switch, and a build in CI and in `tauri build`. Starlight also brings Astro. They earn their place for a public site; for pages read inside the app they are more than is needed.
+2. _Render our own Markdown_ (chosen). `markdown-it`, DOMPurify and highlight.js are already dependencies, so there is no new package. The pages take the design tokens and both themes for free, work in the browser preview and tests, and need no build step. What we write ourselves is small: frontmatter, an index, heading anchors, callouts and a search, about 250 lines with tests.
+3. _Link to the repository's `docs/` on GitHub_. Needs the internet, shows no app styling, and the docs would be aimed at developers only.
+
+**Costs and rules:**
+
+- The pages live apart from the repository's `docs/` folder, which holds the specification and the decision log. The pages condense those and point to them; where they differ, the spec wins.
+- Links between pages are written as files (`permissions.md#hard-limits`) so they work on GitHub too; a test fails on a link to a page or heading that does not exist.
+- Search is a plain in-memory scan of titles, headings and text (the docs are small). If they grow past a few hundred pages, build an index at load time.
+- Callouts use Obsidian's `> [!note]`, `[!tip]` and `[!warning]` syntax, added after rendering in `decorateDoc`. Images are not loaded, as in chat.
+
+## D33 — Lucide icons, copied in by name (2026-12-19)
+
+**Decision:** all UI icons are [Lucide](https://lucide.dev) icons (ISC licence). `components/Icon.svelte` draws one by its Lucide name from `lib/icons.ts`, which holds only the icons the app uses, as node lists copied from the `lucide-static` package's `icon-nodes.json`. `iconSvg(name)` returns the same icon as an SVG string for HTML built in code (Markdown chips, the note editor). The documentation pages name their icon the same way.
+
+**Options considered:**
+
+1. _Add `@lucide/svelte` or `lucide-static`_. It tree-shakes, but it is a dependency to keep current and review for a few dozen shapes, and the docs already copied icons in by hand. Not worth it.
+2. _Keep the hand-drawn 16-unit icons_. They were drawn one by one in each component, with a different stroke width (1.4 to 1.75) and size in each, which is why they did not match.
+3. _Copy the used icons into one module_ (chosen). No dependency and no full set in the bundle, one place to look, and a test fails on a missing name.
+
+**Costs and rules:**
+
+- Lucide is drawn on a 24-unit grid. The line uses `vector-effect: non-scaling-stroke` and `--size-icon-stroke`, so it is the same pixel width at every size (before, the width changed with the icon's grid and size).
+- Left hand-drawn on purpose: brand and service logos and favicons, the glyph background and sacred-geometry art, the orbs, the typing, thinking and voice-wave animations, the status circles of task issues (`lib/issues.ts`), which show content and not an action, and the spectrum bars in the composer.
+- To add an icon, copy its nodes under its Lucide name. Treat the package as data: fetch it with `npm pack --ignore-scripts` and read the JSON; run nothing from it.

@@ -193,6 +193,8 @@ export interface Settings {
   taskScopesHidden?: string[];
   /** The floating window's side chat: "off" (not kept), a chat folder's id, or unset for the first one. */
   sideChatSave?: string;
+  /** The help and settings button wears a glass orb instead of the turning solid. */
+  helpOrb?: boolean;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   /** The model for background work (summaries, `delegate` helpers); unset uses the chat's model. */

@@ -2,6 +2,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it } from "vitest";
+import { ICONS } from "../lib/icons";
 import IntegrationIcon from "./IntegrationIcon.svelte";
 
 describe("IntegrationIcon", () => {
@@ -31,7 +32,7 @@ describe("IntegrationIcon", () => {
   it("draws a plug, not the terminal, for a connected service without a favicon", () => {
     mockIPC(() => null);
     const { container } = render(IntegrationIcon, { icon: "plug" });
-    expect(container.querySelector("svg path")?.getAttribute("d")).toContain("M9 3");
+    expect(container.querySelector("svg path")?.getAttribute("d")).toBe(ICONS.plug[0]![1].d);
     expect(container.querySelector("svg rect")).toBeNull();
   });
 

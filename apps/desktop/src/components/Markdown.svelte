@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { iconSvg } from "../lib/icons";
   import { openInMainWindow, openLink, openRouteInMainWindow } from "../lib/backend";
   import type { SidebarItem } from "../lib/chatList";
   import {
@@ -21,8 +22,10 @@
     streaming?: boolean;
     /** Issues the chat's tool results mention, so an issue link can show its status and title. */
     issues?: Map<string, Issue>;
+    /** Called with the rendered element each time it is drawn (the docs add anchors and callouts). */
+    decorate?: (root: HTMLElement) => void;
   }
-  let { text, rendering, streaming = false, issues }: Props = $props();
+  let { text, rendering, streaming = false, issues, decorate }: Props = $props();
 
   const math = $derived(rendering?.math ?? false);
   const diagrams = $derived(rendering?.diagrams ?? false);
@@ -32,6 +35,7 @@
   $effect(() => {
     void html;
     if (!root) return;
+    decorate?.(root);
     if (math) void renderMath(root).catch(() => {});
     if (diagrams && !streaming) void renderDiagrams(root).catch(() => {});
     // The chip under the pointer was just replaced, and a removed element never says the pointer
@@ -41,8 +45,7 @@
     chipTasks(root, issues);
   });
 
-  const TASK_ICON =
-    '<svg class="chip-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M5.5 8.2l1.8 1.8 3.2-3.5"/></svg>';
+  const TASK_ICON = iconSvg("circle-check", "chip-icon");
   /** An issue in a task app: `…/issue/TAS-4`. */
   const TASK_HREF = /\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)\/?(?:[?#].*)?$/;
 
@@ -84,8 +87,7 @@
 
   /** Chats by key, for the hover card. */
   let chats = new Map<string, SidebarItem>();
-  const CHAT_ICON =
-    '<svg class="chip-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z"/></svg>';
+  const CHAT_ICON = iconSvg("message-square", "chip-icon");
 
   /** A link the chat list didn't know is re-checked against a fresh list once it's this old (a
    * chat made a moment ago). */

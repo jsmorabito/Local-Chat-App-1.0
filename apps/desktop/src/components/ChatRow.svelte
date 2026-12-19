@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import type { ChatActivity } from "../lib/activity";
   import { href } from "../lib/router";
   import type { SidebarItem } from "../lib/chatList";
@@ -234,9 +235,7 @@
       title={item.path}
     >
       {#if nested}
-        <svg class="hash" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" />
-        </svg>
+        <Icon name="hash" />
       {/if}
       <span class="title" class:unreadable={item.unreadable}>{label ?? item.title}</span>
       {#if activity}
@@ -260,13 +259,7 @@
       aria-expanded={menuOpen}
       onclick={openMenu}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-        <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
-          cx="13"
-          cy="8"
-          r="1.3"
-        />
-      </svg>
+      <Icon name="ellipsis" />
     </button>
   {/if}
   {#if menuOpen}
@@ -366,15 +359,6 @@
     align-items: center;
     gap: var(--space-2);
   }
-  .hash {
-    flex: none;
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-  }
   .row.nested .title {
     flex: 1;
     min-width: 0;
@@ -401,7 +385,7 @@
     opacity: 0;
     cursor: pointer;
   }
-  .more svg {
+  .more :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
   }

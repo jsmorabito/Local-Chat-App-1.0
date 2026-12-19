@@ -1,6 +1,7 @@
 <script lang="ts">
   // A run of tool calls folded into one quiet line, like Linear's "Worked for 7 seconds ▸".
   // Opening it lists each call in plain words; each of those opens to its exact input and result.
+  import Icon from "./Icon.svelte";
   import type { ToolPart } from "@local-chat/chat-format";
   import ToolCall from "./ToolCall.svelte";
   import SearxngSetup from "./SearxngSetup.svelte";
@@ -34,7 +35,7 @@
     {#if line.working}<TypingDots label={line.text} />{/if}
     <span class="text">{line.text}</span>
     {#if line.problems}<span class="problems">· {line.problems}</span>{/if}
-    <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+    <Icon name="chevron-right" size="var(--size-icon-sm)" class="tool-chevron" />
   </summary>
   <div class="calls">
     <!-- By position: some providers reuse call ids from one step to the next. -->
@@ -80,18 +81,11 @@
     flex: none;
     color: var(--color-danger);
   }
-  .chevron {
+  :global(.tool-chevron) {
     flex: none;
-    width: var(--size-icon-sm);
-    height: var(--size-icon-sm);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
     transition: transform var(--duration-fast) ease;
   }
-  .tools[open] > summary .chevron {
+  .tools[open] > summary :global(.tool-chevron) {
     transform: rotate(90deg);
   }
   .calls {
@@ -100,7 +94,7 @@
     border-left: var(--border-width) solid var(--color-border);
   }
   @media (prefers-reduced-motion: reduce) {
-    .chevron {
+    :global(.tool-chevron) {
       transition: none;
     }
   }

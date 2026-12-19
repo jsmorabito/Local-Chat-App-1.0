@@ -1,6 +1,7 @@
 <script lang="ts">
   // A group of settings: an optional title and one-line summary above a card of rows
   // (see SettingRow). The group is named for screen readers by its title.
+  import Icon from "./Icon.svelte";
   import type { Snippet } from "svelte";
 
   let {
@@ -32,7 +33,7 @@
           disabled={add.disabled}
           onclick={add.onclick}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          <Icon name="plus" />
         </button>
       {/if}
     </div>
@@ -76,13 +77,9 @@
     opacity: var(--opacity-disabled);
     cursor: default;
   }
-  .add svg {
+  .add :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
   }
   h2 {
     margin: var(--space-0) var(--space-0) var(--space-1);

@@ -2,9 +2,11 @@
   import pkg from "../../package.json";
   import { DEFAULT_SETTINGS, getSettings, quickShow, type VoiceSettings } from "../lib/backend";
   import { href } from "../lib/router";
+  import { HELP_ICON_CHANGED, loadHelpOrb, saveHelpOrb } from "../lib/helpIcon";
   import { isShortcut, modKey, shortcutGroups } from "../lib/shortcuts";
   import MenuList from "./ui/MenuList.svelte";
   import ChangelogDialog from "./ChangelogDialog.svelte";
+  import GlassOrb from "./GlassOrb.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
   import SpinningSolid from "./SpinningSolid.svelte";
   import UpdateDialog from "./UpdateDialog.svelte";
@@ -27,6 +29,28 @@
   let voice = $state<VoiceSettings>(DEFAULT_SETTINGS.voice);
   let wrap: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
+
+  /** The glass orb in place of the solid (Settings › General). Starts from the last choice so
+   *  the first paint is right, then follows the settings file. */
+  let orb = $state(loadHelpOrb());
+  $effect(() => {
+    let gone = false;
+    const refresh = () => {
+      getSettings()
+        .then(({ settings }) => {
+          if (gone) return;
+          orb = settings.helpOrb === true;
+          saveHelpOrb(orb);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener(HELP_ICON_CHANGED, refresh);
+    return () => {
+      gone = true;
+      window.removeEventListener(HELP_ICON_CHANGED, refresh);
+    };
+  });
 
   /** Pointed at or open: the icon lights up and turns. */
   const active = $derived(hovered || open);
@@ -57,6 +81,11 @@
     void quickShow().catch(() => {});
   }
 
+  function openDocs() {
+    open = false;
+    location.hash = href({ name: "docs" });
+  }
+
   function openSettings() {
     open = false;
     location.hash = href({ name: "settings" });
@@ -84,7 +113,8 @@
     type="button"
     class="trigger"
     class:current
-    class:rainbow
+    class:rainbow={rainbow && !orb}
+    class:orb
     aria-label="Help and settings"
     title="Help and settings"
     aria-haspopup="menu"
@@ -94,9 +124,13 @@
     onpointerenter={() => (hovered = true)}
     onpointerleave={() => (hovered = false)}
   >
-    <!-- A Platonic solid, picked once per launch; it turns while you point at it or the menu
-         is open. -->
-    <SpinningSolid size={20} spinning={active} {rainbow} />
+    {#if orb}
+      <GlassOrb lit={active} />
+    {:else}
+      <!-- A Platonic solid, picked once per launch; it turns while you point at it or the menu
+           is open. -->
+      <SpinningSolid size={20} spinning={active} {rainbow} />
+    {/if}
   </button>
   {#if open}
     <MenuList
@@ -111,6 +145,7 @@
           hint: `${modKey()} /`,
           onselect: () => void openShortcuts(),
         },
+        { label: "Docs", onselect: openDocs },
         { label: "Changelog", onselect: () => (showChangelog = true) },
         { label: "Check for updates…", onselect: () => (showUpdate = true) },
         { type: "custom", content: version },
@@ -159,6 +194,14 @@
   .trigger.current {
     background: var(--color-surface);
     opacity: var(--opacity-strong);
+  }
+  /* The orb is the whole icon, so it needs no frame or fade of its own. */
+  .trigger.orb {
+    border-color: transparent;
+    opacity: 1;
+  }
+  .trigger.orb.current {
+    border-color: var(--color-border);
   }
   .trigger:hover,
   .trigger:focus-visible,

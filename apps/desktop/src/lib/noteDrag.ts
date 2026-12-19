@@ -3,6 +3,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { iconSvg } from "./icons";
 import { isItem, moveItem, type Move } from "./listDrag";
 
 /** Applies a move to the note as one edit, with the cursor at the end of the moved bullet. */
@@ -30,8 +31,7 @@ export function inCode(state: EditorState, pos: number): boolean {
   }
 }
 
-const GRIP =
-  '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.1"/><circle cx="10.5" cy="3.5" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12.5" r="1.1"/><circle cx="10.5" cy="12.5" r="1.1"/></svg>';
+const GRIP = iconSvg("grip-vertical");
 /** How close to the top or bottom edge the pointer scrolls the note, and by how much. */
 const SCROLL_EDGE = 24;
 const SCROLL_STEP = 10;

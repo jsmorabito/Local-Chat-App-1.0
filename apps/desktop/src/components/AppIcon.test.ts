@@ -30,24 +30,30 @@ describe("app icon", () => {
 
   it("shows the app's own icon once it arrives", async () => {
     icons["/Applications/Has.app"] = PNG;
-    const { container } = render(AppIcon, { path: "/Applications/Has.app", fallback: "M0 0" });
+    const { container } = render(AppIcon, {
+      path: "/Applications/Has.app",
+      fallback: "app-window",
+    });
     await waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe(PNG));
     expect(container.querySelector("svg")).toBeNull();
   });
 
   it("keeps the plain square for an app with no icon", async () => {
-    const { container } = render(AppIcon, { path: "/Applications/None.app", fallback: "M0 0" });
+    const { container } = render(AppIcon, {
+      path: "/Applications/None.app",
+      fallback: "app-window",
+    });
     await waitFor(() => expect(asked).toContain("/Applications/None.app"));
     expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("svg path")?.getAttribute("d")).toBe("M0 0");
+    expect(container.querySelector("svg path, svg rect")).not.toBeNull();
   });
 
   it("asks for each app's icon only once", async () => {
     icons["/Applications/Once.app"] = PNG;
-    const first = render(AppIcon, { path: "/Applications/Once.app", fallback: "M0 0" });
+    const first = render(AppIcon, { path: "/Applications/Once.app", fallback: "app-window" });
     await waitFor(() => expect(first.container.querySelector("img")).not.toBeNull());
     first.unmount();
-    const second = render(AppIcon, { path: "/Applications/Once.app", fallback: "M0 0" });
+    const second = render(AppIcon, { path: "/Applications/Once.app", fallback: "app-window" });
     await waitFor(() => expect(second.container.querySelector("img")).not.toBeNull());
     expect(asked.filter((p) => p === "/Applications/Once.app")).toHaveLength(1);
   });

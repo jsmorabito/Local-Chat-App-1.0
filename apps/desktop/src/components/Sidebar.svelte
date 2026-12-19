@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import HelpMenu from "./HelpMenu.svelte";
   import {
     CHATS_CHANGED,
@@ -174,7 +175,7 @@
   <div class="scroll autohide-scroll">
     <div class="nav">
       <button type="button" class="nav-item" onclick={onNewChat}>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <Icon name="plus" />
         New chat
       </button>
       <button
@@ -183,9 +184,7 @@
         aria-expanded={searchOpen}
         onclick={() => (searchOpen = !searchOpen)}
       >
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" />
-        </svg>
+        <Icon name="search" />
         Search
       </button>
       <a
@@ -193,11 +192,7 @@
         href={href({ name: "projects" })}
         aria-current={route.name === "projects" ? "page" : undefined}
       >
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
-          />
-        </svg>
+        <Icon name="folder" />
         Projects
       </a>
       <a
@@ -205,9 +200,7 @@
         href={href({ name: "artifacts" })}
         aria-current={route.name === "artifacts" ? "page" : undefined}
       >
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" />
-        </svg>
+        <Icon name="panels-top-left" />
         Artifacts
       </a>
       {#if showSchedules}
@@ -216,9 +209,7 @@
           href={href({ name: "schedules" })}
           aria-current={route.name === "schedules" ? "page" : undefined}
         >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
-          </svg>
+          <Icon name="clock" />
           Schedules
         </a>
       {/if}
@@ -228,22 +219,7 @@
           href={href({ name: "dashboard" })}
           aria-current={route.name === "dashboard" ? "page" : undefined}
         >
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="7" rx="1" /><rect
-              x="14"
-              y="3"
-              width="7"
-              height="7"
-              rx="1"
-            />
-            <rect x="3" y="14" width="7" height="7" rx="1" /><rect
-              x="14"
-              y="14"
-              width="7"
-              height="7"
-              rx="1"
-            />
-          </svg>
+          <Icon name="layout-grid" />
           Dashboard
         </a>
       {/if}
@@ -291,9 +267,7 @@
             </ul>
           {:else}
             <button type="button" class="nav-item everything-start" onclick={openMain}>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" />
-              </svg>
+              <Icon name="hash" />
               Everything
             </button>
           {/if}
@@ -305,11 +279,7 @@
           {#each channelGroups.groups as g (g.key)}
             <details class="folder" open>
               <summary>
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    d="M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"
-                  />
-                </svg>
+                <Icon name="folder" />
                 <span class="folder-name">{g.project.name}</span>
               </summary>
               <ul class="nested-list" aria-label={`Channels in ${g.project.name}`}>
@@ -337,9 +307,7 @@
             />
           {:else}
             <button type="button" class="nav-item new-channel" onclick={() => (naming = true)}>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M12 5v14M5 12h14" /></svg
-              >
+              <Icon name="plus" />
               Add channel
             </button>
           {/if}
@@ -456,16 +424,6 @@
   }
   .nav-item[aria-current="page"] {
     background: var(--color-accent-subtle);
-  }
-  .icon {
-    flex: none;
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .scroll {
     flex: 1;

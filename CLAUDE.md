@@ -38,6 +38,10 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`, `$props`), TypeScript, no UI library.
 - Dialogs use `components/Modal.svelte` (title, close button, Escape, backdrop click).
+- **Icons are Lucide.** Draw them with `<Icon name="…" />` (`components/Icon.svelte`); never write an
+  inline `<svg>` for a UI icon. A missing one goes into `lib/icons.ts` under its Lucide name (see
+  Design system › Icons in the built-in docs). `lib/icons.test.ts` fails on an `<svg>` in a
+  component that isn't on its short list of art and animations.
 - Backend calls go through `lib/backend.ts`, which works outside Tauri too (a browser preview or a
   test) with safe fallbacks.
 - Event listeners (`onVoiceState`, `onChatFileChanged`, …) return a promise of an unlisten

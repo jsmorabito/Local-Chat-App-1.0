@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import Icon from "./Icon.svelte";
   /** One choice in the Tasks view's title menu: your checklist, a task app, or all of them. */
   export interface TaskChoice {
     id: string;
@@ -860,9 +861,7 @@
           aria-expanded={filterOpen}
           onclick={openFilter}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 3.5h11L9.5 8.5v4l-3 1v-5z" />
-          </svg>
+          <Icon name="funnel" />
         </button>
       </div>
     {/if}
@@ -1108,13 +1107,7 @@
     aria-expanded={menuFor?.key === target.key}
     onclick={(e) => openMenu(e, target)}
   >
-    <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-      <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
-        cx="13"
-        cy="8"
-        r="1.3"
-      />
-    </svg>
+    <Icon name="ellipsis" />
   </button>
 {/snippet}
 
@@ -1481,7 +1474,7 @@
     opacity: 0;
     cursor: pointer;
   }
-  .more svg {
+  .more :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
   }
@@ -1558,13 +1551,9 @@
     box-shadow: var(--shadow-glass);
     cursor: pointer;
   }
-  .filter-button svg {
+  .filter-button :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.4;
-    stroke-linejoin: round;
   }
   .filter-button:hover,
   .filter-button[aria-expanded="true"] {

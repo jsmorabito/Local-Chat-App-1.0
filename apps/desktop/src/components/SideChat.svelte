@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { onMount } from "svelte";
   import { chatLibraries, getSettings, trashChat } from "../lib/backend";
   import { refFromKey } from "../lib/chats";
@@ -121,7 +122,7 @@
       title="New chat"
       onclick={newChat}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+      <Icon name="plus" />
     </button>
     <button
       type="button"
@@ -130,7 +131,7 @@
       title="Close"
       onclick={() => (open = false)}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+      <Icon name="x" />
     </button>
   </div>
   <div class="chat">
@@ -157,11 +158,7 @@
   title={`Side chat about your ${label}`}
   onclick={toggle}
 >
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <path
-      d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
-    />
-  </svg>
+  <Icon name="message-square" />
 </button>
 
 <style>
@@ -214,15 +211,10 @@
     color: var(--color-text);
     background: var(--color-glass-hover);
   }
-  .small svg,
-  .launch svg {
+  .small :global(svg),
+  .launch :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: var(--size-icon-stroke);
   }
   /* The header here is this panel's own, a plain row, so the messages start right under it. */
   .chat {

@@ -30,6 +30,7 @@ describe("help menu", () => {
       "Open floating window",
       `Settings ${modKey()} ,`,
       `Keyboard shortcuts ${modKey()} /`,
+      "Docs",
       "Changelog",
       "Check for updates…",
     ]);
@@ -37,6 +38,15 @@ describe("help menu", () => {
 
     await user.click(within(menu).getByRole("menuitem", { name: /Settings/ }));
     expect(window.location.hash).toBe("#/settings");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens the docs from the menu", async () => {
+    const user = userEvent.setup();
+    render(HelpMenu);
+    await user.click(screen.getByRole("button", { name: "Help and settings" }));
+    await user.click(screen.getByRole("menuitem", { name: "Docs" }));
+    expect(window.location.hash).toBe("#/docs");
     expect(screen.queryByRole("menu")).toBeNull();
   });
 

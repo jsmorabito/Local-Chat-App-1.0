@@ -115,8 +115,9 @@ function parser(options: RenderOptions): MarkdownIt {
 }
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
-/** A link to a page of this app's Settings, which opens in the app instead of the browser. */
-const APP_LINK = /^#\/settings(\/[a-z0-9-]+){0,2}$/i;
+/** A link to a page of this app's Settings or its documentation, which opens in the app instead
+ *  of the browser. */
+const APP_LINK = /^#\/(settings(\/[a-z0-9-]+){0,2}|docs(\/[a-z0-9-]+){0,2})$/i;
 
 let hooked = false;
 function purifier() {

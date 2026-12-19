@@ -1,5 +1,6 @@
 <script lang="ts">
   // A button that opens a short list of actions (see MenuList for the keyboard behaviour).
+  import Icon from "../Icon.svelte";
   import { flushSync, type Snippet } from "svelte";
   import MenuList, { type MenuEntry } from "./MenuList.svelte";
 
@@ -56,13 +57,7 @@
       open = !open;
     }}
   >
-    {#if trigger}{@render trigger()}{:else}<svg viewBox="0 0 24 24" aria-hidden="true"
-        ><circle cx="5" cy="12" r="1.75" /><circle cx="12" cy="12" r="1.75" /><circle
-          cx="19"
-          cy="12"
-          r="1.75"
-        /></svg
-      >{/if}
+    {#if trigger}{@render trigger()}{:else}<Icon name="ellipsis" />{/if}
   </button>
   {#if open}
     <MenuList
@@ -100,10 +95,5 @@
   .trigger[aria-expanded="true"] {
     color: var(--color-text);
     background: var(--color-bg-subtle);
-  }
-  svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: currentColor;
   }
 </style>
