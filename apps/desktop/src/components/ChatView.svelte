@@ -1682,6 +1682,15 @@
     setDraft(draftKey, { text, attachments: $state.snapshot(pending) as AttachmentInfo[] });
   }
 
+  /**
+   * The picked provider and model, written into a new chat's file at once. Without them the view
+   * that opens on the new chat reads an empty provider and falls back to the default one, so the
+   * pickers show another provider than the one that is replying.
+   */
+  function pickedFields(): { provider?: string; model?: string } {
+    return pick ? { provider: pick.providerId, model: pick.model } : {};
+  }
+
   /** The open chat, or a new file for it (attachments need a folder next to a chat). */
   async function ensureChat(): Promise<OpenChat | null> {
     if (open) return $state.snapshot(open) as OpenChat;
@@ -1692,6 +1701,7 @@
     }
     const created = await createChatFile(library.id, {
       permissionMode: mode,
+      ...pickedFields(),
       ...(pendingPrompt ? { systemPrompt: pendingPrompt } : {}),
       ...(await pendingProjectRef()),
     });
@@ -1823,6 +1833,7 @@
       if (!clicked) clearDraft(draftKey);
       const created = await createChatFile(library.id, {
         permissionMode: mode,
+        ...pickedFields(),
         firstMessage: text,
         ...(newChat?.title ? { title: newChat.title } : {}),
         ...(newChat?.tags ? { tags: newChat.tags } : {}),
