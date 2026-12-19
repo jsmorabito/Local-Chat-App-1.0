@@ -989,6 +989,30 @@ impl Gate {
         self.dynamic = Some(source);
     }
 
+    /// The answer to a call for a tool that doesn't exist. A small model often misspells a name
+    /// (`read_notes` for `read_note`); naming the nearest real ones lets it correct itself instead
+    /// of concluding it has no such ability.
+    fn unknown_tool_message(&self, name: &str) -> String {
+        let names: Vec<String> = self.list().into_iter().map(|t| t.name).collect();
+        let near = nearest_names(name, &names, 3);
+        let base = format!("There is no tool named \"{name}\"");
+        if !near.is_empty() {
+            return format!("{base}. Did you mean {}?", near.join(" or "));
+        }
+        // Nothing is close: list the app's own tools (connector names are long and many).
+        let own: Vec<&str> = names
+            .iter()
+            .map(String::as_str)
+            .filter(|n| !n.starts_with("mcp__"))
+            .take(60)
+            .collect();
+        if own.is_empty() {
+            base
+        } else {
+            format!("{base}. The tools you can use: {}.", own.join(", "))
+        }
+    }
+
     fn find(&self, name: &str) -> Option<std::sync::Arc<dyn Tool>> {
         self.tools
             .get(name)
@@ -1045,7 +1069,7 @@ impl Gate {
         let Some(tool) = self.find(name) else {
             return Outcome::of(
                 OutcomeStatus::Error,
-                Some(format!("There is no tool named \"{name}\"")),
+                Some(self.unknown_tool_message(name)),
                 None,
             );
         };
@@ -1137,7 +1161,7 @@ impl Gate {
         let Some(tool) = self.find(&req.name) else {
             return Outcome::of(
                 OutcomeStatus::Error,
-                Some(format!("There is no tool named \"{}\"", req.name)),
+                Some(self.unknown_tool_message(&req.name)),
                 None,
             );
         };
@@ -1510,6 +1534,65 @@ impl Gate {
     pub fn waiting(&self) -> usize {
         self.pending.lock().map(|p| p.len()).unwrap_or(0)
     }
+}
+
+/// Edit distance between two short names.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let up = row[j + 1];
+            row[j + 1] = (diag + usize::from(ca != *cb)).min(row[j] + 1).min(up + 1);
+            diag = up;
+        }
+    }
+    row[b.len()]
+}
+
+/// The words of a tool name, lower case, without a plural s, ignoring words under three letters.
+fn words(name: &str) -> std::collections::HashSet<String> {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .map(|w| w.to_lowercase())
+        .map(|w| w.strip_suffix('s').unwrap_or(&w).to_string())
+        .filter(|w| w.len() >= 3)
+        .collect()
+}
+
+/// Up to `max` of `names` that look like what was asked for: close in spelling, or one inside the
+/// other once case and separators are ignored (`readNotes`, `read-note`).
+fn nearest_names(asked: &str, names: &[String], max: usize) -> Vec<String> {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let want = plain(asked);
+    if want.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(usize, &String)> = names
+        .iter()
+        .filter_map(|n| {
+            let have = plain(n);
+            let d = edit_distance(&want, &have);
+            let inside = have.len() >= 4 && (want.contains(&have) || have.contains(&want));
+            // Words in common (`ls_recent_notes` and `list_notes` share "notes"), ignoring a
+            // plural s and one-letter or very short words like "ls".
+            let shared = words(asked).intersection(&words(n)).count();
+            (d <= 2.max(want.len() / 4) || inside || shared > 0)
+                .then_some((d.saturating_sub(shared * 3), n))
+        })
+        .collect();
+    scored.sort();
+    scored
+        .into_iter()
+        .take(max)
+        .map(|(_, n)| n.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -2078,6 +2161,26 @@ mod tests {
         ));
         assert_eq!(out.status, OutcomeStatus::Error);
         assert!(out.result.unwrap().contains("no tool named"));
+        // A near miss names the real tool.
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req("c1b", "manual", "write_files", json!({})),
+            |_| panic!("asked"),
+        ));
+        assert!(out.result.unwrap().contains("Did you mean write_file"));
+        // A made-up name sharing a word with a real one still points at it.
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req("c1c", "manual", "ls_recent_files", json!({})),
+            |_| panic!("asked"),
+        ));
+        let text = out.result.unwrap();
+        assert!(
+            text.contains("Did you mean") && text.contains("_file"),
+            "{text}"
+        );
         let out = run(f.gate.call(
             &f.guard,
             &f.env,

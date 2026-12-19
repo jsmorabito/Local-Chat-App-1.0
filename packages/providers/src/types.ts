@@ -54,6 +54,12 @@ export interface ThinkingBlock {
   redactedData?: string;
   /** The provider that produced it; blocks are only sent back to the same provider. */
   provider?: string;
+  /**
+   * The field a Chat Completions server sent it in. DeepSeek and similar servers want
+   * `reasoning_content` echoed back on the assistant message that made tool calls, and answer
+   * with an error without it.
+   */
+  field?: "reasoning_content" | "reasoning";
 }
 
 /** The result of a tool call, sent back to the model (in a user message). */

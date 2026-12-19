@@ -78,7 +78,7 @@ export const WORK_GUIDANCE = [
  * tool. The Claude models don't need it, so they don't get it.
  */
 export const WEAKER_TOOL_USE_GUIDANCE =
-  "You must use your tools for anything that needs current or outside information, arithmetic, or the state of the user's files and apps; don't answer those from memory. If you say you will do something, do it with a tool call in that same reply. Don't stop after a plan.";
+  "You must use your tools for anything that needs current or outside information, arithmetic, or the state of the user's files and apps; don't answer those from memory. If you say you will do something, do it with a tool call in that same reply. Don't stop after a plan. Use only the tools you were given, spelled exactly as listed; a tool name you were not given does not exist. If a call fails with \"no tool named\", pick the right name from your list instead of guessing again.";
 
 const NEEDS_STEERING = /gpt|codex|gemini|gemma|grok|glm|qwen|deepseek|kimi|mistral|llama|minimax/i;
 

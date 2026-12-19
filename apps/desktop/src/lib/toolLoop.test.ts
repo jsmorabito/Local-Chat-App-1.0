@@ -179,10 +179,13 @@ describe("the tool loop", () => {
     expect(tools(fs, final)[0]!.result).toContain("wasn't valid JSON");
   });
 
-  it("stops at the step limit with a notice", async () => {
+  it("stops at the step limit with a notice, and asks for a closing summary without tools", async () => {
     const open = await createChatFile("lib-1", { firstMessage: "Loop forever" });
     const provider = new MockProvider({
-      scripts: [1, 2, 3].map((n) => toolCallReply([{ id: `c${n}`, name: "lookup", input: { n } }])),
+      scripts: [
+        ...[1, 2].map((n) => toolCallReply([{ id: `c${n}`, name: "lookup", input: { n } }])),
+        textReply("I looked up two things; the rest is left."),
+      ],
     });
     const notices: string[] = [];
     const final = await streamReply(open, target(provider), {
@@ -190,8 +193,16 @@ describe("the tool loop", () => {
       maxToolSteps: 2,
       onNotice: (n) => notices.push(...n),
     });
-    expect(provider.requests).toHaveLength(2);
+    expect(provider.requests).toHaveLength(3);
+    expect(provider.requests[1]!.tools).toBeTruthy();
+    expect(provider.requests[2]!.tools).toBeTruthy();
+    expect(JSON.stringify(provider.requests[2]!.messages.at(-1))).toContain("all the tool steps");
     expect(tools(fs, final)).toHaveLength(2);
+    expect(
+      parseChat(fs.files.get(`${final.ref.libraryId}/${final.ref.path}`)!).chat.body.messages.at(
+        -1,
+      )!.text,
+    ).toContain("the rest is left");
     expect(notices).toEqual([
       "The reply stopped after 2 tool steps. Send a message to let it continue.",
     ]);

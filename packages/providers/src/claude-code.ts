@@ -106,10 +106,19 @@ function textOf(message: ChatMessage): string {
 
 /** Most characters of one tool call's input, and of one result, written into the prompt. */
 const INPUT_LIMIT = 400;
-const RESULT_LIMIT = 1500;
+const RESULT_LIMIT = 6000;
 
 const clip = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit)}…(cut off)` : text;
+
+/**
+ * A result shortened for the transcript. It says the tool's answer was whole when it arrived:
+ * a bare "(cut off)" made the model think the tool had failed and call it again.
+ */
+const clipResult = (text: string) =>
+  text.length > RESULT_LIMIT
+    ? `${text.slice(0, RESULT_LIMIT)}…(shortened here; the full result was received)`
+    : text;
 
 /**
  * What a turn says, including the tools it used: Claude Code starts each reply fresh from this
@@ -125,7 +134,7 @@ function turnText(message: ChatMessage, results: Map<string, ToolResultBlock>): 
     const input = JSON.stringify(block.input ?? {});
     const result = results.get(block.id);
     const outcome = result
-      ? ` -> ${result.isError ? "failed: " : ""}${clip(result.content, RESULT_LIMIT)}`
+      ? ` -> ${result.isError ? "failed: " : ""}${clipResult(result.content)}`
       : "";
     // Marked as hidden: written inside the assistant's turn, a result read to the model as
     // something the user had already seen ("I listed them above").

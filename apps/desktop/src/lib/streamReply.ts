@@ -7,6 +7,7 @@ import {
   ProviderError,
   redactRequest,
   redactText,
+  type ThinkingBlock,
   type ToolCallBlock,
   type ToolResultBlock,
   type ChatMessage,
@@ -57,6 +58,25 @@ const CONTINUE_NOTE =
 export const CUT_OFF_ERROR =
   "The reply kept hitting the model's length limit and was cut off. Send a message to let it continue.";
 export const EMPTY_REPLY_ERROR = "The model returned an empty reply. Try sending it again.";
+
+const STEP_LIMIT_NOTE =
+  "You have used all the tool steps you are allowed in this reply. Don't call any more tools. Tell the user what you did, what you found, and what is still left to do.";
+/** An exact call that has already given the same result this many times in a row isn't run again. */
+const MAX_SAME_RESULTS = 2;
+export const REPEATED_CALL_NOTE =
+  "This exact call has already given the same result twice, so it was not run again. Try something different, or answer with what you have.";
+/** Tools a model calls again on purpose to see something change; never counted as repeats. */
+const POLLING_TOOLS = new Set([
+  "process_list",
+  "process_read",
+  "browser_read",
+  "screenshot",
+  "clipboard_read",
+]);
+/** Longest reasoning kept from one step (only for servers that echo it back unsigned). */
+const MAX_REASONING_CHARS = 8000;
+const callKey = (call: { name: string; input: unknown }) =>
+  `${call.name}\n${JSON.stringify(call.input ?? {})}`;
 
 /** What to tell the user while a request waits to be tried again. */
 export function retryNote(e: { kind: string; delayMs: number; attempt: number; max: number }) {
@@ -416,9 +436,15 @@ export async function streamReply(
 
   let cutOffs = 0;
   let emptyReplies = 0;
+  // The last request of a reply that ran out of tool steps: no tools, so the model has to say
+  // where things stand instead of the reply just ending mid-task.
+  let grace = false;
+  // How often each exact call has given the same result in a row, to stop a model that keeps
+  // repeating one.
+  const repeats = new Map<string, { same: number; result: string | undefined }>();
   try {
     for (let step = 0; ; step++) {
-      if (step > 0 && host?.dynamic) tools = await host.definitions();
+      if (step > 0 && host?.dynamic && !grace) tools = await host.definitions();
       // The results of the earlier steps can fill the context, so the oldest are cleared again.
       if (
         compacting &&
@@ -438,6 +464,10 @@ export async function streamReply(
       let stepText = "";
       const calls: ToolCallBlock[] = [];
       let stopReason: string | undefined;
+      // The model's own reasoning this step: sent back with its tool calls, since some providers
+      // (DeepSeek, Anthropic with extended thinking) refuse the next request without it. It is
+      // not shown or saved in the chat file.
+      const thinking: ThinkingBlock[] = [];
       // The provider ran tools itself in this step (Claude Code): repeating the request would
       // run them again, so an empty or cut-off step is never retried.
       let providerRanTools = false;
@@ -458,6 +488,13 @@ export async function streamReply(
           apply(open);
           options.onUpdate?.(open);
           if (Date.now() - lastSave >= every) await save();
+        } else if (event.type === "thinking") {
+          // Signed blocks (Anthropic) must go back whole; unsigned ones are trimmed.
+          thinking.push(
+            event.block.signature || event.block.redactedData
+              ? event.block
+              : { ...event.block, text: event.block.text.slice(0, MAX_REASONING_CHARS) },
+          );
         } else if (event.type === "tool_call") {
           calls.push({ ...event, type: "tool_call" });
         } else if (event.type === "tool_started") {
@@ -518,6 +555,7 @@ export async function streamReply(
         error = "The model declined to answer.";
         break;
       }
+      if (grace) break;
       if (calls.length === 0 && !providerRanTools && !wantsYield()) {
         // The model ran into its length limit mid-answer: ask it to carry on instead of saving a
         // half-finished reply as complete.
@@ -548,7 +586,11 @@ export async function streamReply(
 
       conversation.push({
         role: "assistant",
-        content: [...(stepText ? [{ type: "text" as const, text: stepText }] : []), ...calls],
+        content: [
+          ...thinking,
+          ...(stepText ? [{ type: "text" as const, text: stepText }] : []),
+          ...calls,
+        ],
       });
       const results: ToolResultBlock[] = [];
       for (const call of calls) {
@@ -574,6 +616,11 @@ export async function streamReply(
             status: "error",
             result: `The tool input wasn't valid JSON, so the tool wasn't run: ${call.invalidInput}`,
           };
+        else if (
+          !POLLING_TOOLS.has(call.name) &&
+          (repeats.get(callKey(call))?.same ?? 0) >= MAX_SAME_RESULTS
+        )
+          outcome = { status: "error", result: REPEATED_CALL_NOTE };
         else {
           try {
             outcome = await host.execute(
@@ -584,6 +631,14 @@ export async function streamReply(
             outcome = { status: "error", result: String(e) };
           }
           if (aborted()) outcome = { status: "cancelled" };
+          if (outcome.status === "ok" || outcome.status === "error") {
+            const key = callKey(call);
+            const before = repeats.get(key);
+            repeats.set(key, {
+              same: before && before.result === outcome.result ? before.same + 1 : 1,
+              result: outcome.result,
+            });
+          }
         }
         // Results are stored and sent after redaction (chat-format.md §4).
         let done: ToolPart = capToolResult({
@@ -608,7 +663,14 @@ export async function streamReply(
         }
         const at = segments.indexOf(part);
         segments[at] = done;
-        if (options.screen && done.result !== undefined && !aborted()) {
+        // The app's own answer to a made-up tool name is fixed text, not outside content.
+        // Only for an error on a name that wasn't offered: a real tool's result that merely starts
+        // with the same words is still screened.
+        const unknownTool =
+          outcome.status === "error" &&
+          !tools.some((t) => t.name === call.name) &&
+          done.result?.startsWith(`There is no tool named "${call.name}"`) === true;
+        if (options.screen && done.result !== undefined && !unknownTool && !aborted()) {
           // Any result text is screened, a failed program's output too. Saved first, so the
           // user can read what's being checked.
           options.onUpdate?.(open);
@@ -651,7 +713,15 @@ export async function streamReply(
         options.onNotice?.([
           `The reply stopped after ${maxSteps} tool steps. Send a message to let it continue.`,
         ]);
-        break;
+        // One more request, without tools, so the reply ends with where things stand.
+        // The tools stay in the request (some providers refuse a conversation full of tool calls
+        // without them); anything the model calls in this last step is ignored.
+        grace = true;
+        const last = conversation[conversation.length - 1]!;
+        conversation[conversation.length - 1] = {
+          ...last,
+          content: [...last.content, { type: "text", text: STEP_LIMIT_NOTE }],
+        };
       }
     }
   } catch (e) {

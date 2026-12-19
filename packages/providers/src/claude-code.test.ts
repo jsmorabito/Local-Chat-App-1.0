@@ -409,7 +409,15 @@ describe("claude code provider", () => {
         result("t2", "r".repeat(5000)),
         user("y"),
       ]);
-      expect(long.length).toBeLessThan(2100);
+      expect(long.length).toBeLessThan(5400);
+      const huge = renderTranscript([
+        user("x"),
+        call("t4", "list_notes", {}),
+        result("t4", "n".repeat(9000)),
+        user("y"),
+      ]);
+      expect(huge).toContain("the full result was received");
+      expect(huge).not.toContain("(cut off)");
     });
 
     it("notes a call that has no result yet", () => {
