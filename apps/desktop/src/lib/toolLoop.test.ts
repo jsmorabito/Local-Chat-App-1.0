@@ -13,6 +13,9 @@ import { streamReply } from "./streamReply";
 import { LOAD_TOOLS, onDemandTools } from "./toolCatalog";
 import {
   TOOL_RESULTS_NOTE,
+  WEAKER_TOOL_USE_GUIDANCE,
+  WORK_GUIDANCE,
+  modelSteering,
   withToolNote,
   type ToolCallRequest,
   type ToolHost,
@@ -45,11 +48,26 @@ const tools = (fs: FakeFs, o: OpenChat) =>
   (reply(fs, o).parts ?? []).filter((p): p is ToolPart => p.type === "tool");
 const target = (provider: MockProvider) => ({ provider, providerId: "p-1", model: "m" });
 
-describe("the tool-results note", () => {
-  it("follows the system prompt, or stands alone", () => {
-    expect(withToolNote("Be brief.")).toBe(`Be brief.\n\n${TOOL_RESULTS_NOTE}`);
-    expect(withToolNote(undefined)).toBe(TOOL_RESULTS_NOTE);
+describe("the tool guidance", () => {
+  it("puts how to work, then the results note, after the system prompt, or stands alone", () => {
+    expect(withToolNote("Be brief.")).toBe(`Be brief.\n\n${WORK_GUIDANCE}\n\n${TOOL_RESULTS_NOTE}`);
+    expect(withToolNote(undefined)).toBe(`${WORK_GUIDANCE}\n\n${TOOL_RESULTS_NOTE}`);
     expect(TOOL_RESULTS_NOTE).toMatch(/doesn't see tool results/);
+  });
+
+  it("adds steering only for models that need it", () => {
+    for (const m of ["gpt-4.1", "openai/gpt-5", "gemini-2.5-pro", "deepseek-chat", "qwen3-32b"])
+      expect(modelSteering(m)).toBe(WEAKER_TOOL_USE_GUIDANCE);
+    for (const m of ["claude-sonnet-5-5", "claude-opus-5-5", "m", ""])
+      expect(modelSteering(m)).toBe("");
+    expect(modelSteering(undefined)).toBe("");
+    expect(withToolNote("Hi", "gpt-4.1")).toBe(
+      `Hi\n\n${WORK_GUIDANCE}\n\n${WEAKER_TOOL_USE_GUIDANCE}\n\n${TOOL_RESULTS_NOTE}`,
+    );
+  });
+
+  it("names no tool, so it holds for whichever tools are on offer", () => {
+    expect(WORK_GUIDANCE).not.toMatch(/read_note|edit_note|run_command|web_search/);
   });
 });
 
@@ -89,8 +107,8 @@ describe("the tool loop", () => {
     expect(h.calls).toEqual([{ id: "call_1", name: "lookup", input: { q: "apollo" } }]);
     expect(provider.requests[0]!.tools).toEqual([LOOKUP]);
     // The model is told the user doesn't see tool results, on every step.
-    expect(provider.requests[0]!.system).toBe(TOOL_RESULTS_NOTE);
-    expect(provider.requests[1]!.system).toBe(TOOL_RESULTS_NOTE);
+    expect(provider.requests[0]!.system).toBe(withToolNote(undefined));
+    expect(provider.requests[1]!.system).toBe(withToolNote(undefined));
     const second = provider.requests[1]! as ChatRequest;
     expect(second.messages.slice(-2)).toEqual([
       {

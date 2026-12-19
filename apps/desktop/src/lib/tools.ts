@@ -57,9 +57,44 @@ export type ResultScreen = (
 export const TOOL_RESULTS_NOTE =
   'The user doesn\'t see tool results, only your replies. When you use a tool to get something for the user (a list, a search, a file\'s contents), put what they asked for in your reply itself, summarized or in full; never refer to it as "above" or "in the results". When a result gives an issue or task a url, write its identifier as a link, like [TAS-4](url).';
 
-/** The system prompt with `TOOL_RESULTS_NOTE` added at the end. */
-export function withToolNote(system: string | undefined): string {
-  return system ? `${system}\n\n${TOOL_RESULTS_NOTE}` : TOOL_RESULTS_NOTE;
+/**
+ * How to work when there are tools. Without it a chat has no standing guidance at all unless the
+ * user wrote some, and models stop at a plan, guess instead of looking, or say "done" unchecked.
+ * It names no tool, so it holds whichever tools are on offer.
+ */
+export const WORK_GUIDANCE = [
+  "How to work with your tools:",
+  "- Do the task; don't describe it. When a tool can get the answer or make the change, use it instead of guessing or asking the user to do it. Never end a turn with a promise of later action (\"I'll check that now\"): make the call in the same turn.",
+  "- Ask only when you can't go on: a fact you can't look up, or a choice that is the user's and costly to undo. Decide small things yourself and say what you chose.",
+  "- Look before you change. Read a note or file before you edit it, and copy the exact text you replace.",
+  "- Anything that comes from outside you (a date, a file's contents, search results, what a command printed) must come from a tool result, not from memory. If a tool failed or found nothing, say so plainly; never make up a result.",
+  "- When a call fails, read the error and fix the cause. Try again once or twice, then tell the user what you tried and what is left.",
+  "- Check your work. After a change, read it back or run the check before you say it is done, and say what you checked.",
+  "- Keep going until the request is done, then reply with the result. Don't narrate each step.",
+].join("\n");
+
+/**
+ * Extra steering for models that tend to stop early or answer from memory instead of calling a
+ * tool. The Claude models don't need it, so they don't get it.
+ */
+export const WEAKER_TOOL_USE_GUIDANCE =
+  "You must use your tools for anything that needs current or outside information, arithmetic, or the state of the user's files and apps; don't answer those from memory. If you say you will do something, do it with a tool call in that same reply. Don't stop after a plan.";
+
+const NEEDS_STEERING = /gpt|codex|gemini|gemma|grok|glm|qwen|deepseek|kimi|mistral|llama|minimax/i;
+
+/** The model's own steering, or "" for models that don't need it (or when the model is unknown). */
+export function modelSteering(model: string | undefined): string {
+  return model && NEEDS_STEERING.test(model) ? WEAKER_TOOL_USE_GUIDANCE : "";
+}
+
+/**
+ * The system prompt with the tool guidance added at the end: how to work, the model's own
+ * steering if it needs any, then `TOOL_RESULTS_NOTE`.
+ */
+export function withToolNote(system: string | undefined, model?: string): string {
+  return [system, WORK_GUIDANCE, modelSteering(model), TOOL_RESULTS_NOTE]
+    .filter((s): s is string => !!s && s.trim() !== "")
+    .join("\n\n");
 }
 
 /** Most model ↔ tool round trips in one reply; the reply stops with a notice after that. */
@@ -91,6 +126,9 @@ export function resultForModel(part: ToolPart): { content: string; isError: bool
         isError: true,
       };
     default:
-      return { content: "The call was cancelled before it finished.", isError: true };
+      return {
+        content: `The call was cancelled before it finished${part.meta.reason ? `: ${part.meta.reason}` : "."}`,
+        isError: true,
+      };
   }
 }
