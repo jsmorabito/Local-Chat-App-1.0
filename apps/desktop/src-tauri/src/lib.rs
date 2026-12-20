@@ -2378,6 +2378,8 @@ fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
 enum StartRequest {
     /// Open or close the launcher (`--launcher`).
     Launcher,
+    /// Open or close the floating window on its notes view (`--note`).
+    Note,
     /// Run without showing a window (`--hidden`), for starting at login.
     Hidden,
     /// Show the main window.
@@ -2389,6 +2391,8 @@ fn start_request(args: &[String]) -> StartRequest {
     let has = |flag: &str| args.iter().skip(1).any(|a| a == flag);
     if has("--launcher") {
         StartRequest::Launcher
+    } else if has("--note") {
+        StartRequest::Note
     } else if has("--hidden") {
         StartRequest::Hidden
     } else {
@@ -2796,6 +2800,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
         let done = match start_request(&args) {
             StartRequest::Launcher => launcher::toggle(app),
+            StartRequest::Note => voice::toggle_floating_view(app, "notes"),
             StartRequest::Hidden => Ok(()),
             StartRequest::Window => voice::show_main(app, None),
         };
@@ -2997,10 +3002,13 @@ pub fn run() {
                         let _ = main.hide();
                     }
                 }
-                if request == StartRequest::Launcher {
-                    if let Err(e) = launcher::show(app.handle()) {
-                        eprintln!("{e}");
-                    }
+                let shown = match request {
+                    StartRequest::Launcher => launcher::show(app.handle()),
+                    StartRequest::Note => voice::toggle_floating_view(app.handle(), "notes"),
+                    _ => Ok(()),
+                };
+                if let Err(e) = shown {
+                    eprintln!("{e}");
                 }
             }
             let show_icon = {
@@ -3244,6 +3252,7 @@ mod tests {
         assert_eq!(ask(&["local-chat"]), StartRequest::Window);
         assert_eq!(ask(&["local-chat", "--hidden"]), StartRequest::Hidden);
         assert_eq!(ask(&["local-chat", "--launcher"]), StartRequest::Launcher);
+        assert_eq!(ask(&["local-chat", "--note"]), StartRequest::Note);
     }
 
     #[test]
