@@ -27,17 +27,6 @@ use wayland_protocols::ext::background_effect::v1::client::{
 /// The corner radius of the page's card (`--radius-card` for quick windows in tokens.css).
 pub const CORNER_RADIUS: f64 = 14.0;
 
-/// Says why blur isn't on, once for each reason (it is called on every resize).
-fn why_not(reason: &str) -> bool {
-    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if !said.iter().any(|r| r == reason) {
-        eprintln!("blur: not blurring ({reason})");
-        said.push(reason.to_string());
-    }
-    false
-}
-
 /// What the app keeps after asking the compositor for blur: the connection, and the two things
 /// regions and blurs are made from. `None` when the compositor can't blur.
 struct Session {
@@ -165,21 +154,17 @@ pub fn apply(window: &tauri::Window, width: f64, height: f64, radius: f64) -> bo
     if std::env::var_os("LOCAL_CHAT_NO_BLUR").is_some() {
         return false;
     }
-    let display = match window.display_handle() {
-        Ok(d) => d,
-        Err(e) => return why_not(&format!("no display handle: {e}")),
-    };
-    let handle = match window.window_handle() {
-        Ok(h) => h,
-        Err(e) => return why_not(&format!("no window handle: {e}")),
+    let (Ok(display), Ok(handle)) = (window.display_handle(), window.window_handle()) else {
+        // The window isn't on screen yet (it asks again when it is shown or resized).
+        return false;
     };
     let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(surface)) =
         (display.as_raw(), handle.as_raw())
     else {
-        return why_not("not a Wayland window");
+        return false;
     };
     let Some(session) = session(display.display.as_ptr()) else {
-        return why_not("the compositor can't blur behind windows");
+        return false;
     };
     let mut blurred = BLURRED.lock().unwrap_or_else(|e| e.into_inner());
     let blurred = blurred.get_or_insert_with(HashMap::new);
@@ -189,7 +174,7 @@ pub fn apply(window: &tauri::Window, width: f64, height: f64, radius: f64) -> bo
             .ok()
             .and_then(|id| WlSurface::from_id(&session.conn, id).ok());
     let Some(surface) = surface else {
-        return why_not("couldn't wrap the window's surface");
+        return false;
     };
     let entry = blurred
         .entry(window.label().to_string())

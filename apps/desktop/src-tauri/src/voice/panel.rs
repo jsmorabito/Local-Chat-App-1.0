@@ -826,7 +826,6 @@ pub fn show(app: &AppHandle, kind: Kind) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn blur_behind(window: &Window) {
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
-        eprintln!("blur: couldn't read the window's size");
         return;
     };
     let on = crate::blur::apply(
