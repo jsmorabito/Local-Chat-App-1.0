@@ -478,3 +478,9 @@
     --color-message-user: rgb(110 120 255 / 0.22);
   }
 }
+
+/* Linux can't blur what is behind a window, so the small windows get an opaque background
+   instead of a tint (the class is set in main.ts). Last, so it wins over the tints above. */
+:root.quick-window.solid-glass {
+  --color-panel-glass: var(--color-bg);
+}

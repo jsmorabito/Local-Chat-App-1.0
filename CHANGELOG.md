@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- **The floating window and the other small windows are opaque on Linux,** where nothing can blur what is behind them. They were see-through and hard to read.
+- **`local-chat --note` opens the floating window on its notes view (Linux).** Bind it to a desktop shortcut; pressing it again hides the window.
+
 - **The launcher works on Linux.** It lists and opens your installed apps. Bind a desktop shortcut to `local-chat --launcher` to open it, and start the app with `local-chat --hidden` to keep it ready without a window.
 
 ## 0.13.0 — 2026-12-17

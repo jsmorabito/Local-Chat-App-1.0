@@ -8,6 +8,8 @@ import { watchScrolling } from "./lib/scrollbars";
 const isQuickWindow = /^#\/(quick|action|launcher|pill)/.test(location.hash);
 if (isQuickWindow) {
   document.documentElement.classList.add("quick-window");
+  // Linux has no frosted glass behind these windows, so the tint would leave the text unreadable.
+  if (navigator.userAgent.includes("Linux")) document.documentElement.classList.add("solid-glass");
 }
 
 // The macOS window uses an overlay title bar (tauri.conf.json), so leave room for the traffic lights.
