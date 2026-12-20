@@ -158,6 +158,9 @@
 
   const ICON =
     "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 6h4v4H6z";
+  // Linux has no frosted glass behind the window, so the see-through card would be unreadable.
+  const SOLID = navigator.userAgent.includes("Linux");
+
   const SEARCH = "M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5";
 </script>
 
@@ -167,6 +170,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="launcher"
+  class:solid={SOLID}
   bind:this={root}
   onpointerdown={(event) => {
     if (!(event.target as HTMLElement).closest("button, input")) {
@@ -234,6 +238,10 @@
     color: var(--color-text);
     background: var(--color-panel-glass);
     border-radius: var(--radius-card);
+  }
+  .launcher.solid {
+    background: var(--color-bg);
+    border: var(--border-width) solid var(--color-border);
   }
   input {
     flex: none;

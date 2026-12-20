@@ -35,6 +35,7 @@ fn current(age: Duration, fresh: bool) -> bool {
 const DEPTH: usize = 2;
 
 /// The folders apps are installed in.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn roots() -> Vec<PathBuf> {
     let mut roots = vec![
         PathBuf::from("/Applications"),
@@ -46,6 +47,87 @@ fn roots() -> Vec<PathBuf> {
     }
     roots
 }
+
+/// The folders that hold `.desktop` files, the one that wins first (the XDG order).
+#[cfg(target_os = "linux")]
+fn desktop_roots() -> Vec<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    let home = var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|h| Path::new(&h).join(".local/share")));
+    let shared = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    home.into_iter()
+        .chain(std::env::split_paths(&shared))
+        .map(|dir| dir.join("applications"))
+        .collect()
+}
+
+/// The name a `.desktop` file shows, or none if it isn't an app that belongs in a list.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_name(text: &str) -> Option<String> {
+    let (mut name, mut kind, mut inside) = (None, None, false);
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == "[Desktop Entry]";
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| inside) else {
+            continue;
+        };
+        match (key.trim_end(), value.trim_start()) {
+            ("Name", v) => name = Some(v.to_string()),
+            ("Type", v) => kind = Some(v),
+            ("NoDisplay" | "Hidden", "true") => return None,
+            _ => {}
+        }
+    }
+    name.filter(|n| !n.is_empty() && kind == Some("Application"))
+}
+
+/// Every app described by a `.desktop` file in `roots`, by name. A file in an earlier folder
+/// replaces one with the same file name in a later folder, including to hide it.
+#[cfg(any(target_os = "linux", test))]
+fn scan_desktop(roots: &[PathBuf]) -> Vec<AppEntry> {
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "desktop") || !seen.insert(entry.file_name()) {
+                continue;
+            }
+            let name = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| desktop_name(&text));
+            if let (Some(name), Some(path)) = (name, path.to_str()) {
+                found.push(AppEntry {
+                    name,
+                    path: path.to_string(),
+                });
+            }
+        }
+    }
+    found.sort_by_key(|a| a.name.to_lowercase());
+    found
+}
+
+/// The apps installed on this computer.
+fn scan_installed() -> Vec<AppEntry> {
+    #[cfg(target_os = "linux")]
+    return scan_desktop(&desktop_roots());
+    #[cfg(not(target_os = "linux"))]
+    scan(&roots())
+}
+
+/// What an installed app's path ends with.
+const APP_SUFFIX: &str = if cfg!(target_os = "linux") {
+    ".desktop"
+} else {
+    ".app"
+};
 
 /// Every app in `roots`, by name. An app is a folder ending in `.app`; other folders are searched
 /// `DEPTH` levels down, and the inside of an app is never searched.
@@ -165,7 +247,7 @@ fn installed(fresh: bool) -> Vec<AppEntry> {
             return apps.clone();
         }
     }
-    let apps = scan(&roots());
+    let apps = scan_installed();
     *cache = Some((Instant::now(), apps.clone()));
     apps
 }
@@ -182,8 +264,8 @@ pub fn all() -> Vec<AppEntry> {
 
 /// Refuses a path that isn't one of the installed apps.
 pub(crate) fn ensure_installed(path: &str) -> Result<(), String> {
-    // Only an app folder counts; anything else is refused without reading the disk.
-    if !path.ends_with(".app") {
+    // Only an app counts; anything else is refused without reading the disk.
+    if !path.ends_with(APP_SUFFIX) {
         return Err("That app isn't installed".into());
     }
     // An app installed a moment ago isn't in the kept list yet, so look again before refusing.
@@ -343,14 +425,58 @@ fn launch(path: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn launch(path: &str) -> Result<(), String> {
+    // `gio` reads the file's Exec line, so its arguments and quoting are handled as the desktop does.
+    let status = std::process::Command::new("gio")
+        .arg("launch")
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| format!("Couldn't open the app: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Couldn't open the app".into())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn launch(_path: &str) -> Result<(), String> {
-    Err("Opening apps works on macOS only".into())
+    Err("Opening apps works on macOS and Linux only".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_files_list_visible_apps_and_earlier_folders_win() {
+        let dir = tempfile::tempdir().unwrap();
+        let (user, system) = (dir.path().join("user"), dir.path().join("system"));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&system).unwrap();
+        let entry = |name: &str, extra: &str| {
+            format!("[Desktop Entry]\nType=Application\nName={name}\n{extra}\n[Desktop Action new]\nName=Other\n")
+        };
+        std::fs::write(system.join("a.desktop"), entry("Zed", "")).unwrap();
+        std::fs::write(system.join("b.desktop"), entry("Brave", "")).unwrap();
+        std::fs::write(
+            system.join("c.desktop"),
+            entry("Hidden away", "NoDisplay=true"),
+        )
+        .unwrap();
+        std::fs::write(system.join("d.desktop"), entry("Removed", "")).unwrap();
+        std::fs::write(user.join("d.desktop"), entry("Removed", "Hidden=true")).unwrap();
+        std::fs::write(system.join("notes.txt"), "Name=No").unwrap();
+        let names: Vec<_> = scan_desktop(&[user, system])
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["Brave", "Zed"]);
+    }
 
     fn app(name: &str) -> AppEntry {
         AppEntry {
