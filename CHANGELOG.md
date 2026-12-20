@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- **The launcher works on Linux.** It lists and opens your installed apps. Bind a desktop shortcut to `local-chat --launcher` to open it, and start the app with `local-chat --hidden` to keep it ready without a window.
+
 ## 0.13.0 — 2026-12-17
 
 - **A small pill while you dictate into another app's text field.** When the talk key finds a text field to type into, a small pill with a waveform shows in the lower right of the screen instead of the quick action window, so nothing covers what you are writing. It shows dots while your words are written out and a tick once they are typed. When there is no field (or the Accessibility permission is off), the quick action window opens as before. Choose where the pill shows in Settings › Voice (any corner or the top or bottom middle), or drag it: it remembers where you dropped it.

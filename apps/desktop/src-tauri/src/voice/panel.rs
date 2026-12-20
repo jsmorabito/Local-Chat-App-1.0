@@ -11,9 +11,9 @@ use crate::AppState;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::window::{Effect, EffectState, EffectsBuilder};
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, Window,
-};
+#[cfg(target_os = "macos")]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, Window};
 
 /// The floating chat window's label.
 pub const LABEL: &str = "quick";
@@ -243,6 +243,7 @@ fn watch_pointer(app: AppHandle, label: &'static str) {
 }
 
 /// Whether a point is inside a window's rectangle (all in physical pixels).
+#[cfg(any(target_os = "macos", test))]
 fn inside(point: (f64, f64), origin: (f64, f64), size: (f64, f64)) -> bool {
     point.0 >= origin.0
         && point.1 >= origin.1
