@@ -2,14 +2,20 @@ import { mount } from "svelte";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import App from "./App.svelte";
+import { onWindowBlur } from "./lib/backend";
 import { watchScrolling } from "./lib/scrollbars";
 
 // The floating quick-chat panel is its own window with a see-through background and no title bar.
 const isQuickWindow = /^#\/(quick|action|launcher|pill)/.test(location.hash);
 if (isQuickWindow) {
   document.documentElement.classList.add("quick-window");
-  // Linux has no frosted glass behind these windows, so the tint would leave the text unreadable.
-  if (navigator.userAgent.includes("Linux")) document.documentElement.classList.add("solid-glass");
+  // Linux has no frosted glass behind these windows unless the desktop blurs them when asked (the
+  // app tells the page when it does), so the tint would leave the text unreadable.
+  if (navigator.userAgent.includes("Linux")) {
+    const root = document.documentElement.classList;
+    root.add("solid-glass");
+    void onWindowBlur((on) => root.toggle("solid-glass", !on));
+  }
 }
 
 // The macOS window uses an overlay title bar (tauri.conf.json), so leave room for the traffic lights.

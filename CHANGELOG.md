@@ -5,7 +5,8 @@ Changelog.
 
 ## Unreleased
 
-- **The floating window and the other small windows are opaque on Linux,** where nothing can blur what is behind them. They were see-through and hard to read.
+- **The small windows blur what is behind them on Linux.** The floating window, the launcher and the quick action window ask the desktop for a blur when it supports the `ext-background-effect` protocol (KDE Plasma 6.8 does), shaped to their rounded corners. Set `LOCAL_CHAT_NO_BLUR=1` to turn it off.
+- **The floating window and the other small windows are opaque on Linux when the desktop can't blur,** where nothing can blur what is behind them. They were see-through and hard to read.
 - **`local-chat --note` opens the floating window on its notes view (Linux).** Bind it to a desktop shortcut; pressing it again hides the window.
 
 - **The launcher works on Linux.** It lists and opens your installed apps. Bind a desktop shortcut to `local-chat --launcher` to open it, and start the app with `local-chat --hidden` to keep it ready without a window.

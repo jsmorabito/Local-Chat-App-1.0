@@ -11,7 +11,7 @@ use crate::AppState;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::window::{Effect, EffectState, EffectsBuilder};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use tauri::Emitter;
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, Window};
 
@@ -503,6 +503,7 @@ pub fn on_resized(app: &AppHandle, kind: Kind, width: u32, height: u32) {
     if !window.is_visible().unwrap_or(false) {
         return;
     }
+    blur_behind(&window);
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -816,8 +817,29 @@ pub fn show(app: &AppHandle, kind: Kind) -> Result<(), String> {
     }
     raise_above_everything(&window);
     window.show().map_err(|e| e.to_string())?;
+    blur_behind(&window);
     window.set_focus().map_err(|e| e.to_string())
 }
+
+/// Asks the desktop to blur what is behind the window (Linux, KDE), and tells the page whether it
+/// is, so it can drop its opaque background. The region follows the window's size.
+#[cfg(target_os = "linux")]
+fn blur_behind(window: &Window) {
+    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        eprintln!("blur: couldn't read the window's size");
+        return;
+    };
+    let on = crate::blur::apply(
+        window,
+        f64::from(size.width) / scale,
+        f64::from(size.height) / scale,
+        crate::blur::CORNER_RADIUS,
+    );
+    let _ = window.emit("window-blur", on);
+}
+
+#[cfg(not(target_os = "linux"))]
+fn blur_behind(_window: &Window) {}
 
 pub fn hide(app: &AppHandle, kind: Kind) {
     // Keep where the user left the floating chat for next time.
@@ -898,7 +920,9 @@ pub fn show_inactive(app: &AppHandle, kind: Kind) -> Result<(), String> {
         place(&window, app, kind);
     }
     raise_above_everything(&window);
-    window.show().map_err(|e| e.to_string())
+    window.show().map_err(|e| e.to_string())?;
+    blur_behind(&window);
+    Ok(())
 }
 
 #[cfg(test)]

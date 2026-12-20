@@ -6,6 +6,8 @@ pub mod apps;
 pub mod artifacts;
 pub mod attachments;
 pub mod background;
+#[cfg(target_os = "linux")]
+pub mod blur;
 pub mod browser;
 pub mod calendar_access;
 pub mod canvas;
