@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- Each platform now has its own update feed, so a release can be for Linux or the Mac alone. The
+  app reads its own platform's feed and falls back to the old one. See `docs/release.md`.
 - On Linux, the floating chat and action windows no longer show the desktop's title bar above
   their own. Their bar has red, dim and dim dots where macOS draws the traffic lights (only Close works),
   and the window has rounded corners.
