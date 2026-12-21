@@ -176,6 +176,11 @@ pub fn apply(window: &tauri::Window, width: f64, height: f64, radius: f64) -> bo
     let Some(surface) = surface else {
         return false;
     };
+    // Hiding a window destroys its surface, and using the blur object of a destroyed surface is a
+    // protocol error that ends the app. So each call drops the old object and makes a new one.
+    if let Some(old) = blurred.remove(window.label()) {
+        old.blur.destroy();
+    }
     let entry = blurred
         .entry(window.label().to_string())
         .or_insert_with(|| Blurred {
