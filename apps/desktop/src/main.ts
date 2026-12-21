@@ -22,6 +22,11 @@ if (isQuickWindow) {
 if (!isQuickWindow && /Mac/.test(navigator.platform))
   document.documentElement.classList.add("titlebar-overlay");
 
+// Linux has no overlay title bar, so the floating windows have none and the page rounds its own
+// corners (macOS rounds a native window).
+if (/^#\/(quick|action)/.test(location.hash) && navigator.userAgent.includes("Linux"))
+  document.documentElement.classList.add("linux-frame");
+
 watchScrolling();
 
 const target = document.getElementById("app");

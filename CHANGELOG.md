@@ -5,6 +5,19 @@ Changelog.
 
 ## Unreleased
 
+- Each platform now has its own update feed, so a release can be for Linux or the Mac alone. The
+  app reads its own platform's feed and falls back to the old one. See `docs/release.md`.
+- On Linux, the floating chat and action windows no longer show the desktop's title bar above
+  their own. Their bar has red, dim and dim dots where macOS draws the traffic lights (only Close works),
+  and the window has rounded corners.
+- `scripts/install-linux.sh` builds and installs Local Chat as a launcher on Linux, and
+  `docs/linux-setup.md` explains the setup, including the lock screen and desktop customisations.
+- The launcher on Linux finds system actions as you type: shut down, restart, log out, lock and
+  sleep, and pages of System Settings such as wallpaper, display, sound and network. Shut down,
+  restart and log out ask you to press Enter a second time. It also turns Wi-Fi and Bluetooth on
+  or off, mutes, switches between dark and light mode, takes a screenshot and empties the trash
+  (which asks first).
+
 ## 0.14.0 — 2026-12-20
 
 - **Releases include a Linux AppImage the in-app updater can update (Linux).** Publishing a release builds and signs the AppImage and adds a `linux-x86_64` entry to `latest.json`, next to the Mac one. It needs the `TAURI_SIGNING_PRIVATE_KEY` repository secret; see `docs/release.md`.

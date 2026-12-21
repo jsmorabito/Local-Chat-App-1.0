@@ -53,6 +53,7 @@ pub mod settings;
 pub mod shell_tool;
 pub mod skill_hub;
 pub mod skills;
+pub mod system_actions;
 pub mod tool_loading;
 pub mod tray;
 pub mod updates;
@@ -2652,6 +2653,22 @@ async fn search_apps(query: String) -> Result<Vec<apps::AppEntry>, String> {
         .map_err(|e| format!("Couldn't search apps: {e}"))
 }
 
+/// System actions (shut down, log out, settings pages) that match what you typed in the launcher.
+#[tauri::command]
+async fn search_system_actions(query: String) -> Result<Vec<system_actions::SystemAction>, String> {
+    tauri::async_runtime::spawn_blocking(move || system_actions::search(&query))
+        .await
+        .map_err(|e| format!("Couldn't search system actions: {e}"))
+}
+
+/// Runs one of the actions `search_system_actions` offers; any other id is refused.
+#[tauri::command]
+async fn run_system_action(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || system_actions::run(&id))
+        .await
+        .map_err(|e| format!("Couldn't run the action: {e}"))?
+}
+
 /// An installed app's icon as a PNG data URL, or none if it has no icon file to read.
 #[tauri::command]
 async fn app_icon(app: tauri::AppHandle, path: String) -> Result<Option<String>, String> {
@@ -3341,6 +3358,8 @@ pub fn run() {
             launcher_hide,
             launcher_set_height,
             search_apps,
+            search_system_actions,
+            run_system_action,
             open_app,
             web_options,
             web_search,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import WindowLights from "./WindowLights.svelte";
   import type { IconName } from "../lib/icons";
   import TaskDialog from "./TaskDialog.svelte";
   import { sourcesOf } from "../lib/connectorData";
@@ -598,8 +599,8 @@
     class:tone-dark={mode === "browser" && browserTone === "dark"}
     data-tauri-drag-region="deep"
   >
-    <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
-    <span class="lights" aria-hidden="true"></span>
+    <!-- Room for the traffic lights macOS draws over the corner; Linux gets a Close button. -->
+    <WindowLights />
     {#if mode === "browser"}
       <!-- The browser's buttons and address bar go here. -->
       <div class="browser-slot" bind:this={browserSlot} data-tauri-drag-region="false"></div>
@@ -853,11 +854,6 @@
     padding: var(--space-0) var(--space-3);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-  }
-  .lights {
-    flex: none;
-    width: var(--size-quick-lights);
-    align-self: stretch;
   }
   /* The lights' room is wider than the lights, so the browser's buttons slide in toward them. */
   .browser-slot {

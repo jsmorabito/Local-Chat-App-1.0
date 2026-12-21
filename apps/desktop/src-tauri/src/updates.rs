@@ -1,5 +1,7 @@
-//! Updates from inside the app (D27). The app asks GitHub's latest release for `latest.json`,
-//! which lists the newest version and a signed archive. Tauri's updater checks the archive's
+//! Updates from inside the app (D27). The app reads its platform's update feed on GitHub
+//! (`latest-<platform>-<arch>.json` on the `update-feeds` release), which lists the newest version
+//! for that platform and a signed archive; copies built before the feeds read the latest release's
+//! `latest.json`, and this one falls back to it. Tauri's updater checks the archive's
 //! signature against the public key in `tauri.conf.json` before anything is replaced, so a
 //! changed or forged download is refused.
 //!

@@ -663,8 +663,12 @@ switch. Nothing about how they work changed: the same switches, the same permiss
 **Decision:** the app uses the Tauri updater to look for, download and install a newer version, then
 restarts. It installs only when you click "Update and restart".
 
-- **Where it looks.** `https://github.com/jsmorabito/Local-Chat-App-1.0/releases/latest/download/latest.json`
-  (`plugins.updater` in `tauri.conf.json`). Nothing else is sent beyond that request.
+- **Where it looks.** Its own platform's feed,
+  `https://github.com/jsmorabito/Local-Chat-App-1.0/releases/download/update-feeds/latest-{{target}}-{{arch}}.json`
+  (`plugins.updater` in `tauri.conf.json`; the updater fills in the platform, so the request says
+  which platform it is, such as `linux-x86_64`, and nothing else). Each platform has a feed so a
+  release can be for one platform alone; see `docs/release.md`. If that fails it falls back to
+  `…/releases/latest/download/latest.json`, which is what copies from before the feeds (0.14.0 and older) read.
 - **Trust.** Each archive is signed with a minisign key. The public key is in `tauri.conf.json`; the app
   refuses an archive whose signature doesn't match. The private key lives at
   `~/.tauri/local-chat-updater.key` (empty password, outside the repo). Losing it means installed copies

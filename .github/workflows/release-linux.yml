@@ -1,9 +1,15 @@
 name: Release Linux AppImage
 
-# Adds the Linux AppImage to a GitHub release, signed so the in-app updater accepts it, and adds
-# a `linux-x86_64` entry to the release's `latest.json` (the macOS entry stays). The release is
-# made on the Mac first (scripts/release-mac.sh, then `gh release create`); this runs when it is
-# published. To add Linux to an existing release, run it by hand with the release's tag.
+# Adds the Linux AppImage to a GitHub release, signed so the in-app updater accepts it, and
+# publishes the Linux update feed (`latest-linux-x86_64.json` on the `update-feeds` release), which
+# installed copies read. Each platform has its own feed, so a release can be for Linux alone:
+# create it with `gh release create vX.Y.Z --latest=false` and no files.
+#
+# A release made on the Mac first (scripts/release-mac.sh) is also the repository's latest release,
+# and copies from before the feeds existed read its `latest.json`: for that release this adds a
+# `linux-x86_64` entry to it too (the macOS entry stays).
+#
+# To add Linux to an existing release, run it by hand with the release's tag.
 #
 # Needs the repository secret TAURI_SIGNING_PRIVATE_KEY: the contents of the updater signing key
 # (the same ~/.tauri/local-chat-updater.key the Mac script signs with). If that key has a password,
@@ -26,6 +32,8 @@ concurrency:
 
 jobs:
   appimage:
+    # Making the `update-feeds` release itself starts this too; there is nothing to build for it.
+    if: (inputs.tag || github.event.release.tag_name) != 'update-feeds'
     runs-on: ubuntu-22.04
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
@@ -85,8 +93,35 @@ jobs:
           echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
       - name: Attach them to the release
         run: gh release upload "$TAG" "$APPIMAGE" "$APPIMAGE.sig" --clobber
-      - name: Add Linux to latest.json
+      - name: Publish the Linux update feed
         run: |
+          feeds=update-feeds
+          # The feeds live on one release that is never the latest, so a Linux-only release
+          # doesn't change what the Mac copies read.
+          gh release view "$feeds" >/dev/null 2>&1 || gh release create "$feeds" \
+            --prerelease --latest=false --title "Update feeds" \
+            --notes "Files the installed apps read to find updates. Made by the release scripts; do not edit."
+          gh release download "$feeds" --pattern latest-linux-x86_64.json --dir current --clobber 2>/dev/null || true
+          notes="$(gh release view "$TAG" --json body --jq .body)"
+          url="https://github.com/${{ github.repository }}/releases/download/$TAG/$(basename "$APPIMAGE")"
+          mkdir out
+          status=0
+          node tooling/scripts/make-latest-json.mjs --feed linux-x86_64 "${TAG#v}" "$url" "$APPIMAGE.sig" "$notes" \
+            current/latest-linux-x86_64.json > out/latest-linux-x86_64.json || status=$?
+          if [ "$status" = 2 ]; then
+            echo "The feed is already at this version or newer; leaving it."
+            exit 0
+          fi
+          [ "$status" = 0 ] || exit "$status"
+          gh release upload "$feeds" out/latest-linux-x86_64.json --clobber
+      - name: Add Linux to latest.json (for copies from before the feeds)
+        run: |
+          # Only the repository's latest release has the latest.json those copies read.
+          latest="$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ "$latest" != "$TAG" ]; then
+            echo "$TAG is not the latest release, so there is no latest.json to add Linux to."
+            exit 0
+          fi
           # The Mac files may still be uploading: wait for latest.json (up to 10 minutes).
           found=
           for _ in $(seq 1 30); do

@@ -24,6 +24,7 @@ describe("launcher", () => {
   /** Holds back the answer to a search for this text until `release` is called. */
   let holdFor: string | null;
   let release: () => void;
+  let ran: string[];
 
   beforeEach(() => {
     vi.stubGlobal(
@@ -49,6 +50,7 @@ describe("launcher", () => {
     engine = "duckduckgo";
     holdFor = null;
     release = () => {};
+    ran = [];
     fs = fakeFs(undefined, {
       settings: {
         web: { engine, customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
@@ -60,6 +62,16 @@ describe("launcher", () => {
           if (q === holdFor) await new Promise<void>((done) => (release = done));
           return apps.filter((a) => a.name.toLowerCase().includes(q));
         }
+        if (cmd === "search_system_actions") {
+          const q = String(args.query).toLowerCase();
+          // Only longer words find actions here, so the app tests' "s" and "sla" don't.
+          if (q.length < 4) return [];
+          return [
+            { id: "shutdown", name: "Shut down", icon: "power", confirm: true },
+            { id: "wallpaper", name: "Change wallpaper", icon: "image", confirm: false },
+          ].filter((a) => a.name.toLowerCase().includes(q));
+        }
+        if (cmd === "run_system_action") ran.push(args.id as string);
         if (cmd === "open_app") {
           if (failLaunch) throw "That app isn't installed";
           launched.push(args.path as string);
@@ -257,5 +269,34 @@ describe("launcher", () => {
     await waitFor(() => expect(box.value).toBe(""));
     expect(screen.queryByRole("option")).toBeNull();
     expect(document.activeElement).toBe(box);
+  });
+
+  it("runs a settings page with one Enter", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "wallp{Enter}");
+    await waitFor(() => expect(ran).toEqual(["wallpaper"]));
+    await waitFor(() => expect(hidden).toBe(1));
+  });
+
+  it("asks for a second Enter before shutting down", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "shut{Enter}");
+    await screen.findByText("Press Enter again to confirm");
+    expect(ran).toEqual([]);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(ran).toEqual(["shutdown"]));
+  });
+
+  it("drops the confirmation when you type again", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    const box = await screen.findByRole("textbox", { name: "Search apps" });
+    await user.type(box, "shut{Enter}");
+    await screen.findByText("Press Enter again to confirm");
+    await user.type(box, " ");
+    await waitFor(() => expect(screen.queryByText("Press Enter again to confirm")).toBeNull());
+    expect(ran).toEqual([]);
   });
 });

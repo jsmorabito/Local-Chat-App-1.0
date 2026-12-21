@@ -1,6 +1,7 @@
 <script lang="ts">
   // The launcher window: type, and the installed apps that match are listed under the box, with
-  // a last row that searches the web for what you typed. Arrow keys move, Enter opens the
+  // system actions (shut down, log out, settings pages), and a last row that searches the web for
+  // what you typed. Arrow keys move, Enter opens the
   // highlighted row, Esc closes the window.
   import { onMount } from "svelte";
   import {
@@ -9,18 +10,26 @@
     launcherSetHeight,
     onLauncherShown,
     openApp,
+    runSystemAction,
     searchApps,
+    searchSystemActions,
     webOptions,
     webSearch,
     type AppEntry,
+    type SystemAction,
   } from "../lib/backend";
   import { createScope } from "../lib/scope";
   import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
+  import { hasIcon } from "../lib/icons";
 
   let query = $state("");
   /** The apps found for `answered`. */
   let apps = $state<AppEntry[]>([]);
+  /** The system actions found for `answered`, shown after the apps. */
+  let actions = $state<SystemAction[]>([]);
+  /** The action waiting for a second Enter (one that ends your session). */
+  let armed = $state<string | null>(null);
   /** The text `apps` was searched for, so "no apps" isn't shown before the answer is in. */
   let answered = $state("");
   let active = $state(0);
@@ -37,24 +46,31 @@
 
   const text = $derived(query.trim());
   /** The rows: the apps, then the web search once there is something to search for. */
-  const rows = $derived(apps.length + (text ? 1 : 0));
+  const rows = $derived(apps.length + actions.length + (text ? 1 : 0));
   const current = $derived(Math.min(active, Math.max(rows - 1, 0)));
 
   async function search(value: string) {
     const turn = ++asked;
     if (!value) {
       apps = [];
+      actions = [];
       answered = "";
       return;
     }
     try {
-      const found = await searchApps(value);
+      // A desktop without system actions, or an old backend, still gets its apps.
+      const [found, system] = await Promise.all([
+        searchApps(value),
+        searchSystemActions(value).catch(() => [] as SystemAction[]),
+      ]);
       if (turn !== asked) return;
       apps = found;
+      actions = system;
       answered = value;
     } catch (e) {
       if (turn !== asked) return;
       apps = [];
+      actions = [];
       answered = value;
       problem = `Couldn't search apps: ${String(e)}`;
     }
@@ -62,6 +78,7 @@
 
   function typed() {
     active = 0;
+    armed = null;
     problem = null;
     pending = search(text);
   }
@@ -74,6 +91,23 @@
       void launcherHide();
     } catch (e) {
       problem = `Couldn't open ${app.name}: ${String(e)}`;
+    }
+  }
+
+  async function runAction(action: SystemAction | undefined) {
+    if (!action) return;
+    problem = null;
+    // Shut down, restart and log out need a second Enter or click, so one stray key can't end the session.
+    if (action.confirm && armed !== action.id) {
+      armed = action.id;
+      return;
+    }
+    armed = null;
+    try {
+      await runSystemAction(action.id);
+      void launcherHide();
+    } catch (e) {
+      problem = `Couldn't ${action.name.toLowerCase()}: ${String(e)}`;
     }
   }
 
@@ -92,8 +126,8 @@
     await pending;
     // Typing again meanwhile started another search; that one's answer is for another Enter.
     if (answered !== text) return;
-    const app = apps[current];
-    if (app) void launch(app);
+    if (current < apps.length) void launch(apps[current]);
+    else if (current < apps.length + actions.length) void runAction(actions[current - apps.length]);
     else if (text) void searchWeb();
   }
 
@@ -116,6 +150,7 @@
       if (rows === 0) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
       active = (current + step + rows) % rows;
+      armed = null;
       queueMicrotask(() =>
         list?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }),
       );
@@ -131,6 +166,8 @@
     pending = Promise.resolve();
     query = "";
     apps = [];
+    actions = [];
+    armed = null;
     answered = "";
     active = 0;
     problem = null;
@@ -177,7 +214,7 @@
     bind:value={query}
     oninput={typed}
     type="text"
-    placeholder="Search apps…"
+    placeholder="Search apps and settings…"
     aria-label="Search apps"
     autocomplete="off"
     spellcheck="false"
@@ -200,15 +237,38 @@
           </button>
         </li>
       {/each}
+      {#each actions as action, n (action.id)}
+        {@const row = apps.length + n}
+        <li role="presentation">
+          <button
+            type="button"
+            role="option"
+            aria-selected={row === current}
+            class:active={row === current}
+            tabindex="-1"
+            onpointermove={() => (active = row)}
+            onclick={() => void runAction(action)}
+          >
+            <Icon
+              name={hasIcon(action.icon) ? action.icon : "settings"}
+              size="var(--size-icon-md)"
+            />
+            <span class="label">{action.name}</span>
+            {#if armed === action.id}
+              <span class="confirm">Press Enter again to confirm</span>
+            {/if}
+          </button>
+        </li>
+      {/each}
       {#if text}
         <li role="presentation">
           <button
             type="button"
             role="option"
-            aria-selected={apps.length === current}
-            class:active={apps.length === current}
+            aria-selected={apps.length + actions.length === current}
+            class:active={apps.length + actions.length === current}
             tabindex="-1"
-            onpointermove={() => (active = apps.length)}
+            onpointermove={() => (active = apps.length + actions.length)}
             onclick={() => void searchWeb()}
           >
             <Icon name="search" size="var(--size-icon-md)" />
@@ -277,6 +337,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .confirm {
+    flex: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-danger);
   }
   .note {
     margin: var(--space-0);

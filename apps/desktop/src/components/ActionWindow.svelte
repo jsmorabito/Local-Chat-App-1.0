@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import WindowLights from "./WindowLights.svelte";
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
   import HorseOrb from "./HorseOrb.svelte";
@@ -304,8 +305,8 @@
     </div>
   {:else}
     <div class="bar" data-tauri-drag-region="deep">
-      <!-- Room for the window's traffic lights, drawn by macOS over the corner. -->
-      <span class="lights" aria-hidden="true"></span>
+      <!-- Room for the traffic lights macOS draws over the corner; Linux gets a Close button. -->
+      <WindowLights />
       {#if voice.state === "transcribing" || voice.state === "error"}
         <span
           class="dot"
@@ -485,11 +486,6 @@
     padding: var(--space-0) var(--space-3);
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-  }
-  .lights {
-    flex: none;
-    width: var(--size-quick-lights);
-    align-self: stretch;
   }
   .spacer {
     flex: 1;

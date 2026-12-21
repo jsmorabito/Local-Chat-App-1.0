@@ -55,6 +55,15 @@ if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     || { echo "The built app isn't signed with \"$IDENTITY\" (it has an ad-hoc signature)." >&2; exit 1; }
 fi
 
+# The Mac's own update feed, which installed copies read. It goes on the `update-feeds` release,
+# apart from this version's release, so a release for another platform can't take it away.
+FEED="$BUNDLE/latest-darwin-aarch64.json"
+node scripts/make-latest-json.mjs --feed darwin-aarch64 "$VERSION" "$URL" "$SIG" "$NOTES" > "$FEED"
+
 echo
 echo "Upload these with: gh release create v$VERSION <files> --notes-file …"
 printf '  %s\n' "$DMG" "$ARCHIVE" "$SIG" "$OUT"
+echo
+echo "Then publish the Mac update feed (the first time, make the release it goes on):"
+echo "  gh release view update-feeds >/dev/null 2>&1 || gh release create update-feeds --prerelease --latest=false --title \"Update feeds\" --notes \"Files the installed apps read to find updates.\""
+echo "  gh release upload update-feeds $FEED --clobber"

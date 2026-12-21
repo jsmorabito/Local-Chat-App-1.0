@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS module
-import { addPlatform, manifest } from "./make-latest-json.mjs";
+import { addPlatform, feed, isNewer, manifest } from "./make-latest-json.mjs";
 
 describe("make-latest-json", () => {
   it("writes the shape the Tauri updater reads", () => {
@@ -57,5 +57,35 @@ describe("make-latest-json", () => {
       signature: "NEW",
       url: "https://example.test/new",
     });
+  });
+
+  it("writes a feed with only its own platform", () => {
+    const f = feed({
+      platform: "linux-x86_64",
+      version: "0.15.0",
+      url: "https://example.test/a.AppImage",
+      signature: "LIN\n",
+      notes: "- Linux",
+      date: new Date("2026-12-22T00:00:00Z"),
+    });
+    expect(f).toEqual({
+      version: "0.15.0",
+      notes: "- Linux",
+      pub_date: "2026-12-22T00:00:00.000Z",
+      platforms: { "linux-x86_64": { signature: "LIN", url: "https://example.test/a.AppImage" } },
+    });
+  });
+
+  it("compares versions, so an older release can't take a feed back", () => {
+    expect(isNewer("0.15.0", "0.14.0")).toBe(true);
+    expect(isNewer("0.14.1", "0.14.0")).toBe(true);
+    expect(isNewer("1.0.0", "0.99.9")).toBe(true);
+    expect(isNewer("0.10.0", "0.9.0")).toBe(true);
+    expect(isNewer("0.14.0", "0.14.0")).toBe(false);
+    expect(isNewer("0.13.0", "0.14.0")).toBe(false);
+    expect(isNewer("v0.15.0", "0.14.0")).toBe(true);
+    // A pre-release is older than the release it leads up to.
+    expect(isNewer("0.15.0", "0.15.0-beta.1")).toBe(true);
+    expect(isNewer("0.15.0-beta.1", "0.15.0")).toBe(false);
   });
 });
