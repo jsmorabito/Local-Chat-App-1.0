@@ -1216,6 +1216,22 @@ mod tests {
             file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
                 .unwrap();
         };
+        // Date every fixture file first: copying keeps the old time on macOS but not on Linux.
+        fn age(dir: &Path) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    age(&path);
+                } else {
+                    let file = std::fs::File::options().write(true).open(&path).unwrap();
+                    file.set_modified(
+                        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        age(&f.root);
         set("Notes/Apollo Program.md", 1_797_595_200);
         set("Notes/Deep/Nested/Very deep note.md", 1_797_811_199);
         let text = ok(&f, "list_notes", json!({"sort": "modified", "limit": 2}));
