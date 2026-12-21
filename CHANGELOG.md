@@ -6,9 +6,10 @@ Changelog.
 ## Unreleased
 
 - On Linux, the floating chat and action windows no longer show the desktop's title bar above
-  their own. Their bar has a Close button where macOS draws the traffic lights, and the window has
-  rounded corners.
-
+  their own. Their bar has red, dim and dim dots where macOS draws the traffic lights (only Close works),
+  and the window has rounded corners.
+- `scripts/install-linux.sh` builds and installs Local Chat as a launcher on Linux, and
+  `docs/linux-setup.md` explains the setup, including the lock screen and desktop customisations.
 - The launcher on Linux finds system actions as you type: shut down, restart, log out, lock and
   sleep, and pages of System Settings such as wallpaper, display, sound and network. Shut down,
   restart and log out ask you to press Enter a second time. It also turns Wi-Fi and Bluetooth on

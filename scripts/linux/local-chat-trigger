@@ -1,0 +1,6 @@
+#!/bin/sh
+# Message the running app over D-Bus (instant). If it isn't running, start it.
+flag=${1:---launcher}
+busctl --user --quiet -- call app.localchat.desktop.SingleInstance /app/localchat/desktop/SingleInstance \
+  org.SingleInstance.DBus ExecuteCallback ass 2 local-chat "$flag" "$HOME" >/dev/null 2>&1 \
+  || exec "$HOME/.local/bin/local-chat" "$flag"

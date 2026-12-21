@@ -1,0 +1,11 @@
+[Icon Theme]
+Name=Tiles
+Comment=Breeze Dark with app icons in rounded shapes
+Inherits=breeze-dark,hicolor
+Directories=apps/256
+
+[apps/256]
+Size=256
+MinSize=16
+MaxSize=512
+Type=Scalable
