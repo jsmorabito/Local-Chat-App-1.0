@@ -42,6 +42,8 @@ export interface ScreenOutcome {
   flagged: string;
   /** The user let it through to the model. */
   allowed: boolean;
+  /** Only the reviewer model failed to answer; nothing suspicious was found. */
+  unchecked?: boolean;
 }
 
 export type ResultScreen = (
@@ -70,6 +72,7 @@ export const WORK_GUIDANCE = [
   "- Anything that comes from outside you (a date, a file's contents, search results, what a command printed) must come from a tool result, not from memory. If a tool failed or found nothing, say so plainly; never make up a result.",
   "- When a call fails, read the error and fix the cause. Try again once or twice, then tell the user what you tried and what is left.",
   "- Check your work. After a change, read it back or run the check before you say it is done, and say what you checked.",
+  "- For a task with several steps, or a request with several parts, write the steps down first with the to-do tool (if you have one) and update it as you go. Keep going until every item is done.",
   "- Keep going until the request is done, then reply with the result. Don't narrate each step.",
 ].join("\n");
 
@@ -78,7 +81,7 @@ export const WORK_GUIDANCE = [
  * tool. The Claude models don't need it, so they don't get it.
  */
 export const WEAKER_TOOL_USE_GUIDANCE =
-  "You must use your tools for anything that needs current or outside information, arithmetic, or the state of the user's files and apps; don't answer those from memory. If you say you will do something, do it with a tool call in that same reply. Don't stop after a plan. Use only the tools you were given, spelled exactly as listed; a tool name you were not given does not exist. If a call fails with \"no tool named\", pick the right name from your list instead of guessing again.";
+  "You must use your tools for anything that needs current or outside information, arithmetic, or the state of the user's files and apps; don't answer those from memory. If you say you will do something, do it with a tool call in that same reply. Don't stop after a plan. When a request has several steps or parts, make your first call the todo tool to list them, then work through the list until every item is done. Use only the tools you were given, spelled exactly as listed; a tool name you were not given does not exist. If a call fails with \"no tool named\", pick the right name from your list instead of guessing again.";
 
 const NEEDS_STEERING = /gpt|codex|gemini|gemma|grok|glm|qwen|deepseek|kimi|mistral|llama|minimax/i;
 

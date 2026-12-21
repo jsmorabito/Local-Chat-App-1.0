@@ -83,6 +83,8 @@ export function describeCall(call: ToolPart, underWay = false): string {
     }
     case "memory":
       return say("Updating memory", "Updated memory");
+    case "todo":
+      return say("Updating the to-do list", "Updated the to-do list");
     case "save_skill": {
       const name = field(input, "name");
       return say(
@@ -95,6 +97,8 @@ export function describeCall(call: ToolPart, underWay = false): string {
       return say("Reading", "Read", noteName(field(input, "path")));
     case "list_notes": {
       const folder = field(input, "folder");
+      if (field(input, "sort") === "modified")
+        return say("Finding the newest notes", "Found the newest notes");
       return say(
         "Listing notes",
         "Listed notes",

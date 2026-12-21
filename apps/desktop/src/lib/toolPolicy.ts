@@ -45,9 +45,15 @@ export function contextErrorMessage(error: unknown, toolCount: number): string |
     : `This conversation is too long for the model's context. Start a new chat, or start the server with a larger context. (${detail})`;
 }
 
+/**
+ * Tools every provider is offered, whatever it was limited to: they touch nothing, and a model
+ * that was given only a few tools still needs its checklist for a long task.
+ */
+const ALWAYS_OFFERED = ["todo"];
+
 /** Offers (and runs) only the tools with these names, as chosen for a provider. */
 export function restrictTools(host: ToolHost, allowed: readonly string[]): ToolHost {
-  const names = new Set(allowed);
+  const names = new Set([...allowed, ...ALWAYS_OFFERED]);
   return {
     definitions: async () => (await host.definitions()).filter((d) => names.has(d.name)),
     // A model can name a tool it wasn't offered; it doesn't run.

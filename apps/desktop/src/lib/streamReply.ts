@@ -73,6 +73,18 @@ const POLLING_TOOLS = new Set([
   "screenshot",
   "clipboard_read",
 ]);
+/**
+ * Said once when a reply ends while its to-do list still has open items. A small model often
+ * writes the list and then stops after the first step.
+ */
+export const OPEN_TODO_NOTE =
+  "Your to-do list still has open items. Carry on with the next one now. If the rest is done or no longer needed, update the list first, then give the user the result.";
+/** How many items of a `todo` call's list are not completed. */
+export function openTodoItems(input: unknown): number {
+  const items = (input as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return 0;
+  return items.filter((i) => (i as { status?: unknown } | null)?.status !== "completed").length;
+}
 /** Longest reasoning kept from one step (only for servers that echo it back unsigned). */
 const MAX_REASONING_CHARS = 8000;
 const callKey = (call: { name: string; input: unknown }) =>
@@ -439,6 +451,9 @@ export async function streamReply(
   // The last request of a reply that ran out of tool steps: no tools, so the model has to say
   // where things stand instead of the reply just ending mid-task.
   let grace = false;
+  // Open items on the model's latest to-do list, and whether it was reminded about them yet.
+  let openTodos = 0;
+  let todoNudged = false;
   // How often each exact call has given the same result in a row, to stop a model that keeps
   // repeating one.
   const repeats = new Map<string, { same: number; result: string | undefined }>();
@@ -581,6 +596,23 @@ export async function streamReply(
           }
           break;
         }
+        // The reply is about to end with the to-do list unfinished: remind the model once.
+        if (
+          stopReason === "end" &&
+          openTodos > 0 &&
+          !todoNudged &&
+          host &&
+          stepText.trim() !== "" &&
+          // A model that stopped to ask you something shouldn't be told to carry on.
+          !/[?？]\s*$/.test(stepText.trim())
+        ) {
+          todoNudged = true;
+          conversation.push(
+            { role: "assistant", content: [{ type: "text", text: stepText }] },
+            { role: "user", content: [{ type: "text", text: OPEN_TODO_NOTE }] },
+          );
+          continue;
+        }
       }
       if (stopReason !== "tool_calls" || calls.length === 0 || !host) break;
 
@@ -631,6 +663,8 @@ export async function streamReply(
             outcome = { status: "error", result: String(e) };
           }
           if (aborted()) outcome = { status: "cancelled" };
+          if (call.name === "todo" && outcome.status === "ok")
+            openTodos = openTodoItems(call.input);
           if (outcome.status === "ok" || outcome.status === "error") {
             const key = callKey(call);
             const before = repeats.get(key);
@@ -695,7 +729,8 @@ export async function streamReply(
               },
             };
             segments[at] = done;
-            host.restrict?.();
+            // A reviewer that only failed to answer found nothing: the chat stays in Auto.
+            if (!verdict.unchecked) host.restrict?.();
           }
         }
         const forModel = resultForModel(done);

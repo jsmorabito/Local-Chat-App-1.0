@@ -109,6 +109,20 @@ describe("choosing tools", () => {
     expect(await restrictTools(host(), []).definitions()).toEqual([]);
   });
 
+  it("always offers the to-do tool, even to a provider limited to a few tools", async () => {
+    const inner = host();
+    const withTodo: ToolHost = {
+      ...inner,
+      definitions: async () => [
+        ...(await inner.definitions()),
+        { name: "todo", description: "x", inputSchema: { type: "object" } },
+      ],
+    };
+    const limited = restrictTools(withTodo, ["read_note"]);
+    expect((await limited.definitions()).map((d) => d.name)).toEqual(["read_note", "todo"]);
+    expect((await limited.execute({ id: "1", name: "todo", input: {} })).status).toBe("ok");
+  });
+
   it("refuses a call to a tool that wasn't offered, and runs one that was", async () => {
     const inner = host();
     const limited = restrictTools(inner, ["read_note"]);

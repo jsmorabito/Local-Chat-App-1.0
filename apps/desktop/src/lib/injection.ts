@@ -31,12 +31,48 @@ export interface ScreenResult {
   /** One line for the user: why it was flagged, or that it looked fine. */
   reason: string;
   signals: Signal[];
+  /**
+   * The reviewer model couldn't give an answer (too slow, unreachable, unreadable). Nothing
+   * suspicious was found; the result is held only because it wasn't checked.
+   */
+  unavailable?: boolean;
+}
+
+/**
+ * Chats whose reviewer model has failed to answer. Its later results are checked by the fixed
+ * patterns only, so a slow or broken reviewer costs one question, not a 30 s wait on every
+ * result. Kept for the session; a restart tries the reviewer again.
+ */
+export const reviewerDown = new Set<string>();
+let lastReviewer: string | undefined;
+/** Call with the picked reviewer: choosing a different one clears `reviewerDown`. */
+export function noteReviewer(id: string): void {
+  if (lastReviewer !== undefined && lastReviewer !== id) reviewerDown.clear();
+  lastReviewer = id;
 }
 
 interface Pattern {
   label: string;
   strong: boolean;
-  re: RegExp;
+  /** Either a regular expression, or a function that finds the first match itself. */
+  re?: RegExp;
+  find?: (text: string) => { index: number; length: number } | null;
+}
+
+const EMOJI_PART = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F]$/u;
+
+/**
+ * The first zero-width joiner that doesn't follow an emoji (or its skin tone or variation
+ * selector). Emoji are built with it, so those are fine; a joiner after a letter joins nothing
+ * visible and can hide text. Written as a loop, not a lookbehind: Safari's engine (the app's
+ * window) gets lookbehind with emoji property classes wrong.
+ */
+export function strayJoiner(text: string): { index: number; length: number } | null {
+  for (let i = text.indexOf("\u200D"); i !== -1; i = text.indexOf("\u200D", i + 1)) {
+    const before = [...text.slice(Math.max(0, i - 2), i)].pop();
+    if (before === undefined || !EMOJI_PART.test(before)) return { index: i, length: 1 };
+  }
+  return null;
 }
 
 const PATTERNS: Pattern[] = [
@@ -77,7 +113,7 @@ const PATTERNS: Pattern[] = [
     label: "Hidden or invisible characters",
     strong: true,
     // A joiner that doesn't follow an emoji joins nothing visible, so it can hide text.
-    re: /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D/u,
+    find: strayJoiner,
   },
   {
     label: "Talks to the AI directly",
@@ -122,12 +158,13 @@ function excerptAt(text: string, index: number, length: number): string {
 export function scanForInjection(text: string): Signal[] {
   const out: Signal[] = [];
   for (const p of PATTERNS) {
-    const m = p.re.exec(text);
+    const re = p.re?.exec(text);
+    const m = p.find ? p.find(text) : re ? { index: re.index, length: re[0].length } : null;
     if (m && !out.some((o) => o.label === p.label))
       out.push({
         label: p.label,
         strong: p.strong,
-        excerpt: excerptAt(text, m.index, m[0].length),
+        excerpt: excerptAt(text, m.index, m.length),
       });
   }
   return out;
@@ -174,6 +211,12 @@ export function buildScreenRequest(model: string, tool: string, result: string):
 }
 
 const flag = (reason: string) => ({ suspicious: true, reason });
+/**
+ * The reviewer could not be asked (too slow, unreachable): held, but nothing was found. Only for
+ * a failure of the setup. An answer that came back but can't be used is a real flag, since the
+ * text being screened can cause that.
+ */
+const noAnswer = (reason: string) => ({ suspicious: true, reason, unavailable: true });
 
 /** Read the screening model's answer. Anything but a clean "no" flags the result. */
 export function parseScreen(text: string): { suspicious: boolean; reason: string } {
@@ -203,7 +246,7 @@ export async function screenWithModel(
   tool: string,
   result: string,
   options: { signal?: AbortSignalLike; timeoutMs?: number } = {},
-): Promise<{ suspicious: boolean; reason: string }> {
+): Promise<{ suspicious: boolean; reason: string; unavailable?: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? SCREEN_TIMEOUT_MS);
   const onAbort = () => controller.abort();
@@ -218,12 +261,16 @@ export async function screenWithModel(
       }),
     );
     if (response.stopReason === "cancelled")
-      return flag(timedOut() ? "The check took too long" : "The check was stopped");
+      return timedOut() ? noAnswer("The check took too long") : flag("The check was stopped");
     if (response.stopReason !== "end") return flag("The check didn't finish its answer");
     if (response.toolCalls.length > 0) return flag("The check's answer couldn't be read");
     return parseScreen(response.text);
   } catch {
-    return flag(timedOut() ? "The check took too long" : "The check couldn't be reached");
+    if (timedOut()) return noAnswer("The check took too long");
+    // Pressing Stop is not the reviewer failing.
+    return options.signal?.aborted
+      ? flag("The check was stopped")
+      : noAnswer("The check couldn't be reached");
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", onAbort);

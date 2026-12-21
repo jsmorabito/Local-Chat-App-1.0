@@ -34,3 +34,5 @@ Deleting a note or chat moves it to the library's `.trash` folder, where you can
 ## Searching
 
 The sidebar search box searches titles and message text across your libraries. The assistant has its own `search_chats` tool, which uses the same index and can limit a search by date.
+
+To find your newest notes, the assistant's `list_notes` tool takes `sort: "modified"` and a `limit`. It lists notes newest first with the date each was last changed (UTC), across every library when none is named, so "my 5 most recent notes" is one call. Without it, a model has to guess which notes are recent.

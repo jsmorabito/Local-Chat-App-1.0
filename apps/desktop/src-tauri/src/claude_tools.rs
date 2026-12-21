@@ -86,7 +86,9 @@ pub fn reply_for(outcome: gate::Outcome) -> ToolReply {
 /// (`tool_loading`), the app's own, the connectors the chat has used and `load_tools` with
 /// `use_tool`.
 pub fn offered<R: Runtime>(app: &AppHandle<R>, chat_key: &str) -> Vec<gate::ToolInfo> {
-    let all = crate::visible_tools(app, Some(chat_key)).unwrap_or_default();
+    let mut all = crate::visible_tools(app, Some(chat_key)).unwrap_or_default();
+    // Claude Code keeps its own task list; a second one would only confuse it.
+    all.retain(|t| t.name != crate::todo::NAME);
     let state = app.state::<AppState>();
     let mode = crate::lock(&state.settings)
         .ok()

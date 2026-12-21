@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+## 0.15.0 — 2026-12-21
+
+- **The assistant can find your newest notes in one step.** `list_notes` can now sort by last change and shows each note's date, across all your libraries at once. "Read my 5 most recent notes" used to take a model a dozen calls (and a small model gave up); now it takes one to find them. Docs: Chats and libraries.
+- **A slow Auto reviewer no longer stalls the chat.** With a slow or unreachable reviewer model (a local 9B model, for example), every tool result waited up to 30 seconds, was held, and the chat fell back to Manual. Now a reviewer that can't answer holds one result for you to decide, the chat stays in Auto, and the rest of its results are checked by the fixed patterns only until you quit. A real match still holds the result and falls back to Manual. Docs: Permissions.
+- **A to-do list for long tasks.** The assistant can now write the steps of a long request down and tick them off as it goes, and if it stops with steps still open it is reminded once to carry on. This helps most with smaller models that stop after the first step. It never asks for approval, and providers limited to a few tools get it too. Docs: The tool loop.
 - Each platform now has its own update feed, so a release can be for Linux or the Mac alone. The
   app reads its own platform's feed and falls back to the old one. See `docs/release.md`.
 - On Linux, the floating chat and action windows no longer show the desktop's title bar above
