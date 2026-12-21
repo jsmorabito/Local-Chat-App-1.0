@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.14.0 — 2026-12-20
+
 - **Releases include a Linux AppImage the in-app updater can update (Linux).** Publishing a release builds and signs the AppImage and adds a `linux-x86_64` entry to `latest.json`, next to the Mac one. It needs the `TAURI_SIGNING_PRIVATE_KEY` repository secret; see `docs/release.md`.
 - **The small windows blur what is behind them on Linux.** The floating window, the launcher and the quick action window ask the desktop for a blur when it supports the `ext-background-effect` protocol (KDE Plasma 6.8 does), shaped to their rounded corners. Set `LOCAL_CHAT_NO_BLUR=1` to turn it off.
 - **The floating window and the other small windows are opaque on Linux when the desktop can't blur,** where nothing can blur what is behind them. They were see-through and hard to read.
