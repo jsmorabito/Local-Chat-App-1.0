@@ -1,8 +1,7 @@
 <script lang="ts">
   // The corner of a quick window's bar where macOS draws the traffic lights. Linux windows have no
-  // native title bar here, so the same room holds a Close button instead.
+  // native title bar here, so the same room holds the three dots: only Close works, as on the Mac.
   import { quickHide } from "../lib/backend";
-  import Icon from "./Icon.svelte";
 
   const own = navigator.userAgent.includes("Linux");
 </script>
@@ -11,13 +10,13 @@
   {#if own}
     <button
       type="button"
-      class="close"
+      class="dot close"
       aria-label="Close"
       data-tauri-drag-region="false"
       onclick={() => void quickHide()}
-    >
-      <Icon name="x" />
-    </button>
+    ></button>
+    <span class="dot off" aria-hidden="true"></span>
+    <span class="dot off" aria-hidden="true"></span>
   {/if}
 </span>
 
@@ -25,30 +24,30 @@
   .lights {
     display: flex;
     flex: none;
+    gap: var(--space-2);
     align-items: center;
     width: var(--size-quick-lights);
     align-self: stretch;
-    padding-left: var(--space-3);
+    padding-left: var(--space-4);
   }
-  .close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--size-control);
-    height: var(--size-control);
+  .dot {
+    flex: none;
+    width: var(--size-light);
+    height: var(--size-light);
     padding: var(--space-0);
-    color: var(--color-text-muted);
-    background: transparent;
     border: none;
     border-radius: var(--radius-full);
+  }
+  .close {
+    background: var(--color-light-close);
     cursor: pointer;
   }
   .close:hover {
-    color: var(--color-text);
-    background: var(--color-bg-subtle);
+    filter: brightness(0.85);
   }
-  .close :global(svg) {
-    width: var(--size-icon);
-    height: var(--size-icon);
+  /* Minimise and zoom are not offered, so they are dim, like an inactive Mac window's dots. */
+  .off {
+    background: var(--color-light-off);
+    opacity: 0.4;
   }
 </style>

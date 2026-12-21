@@ -74,6 +74,11 @@
 
   /* Colour: status (warning is also the Bypass-mode indicator) */
   --color-danger: #c62828;
+  /* The window's own close, minimise and zoom dots where the desktop draws none (Linux). */
+  --color-light-close: #ff5f57;
+  --color-light-min: #febc2e;
+  --color-light-max: #28c840;
+  --color-light-off: #8a8a93;
   --color-danger-subtle: #fdecec;
   --color-warning: #a15c00;
   --color-warning-subtle: #fff4e0;
@@ -347,6 +352,8 @@
   --z-chrome: 30;
   --size-icon-sm: 1.1rem;
   --size-toggle: 28px;
+  /* One of the window's dots (Linux floating windows). */
+  --size-light: 12px;
   --size-toggle-left: 84px;
   /* Where a header can start while the sidebar is collapsed: past the traffic lights and toggle. */
   --size-chrome-clear: calc(var(--size-toggle-left) + var(--size-toggle) + var(--space-2));
@@ -412,6 +419,11 @@
     --color-focus-ring: #a5b4fc;
     --color-selection: #3b3f7a;
     --color-danger: #ef6b6b;
+    /* The window's own close, minimise and zoom dots where the desktop draws none (Linux). */
+    --color-light-close: #ff5f57;
+    --color-light-min: #febc2e;
+    --color-light-max: #28c840;
+    --color-light-off: #8a8a93;
     --color-danger-subtle: #3a1d1f;
     --color-warning: #f0a54a;
     --color-warning-subtle: #3a2a14;
@@ -479,6 +491,11 @@
   --color-focus-ring: #a5b4fc;
   --color-selection: #3b3f7a;
   --color-danger: #ef6b6b;
+  /* The window's own close, minimise and zoom dots where the desktop draws none (Linux). */
+  --color-light-close: #ff5f57;
+  --color-light-min: #febc2e;
+  --color-light-max: #28c840;
+  --color-light-off: #8a8a93;
   --color-danger-subtle: #3a1d1f;
   --color-warning: #f0a54a;
   --color-warning-subtle: #3a2a14;
