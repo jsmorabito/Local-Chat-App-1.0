@@ -53,6 +53,25 @@ const fn power(
     }
 }
 
+/// A quick action that runs a command and asks first only if `confirm`.
+const fn quick(
+    id: &'static str,
+    name: &'static str,
+    words: &'static str,
+    icon: &'static str,
+    confirm: bool,
+    commands: &'static [(&'static str, &'static [&'static str])],
+) -> Def {
+    Def {
+        id,
+        name,
+        words,
+        icon,
+        confirm,
+        run: Run::Try(commands),
+    }
+}
+
 const fn page(
     id: &'static str,
     name: &'static str,
@@ -112,6 +131,78 @@ const DEFS: &[Def] = &[
         confirm: false,
         run: Run::Try(&[("systemctl", &["suspend"])]),
     },
+    quick(
+        "wifi-on",
+        "Turn Wi-Fi on",
+        "wireless network enable",
+        "globe",
+        false,
+        &[("nmcli", &["radio", "wifi", "on"])],
+    ),
+    quick(
+        "wifi-off",
+        "Turn Wi-Fi off",
+        "wireless network disable",
+        "globe",
+        false,
+        &[("nmcli", &["radio", "wifi", "off"])],
+    ),
+    quick(
+        "bluetooth-on",
+        "Turn Bluetooth on",
+        "enable",
+        "settings",
+        false,
+        &[("rfkill", &["unblock", "bluetooth"])],
+    ),
+    quick(
+        "bluetooth-off",
+        "Turn Bluetooth off",
+        "disable",
+        "settings",
+        false,
+        &[("rfkill", &["block", "bluetooth"])],
+    ),
+    quick(
+        "mute",
+        "Mute or unmute sound",
+        "volume audio toggle silence",
+        "volume-x",
+        false,
+        &[("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])],
+    ),
+    quick(
+        "dark-mode",
+        "Dark mode",
+        "dark theme night appearance",
+        "moon",
+        false,
+        &[("plasma-apply-colorscheme", &["BreezeDark"])],
+    ),
+    quick(
+        "light-mode",
+        "Light mode",
+        "light theme day appearance",
+        "sun",
+        false,
+        &[("plasma-apply-colorscheme", &["BreezeLight"])],
+    ),
+    quick(
+        "screenshot",
+        "Take a screenshot",
+        "capture screen region snip",
+        "image",
+        false,
+        &[("spectacle", &["--background", "--region"])],
+    ),
+    quick(
+        "empty-trash",
+        "Empty trash",
+        "bin delete recycle",
+        "trash-2",
+        true,
+        &[("gio", &["trash", "--empty"])],
+    ),
     page("settings", "System Settings", "preferences", "settings", ""),
     page(
         "wallpaper",
@@ -400,9 +491,10 @@ mod tests {
     }
 
     #[test]
-    fn only_actions_that_end_the_session_ask_first() {
+    fn only_actions_that_cannot_be_undone_ask_first() {
         for def in DEFS {
-            let ends = matches!(def.id, "shutdown" | "reboot" | "logout");
+            // Anything that ends the session or deletes files asks first.
+            let ends = matches!(def.id, "shutdown" | "reboot" | "logout" | "empty-trash");
             assert_eq!(def.confirm, ends, "{}", def.id);
         }
     }

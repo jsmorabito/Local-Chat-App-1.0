@@ -7,7 +7,9 @@ Changelog.
 
 - The launcher on Linux finds system actions as you type: shut down, restart, log out, lock and
   sleep, and pages of System Settings such as wallpaper, display, sound and network. Shut down,
-  restart and log out ask you to press Enter a second time.
+  restart and log out ask you to press Enter a second time. It also turns Wi-Fi and Bluetooth on
+  or off, mutes, switches between dark and light mode, takes a screenshot and empties the trash
+  (which asks first).
 
 ## 0.14.0 — 2026-12-20
 
