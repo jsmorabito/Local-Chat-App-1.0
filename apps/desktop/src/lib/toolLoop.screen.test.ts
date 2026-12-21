@@ -63,6 +63,24 @@ describe("screening tool results", () => {
     return { final, provider };
   };
 
+  it("keeps the reply in Auto when the reviewer only failed to answer", async () => {
+    outcomes = [
+      { status: "ok", result: "A calm note" },
+      { status: "ok", result: "A calm note" },
+    ];
+    let first = true;
+    const { final } = await run(async () => {
+      const verdict = first
+        ? { flagged: "The check took too long", allowed: true, unchecked: true }
+        : null;
+      first = false;
+      return verdict;
+    });
+    expect(restricted).toBe(0);
+    const [flaggedPart] = tools(fs, final);
+    expect(flaggedPart!.meta.flagged).toBe("The check took too long");
+  });
+
   it("withholds a flagged result the user doesn't allow, and restricts the rest of the reply", async () => {
     const seen: string[] = [];
     const { final, provider } = await run(async (call) => {

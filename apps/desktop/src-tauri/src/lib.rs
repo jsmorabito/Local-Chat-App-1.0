@@ -54,6 +54,7 @@ pub mod shell_tool;
 pub mod skill_hub;
 pub mod skills;
 pub mod system_actions;
+pub mod todo;
 pub mod tool_loading;
 pub mod tray;
 pub mod updates;
@@ -3211,6 +3212,7 @@ pub fn run() {
                     }
                     gate.register(Box::new(chat_search::SearchChats(search_index.clone())));
                     gate.register(Box::new(shell_tool::RunCommand));
+                    gate.register(Box::new(todo::TodoTool));
                     gate.register(Box::new(open_app::OpenApp));
                     for tool in mac_actions::tools() {
                         gate.register(tool);

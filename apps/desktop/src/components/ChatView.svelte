@@ -131,7 +131,7 @@
   import { FALLBACK_CONSECUTIVE, FALLBACK_TOTAL } from "../lib/modes";
   import type { ReviewHandler } from "../lib/reviews";
   import { answerHeld, hold, watchHeld, type HeldResult as Held } from "../lib/heldResults";
-  import { screenResult } from "../lib/injection";
+  import { noteReviewer, reviewerDown, screenResult } from "../lib/injection";
   import {
     artifactsIn,
     legacyArtifactsIn,
@@ -1120,6 +1120,11 @@
   }
 
   /** The reviewer model from Settings, ready to call; null when none is picked. */
+  // A different reviewer gets a fresh start: the chats marked "didn't answer" are tried again.
+  $effect(() => {
+    noteReviewer(`${settings?.reviewer?.providerId ?? ""}\0${settings?.reviewer?.model ?? ""}`);
+  });
+
   function reviewerModel(): { provider: Provider; model: string } | null {
     const pickR = settings?.reviewer;
     const config = providers.find((p) => p.id === pickR?.providerId);
@@ -1146,9 +1151,18 @@
    */
   function screenFor(key: string): ResultScreen {
     return async (call, signal) => {
-      const checked = await screenResult(call.name, call.result, reviewerModel() ?? undefined, {
-        ...(signal ? { signal } : {}),
-      });
+      // After the reviewer failed to answer once, this chat's results are checked by the fixed
+      // patterns only, so it isn't waited for again on every result.
+      const checked = await screenResult(
+        call.name,
+        call.result,
+        reviewerDown.has(key) ? undefined : (reviewerModel() ?? undefined),
+        { ...(signal ? { signal } : {}) },
+      );
+      if (checked.unavailable) {
+        reviewerDown.add(key);
+        checked.reason = `${checked.reason}. The reviewer model didn't answer, so the rest of this chat's results are checked by fixed rules only.`;
+      }
       if (!checked.suspicious) return null;
       const allowed = await hold(
         {
@@ -1160,7 +1174,11 @@
         },
         signal,
       );
-      return { flagged: checked.reason, allowed };
+      return {
+        flagged: checked.reason,
+        allowed,
+        ...(checked.unavailable ? { unchecked: true } : {}),
+      };
     };
   }
 

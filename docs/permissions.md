@@ -81,6 +81,7 @@ Auto decides most calls for you, in three steps:
 3. **Prompt-injection screen.** Every tool result (a note, an MCP answer, a command's output) is checked before the assistant sees it, for text that tries to give it instructions.
    A flagged result is held and shown to you: **Withhold it** or **Pass it to the assistant**.
    Either way, the rest of that reply runs in Manual.
+   If the reviewer model that does the second check can't answer (too slow, unreachable, an answer that can't be read), that result is held once and you decide. Nothing suspicious was found, so the chat stays in Auto and doesn't fall back to Manual. The rest of that chat's results, until you quit the app, are checked by the fixed patterns only, so a slow reviewer costs one question and not a wait on every result. A pattern match still holds the result and falls back to Manual as above.
 
 Each reviewed call in the chat shows "Auto reviewer: allowed", "asked you" or "denied", with the
 reason.

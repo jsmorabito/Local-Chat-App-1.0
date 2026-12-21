@@ -240,6 +240,48 @@ fn library_target(lib: &LibraryRef, folder: &str) -> Target {
     }
 }
 
+/// `YYYY-MM-DD` (UTC) for a time in milliseconds since the epoch.
+fn iso_date(ms: u64) -> String {
+    // Days since 1970-01-01 to a calendar date (Howard Hinnant's civil_from_days).
+    let z = (ms / 86_400_000) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Whether a file is a chat transcript (its front matter says `type: Chat`), not a note.
+fn is_chat_file(guard: &PathGuard, library: &str, path: &str) -> bool {
+    let Ok(p) = guard.resolve(Some(library), path) else {
+        return false;
+    };
+    let Ok(bytes) = guard.read_prefix(&p, 400) else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&bytes);
+    head.starts_with("---") && head.lines().take(12).any(|l| l.trim() == "type: Chat")
+}
+
+/// Most notes `list_notes` returns when asked for the newest ones, unless a limit says otherwise.
+const DEFAULT_RECENT: usize = 20;
+
+/// The libraries a recency listing covers: the one named, or every one.
+fn recent_libraries<'a>(env: &'a ToolEnv, input: &Value) -> Result<Vec<&'a LibraryRef>, String> {
+    match str_field(input, "library") {
+        Some(_) => Ok(vec![env.library(str_field(input, "library"))?]),
+        None => Ok(env.libraries.iter().collect()),
+    }
+}
+
+fn wants_recent(input: &Value) -> bool {
+    str_field(input, "sort") == Some("modified")
+}
+
 // ── list_notes ───────────────────────────────────────────────────────────────────────────
 
 pub struct ListNotes;
@@ -249,14 +291,16 @@ impl Tool for ListNotes {
         "list_notes"
     }
     fn description(&self) -> &str {
-        "List the notes in a library (a chat folder or Obsidian vault the user approved), or in one folder of it. Without a library, when there are several, lists the libraries. When you mention a note or chat from the results, link it as [[path|title]] (for example [[LLM Chats/Trip planning.md|Trip planning]]) so the user can open it."
+        "List the notes in a library (a chat folder or Obsidian vault the user approved), or in one folder of it. Without a library, when there are several, lists the libraries. To find the newest notes (\"my 5 most recent notes\"), pass sort \"modified\" and a limit: that lists them newest first with the date each was last changed, across every library when none is named, in one call. When you mention a note or chat from the results, link it as [[path|title]] (for example [[LLM Chats/Trip planning.md|Trip planning]]) so the user can open it."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
                 "library": {"type": "string", "description": "Library name; optional when there is only one"},
-                "folder": {"type": "string", "description": "Folder inside the library, for example \"Notes\""}
+                "folder": {"type": "string", "description": "Folder inside the library, for example \"Notes\""},
+                "sort": {"type": "string", "enum": ["name", "modified"], "description": "\"modified\" lists the most recently changed notes first, with their dates"},
+                "limit": {"type": "integer", "description": "With sort \"modified\": how many notes to return (default 20, at most 200)"}
             }
         })
     }
@@ -268,6 +312,15 @@ impl Tool for ListNotes {
             .unwrap_or("")
             .trim_matches('/')
             .to_string();
+        if wants_recent(input) {
+            let libs = recent_libraries(env, input)?;
+            return Ok(Action {
+                kind: ToolKind::Read,
+                summary: "List the most recently changed notes".into(),
+                details: String::new(),
+                targets: libs.iter().map(|l| library_target(l, &folder)).collect(),
+            });
+        }
         if str_field(input, "library").is_none() && env.libraries.len() > 1 && folder.is_empty() {
             return Ok(Action {
                 kind: ToolKind::Read,
@@ -297,6 +350,61 @@ impl Tool for ListNotes {
             .unwrap_or("")
             .trim_matches('/')
             .to_string();
+        if wants_recent(input) {
+            let libs = recent_libraries(ctx.env, input)?;
+            let limit = input
+                .get("limit")
+                .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
+                .map_or(DEFAULT_RECENT, |n| (n as usize).clamp(1, 200));
+            let mut found: Vec<(u64, &str, &str, String)> = Vec::new();
+            for lib in &libs {
+                for path in walk(ctx.guard, &lib.id, &folder) {
+                    // The chat being answered is rewritten as the reply streams, so it would
+                    // always be the newest.
+                    if ctx.env.chat_key == format!("{}/{path}", lib.id) {
+                        continue;
+                    }
+                    let modified = ctx
+                        .guard
+                        .resolve(Some(&lib.id), &path)
+                        .ok()
+                        .and_then(|p| ctx.guard.modified_ms(&p).ok().flatten())
+                        .unwrap_or(0);
+                    found.push((modified, lib.label.as_str(), lib.id.as_str(), path));
+                }
+            }
+            found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.3.cmp(&b.3)));
+            // Chat transcripts are not notes: skip them, looking only as far as needed.
+            let mut kept = Vec::new();
+            for entry in found {
+                if kept.len() >= limit {
+                    break;
+                }
+                if !is_chat_file(ctx.guard, entry.2, &entry.3) {
+                    kept.push(entry);
+                }
+            }
+            if kept.is_empty() {
+                return Ok("No notes found.".into());
+            }
+            let mut out = format!(
+                "The {} most recently changed notes, newest first (dates are UTC; chat transcripts are left out):\n",
+                kept.len()
+            );
+            for (ms, label, _, path) in kept {
+                let date = if ms == 0 {
+                    "unknown date".into()
+                } else {
+                    iso_date(ms)
+                };
+                if libs.len() > 1 {
+                    out.push_str(&format!("{date}  {path}  (library: {label})\n"));
+                } else {
+                    out.push_str(&format!("{date}  {path}\n"));
+                }
+            }
+            return Ok(out);
+        }
         if str_field(input, "library").is_none() && ctx.env.libraries.len() > 1 && folder.is_empty()
         {
             let names: Vec<_> = ctx
@@ -305,7 +413,10 @@ impl Tool for ListNotes {
                 .iter()
                 .map(|l| format!("- {}", l.label))
                 .collect();
-            return Ok(format!("Libraries:\n{}", names.join("\n")));
+            return Ok(format!(
+                "Libraries:\n{}\nTo find the newest notes in all of them at once, call list_notes with sort \"modified\" and a limit.",
+                names.join("\n")
+            ));
         }
         let lib = ctx.env.library(str_field(input, "library"))?;
         let notes = walk(ctx.guard, &lib.id, &folder);
@@ -1088,6 +1199,69 @@ mod tests {
     }
 
     #[test]
+    fn dates_are_written_as_year_month_day() {
+        assert_eq!(iso_date(0), "1970-01-01");
+        assert_eq!(iso_date(1_709_208_000_000), "2024-02-29");
+        assert_eq!(iso_date(1_797_811_199_000), "2026-12-20");
+    }
+
+    #[test]
+    fn lists_the_newest_notes_first_with_their_dates() {
+        let f = fx();
+        let set = |rel: &str, secs: u64| {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(f.root.join(rel))
+                .unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+                .unwrap();
+        };
+        set("Notes/Apollo Program.md", 1_797_595_200);
+        set("Notes/Deep/Nested/Very deep note.md", 1_797_811_199);
+        let text = ok(&f, "list_notes", json!({"sort": "modified", "limit": 2}));
+        let first = text.lines().nth(1).unwrap();
+        assert!(
+            first.starts_with("2026-12-20  Notes/Deep/Nested/Very deep note.md"),
+            "{text}"
+        );
+        assert!(
+            text.lines()
+                .nth(2)
+                .unwrap()
+                .starts_with("2026-12-18  Notes/Apollo Program.md"),
+            "{text}"
+        );
+        assert_eq!(text.lines().count(), 3, "{text}");
+        // A limit written as a string still counts.
+        let text = ok(&f, "list_notes", json!({"sort": "modified", "limit": "1"}));
+        assert_eq!(text.lines().count(), 2, "{text}");
+        // Chat transcripts are left out, even the newest, and so is the chat being answered.
+        std::fs::write(
+            f.root.join("Notes/Some chat.md"),
+            "---\ntype: Chat\ntitle: Some chat\n---\n\n## User\n\nHi\n",
+        )
+        .unwrap();
+        set("Notes/Some chat.md", 1_797_811_300);
+        let text = ok(&f, "list_notes", json!({"sort": "modified", "limit": 2}));
+        assert!(!text.contains("Some chat.md"), "{text}");
+        let mut env = f.env.clone();
+        env.chat_key = "v/Notes/Deep/Nested/Very deep note.md".into();
+        let out = call(
+            &f,
+            &env,
+            "list_notes",
+            json!({"sort": "modified", "limit": 1}),
+        );
+        let text = out.result.unwrap();
+        assert!(!text.contains("Very deep note"), "{text}");
+        assert!(text.contains("Notes/Apollo Program.md"), "{text}");
+        // Without a limit it still stops somewhere sensible, and the plain listing is unchanged.
+        let all = ok(&f, "list_notes", json!({"sort": "modified"}));
+        assert!(all.lines().count() <= DEFAULT_RECENT + 1, "{all}");
+        assert!(ok(&f, "list_notes", json!({})).contains("notes in Dev Vault"));
+    }
+
+    #[test]
     fn lists_notes_but_no_dot_folders() {
         let f = fx();
         let all = ok(&f, "list_notes", json!({}));
@@ -1203,7 +1377,12 @@ mod tests {
             ..Default::default()
         };
         let libs = call(&f, &env, "list_notes", json!({}));
-        assert_eq!(libs.result.unwrap(), "Libraries:\n- Dev Vault\n- App Chats");
+        let libs = libs.result.unwrap();
+        assert!(
+            libs.starts_with("Libraries:\n- Dev Vault\n- App Chats\n"),
+            "{libs}"
+        );
+        assert!(libs.contains("sort \"modified\""), "{libs}");
         let read = call(&f, &env, "read_note", json!({"path": "hello"}));
         assert!(read.result.unwrap().contains("Say which library"));
         let read = call(
