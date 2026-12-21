@@ -173,7 +173,7 @@ fn walk(dir: &Path, depth: usize, found: &mut Vec<AppEntry>) {
 }
 
 /// How well `name` matches `query` (both lower case): lower is better, `None` is no match.
-fn score(name: &str, query: &str) -> Option<u32> {
+pub(crate) fn score(name: &str, query: &str) -> Option<u32> {
     if name == query {
         return Some(0);
     }

@@ -793,6 +793,28 @@ export async function searchApps(query: string): Promise<AppEntry[]> {
   return (await invoke<AppEntry[] | null>("search_apps", { query })) ?? [];
 }
 
+/** A system action found by the launcher: shut down, log out, a settings page, … */
+export interface SystemAction {
+  id: string;
+  name: string;
+  /** The Lucide icon name. */
+  icon: string;
+  /** Whether it ends your session, so the launcher asks for a second Enter. */
+  confirm: boolean;
+}
+
+/** The system actions that match `query` (none outside the app, on a desktop without them, or for a blank query). */
+export async function searchSystemActions(query: string): Promise<SystemAction[]> {
+  if (!inTauri() || !query.trim()) return [];
+  return (await invoke<SystemAction[] | null>("search_system_actions", { query })) ?? [];
+}
+
+/** Run an action from `searchSystemActions`; Rust refuses any other id. */
+export async function runSystemAction(id: string): Promise<void> {
+  if (!inTauri()) throw new Error("System actions only work in the desktop app");
+  await invoke("run_system_action", { id });
+}
+
 /** The search engines and installed browsers the web search settings choose from. */
 export interface WebOptions {
   engines: { id: string; name: string }[];
