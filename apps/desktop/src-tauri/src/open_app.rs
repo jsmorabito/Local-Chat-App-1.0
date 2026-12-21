@@ -212,6 +212,7 @@ impl Tool for OpenApp {
 }
 
 /// The arguments `open` gets for a call (macOS).
+#[cfg(any(target_os = "macos", test))]
 fn open_args(r: &Request) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(app) = &r.app {

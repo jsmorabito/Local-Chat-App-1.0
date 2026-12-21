@@ -881,6 +881,7 @@ impl Tool for Screenshot {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     fn env(on: &[&str]) -> ToolEnv {
         ToolEnv {
             mac_on: on.iter().map(|g| g.to_string()).collect(),
