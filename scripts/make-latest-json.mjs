@@ -2,8 +2,9 @@
 //   node scripts/make-latest-json.mjs <version> <archive url> <signature file> [notes file]
 // Or prints one platform's update feed (what that platform's installed copies read):
 //   node scripts/make-latest-json.mjs --feed <platform> <version> <url> <signature file> [notes] [current feed]
-// It prints nothing and exits 2 when the feed it is given is already at this version or newer, so
-// a re-run for an older release can't take a platform back.
+// It prints nothing and exits 2 when the feed it is given is at a newer version, so a re-run for
+// an older release can't take a platform back. The same version is replaced: a re-run uploads a
+// new file, and the feed has to carry that file's signature.
 // Or adds a platform to the manifest a release already has (the Linux AppImage job does):
 //   node scripts/make-latest-json.mjs --add <platform> <latest.json> <url> <signature file>
 import { readFileSync } from "node:fs";
@@ -70,9 +71,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       } catch {
         // No feed yet, or an unreadable one: this one is the first.
       }
-      if (current?.version && !isNewer(version, current.version)) {
+      if (current?.version && isNewer(current.version, version)) {
         console.error(
-          `The ${platform} feed is already at ${current.version}; not replacing it with ${version}.`,
+          `The ${platform} feed is at ${current.version}; not replacing it with the older ${version}.`,
         );
         process.exit(2);
       }

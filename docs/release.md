@@ -10,7 +10,7 @@ pre-release, so it is never the "latest" release):
 
 The app reads `releases/download/update-feeds/latest-{{target}}-{{arch}}.json` (the updater fills
 in the platform), so a Linux-only release changes only the Linux feed and Mac copies see nothing.
-A feed is only replaced by a newer version, so re-running an older release can't take it back.
+A feed is never replaced by an older version, so re-running an older release can't take it back.
 
 Copies from before the feeds (0.14.0 and older) read `releases/latest/download/latest.json` of the
 repository's latest release instead, and the new app falls back to it. That file is still made for
@@ -51,7 +51,8 @@ variables › Actions. Never commit the key.
 To add Linux to a release that already exists (v0.13.0 has none), run the workflow by hand: Actions
 › Release Linux AppImage › Run workflow, with the tag. The tag must match the app's version at that
 tag. Running it again replaces the Linux files and entry. The Linux feed is only replaced if that
-version is newer than the one it has, so adding Linux to an old release leaves the feed alone.
+version is not older than the one it has, so adding Linux to an old release leaves the feed alone.
+Re-running the latest version updates the feed with the new file's signature.
 
 **Before the first feed release,** the `update-feeds` release doesn't exist: the workflow and the
 Mac commands make it. Installed copies that already have the new endpoints get a 404 from it until

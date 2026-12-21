@@ -104,12 +104,12 @@ jobs:
           gh release download "$feeds" --pattern latest-linux-x86_64.json --dir current --clobber 2>/dev/null || true
           notes="$(gh release view "$TAG" --json body --jq .body)"
           url="https://github.com/${{ github.repository }}/releases/download/$TAG/$(basename "$APPIMAGE")"
-          mkdir out
+          mkdir -p out
           status=0
           node tooling/scripts/make-latest-json.mjs --feed linux-x86_64 "${TAG#v}" "$url" "$APPIMAGE.sig" "$notes" \
             current/latest-linux-x86_64.json > out/latest-linux-x86_64.json || status=$?
           if [ "$status" = 2 ]; then
-            echo "The feed is already at this version or newer; leaving it."
+            echo "The feed already has a newer version; leaving it."
             exit 0
           fi
           [ "$status" = 0 ] || exit "$status"
@@ -133,7 +133,7 @@ jobs:
           done
           [ -n "$found" ] || { echo "::error::The release has no latest.json to add Linux to."; exit 1; }
           url="https://github.com/${{ github.repository }}/releases/download/$TAG/$(basename "$APPIMAGE")"
-          mkdir out
+          mkdir -p out
           node tooling/scripts/make-latest-json.mjs --add linux-x86_64 in/latest.json "$url" "$APPIMAGE.sig" > out/latest.json
           # Don't publish a manifest that lost anything: same version, every platform kept.
           node -e '
