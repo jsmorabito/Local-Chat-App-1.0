@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS module
 import { addPlatform, feed, isNewer, manifest } from "./make-latest-json.mjs";
@@ -87,5 +92,21 @@ describe("make-latest-json", () => {
     // A pre-release is older than the release it leads up to.
     expect(isNewer("0.15.0", "0.15.0-beta.1")).toBe(true);
     expect(isNewer("0.15.0-beta.1", "0.15.0")).toBe(false);
+  });
+
+  it("replaces a feed of the same version, but never with an older one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "feed-"));
+    const sig = join(dir, "sig");
+    const current = join(dir, "current.json");
+    writeFileSync(sig, "NEW");
+    writeFileSync(current, JSON.stringify({ version: "0.15.0" }));
+    const run = (version: string) =>
+      spawnSync("node", [
+        fileURLToPath(new URL("./make-latest-json.mjs", import.meta.url)),
+        ...["--feed", "linux-x86_64", version, "https://example.test/a", sig, "", current],
+      ]);
+    // A re-run uploads a new file, so the feed needs its new signature.
+    expect(run("0.15.0").status).toBe(0);
+    expect(run("0.14.0").status).toBe(2);
   });
 });
