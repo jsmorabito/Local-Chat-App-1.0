@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- On Linux, the floating chat and action windows no longer show the desktop's title bar above
+  their own. Their bar has a Close button where macOS draws the traffic lights, and the window has
+  rounded corners.
+
 - The launcher on Linux finds system actions as you type: shut down, restart, log out, lock and
   sleep, and pages of System Settings such as wallpaper, display, sound and network. Shut down,
   restart and log out ask you to press Enter a second time. It also turns Wi-Fi and Bluetooth on

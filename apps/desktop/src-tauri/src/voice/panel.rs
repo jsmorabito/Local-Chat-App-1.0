@@ -102,7 +102,8 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<Window, String> {
     let builder = WebviewWindowBuilder::new(app, kind.label(), WebviewUrl::App(kind.url().into()))
         .title(kind.title())
         .inner_size(kind.width(), kind.start_height())
-        .decorations(true)
+        // Linux has no overlay title bar: the page draws its own Close button and rounded corners.
+        .decorations(!cfg!(target_os = "linux"))
         .minimizable(false)
         .transparent(true)
         .shadow(true)

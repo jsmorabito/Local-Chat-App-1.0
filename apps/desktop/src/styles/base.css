@@ -16,6 +16,12 @@ body {
   line-height: var(--line-height-normal);
 }
 
+/* Linux floating windows have no native frame, so the page clips itself to a rounded card. */
+:root.linux-frame body {
+  overflow: hidden;
+  border-radius: var(--radius-card);
+}
+
 code,
 pre,
 kbd {
