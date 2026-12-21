@@ -117,6 +117,7 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
     crate::voice::panel::raise_above_everything(&window.as_ref().window());
     *SHOWN_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     window.show().map_err(|e| e.to_string())?;
+    blur_behind(&window, None);
     window.set_focus().map_err(|e| e.to_string())
 }
 
@@ -141,8 +142,31 @@ pub fn toggle(app: &AppHandle) -> Result<(), String> {
 pub fn set_height(app: &AppHandle, height: f64) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.set_size(tauri::LogicalSize::new(WIDTH, fit(height)));
+        blur_behind(&window, Some(fit(height)));
     }
 }
+
+/// Asks the desktop to blur what is behind the card (Linux, KDE) and tells the page whether it
+/// is. The window is taller than the card, so the blur covers the card's height only: `height`,
+/// or the last one the page asked for.
+#[cfg(target_os = "linux")]
+fn blur_behind(window: &WebviewWindow, height: Option<f64>) {
+    static CARD_HEIGHT: std::sync::Mutex<f64> = std::sync::Mutex::new(START_HEIGHT);
+    let mut kept = CARD_HEIGHT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = height {
+        *kept = h;
+    }
+    let on = crate::blur::apply(
+        &window.as_ref().window(),
+        WIDTH,
+        *kept,
+        crate::blur::CORNER_RADIUS,
+    );
+    let _ = window.emit("window-blur", on);
+}
+
+#[cfg(not(target_os = "linux"))]
+fn blur_behind(_window: &WebviewWindow, _height: Option<f64>) {}
 
 /// Puts the window on the screen the pointer is on.
 fn place(window: &WebviewWindow) {

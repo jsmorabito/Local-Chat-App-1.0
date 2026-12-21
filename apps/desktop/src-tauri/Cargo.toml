@@ -65,6 +65,12 @@ block2 = "0.6.2"
 objc2-event-kit = { version = "0.3", default-features = false, features = ["std", "EKEventStore", "EKTypes", "block2"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-single-instance = "2"
+# Asking the desktop to blur what is behind the small windows (see src/blur.rs).
+raw-window-handle = "0.6"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-async-io-crypto-rust"] }
 
 [dev-dependencies]

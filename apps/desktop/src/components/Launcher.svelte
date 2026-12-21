@@ -232,6 +232,10 @@
     background: var(--color-panel-glass);
     border-radius: var(--radius-card);
   }
+  :global(html.solid-glass) .launcher {
+    background: var(--color-bg);
+    border: var(--border-width) solid var(--color-border);
+  }
   input {
     flex: none;
     padding: var(--space-4) var(--space-5);

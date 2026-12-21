@@ -6,6 +6,8 @@ pub mod apps;
 pub mod artifacts;
 pub mod attachments;
 pub mod background;
+#[cfg(target_os = "linux")]
+pub mod blur;
 pub mod browser;
 pub mod calendar_access;
 pub mod canvas;
@@ -2602,6 +2604,34 @@ fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open the link: {e}"))
 }
 
+/// What a start of the app asks for, read from its command line.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, PartialEq, Eq)]
+enum StartRequest {
+    /// Open or close the launcher (`--launcher`).
+    Launcher,
+    /// Open or close the floating window on its notes view (`--note`).
+    Note,
+    /// Run without showing a window (`--hidden`), for starting at login.
+    Hidden,
+    /// Show the main window.
+    Window,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn start_request(args: &[String]) -> StartRequest {
+    let has = |flag: &str| args.iter().skip(1).any(|a| a == flag);
+    if has("--launcher") {
+        StartRequest::Launcher
+    } else if has("--note") {
+        StartRequest::Note
+    } else if has("--hidden") {
+        StartRequest::Hidden
+    } else {
+        StartRequest::Window
+    }
+}
+
 /// Hides the launcher (Esc, or after an app opens).
 #[tauri::command]
 fn launcher_hide(app: tauri::AppHandle) {
@@ -2995,7 +3025,22 @@ fn reload_focused_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On Linux the desktop's own shortcuts run `local-chat --launcher`, so a second start hands
+    // its request to the app that is already running. This plugin has to be the first one added.
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        let done = match start_request(&args) {
+            StartRequest::Launcher => launcher::toggle(app),
+            StartRequest::Note => voice::toggle_floating_view(app, "notes"),
+            StartRequest::Hidden => Ok(()),
+            StartRequest::Window => voice::show_main(app, None),
+        };
+        if let Err(e) = done {
+            eprintln!("{e}");
+        }
+    }));
+    builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -3183,6 +3228,24 @@ pub fn run() {
             });
             if let Err(e) = launcher::create(app.handle()) {
                 eprintln!("{e}");
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let args: Vec<String> = std::env::args().collect();
+                let request = start_request(&args);
+                if request != StartRequest::Window {
+                    if let Some(main) = app.get_window("main") {
+                        let _ = main.hide();
+                    }
+                }
+                let shown = match request {
+                    StartRequest::Launcher => launcher::show(app.handle()),
+                    StartRequest::Note => voice::toggle_floating_view(app.handle(), "notes"),
+                    _ => Ok(()),
+                };
+                if let Err(e) = shown {
+                    eprintln!("{e}");
+                }
             }
             let show_icon = {
                 let state = app.state::<AppState>();
@@ -3450,6 +3513,16 @@ mod tests {
         assert!(!mac_action_widens(m(true, true), true, true));
         assert!(!mac_action_widens(m(true, true), true, false));
         assert!(!mac_action_widens(m(true, true), false, false));
+    }
+
+    #[test]
+    fn start_flags_say_what_to_show() {
+        let ask =
+            |args: &[&str]| start_request(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(ask(&["local-chat"]), StartRequest::Window);
+        assert_eq!(ask(&["local-chat", "--hidden"]), StartRequest::Hidden);
+        assert_eq!(ask(&["local-chat", "--launcher"]), StartRequest::Launcher);
+        assert_eq!(ask(&["local-chat", "--note"]), StartRequest::Note);
     }
 
     #[test]

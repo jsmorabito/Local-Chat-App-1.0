@@ -2183,6 +2183,18 @@ export async function onFloatingOpenChat(handler: (chatKey: string) => void): Pr
   return listen<string>("floating-open-chat", (e) => handler(e.payload));
 }
 
+/** Whether the desktop is blurring what is behind this window (Linux; the page is opaque when not). */
+export async function onWindowBlur(handler: (on: boolean) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<boolean>("window-blur", (e) => handler(e.payload));
+}
+
+/** The floating window should switch to this view ("chat", "notes", ...), as `local-chat --note` asks. */
+export async function onFloatingOpenMode(handler: (mode: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("floating-open-mode", (e) => handler(e.payload));
+}
+
 /** Close the quick action window and continue that chat in the floating chat. */
 export async function continueInFloating(chatKey: string): Promise<void> {
   if (inTauri()) await invoke("continue_in_floating", { chatKey });

@@ -25,6 +25,7 @@
     onChatFileChanged,
     onFloatingOpenChat,
     onQuickClose,
+    onFloatingOpenMode,
     obsidianCreateNote,
     obsidianNotes,
     obsidianVaults,
@@ -498,6 +499,13 @@
       onFloatingOpenChat((key) => {
         open(key);
         void refresh();
+      }),
+    );
+    // A desktop shortcut asked for one of the views (`local-chat --note`).
+    keep(
+      onFloatingOpenMode((view) => {
+        const next = MODES.find((m) => m === view);
+        if (next) setMode(next);
       }),
     );
     // An inactive window gets no hover from the system; the app says when the pointer is over it.

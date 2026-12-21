@@ -5,6 +5,11 @@ Changelog.
 
 ## Unreleased
 
+- **Releases include a Linux AppImage the in-app updater can update (Linux).** Publishing a release builds and signs the AppImage and adds a `linux-x86_64` entry to `latest.json`, next to the Mac one. It needs the `TAURI_SIGNING_PRIVATE_KEY` repository secret; see `docs/release.md`.
+- **The small windows blur what is behind them on Linux.** The floating window, the launcher and the quick action window ask the desktop for a blur when it supports the `ext-background-effect` protocol (KDE Plasma 6.8 does), shaped to their rounded corners. Set `LOCAL_CHAT_NO_BLUR=1` to turn it off.
+- **The floating window and the other small windows are opaque on Linux when the desktop can't blur,** where nothing can blur what is behind them. They were see-through and hard to read.
+- **`local-chat --note` opens the floating window on its notes view (Linux).** Bind it to a desktop shortcut; pressing it again hides the window.
+- **The launcher works on Linux.** It lists and opens your installed apps. Bind a desktop shortcut to `local-chat --launcher` to open it, and start the app with `local-chat --hidden` to keep it ready without a window.
 - **Reasoning models work in tool loops.** DeepSeek's reasoning models (and other servers that send `reasoning_content`) answered the second step of a tool loop with an error, because their reasoning wasn't sent back. Interfacer now keeps it for the rest of the reply and echoes it with the tool calls. It is not shown or saved in the chat file. Docs: The tool loop.
 - **Emoji in a file name no longer trip the hidden-character check.** In Auto, a note list with a file name containing a joined emoji (like a detective or a family) was held as "Hidden or invisible characters". The zero-width joiner is now flagged only when it doesn't follow an emoji.
 - **A made-up tool name now gets a helpful answer.** When a model asks for a tool that doesn't exist (`read_notes` for `read_note`), the answer names the closest real tools, or lists a few it can use, so it can correct itself instead of deciding it has no such ability.

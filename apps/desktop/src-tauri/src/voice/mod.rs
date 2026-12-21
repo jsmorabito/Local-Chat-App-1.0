@@ -29,6 +29,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 pub const VOICE_STATE: &str = "voice-state";
 /// Event telling the floating chat to open a chat (payload: its "<library id>/<path>" key).
 pub const FLOATING_OPEN_CHAT: &str = "floating-open-chat";
+/// Sent to the floating window to switch it to one of its views (payload: the view's name).
+pub const FLOATING_OPEN_MODE: &str = "floating-open-mode";
 /// Event with the live microphone level, 0 to 1, about 20 times a second while listening.
 pub const VOICE_LEVEL: &str = "voice-level";
 /// Event with finished text, ready to send (payload: `TranscriptEvent`).
@@ -1186,6 +1188,23 @@ pub fn voice_stop(app: AppHandle) {
 #[tauri::command]
 pub fn voice_cancel(app: AppHandle) {
     cancel(&app);
+}
+
+/// Opens the floating window on one of its views (`notes`, `chat`, ...), or hides it when it is
+/// already open and has the keyboard.
+#[cfg(target_os = "linux")]
+pub fn toggle_floating_view(app: &AppHandle, view: &str) -> Result<(), String> {
+    let label = panel::Kind::Chat.label();
+    let open = app
+        .get_window(label)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
+    if open {
+        panel::hide(app, panel::Kind::Chat);
+        return Ok(());
+    }
+    panel::show(app, panel::Kind::Chat)?;
+    app.emit_to(label, FLOATING_OPEN_MODE, view)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

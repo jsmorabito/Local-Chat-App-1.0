@@ -1,0 +1,113 @@
+name: Release Linux AppImage
+
+# Adds the Linux AppImage to a GitHub release, signed so the in-app updater accepts it, and adds
+# a `linux-x86_64` entry to the release's `latest.json` (the macOS entry stays). The release is
+# made on the Mac first (scripts/release-mac.sh, then `gh release create`); this runs when it is
+# published. To add Linux to an existing release, run it by hand with the release's tag.
+#
+# Needs the repository secret TAURI_SIGNING_PRIVATE_KEY: the contents of the updater signing key
+# (the same ~/.tauri/local-chat-updater.key the Mac script signs with). If that key has a password,
+# also set TAURI_SIGNING_PRIVATE_KEY_PASSWORD. See docs/release.md.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to add the AppImage to, such as v0.14.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-linux-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - name: Check the signing key is set
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Add the TAURI_SIGNING_PRIVATE_KEY repository secret (see docs/release.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+      # The build comes from the tag, but the script that edits latest.json comes from the default
+      # branch: an older tag's copy may not know how to add a platform and would write a broken file.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: tooling
+          sparse-checkout: scripts/make-latest-json.mjs
+          sparse-checkout-cone-mode: false
+      - name: Install Tauri's Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            cmake libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag is this version of the app
+        run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG but the app is version $version."
+            exit 1
+          fi
+      - run: pnpm tauri build --bundles appimage
+      - name: Find the AppImage and its signature
+        run: |
+          dir=apps/desktop/src-tauri/target/release/bundle/appimage
+          appimage="$(ls "$dir"/*.AppImage | head -1)"
+          [ -f "$appimage" ] && [ -f "$appimage.sig" ] || {
+            echo "::error::The build made no signed AppImage in $dir."
+            exit 1
+          }
+          echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
+      - name: Attach them to the release
+        run: gh release upload "$TAG" "$APPIMAGE" "$APPIMAGE.sig" --clobber
+      - name: Add Linux to latest.json
+        run: |
+          # The Mac files may still be uploading: wait for latest.json (up to 10 minutes).
+          found=
+          for _ in $(seq 1 30); do
+            if gh release download "$TAG" --pattern latest.json --dir in --clobber 2>/dev/null; then
+              found=1
+              break
+            fi
+            sleep 20
+          done
+          [ -n "$found" ] || { echo "::error::The release has no latest.json to add Linux to."; exit 1; }
+          url="https://github.com/${{ github.repository }}/releases/download/$TAG/$(basename "$APPIMAGE")"
+          mkdir out
+          node tooling/scripts/make-latest-json.mjs --add linux-x86_64 in/latest.json "$url" "$APPIMAGE.sig" > out/latest.json
+          # Don't publish a manifest that lost anything: same version, every platform kept.
+          node -e '
+            const before = JSON.parse(require("fs").readFileSync("in/latest.json", "utf8"));
+            const after = JSON.parse(require("fs").readFileSync("out/latest.json", "utf8"));
+            const lost = Object.keys(before.platforms).filter((p) => !(p in after.platforms));
+            if (after.version !== before.version || after.version !== process.argv[1].slice(1) || lost.length || !after.platforms["linux-x86_64"]) {
+              console.error("The new latest.json is wrong:", JSON.stringify({ before: before.version, after: after.version, lost }));
+              process.exit(1);
+            }
+          ' "$TAG"
+          gh release upload "$TAG" out/latest.json --clobber
