@@ -109,7 +109,9 @@ function createAdapter(
       maxRetries: 1,
     });
   }
-  if (config.preset === "google") return new GoogleProvider({ fetch, baseUrl });
+  // Tests fail requests on purpose; waiting out a retry would hold their streams open.
+  const retry = import.meta.env.MODE === "test" ? (false as const) : undefined;
+  if (config.preset === "google") return new GoogleProvider({ fetch, baseUrl, retry });
   if (!isSupportedPreset(config.preset)) {
     throw new Error(`${config.label}: "${config.preset}" isn't a provider type this app knows`);
   }
@@ -121,5 +123,6 @@ function createAdapter(
     // answer if the model can't use them. Images follow the preset's model table, so a model
     // that can't see them gets a notice instead of a failed request (task 4.3).
     capabilities: { toolCalls: true },
+    retry,
   });
 }

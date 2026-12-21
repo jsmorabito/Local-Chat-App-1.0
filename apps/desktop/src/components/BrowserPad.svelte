@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import Icon from "./Icon.svelte";
   export type BrowserCommand = { name: "focus" | "reload"; n: number };
 </script>
 
@@ -257,7 +258,7 @@
           disabled={!hasPage}
           onclick={() => void nav("back")}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+          <Icon name="chevron-left" />
         </button>
         <button
           type="button"
@@ -266,7 +267,7 @@
           disabled={!hasPage}
           onclick={() => void nav("forward")}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+          <Icon name="chevron-right" />
         </button>
       </span>
       <div class="address">
@@ -296,10 +297,7 @@
             disabled={!hasPage}
             onclick={() => void togglePhone()}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
-              <path d="M7 12.5h2" />
-            </svg>
+            <Icon name="smartphone" />
           </button>
         </span>
         <span class="inside">
@@ -310,9 +308,7 @@
             disabled={!hasPage}
             onclick={() => void nav("reload")}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />
-            </svg>
+            <Icon name="rotate-cw" />
           </button>
         </span>
       </div>
@@ -391,15 +387,6 @@
   .nav button:disabled {
     opacity: var(--opacity-quiet);
     cursor: default;
-  }
-  svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .steps {
     display: flex;

@@ -326,9 +326,42 @@ pub struct ToolSettings {
     /// They let a command run without asking, so only the approval answer and its own command
     /// change them, never a plain settings update.
     pub command_patterns: Vec<String>,
+    /// Apps the `open_app` tool may open without asking in Accept edits and Auto (`open_app.rs`).
+    /// They let the assistant start programs unasked, so only their own commands change them,
+    /// never a plain settings update.
+    pub open_apps: Vec<String>,
+    /// The `open_app` tool is offered at all (off until turned on).
+    pub open_apps_on: bool,
+    /// "Without asking": apps open unasked in Accept edits and Auto. Which apps: any app with
+    /// `open_apps_any`, else only the ones in `open_apps`.
+    pub open_apps_trusted: bool,
+    /// With "without asking" on, any app opens unasked, not only the ones in `open_apps`.
+    pub open_apps_any: bool,
+    /// The Mac actions (`mac_actions.rs`), by group id: offered, and run without asking. They let
+    /// the assistant act on this computer, so only their own command changes them.
+    pub mac_actions: std::collections::BTreeMap<String, MacActionSetting>,
     /// Whether connector tools are held back until the model asks for them (Claude Code, and the
     /// providers set to send tools on demand): when they are big, always, or never.
     pub tool_loading: crate::tool_loading::ToolLoading,
+}
+
+/// One group of Mac actions: offered to the assistant, and whether it runs without asking in
+/// Accept edits and Auto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MacActionSetting {
+    pub on: bool,
+    pub trusted: bool,
+}
+
+impl ToolSettings {
+    /// The ids of the Mac action groups that pass `pick`, ignoring any the app doesn't know.
+    pub fn mac_group_ids(&self, pick: impl Fn(&MacActionSetting) -> bool) -> Vec<String> {
+        crate::mac_actions::group_ids()
+            .filter(|id| self.mac_actions.get(*id).is_some_and(&pick))
+            .map(str::to_string)
+            .collect()
+    }
 }
 
 /// The browser the tools use: Ladybird, hidden, or the app's own window of the system webview.
@@ -352,6 +385,11 @@ impl Default for ToolSettings {
             browser_engine: BrowserEngine::default(),
             browser_mobile: false,
             command_patterns: Vec::new(),
+            open_apps: Vec::new(),
+            open_apps_on: false,
+            open_apps_trusted: false,
+            open_apps_any: false,
+            mac_actions: Default::default(),
             tool_loading: Default::default(),
         }
     }
@@ -582,6 +620,12 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.tools.browser_path = stored.tools.browser_path.clone();
     // Trusted command patterns let commands run unasked: only the approval answer adds one.
     incoming.tools.command_patterns = stored.tools.command_patterns.clone();
+    // Apps the assistant may open unasked: only their own commands change the list.
+    incoming.tools.open_apps = stored.tools.open_apps.clone();
+    incoming.tools.open_apps_on = stored.tools.open_apps_on;
+    incoming.tools.open_apps_trusted = stored.tools.open_apps_trusted;
+    incoming.tools.open_apps_any = stored.tools.open_apps_any;
+    incoming.tools.mac_actions = stored.tools.mac_actions.clone();
     // Approving a vault opens a folder to the app: only its own command does that.
     incoming.obsidian.vaults = stored.obsidian.vaults.clone();
     // The browser for web search is an app the app starts: only its own command changes it.
@@ -789,6 +833,36 @@ mod tests {
             merged.tools.command_patterns,
             vec!["git status".to_string()]
         );
+    }
+
+    #[test]
+    fn a_plain_update_cannot_trust_apps_to_open() {
+        let mut stored = Settings::default();
+        stored.tools.open_apps = vec!["Obsidian".into()];
+        let mut incoming = stored.clone();
+        incoming.tools.open_apps = vec!["Terminal".into()];
+        incoming.tools.open_apps_on = true;
+        incoming.tools.open_apps_trusted = true;
+        incoming.tools.open_apps_any = true;
+        let merged = merge_ui_update(&stored, incoming);
+        assert!(
+            !merged.tools.open_apps_on
+                && !merged.tools.open_apps_trusted
+                && !merged.tools.open_apps_any
+        );
+        let mut incoming = stored.clone();
+        incoming.tools.mac_actions.insert(
+            "clipboard".into(),
+            MacActionSetting {
+                on: true,
+                trusted: true,
+            },
+        );
+        assert!(merge_ui_update(&stored, incoming)
+            .tools
+            .mac_actions
+            .is_empty());
+        assert_eq!(merged.tools.open_apps, vec!["Obsidian".to_string()]);
     }
 
     #[test]

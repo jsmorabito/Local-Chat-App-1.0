@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./components/Icon.svelte";
   import ChatFolderSetup from "./components/ChatFolderSetup.svelte";
   import ChatView from "./components/ChatView.svelte";
   import Launcher from "./components/Launcher.svelte";
@@ -36,6 +37,7 @@
   import Dashboard from "./routes/Dashboard.svelte";
   import Skills from "./routes/Skills.svelte";
   import Schedules from "./routes/Schedules.svelte";
+  import Docs from "./routes/Docs.svelte";
   import { startScheduler } from "./lib/scheduleRunner";
   import StyleGuide from "./StyleGuide.svelte";
 
@@ -213,7 +215,10 @@
     peekTimer = setTimeout(() => (peek = false), 150);
   }
 
+  /** "New chat" was pressed: the new chat's message box takes the keyboard. */
+  let focusNext = $state(false);
   function newChat() {
+    focusNext = true;
     chatKey++;
     location.hash = href({ name: "chat" });
   }
@@ -248,6 +253,8 @@
   <Settings section={route.section} item={route.item} />
 {:else if route.name === "styleguide"}
   <StyleGuide />
+{:else if route.name === "docs"}
+  <Docs page={route.page} heading={route.heading} />
 {:else}
   <div
     class="shell"
@@ -264,10 +271,7 @@
       onmouseenter={showPeek}
       onmouseleave={hidePeek}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="3" />
-        <path d="M9 4v16" />
-      </svg>
+      <Icon name="panel-left" />
     </button>
     {#if !paneOpen}
       <button
@@ -277,10 +281,7 @@
         title="Open the side panel"
         onclick={openSidePanel}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="3" />
-          <path d="M15 4v16" />
-        </svg>
+        <Icon name="panel-right" />
       </button>
     {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -295,12 +296,12 @@
     </div>
     {#if route.name === "chat"}
       {#key chatKey + (route.chatId ?? "")}
-        <ChatView chatId={route.chatId} />
+        <ChatView chatId={route.chatId} focusOnMount={focusNext && !route.chatId} />
       {/key}
     {:else if route.name === "projects"}
       <Projects project={route.project} />
     {:else if route.name === "artifacts"}
-      <Artifacts artifact={route.artifact} />
+      <Artifacts artifact={route.artifact} report={route.report} />
     {:else if route.name === "skills"}
       <Skills skill={route.skill} />
     {:else if route.name === "schedules"}
@@ -400,14 +401,9 @@
     color: var(--color-text);
     background: var(--color-surface);
   }
-  .sidebar-toggle svg {
+  .sidebar-toggle :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .titlebar {
     position: fixed;

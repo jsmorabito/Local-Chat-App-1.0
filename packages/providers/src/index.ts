@@ -26,6 +26,7 @@ export {
   type ProviderErrorOptions,
 } from "./errors.js";
 export { assertSupported, collect, guardStream, toolCallsOf } from "./stream.js";
+export { retryDelay, withRetry, type RetryEvent, type RetryOptions } from "./retry.js";
 export {
   MockProvider,
   textReply,

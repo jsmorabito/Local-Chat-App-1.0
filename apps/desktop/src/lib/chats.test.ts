@@ -96,6 +96,12 @@ describe("chat files through the backend (mocked IPC, in-memory files)", () => {
 
   afterEach(() => clearMocks());
 
+  it("starts with the provider and model it was given", async () => {
+    await createChatFile("lib-1", { firstMessage: "Hi", provider: "p-2", model: "qwen3.5:9b" });
+    const { chat } = parseChat(files.get("lib-1/hi.md")!);
+    expect(chat.frontmatter.fields).toMatchObject({ provider: "p-2", model: "qwen3.5:9b" });
+  });
+
   it("creates a version 1 chat in Manual mode with the first message", async () => {
     const open = await createChatFile("lib-1", {
       firstMessage: "How many stages did the Saturn V have?",

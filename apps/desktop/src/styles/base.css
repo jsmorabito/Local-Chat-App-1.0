@@ -57,7 +57,7 @@ kbd {
   z-index: var(--z-menu);
   width: calc(var(--size-scrollbar) - var(--border-width-strong) * 2);
   border-radius: var(--radius-full);
-  background: var(--color-border-strong);
+  background: var(--color-scroll-thumb);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-fade);

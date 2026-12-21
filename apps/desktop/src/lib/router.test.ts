@@ -21,6 +21,12 @@ describe("router", () => {
     // The old name for the page.
     ["#/widgets", { name: "dashboard" }],
     ["#/styleguide", { name: "styleguide" }],
+    ["#/docs", { name: "docs" }],
+    ["#/docs/permissions/", { name: "docs", page: "permissions" }],
+    [
+      "#/docs/permissions/hard-limits",
+      { name: "docs", page: "permissions", heading: "hard-limits" },
+    ],
     ["#/quick", { name: "quick" }],
     ["#/action", { name: "action" }],
     ["#/nope/x/y", { name: "not-found", hash: "#/nope/x/y" }],
@@ -36,6 +42,9 @@ describe("router", () => {
       { name: "settings", section: "integrations", item: "web-search" },
       { name: "dashboard" },
       { name: "styleguide" },
+      { name: "docs" },
+      { name: "docs", page: "agent-folder" },
+      { name: "docs", page: "agent-folder", heading: "what-goes-in-it" },
       { name: "quick" },
       { name: "action" },
       { name: "launcher" },
@@ -50,6 +59,13 @@ describe("router", () => {
       name: "artifacts",
       artifact: "lib-1/Artifacts/a.html",
     });
+    expect(parseRoute("#/artifacts/reports/lib-1%2FReports%2Fa.md")).toEqual({
+      name: "artifacts",
+      report: "lib-1/Reports/a.md",
+    });
+    expect(href({ name: "artifacts", report: "lib-1/Reports/a.md" })).toBe(
+      "#/artifacts/reports/lib-1%2FReports%2Fa.md",
+    );
     expect(href({ name: "artifacts" })).toBe("#/artifacts");
     expect(href({ name: "artifacts", artifact: "lib-1/Artifacts/a.html" })).toBe(
       "#/artifacts/lib-1%2FArtifacts%2Fa.html",

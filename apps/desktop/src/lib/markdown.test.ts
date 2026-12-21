@@ -100,6 +100,24 @@ describe("markdown rendering", () => {
     }
   });
 
+  it("keeps links to Settings pages, marked to open inside the app, and nothing else with a hash", () => {
+    const d = dom(
+      renderMarkdown(
+        "[a](#/settings/permissions) [b](#/settings) [c](#/chat/x) [d](#/settings/../../x) [e](#top)",
+      ),
+    );
+    const links = [...d.querySelectorAll("a")];
+    const kept = links.filter((a) => a.hasAttribute("href"));
+    expect(kept.map((a) => a.getAttribute("href"))).toEqual([
+      "#/settings/permissions",
+      "#/settings",
+    ]);
+    for (const a of kept) {
+      expect(a.hasAttribute("data-app-route")).toBe(true);
+      expect(a.hasAttribute("data-external")).toBe(false);
+    }
+  });
+
   it("shows images as placeholders instead of loading them", () => {
     const d = dom(renderMarkdown("![a chart](https://tracker.example/pixel.png)"));
     expect(d.querySelector("img")).toBeNull();

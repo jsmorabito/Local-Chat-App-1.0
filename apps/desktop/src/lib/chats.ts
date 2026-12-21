@@ -92,6 +92,9 @@ export async function createChatFile(
     folders?: string[];
     /** The project it belongs to (chat-format.md §7): its id, and its name for the plugin. */
     project?: { id: string; name: string };
+    /** The provider (its id) and model the chat starts with, so the file says so from the start. */
+    provider?: string;
+    model?: string;
   } = {},
 ): Promise<OpenChat> {
   const title =
@@ -101,8 +104,8 @@ export async function createChatFile(
     title,
     created: time,
     updated: time,
-    model: "",
-    provider: "",
+    model: options.model ?? "",
+    provider: options.provider ?? "",
     tags: ["llm-chats", ...(options.tags ?? [])],
     id: crypto.randomUUID(),
     // Only modes a file may start in (D5): never Bypass or Auto, and nothing unknown.

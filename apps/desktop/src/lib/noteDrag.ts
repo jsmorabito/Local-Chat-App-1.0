@@ -3,6 +3,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { iconSvg } from "./icons";
 import { isItem, moveItem, type Move } from "./listDrag";
 
 /** Applies a move to the note as one edit, with the cursor at the end of the moved bullet. */
@@ -19,8 +20,6 @@ export function applyMove(view: EditorView, move: Move): void {
   });
 }
 
-/** How far below the middle of its line the bullet's dot is drawn, by font. */
-const dotOffsets = new Map<string, number>();
 /** Whether a position is inside a code block, where a "- " line is code, not a bullet. */
 export function inCode(state: EditorState, pos: number): boolean {
   let node = syntaxTree(state).resolveInner(pos, 1);
@@ -32,8 +31,7 @@ export function inCode(state: EditorState, pos: number): boolean {
   }
 }
 
-const GRIP =
-  '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.1"/><circle cx="10.5" cy="3.5" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12.5" r="1.1"/><circle cx="10.5" cy="12.5" r="1.1"/></svg>';
+const GRIP = iconSvg("grip-vertical");
 /** How close to the top or bottom edge the pointer scrolls the note, and by how much. */
 const SCROLL_EDGE = 24;
 const SCROLL_STEP = 10;
@@ -92,26 +90,13 @@ export const handlesPlugin = ViewPlugin.fromClass(
       else this.hide();
     };
 
-    /** The bullet's dot is drawn a little off the middle of its line (how far depends on the
-     *  font), so the grip is moved by the same amount to sit level with it. */
-    dotOffset(): number {
-      const bullet = this.view.contentDOM.querySelector(".note-bullet");
-      if (!bullet) return 0;
-      // Measured at the text's size: the dot is drawn larger, but centred where a text-sized
-      // dot would be, so the grip lines up with that.
-      const style = getComputedStyle(bullet.parentElement ?? bullet);
-      const font = `${style.fontSize} ${style.fontFamily}`;
-      const known = dotOffsets.get(font);
-      if (known !== undefined) return known;
-      const context = document.createElement("canvas").getContext("2d");
-      if (!context) return 0;
-      context.font = font;
-      const m = context.measureText("•");
-      const box = m.fontBoundingBoxAscent - m.fontBoundingBoxDescent;
-      const ink = m.actualBoundingBoxAscent - m.actualBoundingBoxDescent;
-      const offset = Number.isFinite(box - ink) ? (box - ink) / 2 : 0;
-      dotOffsets.set(font, offset);
-      return offset;
+    /** Where the middle of what marks the item (its bullet or box) is drawn, in the page's
+     *  coordinates, or null when it isn't drawn. Both are real elements, so it is measured. */
+    markCentre(line: Element | null | undefined): number | null {
+      const mark = line?.querySelector(".note-check, .note-bullet");
+      if (!mark) return null;
+      const r = mark.getBoundingClientRect();
+      return r.top + r.height / 2;
     }
 
     /** Puts the grip beside a line, or hides it when that line isn't a bullet. */
@@ -125,13 +110,20 @@ export const handlesPlugin = ViewPlugin.fromClass(
       const block = view.lineBlockAt(doc.line(line + 1).from);
       this.line = line;
       const top = view.documentTop + block.top - view.dom.getBoundingClientRect().top;
-      this.handle.style.top = `${top + this.dotOffset()}px`;
+      const height = view.defaultLineHeight;
+      const at = view.domAtPos(text.from).node;
+      const lineEl = (at instanceof Element ? at : at.parentElement)?.closest(".cm-line");
+      const centre = this.markCentre(lineEl);
+      this.handle.style.top =
+        centre === null
+          ? `${top}px`
+          : `${centre - view.dom.getBoundingClientRect().top - height / 2}px`;
       // A nested bullet's dot is moved right by its depth (a tab counts two), and the grip
       // moves with it. The grip's em is the editor's text size, like the gutter's.
       let depth = 0;
       for (const c of text.text.match(/^[ \t]*/)?.[0] ?? "") depth += c === "\t" ? 2 : 1;
       this.handle.style.left = `calc(var(--space-1) + ${depth} * var(--size-bullet-indent))`;
-      this.handle.style.height = `${view.defaultLineHeight}px`;
+      this.handle.style.height = `${height}px`;
       this.handle.hidden = false;
     }
 

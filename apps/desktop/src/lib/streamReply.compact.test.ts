@@ -220,7 +220,7 @@ describe("compacting a chat that isn't long-running", () => {
     };
     const tooLong = new ProviderError("context_length", "too long", { provider: "p1" });
     const calls = Array.from({ length: 5 }, (_, i) =>
-      toolCallReply([{ id: `c${i}`, name: "read_note", input: { q: "x".repeat(2500) } }]),
+      toolCallReply([{ id: `c${i}`, name: "read_note", input: { n: i, q: "x".repeat(2500) } }]),
     );
     const provider = new MockProvider({
       scripts: [...calls, [{ type: "error", error: tooLong }], textReply("Done.")],
@@ -247,7 +247,7 @@ describe("compacting a chat that isn't long-running", () => {
     };
     const tooLong = new ProviderError("context_length", "too long", { provider: "p1" });
     const calls = Array.from({ length: 5 }, (_, i) =>
-      toolCallReply([{ id: `c${i}`, name: "read_note", input: {} }]),
+      toolCallReply([{ id: `c${i}`, name: "read_note", input: { n: i } }]),
     );
     const provider = new MockProvider({
       scripts: [...calls, [{ type: "error", error: tooLong }], textReply("Done.")],
@@ -273,7 +273,7 @@ describe("compacting a chat that isn't long-running", () => {
       execute: async () => ({ status: "ok", result: big }),
     };
     const calls = Array.from({ length: 7 }, (_, i) =>
-      toolCallReply([{ id: `c${i}`, name: "read_note", input: {} }]),
+      toolCallReply([{ id: `c${i}`, name: "read_note", input: { n: i } }]),
     );
     const provider = new MockProvider({ scripts: [...calls, textReply("Done.")] });
     const done = await streamReply(await open(), target(provider, 3000), {

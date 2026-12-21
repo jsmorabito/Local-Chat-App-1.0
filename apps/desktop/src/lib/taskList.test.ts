@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { beforeEach, vi } from "vitest";
-import { groupTasks, loadTasks, tasksIn, writers, readers } from "./taskList";
+import {
+  groupTasks,
+  loadTasks,
+  needsSignIn,
+  splitError,
+  tasksIn,
+  writers,
+  readers,
+} from "./taskList";
 import * as data from "./connectorData";
 import type { WidgetTool } from "./backend";
 
@@ -187,5 +195,19 @@ describe("Linear's list", () => {
       url: "https://linear.app/issue/PRO-268",
     });
     expect(task!.due).toEqual(new Date(2026, 11, 9));
+  });
+});
+
+describe("sign-in errors", () => {
+  it("splits a line into connector and message", () => {
+    expect(splitError("Task App: The MCP server failed: Auth required")).toEqual({
+      connection: "Task App",
+      message: "The MCP server failed: Auth required",
+    });
+  });
+
+  it("spots errors that a sign-in fixes", () => {
+    expect(needsSignIn("The MCP server failed: Transport send error: Auth required")).toBe(true);
+    expect(needsSignIn("Timed out")).toBe(false);
   });
 });

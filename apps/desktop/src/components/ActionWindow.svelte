@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
   import HorseOrb from "./HorseOrb.svelte";
@@ -287,13 +288,7 @@
         >
       </div>
       <div class="strip">
-        <span class="mode"
-          ><svg viewBox="0 0 24 24" aria-hidden="true"
-            ><path
-              d="M12 3C6.5 3 2 6.6 2 11c0 2.3 1.2 4.4 3.200 5.800-.2 1.500-.9 2.800-1.900 3.700 2.200-.1 4.100-.9 5.400-1.900.9.2 1.900.4 3.300.4 5.500 0 10-3.600 10-8S17.500 3 12 3z"
-            /></svg
-          >Default</span
-        >
+        <span class="mode"><Icon name="message-circle" />Default</span>
         <span class="spacer" data-tauri-drag-region></span>
         {#if voice.state === "listening"}
           <button type="button" class="action" onclick={() => voiceStop()}
@@ -338,7 +333,7 @@
           disabled={busy}
           onclick={carryOn}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
+          <Icon name="arrow-up-right" />
         </button>
       {/if}
     </div>
@@ -447,10 +442,10 @@
     align-items: center;
     gap: var(--space-3);
   }
-  .mode svg {
+  .mode :global(svg) {
     width: var(--size-icon-md);
     height: var(--size-icon-md);
-    fill: var(--color-text-faint);
+    color: var(--color-text-faint);
   }
   .action {
     display: inline-flex;
@@ -531,15 +526,6 @@
   .expand:disabled {
     opacity: var(--opacity-dim);
     cursor: default;
-  }
-  .expand svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .tool {
     padding: var(--space-1) var(--space-2);

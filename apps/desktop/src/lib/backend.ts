@@ -157,6 +157,16 @@ export interface Settings {
     browserMobile: boolean;
     /** Shell command patterns you chose "Always allow" for; changed only by the prompt. */
     commandPatterns: string[];
+    /** Apps the assistant opens without asking in Accept edits and Auto (when not "any app"). */
+    openApps: string[];
+    /** The assistant may open apps at all. Changed only by `setOpenApps`. */
+    openAppsOn: boolean;
+    /** Apps open without asking in Accept edits and Auto. Changed only by `setOpenApps`. */
+    openAppsTrusted: boolean;
+    /** With that on, any app opens without asking, not only `openApps`. */
+    openAppsAny: boolean;
+    /** The Mac actions by group id: offered, and run without asking. Changed only by `setMacAction`. */
+    macActions: Record<string, { on: boolean; trusted: boolean }>;
     /**
      * Whether connector tools are held back until the model asks for them: "auto" when they are
      * big, "always", or "off" to send every tool with every message.
@@ -183,6 +193,8 @@ export interface Settings {
   taskScopesHidden?: string[];
   /** The floating window's side chat: "off" (not kept), a chat folder's id, or unset for the first one. */
   sideChatSave?: string;
+  /** The help and settings button wears a glass orb instead of the turning solid. */
+  helpOrb?: boolean;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
   reviewer?: { providerId: string; model: string } | null;
   /** The model for background work (summaries, `delegate` helpers); unset uses the chat's model. */
@@ -223,6 +235,11 @@ export const DEFAULT_SETTINGS: Settings = {
     browserEngine: "ladybird",
     browserMobile: false,
     commandPatterns: [],
+    openApps: [],
+    openAppsOn: false,
+    openAppsTrusted: false,
+    openAppsAny: false,
+    macActions: {},
     toolLoading: "auto",
   },
   voice: {
@@ -1187,6 +1204,44 @@ export async function removeCommandPattern(pattern: string): Promise<void> {
   await invoke("remove_command_pattern", { pattern });
 }
 
+/**
+ * Turn app opening on or off, and choose any app or only the listed ones. Turning it on asks you
+ * in a native window; the answer is false when you cancelled.
+ */
+export async function setOpenApps(on: boolean, trusted: boolean, any: boolean): Promise<boolean> {
+  if (!inTauri()) return true;
+  return invoke("set_open_apps", { on, trusted, any });
+}
+
+/** Turn one group of Mac actions on or off, and whether it runs without asking (false: cancelled). */
+export async function setMacAction(group: string, on: boolean, trusted: boolean): Promise<boolean> {
+  if (!inTauri()) return true;
+  return invoke("set_mac_action", { group, on, trusted });
+}
+
+export interface MacActionGroup {
+  id: string;
+  label: string;
+  description: string;
+}
+
+/** The groups of Mac actions the app knows, for Settings. */
+export async function listMacActionGroups(): Promise<MacActionGroup[]> {
+  if (!inTauri()) return [];
+  return invoke("list_mac_action_groups");
+}
+
+/** Add an app to the list that opens without asking (in Accept edits and Auto). */
+export async function addOpenApp(name: string): Promise<boolean> {
+  if (!inTauri()) return true;
+  return invoke("add_open_app", { name });
+}
+
+export async function removeOpenApp(name: string): Promise<void> {
+  if (!inTauri()) return;
+  await invoke("remove_open_app", { name });
+}
+
 /** Turn one MCP tool on or off, or give or take back "always allow in Accept edits". */
 export async function setMcpTool(
   serverId: string,
@@ -1724,6 +1779,30 @@ export async function listArtifacts(): Promise<ArtifactListing[]> {
   return found.artifacts;
 }
 
+/** A report: a note in the agent folder's reports folder. */
+export interface ReportListing {
+  libraryId: string;
+  libraryLabel: string;
+  /** Relative to the library, for example `Reports/weekly.md`. */
+  path: string;
+  title: string;
+  /** The folder it is in below the reports folder; null for one directly in it. */
+  group: string | null;
+  modifiedMs: number | null;
+}
+
+/** The reports folder's notes, newest first. `libraryLabel` is null when no agent folder is chosen. */
+export interface ReportList {
+  libraryLabel: string | null;
+  folder: string;
+  reports: ReportListing[];
+}
+
+export async function listReports(): Promise<ReportList> {
+  if (!inTauri()) return { libraryLabel: null, folder: "Reports", reports: [] };
+  return invoke<ReportList>("list_reports");
+}
+
 /** Take an artifact off the page: Rust moves it to the library's `.trash`. */
 export async function trashArtifact(library: string, path: string): Promise<void> {
   await invoke("trash_artifact", { library, path });
@@ -2030,6 +2109,19 @@ export async function voiceRestartApp(): Promise<void> {
   if (inTauri()) await invoke("voice_restart_app");
 }
 
+/**
+ * Listens for an event sent to this window, or to every window. A plain `listen` also hears
+ * events the app sent to one other window by label, so the main window would start "listening"
+ * for dictation meant for the floating note. Falls back to it where the window can't be told.
+ */
+async function listenHere<T>(event: string, handler: (e: { payload: T }) => void) {
+  try {
+    return await getCurrentWebviewWindow().listen<T>(event, handler);
+  } catch {
+    return listen<T>(event, handler);
+  }
+}
+
 /** Asks macOS to allow Apple speech recognition, and waits for the answer. */
 export async function voiceRequestSpeechPermission(): Promise<VoiceStatus> {
   if (!inTauri()) return NO_VOICE;
@@ -2053,13 +2145,13 @@ export async function onModelProgress(handler: (p: ModelProgress) => void): Prom
 
 export async function onVoiceState(handler: (e: VoiceStateEvent) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
-  return listen<VoiceStateEvent>("voice-state", (e) => handler(e.payload));
+  return listenHere<VoiceStateEvent>("voice-state", (e) => handler(e.payload));
 }
 
 /** The live microphone level (0 to 1) while listening, about 20 times a second. */
 export async function onVoiceLevel(handler: (level: number) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
-  return listen<number>("voice-level", (e) => handler(e.payload));
+  return listenHere<number>("voice-level", (e) => handler(e.payload));
 }
 
 /** Text from a finished dictation, ready to send. */
@@ -2082,7 +2174,7 @@ export async function onQuickClose(handler: (label: string) => void): Promise<()
 /** A live transcript of what has been said so far, while listening; each replaces the last. */
 export async function onVoicePartial(handler: (text: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
-  return listen<{ text: string }>("voice-partial", (e) => handler(e.payload.text));
+  return listenHere<{ text: string }>("voice-partial", (e) => handler(e.payload.text));
 }
 
 /** The floating chat should open this chat (the quick action's "Continue in floating chat"). */
@@ -2185,14 +2277,14 @@ export async function onQuickPointerAt(
  *  or the floating note, when it had the keyboard), as the main window's mic button does. */
 export async function onVoiceMainKey(handler: () => void): Promise<() => void> {
   if (!inTauri()) return () => {};
-  return listen("voice-main-key", () => handler());
+  return listenHere<void>("voice-main-key", () => handler());
 }
 
 /** Text from dictation for this window's own text box: the main window's (its mic button, or the
  *  talk key while it has focus) or the floating note's (the talk key while it has the cursor). */
 export async function onVoiceMainTranscript(handler: (text: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
-  return listen<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));
+  return listenHere<{ text: string }>("voice-main-transcript", (e) => handler(e.payload.text));
 }
 
 /** Switches the floating window's global shortcut off while Settings records a new one. */

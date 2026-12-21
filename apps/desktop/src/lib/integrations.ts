@@ -42,9 +42,9 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "obsidian",
     name: "Obsidian",
-    summary: "Open and edit your vault notes in the floating note",
+    summary: "Open and edit your vault notes in the notepad",
     about:
-      "Open notes from your Obsidian vaults in the floating note and edit them there. You choose which vaults the app may open, and the assistant can't read them.",
+      "Open notes from your Obsidian vaults in the notepad and edit them there. You choose which vaults the app may open, and the assistant can't read them.",
     icon: "vault",
     site: "https://obsidian.md",
     enabled: (s) => s.obsidian?.enabled ?? false,

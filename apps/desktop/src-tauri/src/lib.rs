@@ -27,6 +27,7 @@ pub mod launcher;
 pub mod libraries;
 pub mod links;
 pub mod local_servers;
+pub mod mac_actions;
 pub mod mcp;
 pub mod mcp_bridge;
 pub mod mcp_http;
@@ -34,12 +35,14 @@ pub mod mcp_import;
 pub mod mcp_oauth;
 pub mod memory;
 pub mod obsidian;
+pub mod open_app;
 pub mod pathguard;
 pub mod process;
 pub mod projects;
 pub mod provider_http;
 pub mod providers;
 pub mod replies;
+pub mod reports;
 pub mod rules;
 pub mod schedules;
 pub mod search;
@@ -1002,6 +1005,28 @@ fn list_artifacts(state: tauri::State<'_, AppState>) -> Result<artifacts::Artifa
     Ok(artifacts::list(&*lock(&state.guard)?, &settings.libraries))
 }
 
+/// The reports in the agent folder's reports folder, for the Artifacts page.
+#[tauri::command]
+fn list_reports(state: tauri::State<'_, AppState>) -> Result<reports::ReportList, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings;
+    let agent = settings.extra.get("agentLibrary").and_then(|v| v.as_str());
+    let folder = reports::folder_of(
+        settings
+            .extra
+            .get("agentReportsFolder")
+            .and_then(|v| v.as_str()),
+    );
+    Ok(reports::list(
+        &*lock(&state.guard)?,
+        &settings.libraries,
+        agent,
+        &folder,
+    ))
+}
+
 /// Takes an artifact off the Artifacts page: it moves to the library's `.trash`.
 #[tauri::command]
 fn trash_artifact(
@@ -1237,10 +1262,21 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
         .list()
         .into_iter()
         .filter(|t| shell || t.name != "run_command")
+        .filter(|t| {
+            mac_actions::group_of(&t.name)
+                .is_none_or(|g| tools_on.mac_actions.get(g).is_some_and(|a| a.on))
+        })
         .filter(|t| process_tool_shown(&t.name, background, running))
         .filter(|t| tools_on.web_search || t.name != "web_search")
         .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
+    // While opening apps is off, the tool is still listed so the assistant can say where to turn
+    // it on, instead of telling the user it can't do such things at all.
+    if !tools_on.open_apps_on {
+        for t in tools.iter_mut().filter(|t| t.name == open_app::NAME) {
+            t.description = open_app::OFF_NOTE.into();
+        }
+    }
     if chat_key.is_some_and(|key| voice::window_showing(app, key).is_some()) {
         tools.push(voice::close_window_tool());
     }
@@ -1380,6 +1416,12 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
                 .then(|| settings.tools.searxng_url.clone()),
             browser: browser_program(&settings.tools),
             command_patterns: settings.tools.command_patterns.clone(),
+            open_apps: settings.tools.open_apps.clone(),
+            open_apps_on: settings.tools.open_apps_on,
+            open_apps_trusted: settings.tools.open_apps_trusted,
+            open_apps_any: settings.tools.open_apps_any,
+            mac_on: settings.tools.mac_group_ids(|a| a.on),
+            mac_trusted: settings.tools.mac_group_ids(|a| a.on && a.trusted),
             always_allow_commands: settings.experimental.always_allow_commands,
             background_enabled: settings.experimental.background_commands,
             chat_key: String::new(),
@@ -1561,6 +1603,194 @@ fn remove_command_pattern(
     let store = lock(&state.settings)?;
     let mut settings = store.load().map_err(|e| e.to_string())?.settings;
     settings.tools.command_patterns.retain(|p| *p != pattern);
+    store.save(&settings)
+}
+
+/// Asks in a native window, which the page can't answer or click for itself, before a setting
+/// that lets the assistant do more on this computer is saved. Returns whether you agreed.
+async fn confirm_widening(
+    app: &tauri::AppHandle,
+    title: &str,
+    message: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    let dialog = app.clone();
+    let title = title.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        dialog
+            .dialog()
+            .message(message)
+            .title(title)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Allow".into(),
+                "Cancel".into(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Adds an app to the list the assistant may open without asking, after you confirm. Returns
+/// false when you cancelled.
+#[tauri::command]
+async fn add_open_app(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    name: String,
+) -> Result<bool, String> {
+    let name = name.trim().to_string();
+    if !open_app::valid_app_name(&name) {
+        return Err("Type just the app's name, such as Obsidian".into());
+    }
+    let listed = |s: &settings::Settings| {
+        s.tools
+            .open_apps
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(&name))
+    };
+    {
+        let store = lock(&state.settings)?;
+        if listed(&store.load().map_err(|e| e.to_string())?.settings) {
+            return Ok(true);
+        }
+    }
+    let ok = confirm_widening(
+        &app,
+        "Open this app without asking?",
+        format!(
+            "The assistant will be able to open {name} without asking you first, in Accept edits and Auto."
+        ),
+    )
+    .await?;
+    if !ok {
+        return Ok(false);
+    }
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    if !listed(&settings) {
+        settings.tools.open_apps.push(name);
+        store.save(&settings)?;
+    }
+    Ok(true)
+}
+
+/// Whether a new choice for opening apps lets the assistant do more than the saved one.
+fn open_apps_widen(old: &settings::ToolSettings, on: bool, trusted: bool, any: bool) -> bool {
+    on && (!old.open_apps_on
+        || (trusted && !old.open_apps_trusted)
+        || (trusted && any && !old.open_apps_any))
+}
+
+/// Turns app opening on or off, whether it runs without asking, and whether that is for any app
+/// or only the listed ones. Turning it on, letting it run without asking, or choosing any app,
+/// asks you first. Returns false when you cancelled.
+#[tauri::command]
+async fn set_open_apps(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    on: bool,
+    trusted: bool,
+    any: bool,
+) -> Result<bool, String> {
+    let (trusted, any) = (on && trusted, on && trusted && any);
+    let old = {
+        let store = lock(&state.settings)?;
+        store.load().map_err(|e| e.to_string())?.settings.tools
+    };
+    if open_apps_widen(&old, on, trusted, any) {
+        let message = if any {
+            "The assistant will be able to open any app on this computer without asking you first, in Accept edits and Auto."
+        } else if trusted {
+            "The assistant will be able to open the apps you list without asking you first, in Accept edits and Auto."
+        } else {
+            "The assistant will be able to open apps. It will ask you each time."
+        };
+        if !confirm_widening(&app, "Let the assistant open apps?", message.into()).await? {
+            return Ok(false);
+        }
+    }
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings.tools.open_apps_on = on;
+    settings.tools.open_apps_trusted = trusted;
+    settings.tools.open_apps_any = any;
+    store.save(&settings)?;
+    Ok(true)
+}
+
+/// Whether a new choice for one group of Mac actions lets the assistant do more than the saved
+/// one: turning it on, or letting it run without asking.
+fn mac_action_widens(old: settings::MacActionSetting, on: bool, trusted: bool) -> bool {
+    on && (!old.on || (trusted && !old.trusted))
+}
+
+/// The groups of Mac actions, for Settings.
+#[tauri::command]
+fn list_mac_action_groups() -> &'static [mac_actions::Group] {
+    mac_actions::GROUPS
+}
+
+/// Turns one group of Mac actions on or off, and whether it runs without asking. Turning one on,
+/// or letting it run without asking, asks you first. Returns false when you cancelled.
+#[tauri::command]
+async fn set_mac_action(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    group: String,
+    on: bool,
+    trusted: bool,
+) -> Result<bool, String> {
+    let Some(info) = mac_actions::GROUPS.iter().find(|g| g.id == group) else {
+        return Err(format!("There is no group called {group}"));
+    };
+    let trusted = on && trusted;
+    let old = {
+        let store = lock(&state.settings)?;
+        let settings = store.load().map_err(|e| e.to_string())?.settings;
+        settings
+            .tools
+            .mac_actions
+            .get(&group)
+            .copied()
+            .unwrap_or_default()
+    };
+    if mac_action_widens(old, on, trusted) {
+        let message = if trusted {
+            format!(
+                "The assistant will be able to do this without asking you first, in Accept edits and Auto: {}.",
+                info.label
+            )
+        } else {
+            format!(
+                "The assistant will be able to use this: {}. {} It still asks first, except where you choose \"Without asking\".",
+                info.label, info.description
+            )
+        };
+        if !confirm_widening(&app, "Let the assistant do this?", message).await? {
+            return Ok(false);
+        }
+    }
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings
+        .tools
+        .mac_actions
+        .insert(group, settings::MacActionSetting { on, trusted });
+    store.save(&settings)?;
+    Ok(true)
+}
+
+/// Takes an app off that list.
+#[tauri::command]
+fn remove_open_app(state: tauri::State<'_, AppState>, name: String) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings
+        .tools
+        .open_apps
+        .retain(|a| !a.eq_ignore_ascii_case(&name));
     store.save(&settings)
 }
 
@@ -2964,6 +3194,10 @@ pub fn run() {
                     }
                     gate.register(Box::new(chat_search::SearchChats(search_index.clone())));
                     gate.register(Box::new(shell_tool::RunCommand));
+                    gate.register(Box::new(open_app::OpenApp));
+                    for tool in mac_actions::tools() {
+                        gate.register(tool);
+                    }
                     gate.register(Box::new(background::ProcessStart(procs.clone())));
                     gate.register(Box::new(background::ProcessRead(procs.clone())));
                     gate.register(Box::new(background::ProcessList(procs.clone())));
@@ -3128,6 +3362,7 @@ pub fn run() {
             canvas_read_image,
             canvas_remove_image,
             list_artifacts,
+            list_reports,
             trash_artifact,
             read_attachment,
             remove_attachment,
@@ -3149,6 +3384,11 @@ pub fn run() {
             share_approvals,
             list_approvals,
             remove_command_pattern,
+            add_open_app,
+            set_open_apps,
+            set_mac_action,
+            list_mac_action_groups,
+            remove_open_app,
             write_schedule,
             delete_schedule,
             create_skill,
@@ -3246,6 +3486,34 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_wider_choice_asks_first() {
+        use settings::{MacActionSetting as M, ToolSettings};
+        let off = ToolSettings::default();
+        let on = ToolSettings {
+            open_apps_on: true,
+            ..Default::default()
+        };
+        let quiet = ToolSettings {
+            open_apps_on: true,
+            open_apps_trusted: true,
+            ..Default::default()
+        };
+        assert!(open_apps_widen(&off, true, false, false));
+        assert!(open_apps_widen(&on, true, true, false));
+        assert!(open_apps_widen(&quiet, true, true, true));
+        assert!(!open_apps_widen(&on, true, false, false));
+        assert!(!open_apps_widen(&quiet, true, true, false));
+        assert!(!open_apps_widen(&quiet, true, false, false));
+        assert!(!open_apps_widen(&off, false, false, false));
+        let m = |on, trusted| M { on, trusted };
+        assert!(mac_action_widens(m(false, false), true, false));
+        assert!(mac_action_widens(m(true, false), true, true));
+        assert!(!mac_action_widens(m(true, true), true, true));
+        assert!(!mac_action_widens(m(true, true), true, false));
+        assert!(!mac_action_widens(m(true, true), false, false));
+    }
 
     #[test]
     fn start_flags_say_what_to_show() {

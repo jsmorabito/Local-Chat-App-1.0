@@ -70,7 +70,7 @@
       checked={enabled}
       onchange={(e) => void toggle(e.currentTarget.checked)}
     />
-    Open notes from my Obsidian vaults in the floating note
+    Open notes from my Obsidian vaults in the notepad
   </label>
   {#if enabled}
     {#if vaults.length === 0}
@@ -106,11 +106,11 @@
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <p class="hint">
-    Only the vaults you tick can be opened, and only from the floating note: you pick a note and
-    edit it there. The assistant can't read them unless you also add the vault as a chat folder.
-    Obsidian's own settings folder is never touched. When a search finds no note, the floating note
-    can create one in a vault you ticked, in the folder set above (a path inside the vault, such as
-    Inbox/Ideas; it is made if it doesn't exist).
+    Only the vaults you tick can be opened, and only from the notepad: you pick a note and edit it
+    there. The assistant can't read them unless you also add the vault as a chat folder. Obsidian's
+    own settings folder is never touched. When a search finds no note, the notepad can create one in
+    a vault you ticked, in the folder set above (a path inside the vault, such as Inbox/Ideas; it is
+    made if it doesn't exist).
   </p>
 </fieldset>
 

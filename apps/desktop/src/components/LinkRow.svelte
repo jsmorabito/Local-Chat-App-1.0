@@ -1,6 +1,7 @@
 <script lang="ts">
   // A row that opens a page: an optional icon, a name and a line under it, then a status or value
   // and an arrow at the right. For lists inside a SettingsCard, like the integrations.
+  import Icon from "./Icon.svelte";
   import type { Snippet } from "svelte";
 
   let {
@@ -35,7 +36,7 @@
   {:else if value}
     <span class="value">{value}</span>
   {/if}
-  <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+  <Icon name="chevron-right" class="link-chevron" />
 </a>
 
 <style>
@@ -93,14 +94,8 @@
   .attention .dot {
     background: var(--color-danger);
   }
-  .chevron {
+  :global(.link-chevron) {
     flex-shrink: 0;
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: var(--color-text-muted);
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    color: var(--color-text-muted);
   }
 </style>

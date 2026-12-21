@@ -2,6 +2,7 @@
   // The panel beside the chat. Its home view lists the artifacts made in the chat you are looking
   // at; each one you open gets a tab. Every page runs in a frame with no network and no access to
   // the app (see routes/Artifacts.svelte).
+  import Icon from "./Icon.svelte";
   import { artifactUrl, browserPaneHide } from "../lib/backend";
   import { href } from "../lib/router";
   import {
@@ -77,22 +78,7 @@
         title="Home"
         onclick={showHome}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="4" y="4" width="7" height="7" rx="1" /><rect
-            x="13"
-            y="4"
-            width="7"
-            height="7"
-            rx="1"
-          />
-          <rect x="4" y="13" width="7" height="7" rx="1" /><rect
-            x="13"
-            y="13"
-            width="7"
-            height="7"
-            rx="1"
-          />
-        </svg>
+        <Icon name="layout-grid" size="var(--size-icon-md)" />
       </button>
       {#if sidePanel.browser}
         <span class="tab" class:selected={browserShown}>
@@ -104,7 +90,7 @@
             onclick={() => (sidePanel.active = BROWSER_KEY)}>Browser</button
           >
           <button type="button" class="x" aria-label="Close Browser" onclick={closeBrowser}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            <Icon name="x" />
           </button>
         </span>
       {/if}
@@ -123,7 +109,7 @@
             aria-label="Close Behind the scenes"
             onclick={closeInspectionTab}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            <Icon name="x" />
           </button>
         </span>
       {/if}
@@ -142,7 +128,7 @@
             aria-label={`Close ${tab.title}`}
             onclick={() => closeTab(tabKey(tab))}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            <Icon name="x" />
           </button>
         </span>
       {/each}
@@ -152,7 +138,7 @@
       >
     {/if}
     <button type="button" class="close" aria-label="Close the side panel" onclick={closePanel}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      <Icon name="x" />
     </button>
   </header>
 
@@ -191,9 +177,7 @@
           {#each related as r (tabKey(r))}
             <li>
               <button type="button" class="row" onclick={() => openTab(r)}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" />
-                </svg>
+                <Icon name="panels-top-left" size="var(--size-icon-md)" />
                 <span>{r.title}</span>
               </button>
             </li>
@@ -203,19 +187,13 @@
       <ul class="more">
         <li>
           <a class="row" href={href({ name: "artifacts" })}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" />
-            </svg>
+            <Icon name="panels-top-left" size="var(--size-icon-md)" />
             <span>All artifacts</span>
           </a>
         </li>
         <li>
           <button type="button" class="row" onclick={openBrowserTab}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" /><path
-                d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"
-              />
-            </svg>
+            <Icon name="globe" size="var(--size-icon-md)" />
             <span>Browser</span>
           </button>
         </li>
@@ -311,18 +289,6 @@
     font-size: var(--font-size-sm);
     color: var(--color-accent);
     text-decoration: none;
-  }
-  svg {
-    width: var(--size-icon-md);
-    height: var(--size-icon-md);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-  }
-  .x svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
   }
   iframe {
     flex: 1;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The note editor draws Markdown styled while the text stays plain.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { continueList, createNoteEditor, type NoteEditor } from "./noteEditor";
+import { continueList, createNoteEditor, removeHeading, type NoteEditor } from "./noteEditor";
 import { applyMove, handlesPlugin } from "./noteDrag";
 import { moveItem } from "./listDrag";
 
@@ -47,7 +47,8 @@ describe("note editor", () => {
   });
 
   it("styles headings, bullets, addresses and bold without changing the text", () => {
-    expect(parent.querySelector(".note-h1")?.textContent).toBe("Title");
+    // The fold arrow in the margin is part of the line's text content.
+    expect(parent.querySelector(".note-h1")?.textContent?.replace(/^[▾▸]/, "")).toBe("Title");
     expect(parent.querySelectorAll(".note-bullet")).toHaveLength(2);
     // A bare address is underlined, without the full stop that ends the sentence.
     expect(parent.querySelector(".note-link")?.textContent).toBe("https://example.com/a");
@@ -82,12 +83,14 @@ describe("note editor", () => {
     expect(editor.view.state.doc.toString()).toBe("milk\nmilk");
   });
 
-  it("shows the Markdown marks only on the line your cursor is on", () => {
-    // The heading's "# " is hidden while the cursor is elsewhere.
-    expect(parent.querySelector(".note-h1")?.textContent).toBe("Title");
+  it("shows the Markdown marks only on the line your cursor is on, but never a heading's #", () => {
+    const h1 = () => parent.querySelector(".note-h1")?.textContent?.replace(/^[▾▸]/, "");
+    expect(h1()).toBe("Title");
     editor.view.dispatch({ selection: { anchor: 3 } });
-    expect(parent.querySelector(".note-h1")?.textContent).toBe("# Title");
-    expect(parent.querySelector(".note-mark")?.textContent).toBe("#");
+    expect(h1()).toBe("Title");
+    // Other marks (here the bold's **) show on the line the cursor is on.
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
+    expect(parent.querySelector(".note-mark")?.textContent).toBe("**");
   });
 
   it("reports typing but not a reload", () => {
@@ -208,5 +211,88 @@ describe("note editor", () => {
     editor.view.dispatch({ selection: { anchor: 0 } });
     editor.replaceText(4, 7, "gone", "Y");
     expect(editor.view.state.doc.toString()).toBe("Yone\n[X]\nthree");
+  });
+
+  it("draws a to-do as a box and ticks it on a click", () => {
+    const text = "- [ ] buy milk\n- [x] done\n\nplain";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    });
+    const boxes = parent.querySelectorAll<HTMLElement>(".note-check");
+    expect(boxes).toHaveLength(2);
+    expect(boxes[1]?.classList.contains("note-check-on")).toBe(true);
+    expect(parent.querySelectorAll(".note-done")).toHaveLength(1);
+    boxes[0]?.click();
+    expect(editor.view.state.doc.toString()).toBe("- [x] buy milk\n- [x] done\n\nplain");
+  });
+
+  it("keeps a heading's # hidden with the cursor on it, and Backspace removes the heading", () => {
+    const text = "## Title\n\nbody";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: 5 },
+    });
+    expect(parent.querySelector(".note-h2")?.textContent).not.toContain("#");
+    // The cursor is at the start of the words, just after the hidden "## ".
+    editor.view.dispatch({ selection: { anchor: 3 } });
+    expect(removeHeading(editor.view)).toBe(true);
+    expect(editor.view.state.doc.toString()).toBe("Title\n\nbody");
+  });
+
+  it("folds what is under a heading up to the next heading of the same level", () => {
+    const text = "## One\n\nunder one\n\n### Sub\n\nunder sub\n\n## Two\n\nunder two";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    });
+    const arrows = parent.querySelectorAll<HTMLElement>(".note-fold");
+    expect(arrows).toHaveLength(3);
+    arrows[0]?.click();
+    // The first section, sub-heading included, is hidden; the second stays.
+    expect(parent.textContent).not.toContain("under sub");
+    expect(parent.textContent).toContain("under two");
+    expect(parent.querySelectorAll(".note-fold")[0]?.getAttribute("aria-label")).toBe(
+      "Expand section",
+    );
+    parent.querySelectorAll<HTMLElement>(".note-fold")[0]?.click();
+    expect(parent.textContent).toContain("under sub");
+    // The text itself was never changed.
+    expect(editor.view.state.doc.toString()).toBe(text);
+  });
+
+  it("draws a divider as a line, and shows the dashes when the cursor is on it", () => {
+    const text = "above\n\n---\n\nbelow";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    });
+    expect(parent.querySelectorAll(".note-rule")).toHaveLength(1);
+    editor.view.dispatch({ selection: { anchor: 8 } });
+    expect(parent.querySelectorAll(".note-rule")).toHaveLength(0);
+    expect(editor.view.state.doc.toString()).toBe(text);
+  });
+
+  it("moves the cursor out of a section it folds, and keeps it after a heading's hidden #", () => {
+    const text = "## One\n\nunder one\n\n## Two";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: 12 },
+    });
+    parent.querySelectorAll<HTMLElement>(".note-fold")[0]?.click();
+    // The cursor was in "under one", now hidden: it moves to the end of the heading.
+    expect(editor.view.state.selection.main.head).toBe(6);
+    // A cursor placed before the "## " goes to just after it.
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    expect(editor.view.state.selection.main.head).toBe(3);
+  });
+
+  it("draws an empty to-do at the end of a line as a box", () => {
+    const text = "- [ ]\n- [x]\nplain";
+    editor.view.dispatch({
+      changes: { from: 0, to: editor.view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    });
+    expect(parent.querySelectorAll(".note-check")).toHaveLength(2);
   });
 });

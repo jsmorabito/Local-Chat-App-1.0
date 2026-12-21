@@ -3,6 +3,8 @@
 // mobile (docs/decisions.md D8). Runtime objects such as AbortSignal and fetch are described by
 // the small structural types below, so callers pass whatever their platform provides.
 
+import type { ProviderErrorKind } from "./errors.js";
+
 /** The subset of AbortSignal this package uses. */
 export interface AbortSignalLike {
   readonly aborted: boolean;
@@ -52,6 +54,12 @@ export interface ThinkingBlock {
   redactedData?: string;
   /** The provider that produced it; blocks are only sent back to the same provider. */
   provider?: string;
+  /**
+   * The field a Chat Completions server sent it in. DeepSeek and similar servers want
+   * `reasoning_content` echoed back on the assistant message that made tool calls, and answer
+   * with an error without it.
+   */
+  field?: "reasoning_content" | "reasoning";
 }
 
 /** The result of a tool call, sent back to the model (in a user message). */
@@ -115,6 +123,18 @@ export type StreamEvent =
   | ({ type: "tool_call" } & Omit<ToolCallBlock, "type">)
   | { type: "fallback"; from: string; to: string }
   | { type: "usage"; usage: Usage }
+  /**
+   * The provider was busy or unreachable before any of the reply arrived, so the request is
+   * tried again after `delayMs`. `attempt` counts retries from 1, out of `max`.
+   */
+  | {
+      type: "retry";
+      kind: ProviderErrorKind;
+      reason: string;
+      attempt: number;
+      max: number;
+      delayMs: number;
+    }
   /**
    * A tool the provider itself ran during this response (Claude Code, which runs its own tool
    * loop). Shown to the user, but never run by the app and never sent back to the model.

@@ -1,12 +1,14 @@
 <script lang="ts">
   // An app's own icon, or a plain square while it loads or if the app has none.
   import { appIcon } from "../lib/backend";
+  import Icon from "./Icon.svelte";
+  import type { IconName } from "../lib/icons";
 
   interface Props {
     /** The app's path, from the app search. */
     path: string;
-    /** The path of a 16×16 line icon to show until (or instead of) the app's own. */
-    fallback: string;
+    /** The Lucide icon to show until (or instead of) the app's own. */
+    fallback: IconName;
   }
   let { path, fallback }: Props = $props();
 
@@ -27,21 +29,13 @@
 {#if url}
   <img src={url} alt="" />
 {:else}
-  <svg viewBox="0 0 16 16" aria-hidden="true"><path d={fallback} /></svg>
+  <Icon name={fallback} size="var(--size-icon-md)" />
 {/if}
 
 <style>
-  img,
-  svg {
+  img {
     flex: none;
     width: var(--size-icon-md);
     height: var(--size-icon-md);
-  }
-  svg {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 </style>

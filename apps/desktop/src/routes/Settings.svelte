@@ -1,5 +1,7 @@
 <script lang="ts">
   import Button from "../components/ui/Button.svelte";
+  import Icon from "../components/Icon.svelte";
+  import type { IconName } from "../lib/icons";
   import Notice from "../components/ui/Notice.svelte";
   import {
     DEFAULT_SETTINGS,
@@ -42,6 +44,8 @@
   import ProviderSettings from "../components/ProviderSettings.svelte";
   import ImportFromTools from "../components/ImportFromTools.svelte";
   import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
+  import OpenAppsSettings from "../components/OpenAppsSettings.svelte";
+  import MacActionsSettings from "../components/MacActionsSettings.svelte";
   import { EXPERIMENTS } from "../lib/experiments";
   import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
@@ -52,6 +56,7 @@
   import { searchSettings } from "../lib/settingsIndex";
   import { createProvider } from "../lib/providerFactory";
   import { listsOwnModels } from "../lib/replyTarget";
+  import { HELP_ICON_CHANGED, saveHelpOrb } from "../lib/helpIcon";
   import { applyTheme, loadTheme, saveTheme, type Theme } from "../lib/theme";
 
   interface Props {
@@ -97,20 +102,19 @@
   ];
 
   // Each page's icon, as path data on a 24-pixel grid (circles are drawn with arcs).
-  const circle = (cx: number, cy: number, r: number) =>
-    `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
-  const ICONS: Record<string, string[]> = {
-    general: ["M4 7h9M17 7h3M4 17h3M11 17h9", circle(15, 7, 2), circle(9, 17, 2)],
-    libraries: ["M4 20h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-8l-2-3H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"],
-    providers: ["M7 7h10v10H7z", "M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"],
-    usage: ["M5 20V10M12 20V4M19 20v-7"],
-    skills: ["m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M19 16v4M17 18h4"],
-    permissions: ["M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"],
-    integrations: ["M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z", "M12 17v4"],
-    widgets: ["M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"],
-    launcher: [circle(11, 11, 6), "m20 20-4.5-4.5"],
-    floating: ["M3 6h18v12H3z", "M3 10h18"],
-    voice: ["M9 3h6v11H9z", "M5 11a7 7 0 0 0 14 0M12 18v3"],
+  /** The Lucide icon of each section, beside its name in the list. */
+  const ICONS: Record<string, IconName> = {
+    general: "sliders-horizontal",
+    libraries: "folder",
+    providers: "cpu",
+    usage: "chart-no-axes-column",
+    skills: "sparkles",
+    permissions: "shield",
+    integrations: "plug",
+    widgets: "layout-grid",
+    launcher: "search",
+    floating: "panel-top",
+    voice: "mic",
   };
 
   /** Connectors that need you (to sign in, or that stopped working), shown beside Integrations. */
@@ -524,6 +528,19 @@
     }
   }
 
+  async function setHelpOrb(on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.helpOrb = on;
+    try {
+      settings = await persist(next);
+      saveHelpOrb(on);
+      window.dispatchEvent(new Event(HELP_ICON_CHANGED));
+    } catch (e) {
+      error = failed(e);
+    }
+  }
+
   async function setMenuBarIcon(on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -610,9 +627,7 @@
                 href={href({ name: "settings", section: s.id })}
                 aria-current={section === s.id ? "page" : undefined}
               >
-                <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  {#each ICONS[s.id] ?? [] as d (d)}<path {d} />{/each}
-                </svg>
+                <Icon name={ICONS[s.id] ?? "file"} class="nav-icon" />
                 {s.label}
                 {#if s.id === "providers" && reviewerProblem}
                   <span class="count" role="img" aria-label="1 needs attention">1</span>
@@ -658,6 +673,21 @@
               <option value="light">Light</option>
               <option value="dark">Dark</option>
             </select>
+          </SettingRow>
+          <SettingRow
+            id="help-orb"
+            title="Glass orb help button"
+            description="The help and settings button is a glass orb with glowing lights drifting inside it, instead of the turning solid."
+          >
+            <input
+              id="help-orb"
+              type="checkbox"
+              class="switch"
+              aria-describedby="help-orb-description"
+              checked={settings?.helpOrb ?? false}
+              disabled={!settings}
+              onchange={(e) => setHelpOrb(e.currentTarget.checked)}
+            />
           </SettingRow>
         </SettingsCard>
         <SettingsCard title="Messages" description="How replies are drawn.">
@@ -1221,6 +1251,8 @@
             >
           </p>
         {/if}
+        <OpenAppsSettings />
+        <MacActionsSettings />
         <ApprovalsSettings />
         <SettingsCard
           title="Auto mode reviewer"
@@ -1466,15 +1498,8 @@
     background: var(--color-accent-subtle);
   }
   /* How many connectors need you: a small red count beside the name. */
-  .nav-icon {
+  nav :global(.nav-icon) {
     flex-shrink: 0;
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
     color: var(--color-text-muted);
   }
   .count {

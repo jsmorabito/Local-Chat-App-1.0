@@ -3,12 +3,14 @@
   // with Enter or a click. The window decides which actions it offers and what they do.
   import { onMount } from "svelte";
   import AppIcon from "./AppIcon.svelte";
+  import Icon from "./Icon.svelte";
+  import type { IconName } from "../lib/icons";
 
   export interface PanelAction {
     id: string;
     label: string;
-    /** The path of a 16×16 line icon. */
-    icon: string;
+    /** A Lucide icon name (see `lib/icons.ts`). */
+    icon: IconName;
     /** The key combination to show, such as "⌘N"; the window handles the key itself. */
     shortcut?: string;
     /** An installed app's path: the row then shows that app's own icon (`icon` until it loads). */
@@ -120,7 +122,7 @@
           {#if action.appPath}
             <AppIcon path={action.appPath} fallback={action.icon} />
           {:else}
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d={action.icon} /></svg>
+            <Icon name={action.icon} />
           {/if}
           <span class="label">{action.label}</span>
           {#if action.shortcut}<kbd>{action.shortcut}</kbd>{/if}
@@ -192,16 +194,6 @@
   }
   button.active {
     background: var(--color-glass-hover);
-  }
-  svg {
-    flex: none;
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .label {
     flex: 1;

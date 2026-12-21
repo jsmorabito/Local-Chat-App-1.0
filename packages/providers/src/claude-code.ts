@@ -106,10 +106,19 @@ function textOf(message: ChatMessage): string {
 
 /** Most characters of one tool call's input, and of one result, written into the prompt. */
 const INPUT_LIMIT = 400;
-const RESULT_LIMIT = 1500;
+const RESULT_LIMIT = 6000;
 
 const clip = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit)}…(cut off)` : text;
+
+/**
+ * A result shortened for the transcript. It says the tool's answer was whole when it arrived:
+ * a bare "(cut off)" made the model think the tool had failed and call it again.
+ */
+const clipResult = (text: string) =>
+  text.length > RESULT_LIMIT
+    ? `${text.slice(0, RESULT_LIMIT)}…(shortened here; the full result was received)`
+    : text;
 
 /**
  * What a turn says, including the tools it used: Claude Code starts each reply fresh from this
@@ -125,7 +134,7 @@ function turnText(message: ChatMessage, results: Map<string, ToolResultBlock>): 
     const input = JSON.stringify(block.input ?? {});
     const result = results.get(block.id);
     const outcome = result
-      ? ` -> ${result.isError ? "failed: " : ""}${clip(result.content, RESULT_LIMIT)}`
+      ? ` -> ${result.isError ? "failed: " : ""}${clipResult(result.content)}`
       : "";
     // Marked as hidden: written inside the assistant's turn, a result read to the model as
     // something the user had already seen ("I listed them above").
@@ -186,7 +195,11 @@ interface Line {
       content?: string | { type?: string; text?: string }[];
     }[];
   };
-  event?: { type?: string; delta?: { type?: string; text?: string } };
+  event?: {
+    type?: string;
+    delta?: { type?: string; text?: string };
+    content_block?: { type?: string; id?: string; name?: string };
+  };
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
@@ -307,6 +320,19 @@ export class ClaudeCodeProvider implements Provider {
       ) {
         sawDelta = true;
         yield { type: "text", text: line.event.delta.text };
+      } else if (
+        line.type === "stream_event" &&
+        line.event?.type === "content_block_start" &&
+        line.event.content_block?.type === "tool_use" &&
+        line.event.content_block.id &&
+        line.event.content_block.name
+      ) {
+        // The model has begun writing a call. Its input can take minutes to arrive (a whole
+        // file, say), and the full message comes only after, so show the call now, with the
+        // input filled in later. `use_tool` waits: the tool it runs isn't known yet.
+        const b = line.event.content_block;
+        const name = b.name!.startsWith(TOOL_PREFIX) ? b.name!.slice(TOOL_PREFIX.length) : b.name!;
+        if (name !== USE_TOOL) yield { type: "tool_started", id: b.id!, name, input: {} };
       } else if (line.type === "assistant") {
         const blocks = line.message?.content ?? [];
         if (!sawDelta) {

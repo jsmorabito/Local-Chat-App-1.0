@@ -8,6 +8,7 @@ import {
   artifactUrl,
   resetMemoryBackend,
   type ArtifactListing,
+  type ReportList,
 } from "../lib/backend";
 import ArtifactsPage from "./Artifacts.svelte";
 
@@ -30,12 +31,30 @@ const tokens: ArtifactListing = {
   modifiedMs: Date.UTC(2026, 11, 15),
 };
 
+const weekly = {
+  libraryId: "lib-a",
+  libraryLabel: "Agent Vault",
+  path: "Reports/weekly.md",
+  title: "Weekly review",
+  group: null,
+  modifiedMs: Date.UTC(2026, 11, 16),
+};
+const q1 = {
+  ...weekly,
+  path: "Reports/2026/q1.md",
+  title: "Q1 numbers",
+  group: "2026",
+  modifiedMs: Date.UTC(2026, 11, 1),
+};
+
 describe("artifacts page (mocked IPC)", () => {
   let artifacts: ArtifactListing[];
+  let reports: ReportList;
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
   beforeEach(() => {
     artifacts = [tokens, general];
+    reports = { libraryLabel: "Agent Vault", folder: "Reports", reports: [weekly, q1] };
     calls.length = 0;
     location.hash = "";
     mockIPC(
@@ -44,6 +63,9 @@ describe("artifacts page (mocked IPC)", () => {
         if (cmd === "get_settings")
           return { settings: { ...DEFAULT_SETTINGS, libraries: [AGENT] }, warnings: [] };
         if (cmd === "list_artifacts") return { artifacts };
+        if (cmd === "list_reports") return reports;
+        if (cmd === "read_reference_file")
+          return { text: "# Weekly review\n\nShipped the **launcher**.", truncated: false };
         if (cmd === "trash_artifact") {
           const path = (args as { path: string }).path;
           artifacts = artifacts.filter((a) => a.path !== path);
@@ -75,24 +97,80 @@ describe("artifacts page (mocked IPC)", () => {
     );
   });
 
-  it("filters by project or general, and by search", async () => {
+  it("filters by type, by project and by search", async () => {
     const user = userEvent.setup();
     render(ArtifactsPage);
     await screen.findByText("Sales chart");
-    await user.click(screen.getByRole("radio", { name: "Projects" }));
+    await user.click(screen.getByRole("radio", { name: "Reports" }));
+    expect(screen.queryByText("Sales chart")).toBeNull();
+    expect(screen.getByText("Weekly review")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Artifacts" }));
+    expect(screen.getByText("Sales chart")).toBeTruthy();
+    expect(screen.queryByText("Weekly review")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "All" }));
+
+    await user.click(screen.getByRole("button", { name: "Filter by project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Interfacer" }));
     expect(screen.queryByText("Sales chart")).toBeNull();
     expect(screen.getByText("Interfacer design system")).toBeTruthy();
-    await user.click(screen.getByRole("radio", { name: "General" }));
+    // A report isn't in a project.
+    expect(screen.queryByText("Weekly review")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Filter by project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "General" }));
     expect(screen.getByText("Sales chart")).toBeTruthy();
     expect(screen.queryByText("Interfacer design system")).toBeNull();
-    await user.click(screen.getByRole("radio", { name: "All" }));
+    expect(screen.getByText("Weekly review")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Filter by project" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "All projects" }));
     await user.type(screen.getByLabelText("Search artifacts"), "design");
     expect(screen.queryByText("Sales chart")).toBeNull();
     expect(screen.getByText("Interfacer design system")).toBeTruthy();
   });
 
+  it("lists the agent folder's reports in a Reports section", async () => {
+    const user = userEvent.setup();
+    render(ArtifactsPage);
+    expect(await screen.findByRole("heading", { name: "Reports" })).toBeTruthy();
+    const link = screen.getByText("Weekly review").closest("a");
+    expect(link?.getAttribute("href")).toBe(
+      `#/artifacts/reports/${encodeURIComponent("lib-a/Reports/weekly.md")}`,
+    );
+    expect(screen.getByText(/^2026 · /)).toBeTruthy();
+    await user.type(screen.getByLabelText("Search artifacts"), "q1");
+    expect(screen.queryByText("Weekly review")).toBeNull();
+    expect(screen.getByText("Q1 numbers")).toBeTruthy();
+    await user.clear(screen.getByLabelText("Search artifacts"));
+  });
+
+  it("shows reports when there are no artifacts", async () => {
+    artifacts = [];
+    render(ArtifactsPage);
+    expect(await screen.findByText("Weekly review")).toBeTruthy();
+    expect(screen.queryByText("No artifacts yet")).toBeNull();
+  });
+
+  it("says where reports come from when there is no agent folder or no report yet", async () => {
+    reports = { libraryLabel: null, folder: "Reports", reports: [] };
+    const first = render(ArtifactsPage);
+    expect(await screen.findByText(/Choose an agent folder/)).toBeTruthy();
+    first.unmount();
+    reports = { libraryLabel: "Agent Vault", folder: "Reports", reports: [] };
+    render(ArtifactsPage);
+    expect(await screen.findByText(/Nothing in the/)).toBeTruthy();
+  });
+
+  it("opens a report as Markdown", async () => {
+    render(ArtifactsPage, { report: `lib-a/${weekly.path}` });
+    expect((await screen.findByText("launcher")).tagName).toBe("STRONG");
+    expect(calls.find((c) => c.cmd === "read_reference_file")?.args).toEqual({
+      library: "lib-a",
+      path: weekly.path,
+    });
+  });
+
   it("says how to make one when there are none", async () => {
     artifacts = [];
+    reports.reports = [];
     render(ArtifactsPage);
     expect(await screen.findByText("No artifacts yet")).toBeTruthy();
   });

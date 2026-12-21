@@ -265,6 +265,21 @@ async function readOne(t: WidgetTool): Promise<Task[]> {
   return out;
 }
 
+/** Splits an error line ("Task App: The MCP server failed: …") into the connector and what went wrong. */
+export function splitError(line: string): { connection: string; message: string } {
+  const at = line.indexOf(": ");
+  return at < 0
+    ? { connection: "", message: line }
+    : { connection: line.slice(0, at), message: line.slice(at + 2) };
+}
+
+/** Whether an error says the connector needs you to sign in again. */
+export function needsSignIn(message: string): boolean {
+  return /auth required|unauthori[sz]ed|\b401\b|sign in again|not signed in|token (has )?expired/i.test(
+    message,
+  );
+}
+
 export async function loadTasks(tools: WidgetTool[]): Promise<Loaded> {
   const errors: string[] = [];
   const found = await mapLimit(readers(tools), MAX_AT_ONCE, async (t) => {

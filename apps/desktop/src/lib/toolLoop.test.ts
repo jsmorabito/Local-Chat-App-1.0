@@ -13,6 +13,9 @@ import { streamReply } from "./streamReply";
 import { LOAD_TOOLS, onDemandTools } from "./toolCatalog";
 import {
   TOOL_RESULTS_NOTE,
+  WEAKER_TOOL_USE_GUIDANCE,
+  WORK_GUIDANCE,
+  modelSteering,
   withToolNote,
   type ToolCallRequest,
   type ToolHost,
@@ -45,11 +48,26 @@ const tools = (fs: FakeFs, o: OpenChat) =>
   (reply(fs, o).parts ?? []).filter((p): p is ToolPart => p.type === "tool");
 const target = (provider: MockProvider) => ({ provider, providerId: "p-1", model: "m" });
 
-describe("the tool-results note", () => {
-  it("follows the system prompt, or stands alone", () => {
-    expect(withToolNote("Be brief.")).toBe(`Be brief.\n\n${TOOL_RESULTS_NOTE}`);
-    expect(withToolNote(undefined)).toBe(TOOL_RESULTS_NOTE);
+describe("the tool guidance", () => {
+  it("puts how to work, then the results note, after the system prompt, or stands alone", () => {
+    expect(withToolNote("Be brief.")).toBe(`Be brief.\n\n${WORK_GUIDANCE}\n\n${TOOL_RESULTS_NOTE}`);
+    expect(withToolNote(undefined)).toBe(`${WORK_GUIDANCE}\n\n${TOOL_RESULTS_NOTE}`);
     expect(TOOL_RESULTS_NOTE).toMatch(/doesn't see tool results/);
+  });
+
+  it("adds steering only for models that need it", () => {
+    for (const m of ["gpt-4.1", "openai/gpt-5", "gemini-2.5-pro", "deepseek-chat", "qwen3-32b"])
+      expect(modelSteering(m)).toBe(WEAKER_TOOL_USE_GUIDANCE);
+    for (const m of ["claude-sonnet-5-5", "claude-opus-5-5", "m", ""])
+      expect(modelSteering(m)).toBe("");
+    expect(modelSteering(undefined)).toBe("");
+    expect(withToolNote("Hi", "gpt-4.1")).toBe(
+      `Hi\n\n${WORK_GUIDANCE}\n\n${WEAKER_TOOL_USE_GUIDANCE}\n\n${TOOL_RESULTS_NOTE}`,
+    );
+  });
+
+  it("names no tool, so it holds for whichever tools are on offer", () => {
+    expect(WORK_GUIDANCE).not.toMatch(/read_note|edit_note|run_command|web_search/);
   });
 });
 
@@ -89,8 +107,8 @@ describe("the tool loop", () => {
     expect(h.calls).toEqual([{ id: "call_1", name: "lookup", input: { q: "apollo" } }]);
     expect(provider.requests[0]!.tools).toEqual([LOOKUP]);
     // The model is told the user doesn't see tool results, on every step.
-    expect(provider.requests[0]!.system).toBe(TOOL_RESULTS_NOTE);
-    expect(provider.requests[1]!.system).toBe(TOOL_RESULTS_NOTE);
+    expect(provider.requests[0]!.system).toBe(withToolNote(undefined));
+    expect(provider.requests[1]!.system).toBe(withToolNote(undefined));
     const second = provider.requests[1]! as ChatRequest;
     expect(second.messages.slice(-2)).toEqual([
       {
@@ -161,10 +179,13 @@ describe("the tool loop", () => {
     expect(tools(fs, final)[0]!.result).toContain("wasn't valid JSON");
   });
 
-  it("stops at the step limit with a notice", async () => {
+  it("stops at the step limit with a notice, and asks for a closing summary without tools", async () => {
     const open = await createChatFile("lib-1", { firstMessage: "Loop forever" });
     const provider = new MockProvider({
-      scripts: [1, 2, 3].map((n) => toolCallReply([{ id: `c${n}`, name: "lookup", input: { n } }])),
+      scripts: [
+        ...[1, 2].map((n) => toolCallReply([{ id: `c${n}`, name: "lookup", input: { n } }])),
+        textReply("I looked up two things; the rest is left."),
+      ],
     });
     const notices: string[] = [];
     const final = await streamReply(open, target(provider), {
@@ -172,8 +193,16 @@ describe("the tool loop", () => {
       maxToolSteps: 2,
       onNotice: (n) => notices.push(...n),
     });
-    expect(provider.requests).toHaveLength(2);
+    expect(provider.requests).toHaveLength(3);
+    expect(provider.requests[1]!.tools).toBeTruthy();
+    expect(provider.requests[2]!.tools).toBeTruthy();
+    expect(JSON.stringify(provider.requests[2]!.messages.at(-1))).toContain("all the tool steps");
     expect(tools(fs, final)).toHaveLength(2);
+    expect(
+      parseChat(fs.files.get(`${final.ref.libraryId}/${final.ref.path}`)!).chat.body.messages.at(
+        -1,
+      )!.text,
+    ).toContain("the rest is left");
     expect(notices).toEqual([
       "The reply stopped after 2 tool steps. Send a message to let it continue.",
     ]);

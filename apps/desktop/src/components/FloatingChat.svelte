@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
+  import type { IconName } from "../lib/icons";
   import TaskDialog from "./TaskDialog.svelte";
   import { sourcesOf } from "../lib/connectorData";
   import { writers } from "../lib/taskList";
@@ -224,26 +226,23 @@
     void (mode === "notes" ? loadVaultNotes() : refresh());
   }
 
+  /** The Lucide icon of each action and view in the action panel and the view chooser. */
   const ICONS = {
-    plus: "M8 3v10M3 8h10",
-    list: "M3 4.5h10M3 8h10M3 11.5h10",
-    out: "M5.5 3H13v7.5M13 3 3.5 12.5",
-    chat: "M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z",
-    notes: "M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4",
-    tasks: "M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4",
-    app: "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 6h4v4H6z",
-    calendar:
-      "M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3",
-    // Lucide's "layout-freeform", scaled from 24 to 16.
-    canvas:
-      "M2.67 2h3.33a.67.67 0 0 1 .67.67V6a.67.67 0 0 1-.67.67H2.67A.67.67 0 0 1 2 6V2.67A.67.67 0 0 1 2.67 2zM10 2.67h3.33a.67.67 0 0 1 .67.67v3.33a.67.67 0 0 1-.67.67H10a.67.67 0 0 1-.67-.67V3.33a.67.67 0 0 1 .67-.66zM3.33 9.33h3.33a.67.67 0 0 1 .67.67v3.33a.67.67 0 0 1-.67.67H3.33a.67.67 0 0 1-.67-.67V10a.67.67 0 0 1 .67-.67z",
-    image: "M2.5 3.5h11v9h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5M10.5 6.5h.01",
-    fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
-    clear: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5",
-    browser:
-      "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM2.5 8h11M8 2.5c1.7 1.6 2.5 3.4 2.5 5.5S9.7 11.9 8 13.5C6.3 11.9 5.5 10.1 5.5 8S6.3 4.1 8 2.5z",
-    reload: "M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3",
-  } as const;
+    plus: "plus",
+    list: "list",
+    out: "arrow-up-right",
+    chat: "message-square",
+    notes: "file-text",
+    tasks: "list-checks",
+    app: "app-window",
+    calendar: "calendar",
+    canvas: "layout-freeform",
+    image: "image",
+    fit: "maximize",
+    clear: "trash",
+    browser: "globe",
+    reload: "rotate-cw",
+  } as const satisfies Record<string, IconName>;
 
   /** What the panel offers: the actions of the open view, then a way to each of the other views. */
   const panelActions = $derived.by((): PanelAction[] => {
@@ -346,7 +345,7 @@
     const views = MODES.map((m, n) => ({
       id: `view-${m}`,
       label: `Go to ${LABELS[m]}`,
-      icon: ICONS[m === "notes" ? "notes" : m],
+      icon: ICONS[m],
       shortcut: `⌘${n + 1}`,
       run: () => setMode(m),
       m,
@@ -415,7 +414,7 @@
   let problem = $state<string | null>(null);
 
   const title = $derived(all.find((i) => i.key === chatKey)?.title ?? "New chat");
-  const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Floating note");
+  const noteTitle = $derived(noteTarget ? noteName(noteTarget.path) : "Notepad");
 
   /** A note is being created, so a second Enter or click doesn't make another. */
   let creating = false;
@@ -584,25 +583,7 @@
 {/snippet}
 
 {#snippet modeIcon(which: Mode)}
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    {#if which === "chat"}
-      <path
-        d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
-      />
-    {:else if which === "notes"}
-      <path d="M4 2h6l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM6 8h4M6 11h4" />
-    {:else if which === "tasks"}
-      <path d="M3 4.5l1.2 1.2L6.5 3.4M3 10.5l1.2 1.2 2.3-2.3M9 5h4M9 11h4" />
-    {:else if which === "canvas"}
-      <path d={ICONS.canvas} />
-    {:else if which === "browser"}
-      <path d={ICONS.browser} />
-    {:else}
-      <path
-        d="M3.5 3.5h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.5 7h11M5.5 2v3M10.5 2v3"
-      />
-    {/if}
-  </svg>
+  <Icon name={ICONS[which]} />
 {/snippet}
 
 <div
@@ -636,7 +617,7 @@
           onclick={toggleList}
         >
           <span class="name">{mode === "chat" ? title : noteTitle}</span>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+          <Icon name="chevron-down" />
         </button>
       </div>
     {/if}
@@ -659,7 +640,7 @@
             }}
           >
             <span class="name">{now?.label}</span>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+            <Icon name="chevron-down" />
           </button>
           {#if taskMenu}
             <MenuList
@@ -734,7 +715,7 @@
         title={ADD[mode].key ? `${ADD[mode].label} (${ADD[mode].key})` : ADD[mode].label}
         onclick={addNew}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+        <Icon name="plus" />
       </button>
       {#if mode === "chat"}
         <button
@@ -744,7 +725,7 @@
           title="Open this chat in the main window"
           onclick={openInApp}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3H13v7.5M13 3 3.5 12.5" /></svg>
+          <Icon name="arrow-up-right" />
         </button>
       {/if}
     </div>
@@ -923,15 +904,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .chooser svg {
+  .chooser :global(svg) {
     flex: none;
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   /* Like Raycast's floating note: with the pointer outside the window, active or not, it is just
      its text and the title is faint; under the pointer it shows its buttons and traffic lights,
@@ -955,7 +931,7 @@
      is never sent the pointer leaving, so `:hover` can stay set after it has gone. */
   .views,
   .pill,
-  .chooser svg,
+  .chooser :global(svg),
   .browser-slot :global(.steps) {
     opacity: 0;
     pointer-events: none;
@@ -963,10 +939,10 @@
   }
   .panel:hover .views,
   .panel:hover .pill,
-  .panel:hover .chooser svg,
+  .panel:hover .chooser :global(svg),
   .panel.over .views,
   .panel.over .pill,
-  .panel.over .chooser svg,
+  .panel.over .chooser :global(svg),
   .panel:hover :global(.launch),
   .panel.over :global(.launch),
   .panel :global(.launch:focus-visible),
@@ -974,7 +950,7 @@
   .panel.over .browser-slot :global(.steps),
   .bar:has(:focus-visible) .views,
   .bar:has(:focus-visible) .pill,
-  .bar:has(:focus-visible) .chooser svg,
+  .bar:has(:focus-visible) .chooser :global(svg),
   /* `:global`, because the focused control may be BrowserPad's, which this file's scope class
      doesn't reach. */
   .bar:has(:global(:focus-visible)) .browser-slot :global(.steps) {
@@ -1005,14 +981,9 @@
       color var(--duration-fast),
       background var(--duration-fast);
   }
-  .view svg {
+  .view :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   /* Centred on the window itself: the lights on one side and the buttons on the other take
      different room, so centring between them would sit it off to one side. */
@@ -1086,14 +1057,9 @@
     color: var(--color-text);
     background: var(--color-glass-lift);
   }
-  .icon svg {
+  .icon :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .problem {
     display: flex;

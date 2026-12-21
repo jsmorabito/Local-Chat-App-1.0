@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import type { Snippet } from "svelte";
   import type { AttachmentInfo } from "../lib/backend";
   import { sendableText, shouldSend } from "../lib/composer";
+  import { isMac } from "../lib/shortcuts";
   import { redactText, type RedactionOptions } from "@local-chat/providers";
   import { formatSize } from "../lib/messageParts";
   import { countFindings, describeCounts } from "../lib/redaction";
@@ -25,6 +27,12 @@
     /** A reply is streaming: the button becomes Stop. */
     busy?: boolean;
     onStop?: () => void;
+    /**
+     * Sending is allowed while a reply runs: Enter calls `onSend`, and Cmd+Enter (Ctrl+Enter off
+     * a Mac) calls
+     * this instead (the chat holds the message until the reply is done).
+     */
+    onSendLater?: (text: string) => boolean | void | Promise<boolean | void>;
     /** Text to start with (a draft kept while the view was re-created). */
     initialText?: string;
     onTextChange?: (text: string) => void;
@@ -60,6 +68,7 @@
     disabled = false,
     busy = false,
     onStop,
+    onSendLater,
     initialText = "",
     onTextChange,
     attachments = [],
@@ -122,7 +131,10 @@
   const hasContent = $derived(
     expansion.kind !== "incomplete" && (sendableText(text) !== null || attachments.length > 0),
   );
-  let canSend = $derived(!disabled && !sending && !busy && !attaching && hasContent);
+  // While a reply runs, a message can still be sent when the chat can hold it (`onSendLater`).
+  let canSend = $derived(
+    !disabled && !sending && (!busy || !!onSendLater) && !attaching && hasContent,
+  );
 
   let field: HTMLTextAreaElement | undefined = $state(undefined);
 
@@ -186,13 +198,13 @@
     queueMicrotask(() => field?.setSelectionRange(text.length, text.length));
   }
 
-  async function send() {
+  async function send(later = false) {
     if (!canSend) return;
     const typed = sendableText(text) ?? "";
     const value = expansion.kind === "expanded" ? expansion.text : typed;
     sending = true;
     try {
-      const ok = await onSend(value);
+      const ok = await (later && busy && onSendLater ? onSendLater(value) : onSend(value));
       if (ok !== false) {
         text = "";
         onTextChange?.("");
@@ -224,9 +236,12 @@
         return;
       }
     }
+    // On a Mac, Ctrl+Enter opens the text field's context menu, so only Cmd+Enter holds a message.
+    const mac = isMac();
+    if (mac && event.ctrlKey && !event.metaKey && event.key === "Enter") return;
     if (shouldSend(event)) {
       event.preventDefault();
-      send();
+      send(mac ? event.metaKey : event.ctrlKey);
     }
   }
 
@@ -342,7 +357,7 @@
         onclick={onAttach}
       >
         {#if attaching}…{:else}
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          <Icon name="plus" />
         {/if}
       </button>
     {/if}
@@ -358,11 +373,7 @@
           aria-expanded={toolsOpen}
           onclick={() => (toolsOpen = !toolsOpen)}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true"
-            ><path
-              d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"
-            /><circle cx="12" cy="12" r="3" /></svg
-          >
+          <Icon name="settings" />
         </button>
         {#if toolsOpen}
           <div class="tools-pop" role="group" aria-label="Chat settings">{@render tools()}</div>
@@ -394,11 +405,7 @@
         {disabled}
         onclick={onVoiceStart}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true"
-          ><rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25" /><path
-            d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2"
-          /></svg
-        >
+        <Icon name="mic" />
       </button>
     {/if}
     {#if voiceLevels && onVoiceStop}
@@ -407,16 +414,22 @@
       {/if}
       <button type="button" class="done" onclick={onVoiceStop}>Done</button>
     {:else if busy && onStop}
-      <button type="button" class="round stop" aria-label="Stop" title="Stop" onclick={onStop}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"
-          ><rect x="4.5" y="4.5" width="7" height="7" rx="1" /></svg
+      {#if canSend}
+        <button
+          type="submit"
+          class="round send"
+          aria-label="Send"
+          title="Send: redirects the reply"
         >
+          <Icon name="arrow-up" />
+        </button>
+      {/if}
+      <button type="button" class="round stop" aria-label="Stop" title="Stop" onclick={onStop}>
+        <Icon name="square" size="var(--size-icon-stop)" />
       </button>
     {:else}
       <button type="submit" class="round send" aria-label="Send" title="Send" disabled={!canSend}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"
-          ><path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" /></svg
-        >
+        <Icon name="arrow-up" />
       </button>
     {/if}
   </div>
@@ -451,10 +464,6 @@
   }
   .composer.plain .round {
     order: 2;
-  }
-  /* Lucide's settings icon is drawn on a 24-unit grid, so its line is thicker to match the rest. */
-  .gear svg {
-    stroke-width: calc(var(--size-icon-stroke) * 1.5);
   }
   .tools-pop {
     position: absolute;
@@ -547,15 +556,6 @@
     border-radius: var(--radius-md);
     cursor: pointer;
   }
-  button svg {
-    width: var(--size-icon);
-    height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
   /* Quiet icon buttons: no border, a soft fill on hover. */
   button.icon {
     width: var(--size-control);
@@ -588,7 +588,7 @@
     background: var(--color-bg-subtle);
     cursor: default;
   }
-  button.stop svg {
+  button.stop :global(svg) {
     fill: currentColor;
     stroke: none;
   }

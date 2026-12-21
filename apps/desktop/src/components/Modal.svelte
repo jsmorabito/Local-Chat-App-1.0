@@ -1,6 +1,7 @@
 <script lang="ts">
   // A dialog over the whole window: a titled card on a dimmed backdrop. Escape, the close button
   // or a click outside the card closes it.
+  import Icon from "./Icon.svelte";
   import type { Snippet } from "svelte";
 
   let {
@@ -62,7 +63,7 @@
     <header>
       <h2 {id}>{title}</h2>
       <button type="button" class="close" aria-label="Close" onclick={onClose}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+        <Icon name="x" />
       </button>
     </header>
     <div class="body">
@@ -133,12 +134,8 @@
     color: var(--color-text);
     background: var(--color-bg-subtle);
   }
-  .close svg {
+  .close :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: var(--size-icon-stroke);
-    stroke-linecap: round;
   }
 </style>

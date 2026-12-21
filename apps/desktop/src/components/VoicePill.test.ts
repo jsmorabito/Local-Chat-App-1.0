@@ -33,7 +33,7 @@ describe("dictation pill", () => {
     expect(screen.getByRole("status").getAttribute("aria-label")).toBe("Transcribing");
 
     await emit("voice-state", { state: "idle", detail: "typed" });
-    await waitFor(() => expect(container.querySelector(".tick")).not.toBeNull());
+    await waitFor(() => expect(container.querySelector(".voice-tick")).not.toBeNull());
     expect(screen.getByRole("status").getAttribute("aria-label")).toBe("Typed");
   });
 });

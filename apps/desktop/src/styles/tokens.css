@@ -39,6 +39,8 @@
   /* Colour: lines */
   --color-border: #dcdce2;
   --color-border-strong: #b8b8c3;
+  /* The scroll bar thumb: solid and darker than a border, so it shows over the floating windows' glass. */
+  --color-scroll-thumb: #8a8a99;
 
   /* Colour: text */
   --color-text: #1b1b22;
@@ -57,6 +59,16 @@
   --color-rainbow-4: #30a46c;
   --color-rainbow-5: #0090ff;
   --color-rainbow-6: #8e4ec6;
+  /* The glass orb on the help button, after the first Xbox dashboard: a green shell around a hot yellow core, a halo, and three glowing lights. */
+  --color-sphere-glass: #3fbf2a;
+  --color-sphere-deep: #0b3a10;
+  --color-sphere-core: #f4f23c;
+  --color-sphere-rim: #8dff5c;
+  --color-sphere-halo: #4fe636;
+  --color-sphere-shine: #ffffff;
+  --color-sphere-glow-1: #c9ff3a;
+  --color-sphere-glow-2: #22e05a;
+  --color-sphere-glow-3: #fff55c;
   --color-focus-ring: #6366f1;
   --color-selection: #c7d2fe;
 
@@ -88,10 +100,11 @@
   --font-size-display: 2.25rem;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --font-size-xs: 0.75rem;
-  /* A note's bullet dot is drawn this many times the text size. */
-  --font-scale-bullet: 1.5;
+  /* A note's bullet dot: whole pixels, so its edge stays round, and how far in from the left of its space it starts. */
+  --size-bullet-dot: 5px;
+  --size-bullet-dot-inset: 2px;
   /* A note's bullet takes this much width before its text, and each level of nesting this much more. */
-  --size-bullet-gutter: 1.2em;
+  --size-bullet-gutter: 1.5em;
   --size-bullet-indent: 0.6em;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
@@ -197,6 +210,8 @@
   /* How tall a widget's frame is on the Widgets page. */
   --size-widget-height: 24rem;
   --size-icon: 16px;
+  /* The stop icon: a filled square, drawn small inside a round button so it reads as a stop mark. */
+  --size-icon-stop: 0.6rem;
   /* The Latest button's pulsing dots while a reply is being written. */
   --size-latest-dot: 4px;
   /* The dot beside a chat in the sidebar that is replying or has a reply you haven't seen. */
@@ -253,6 +268,11 @@
   --size-pill-height: 36px;
   --size-pill-bar: 3px;
   --size-pill-bar-max: 18px;
+  /* A to-do's box in the floating note. */
+  --size-check: 0.95em;
+  /* The slash menu in the floating note: its width and the tallest it grows before it scrolls. */
+  --size-slash-menu-width: 17rem;
+  --size-slash-menu-height: 16rem;
   --size-bubble-max: 88%;
   --size-none: 0px;
   --size-orb: 2.5rem;
@@ -288,6 +308,13 @@
      on a 2x screen. Any other width puts the art's edges between device pixels, and the renderer
      rounds them unevenly, which thickens the horse and fuses its legs. Keep it a multiple of 30. */
   --size-orb-icon: 30px;
+  /* The glass orb on the help button, and how long each of its lights takes to drift around. */
+  --size-sphere: 22px;
+  --size-sphere-glow: 11px;
+  --duration-sphere-1: 7s;
+  --duration-sphere-2: 11s;
+  --duration-sphere-3: 9s;
+  --duration-sphere-spin: 16s;
   --size-listen-stage: 72px;
   --size-icon-md: 1.25rem;
   --size-horse-width: 45px;
@@ -296,6 +323,12 @@
   /* The floating window's side chat: its panel, and the round button that opens it. */
   --size-side-chat-width: 22rem;
   --size-side-chat-height: 30rem;
+  /* The documentation: the reading column, the "on this page" outline, and the smallest a card of
+     the landing page gets before the grid drops a column. */
+  --size-docs-column: 44rem;
+  --size-docs-toc: 14rem;
+  --size-docs-card-min: 12rem;
+  --size-docs-card-icon: 5rem;
   --size-side-chat-button: 2rem;
   --size-picker-max: 260px;
   /* The floating window's ⌘K action panel. */
@@ -353,6 +386,7 @@
     --color-glass-outline: rgb(255 255 255 / 0.2);
     --color-border: #33333f;
     --color-border-strong: #4a4a58;
+    --color-scroll-thumb: #9a9aab;
     --color-text: #ececf1;
     --color-text-muted: #a9a9b8;
     --color-text-faint: #7a7a8a;
@@ -366,6 +400,15 @@
     --color-rainbow-4: #4cc38a;
     --color-rainbow-5: #52a9ff;
     --color-rainbow-6: #bf7af0;
+    --color-sphere-glass: #3fbf2a;
+    --color-sphere-deep: #0b3a10;
+    --color-sphere-core: #f4f23c;
+    --color-sphere-rim: #8dff5c;
+    --color-sphere-halo: #4fe636;
+    --color-sphere-shine: #ffffff;
+    --color-sphere-glow-1: #c9ff3a;
+    --color-sphere-glow-2: #22e05a;
+    --color-sphere-glow-3: #fff55c;
     --color-focus-ring: #a5b4fc;
     --color-selection: #3b3f7a;
     --color-danger: #ef6b6b;
@@ -410,6 +453,7 @@
   --color-glass-outline: rgb(255 255 255 / 0.2);
   --color-border: #33333f;
   --color-border-strong: #4a4a58;
+  --color-scroll-thumb: #9a9aab;
   --color-text: #ececf1;
   --color-text-muted: #a9a9b8;
   --color-text-faint: #7a7a8a;
@@ -423,6 +467,15 @@
   --color-rainbow-4: #4cc38a;
   --color-rainbow-5: #52a9ff;
   --color-rainbow-6: #bf7af0;
+  --color-sphere-glass: #3fbf2a;
+  --color-sphere-deep: #0b3a10;
+  --color-sphere-core: #f4f23c;
+  --color-sphere-rim: #8dff5c;
+  --color-sphere-halo: #4fe636;
+  --color-sphere-shine: #ffffff;
+  --color-sphere-glow-1: #c9ff3a;
+  --color-sphere-glow-2: #22e05a;
+  --color-sphere-glow-3: #fff55c;
   --color-focus-ring: #a5b4fc;
   --color-selection: #3b3f7a;
   --color-danger: #ef6b6b;

@@ -87,6 +87,17 @@ pub struct ToolEnv {
     pub agent_library: Option<String>,
     /// Command patterns the user chose "Always allow" for (`command_pattern_for`).
     pub command_patterns: Vec<String>,
+    /// Apps the `open_app` tool opens without asking in Accept edits and Auto.
+    pub open_apps: Vec<String>,
+    /// Settings › Permissions › "Let the assistant open apps" (off by default).
+    pub open_apps_on: bool,
+    /// ...for any app, not only `open_apps`.
+    /// ...and run without asking in Accept edits and Auto, for any app or only `open_apps`.
+    pub open_apps_trusted: bool,
+    pub open_apps_any: bool,
+    /// The Mac action groups that are on, and those that run without asking (`mac_actions.rs`).
+    pub mac_on: Vec<String>,
+    pub mac_trusted: Vec<String>,
     /// Settings › General › Experimental › "Always allow" for commands: without it no pattern is
     /// offered and the saved ones don't apply.
     pub always_allow_commands: bool,
@@ -848,9 +859,26 @@ impl Gate {
         action: &Action,
         env: &ToolEnv,
         unattended: bool,
+        mode: Mode,
     ) -> bool {
         if touches_memory_note(action) {
             return false;
+        }
+        // A Mac action group the user chose "without asking" for runs unasked where edits do.
+        if !unattended
+            && matches!(mode, Mode::AcceptEdits | Mode::Auto)
+            && crate::mac_actions::is_trusted(&req.name, env)
+        {
+            return true;
+        }
+        // An app on the user's list opens unasked where the user has let edits through; Manual
+        // still asks, and a scheduled run can't use the list.
+        if !unattended
+            && req.name == crate::open_app::NAME
+            && matches!(mode, Mode::AcceptEdits | Mode::Auto)
+            && crate::open_app::is_listed(&req.input, env)
+        {
+            return true;
         }
         if self
             .chat_allows
@@ -961,6 +989,30 @@ impl Gate {
         self.dynamic = Some(source);
     }
 
+    /// The answer to a call for a tool that doesn't exist. A small model often misspells a name
+    /// (`read_notes` for `read_note`); naming the nearest real ones lets it correct itself instead
+    /// of concluding it has no such ability.
+    fn unknown_tool_message(&self, name: &str) -> String {
+        let names: Vec<String> = self.list().into_iter().map(|t| t.name).collect();
+        let near = nearest_names(name, &names, 3);
+        let base = format!("There is no tool named \"{name}\"");
+        if !near.is_empty() {
+            return format!("{base}. Did you mean {}?", near.join(" or "));
+        }
+        // Nothing is close: list the app's own tools (connector names are long and many).
+        let own: Vec<&str> = names
+            .iter()
+            .map(String::as_str)
+            .filter(|n| !n.starts_with("mcp__"))
+            .take(60)
+            .collect();
+        if own.is_empty() {
+            base
+        } else {
+            format!("{base}. The tools you can use: {}.", own.join(", "))
+        }
+    }
+
     fn find(&self, name: &str) -> Option<std::sync::Arc<dyn Tool>> {
         self.tools
             .get(name)
@@ -1017,7 +1069,7 @@ impl Gate {
         let Some(tool) = self.find(name) else {
             return Outcome::of(
                 OutcomeStatus::Error,
-                Some(format!("There is no tool named \"{name}\"")),
+                Some(self.unknown_tool_message(name)),
                 None,
             );
         };
@@ -1109,7 +1161,7 @@ impl Gate {
         let Some(tool) = self.find(&req.name) else {
             return Outcome::of(
                 OutcomeStatus::Error,
-                Some(format!("There is no tool named \"{}\"", req.name)),
+                Some(self.unknown_tool_message(&req.name)),
                 None,
             );
         };
@@ -1165,8 +1217,13 @@ impl Gate {
         // chat", and an "Always allow" command pattern (never in a scheduled run). Notes the
         // assistant learns from always ask, and a block or refusal is never overridden.
         let decision = if matches!(decision, Decision::Ask | Decision::Review(_))
-            && self.is_remembered(&req, &action, env, unattended)
-        {
+            && self.is_remembered(
+                &req,
+                &action,
+                env,
+                unattended,
+                self.effective_mode(&req.chat_key, &req.mode),
+            ) {
             Decision::Allow
         } else {
             decision
@@ -1477,6 +1534,65 @@ impl Gate {
     pub fn waiting(&self) -> usize {
         self.pending.lock().map(|p| p.len()).unwrap_or(0)
     }
+}
+
+/// Edit distance between two short names.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let up = row[j + 1];
+            row[j + 1] = (diag + usize::from(ca != *cb)).min(row[j] + 1).min(up + 1);
+            diag = up;
+        }
+    }
+    row[b.len()]
+}
+
+/// The words of a tool name, lower case, without a plural s, ignoring words under three letters.
+fn words(name: &str) -> std::collections::HashSet<String> {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .map(|w| w.to_lowercase())
+        .map(|w| w.strip_suffix('s').unwrap_or(&w).to_string())
+        .filter(|w| w.len() >= 3)
+        .collect()
+}
+
+/// Up to `max` of `names` that look like what was asked for: close in spelling, or one inside the
+/// other once case and separators are ignored (`readNotes`, `read-note`).
+fn nearest_names(asked: &str, names: &[String], max: usize) -> Vec<String> {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let want = plain(asked);
+    if want.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(usize, &String)> = names
+        .iter()
+        .filter_map(|n| {
+            let have = plain(n);
+            let d = edit_distance(&want, &have);
+            let inside = have.len() >= 4 && (want.contains(&have) || have.contains(&want));
+            // Words in common (`ls_recent_notes` and `list_notes` share "notes"), ignoring a
+            // plural s and one-letter or very short words like "ls".
+            let shared = words(asked).intersection(&words(n)).count();
+            (d <= 2.max(want.len() / 4) || inside || shared > 0)
+                .then_some((d.saturating_sub(shared * 3), n))
+        })
+        .collect();
+    scored.sort();
+    scored
+        .into_iter()
+        .take(max)
+        .map(|(_, n)| n.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -2045,6 +2161,26 @@ mod tests {
         ));
         assert_eq!(out.status, OutcomeStatus::Error);
         assert!(out.result.unwrap().contains("no tool named"));
+        // A near miss names the real tool.
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req("c1b", "manual", "write_files", json!({})),
+            |_| panic!("asked"),
+        ));
+        assert!(out.result.unwrap().contains("Did you mean write_file"));
+        // A made-up name sharing a word with a real one still points at it.
+        let out = run(f.gate.call(
+            &f.guard,
+            &f.env,
+            req("c1c", "manual", "ls_recent_files", json!({})),
+            |_| panic!("asked"),
+        ));
+        let text = out.result.unwrap();
+        assert!(
+            text.contains("Did you mean") && text.contains("_file"),
+            "{text}"
+        );
         let out = run(f.gate.call(
             &f.guard,
             &f.env,
@@ -2996,6 +3132,128 @@ mod tests {
             );
             assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
         }
+    }
+
+    #[test]
+    fn a_listed_app_opens_unasked_in_accept_edits_and_auto_only() {
+        let mut f = fx();
+        let mut gate = Gate::default();
+        gate.register(Box::new(crate::open_app::OpenApp));
+        f.gate = Arc::new(gate);
+        // An app that isn't installed, so a call that does run fails instead of opening one.
+        let app = "Zz Not An App";
+        f.env.open_apps_on = true;
+        f.env.open_apps_trusted = true;
+        f.env.open_apps = vec![app.into()];
+        let input = json!({ "app": app });
+        for (mode, asks) in [
+            ("accept-edits", false),
+            ("auto", false),
+            ("manual", true),
+            ("plan", false),
+        ] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "o1",
+                mode,
+                "lib/one.md",
+                "open_app",
+                input.clone(),
+                Answer::Deny(None),
+            );
+            assert_eq!(seen.is_some(), asks, "{mode} asks");
+            let expected = match mode {
+                "manual" => OutcomeStatus::Denied,
+                "plan" => OutcomeStatus::Denied,
+                // It ran, and failed because the app doesn't exist.
+                _ => OutcomeStatus::Error,
+            };
+            assert_eq!(out.status, expected, "{mode}");
+        }
+        // An app that isn't listed asks, even in Auto's and Accept edits' company.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "o2",
+            "accept-edits",
+            "lib/one.md",
+            "open_app",
+            json!({ "app": "Zz Another" }),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+        // A web page asks even when Obsidian is listed.
+        f.env.open_apps = vec!["Obsidian".into()];
+        let (out, seen) = ask_and_answer(
+            &f,
+            "o3",
+            "accept-edits",
+            "lib/one.md",
+            "open_app",
+            json!({ "url": "https://example.com" }),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_some()), (OutcomeStatus::Denied, true));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_trusted_mac_action_group_runs_unasked_in_accept_edits_and_auto_only() {
+        let mut f = fx();
+        let mut gate = Gate::default();
+        for t in crate::mac_actions::tools() {
+            gate.register(t);
+        }
+        f.gate = Arc::new(gate);
+        // Reading the clipboard is the one action that is safe to really run in a test (it asks
+        // macOS for no permission). The others are only ever asked about, and denied.
+        f.env.mac_on = vec!["clipboard".into(), "notify".into()];
+        f.env.mac_trusted = vec!["clipboard".into()];
+        for (mode, asks) in [("accept-edits", false), ("auto", false), ("manual", true)] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "m1",
+                mode,
+                "lib/one.md",
+                "clipboard_read",
+                json!({}),
+                Answer::Deny(None),
+            );
+            assert_eq!(seen.is_some(), asks, "{mode} asks");
+            let expected = if asks {
+                OutcomeStatus::Denied
+            } else {
+                OutcomeStatus::Ok
+            };
+            assert_eq!(out.status, expected, "{mode}");
+        }
+        // A group that is on but not trusted asks even in Accept edits, and Plan refuses.
+        for (mode, asks) in [("accept-edits", true), ("auto", true), ("plan", false)] {
+            let (out, seen) = ask_and_answer(
+                &f,
+                "m2",
+                mode,
+                "lib/one.md",
+                "notify",
+                json!({ "message": "x" }),
+                Answer::Deny(None),
+            );
+            assert_eq!(
+                (out.status, seen.is_some()),
+                (OutcomeStatus::Denied, asks),
+                "{mode}"
+            );
+        }
+        // A group that is off is refused before anything asks.
+        let (out, seen) = ask_and_answer(
+            &f,
+            "m3",
+            "accept-edits",
+            "lib/one.md",
+            "set_volume",
+            json!({ "level": 10 }),
+            Answer::Deny(None),
+        );
+        assert_eq!((out.status, seen.is_none()), (OutcomeStatus::Error, true));
     }
 
     #[test]

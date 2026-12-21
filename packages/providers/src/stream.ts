@@ -46,6 +46,9 @@ export async function collect(stream: AsyncIterable<StreamEvent>): Promise<ChatR
       case "usage":
         response.usage = event.usage;
         break;
+      case "retry":
+        // Only says the request is being tried again.
+        break;
       case "tool_started":
       case "tool_finished":
         // Tools the provider ran itself: shown by the app, not part of the response to send back.

@@ -15,6 +15,12 @@ each component's `<style>` block, without touching any logic.
   `<html data-theme="light|dark">` overrides it. Every colour and shadow token has a dark value.
 - **`apps/desktop/src/styles/base.css`**: page-level defaults (body font and colour), also from
   tokens.
+- **Icons** are Lucide (https://lucide.dev, ISC licence), drawn by `components/Icon.svelte` from
+  shapes copied into `apps/desktop/src/lib/icons.ts` by Lucide name; the app has no icon package.
+  Size comes from `--size-icon`, `--size-icon-sm`, `--size-icon-md` or `--size-icon-stop`, and the
+  line is `--size-icon-stroke` pixels wide at every size. To add one, copy its nodes under its
+  name; a test fails on a name that is missing. Logos, orbs, the glyph background and the
+  animations are not icons and stay hand-drawn.
 - **The style guide page** (`#/styleguide`) shows every token with a sample. It isn't in the Help
   menu: open it from Settings › General › "View design tokens", or go to `#/styleguide` in the
   address bar of the browser preview.

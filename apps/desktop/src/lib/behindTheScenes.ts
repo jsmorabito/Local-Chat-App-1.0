@@ -4,7 +4,7 @@ import type { ToolDefinition } from "@local-chat/providers";
 import type { Chat } from "@local-chat/chat-format";
 import { combineSystem } from "./projectContext";
 import { toProviderMessages } from "./streamReply";
-import { TOOL_RESULTS_NOTE } from "./tools";
+import { TOOL_RESULTS_NOTE, WORK_GUIDANCE, modelSteering } from "./tools";
 
 export interface PromptPart {
   label: string;
@@ -38,6 +38,8 @@ export interface BreakdownInput {
   /** The default from Settings, used when the chat has no prompt of its own. */
   defaultPrompt: string | null;
   tools: ToolDefinition[];
+  /** The model the request goes to; some models are given extra steering. */
+  model?: string;
 }
 
 export function approxTokens(chars: number): number {
@@ -61,8 +63,12 @@ export function describeRequest(input: BreakdownInput): Breakdown {
       label: "Summary of earlier messages (sent once the chat is long)",
       text: fields.summary.trim(),
     });
-  if (input.tools.length > 0)
+  const steering = modelSteering(input.model);
+  if (input.tools.length > 0) {
+    parts.push({ label: "How to work with tools", text: WORK_GUIDANCE });
+    if (steering) parts.push({ label: "Extra steering for this model", text: steering });
     parts.push({ label: "Note about tool results", text: TOOL_RESULTS_NOTE });
+  }
 
   // Same joining as the real request, so the size matches.
   const systemChars = (
@@ -71,7 +77,7 @@ export function describeRequest(input: BreakdownInput): Breakdown {
       [
         own ?? input.defaultPrompt ?? "",
         fields.summary ?? "",
-        ...(input.tools.length > 0 ? [TOOL_RESULTS_NOTE] : []),
+        ...(input.tools.length > 0 ? [WORK_GUIDANCE, steering, TOOL_RESULTS_NOTE] : []),
       ]
         .filter((s) => s.trim() !== "")
         .join("\n\n"),

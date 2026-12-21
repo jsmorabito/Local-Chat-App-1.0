@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import MenuList from "./ui/MenuList.svelte";
   import Notice from "./ui/Notice.svelte";
   import {
@@ -398,13 +399,7 @@
             aria-expanded={menu?.id === s.id}
             onclick={(e) => openMenu(e, s)}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-              <circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle
-                cx="13"
-                cy="8"
-                r="1.3"
-              />
-            </svg>
+            <Icon name="ellipsis" />
           </button>
         </div>
         {#if s.status?.error}
@@ -734,7 +729,7 @@
     opacity: 0;
     cursor: pointer;
   }
-  .more svg {
+  .more :global(svg) {
     width: var(--size-icon);
     height: var(--size-icon);
   }

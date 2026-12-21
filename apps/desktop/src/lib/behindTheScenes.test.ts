@@ -17,6 +17,7 @@ describe("describeRequest", () => {
     expect(b.parts.map((p) => p.label)).toEqual([
       "Instructions, memory, project and folders",
       "System prompt for this chat",
+      "How to work with tools",
       "Note about tool results",
     ]);
     expect(b.parts.map((p) => p.text)).not.toContain("Default");
@@ -26,6 +27,13 @@ describe("describeRequest", () => {
     const b = describeRequest({ chat: chat(), context: "", defaultPrompt: "Default", tools: [] });
     expect(b.parts).toEqual([{ label: "Default system prompt (Settings)", text: "Default" }]);
     expect(b.tools).toEqual([]);
+  });
+
+  it("lists a model's extra steering only for models that get it", () => {
+    const base = { chat: chat(), context: "", defaultPrompt: null, tools: [tool] };
+    const labels = (model: string) => describeRequest({ ...base, model }).parts.map((p) => p.label);
+    expect(labels("gpt-4.1")).toContain("Extra steering for this model");
+    expect(labels("claude-sonnet-5-5")).not.toContain("Extra steering for this model");
   });
 
   it("sizes tools largest first and counts the messages", () => {

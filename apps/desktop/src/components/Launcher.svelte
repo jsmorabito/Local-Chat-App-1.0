@@ -16,6 +16,7 @@
   } from "../lib/backend";
   import { createScope } from "../lib/scope";
   import AppIcon from "./AppIcon.svelte";
+  import Icon from "./Icon.svelte";
 
   let query = $state("");
   /** The apps found for `answered`. */
@@ -155,10 +156,6 @@
     fit();
     return () => observer.disconnect();
   });
-
-  const ICON =
-    "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 6h4v4H6z";
-  const SEARCH = "M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5";
 </script>
 
 <svelte:window {onkeydown} />
@@ -198,7 +195,7 @@
             onpointermove={() => (active = n)}
             onclick={() => void launch(app)}
           >
-            <AppIcon path={app.path} fallback={ICON} />
+            <AppIcon path={app.path} fallback="app-window" />
             <span class="label">{app.name}</span>
           </button>
         </li>
@@ -214,7 +211,7 @@
             onpointermove={() => (active = apps.length)}
             onclick={() => void searchWeb()}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d={SEARCH} /></svg>
+            <Icon name="search" size="var(--size-icon-md)" />
             <span class="label">Search {engine} for “{text}”</span>
           </button>
         </li>
@@ -273,16 +270,6 @@
   }
   button.active {
     background: var(--color-bg-subtle);
-  }
-  button svg {
-    flex: none;
-    width: var(--size-icon-md);
-    height: var(--size-icon-md);
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .label {
     flex: 1;

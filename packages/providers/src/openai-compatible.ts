@@ -4,6 +4,7 @@
 import { ProviderError, errorFromResponse } from "./errors.js";
 import { bodyText, joinUrl, send, type FetchLike } from "./http.js";
 import { parseSse } from "./sse.js";
+import { withRetry, type RetryOptions } from "./retry.js";
 import { assertSupported, guardStream } from "./stream.js";
 import type {
   Capabilities,
@@ -47,6 +48,8 @@ export interface OpenAICompatibleOptions {
   headers?: Record<string, string>;
   /** Overrides the preset's capabilities, for a generic endpoint the user describes. */
   capabilities?: Partial<Capabilities> | ((model: string) => Partial<Capabilities>);
+  /** Trying again when the server is busy or unreachable; `false` turns it off. */
+  retry?: RetryOptions | false;
 }
 
 const caps = (toolCalls: boolean, images: boolean): Capabilities => ({
@@ -166,6 +169,8 @@ type OpenAIMessage =
   | {
       role: "assistant";
       content: string | null;
+      /** The model's reasoning from this turn, sent back to servers that need it with tool calls. */
+      reasoning_content?: string;
       tool_calls?: {
         id: string;
         type: "function";
@@ -202,10 +207,15 @@ function translate(message: ChatMessage, toolCallId: (id: string) => string): Op
           ]
         : [],
     );
+    // Reasoning a server sent as `reasoning_content` goes back with the tool calls it led to.
+    const reasoning = message.content
+      .flatMap((b) => (b.type === "thinking" && b.field === "reasoning_content" ? [b.text] : []))
+      .join("");
     return [
       {
         role: "assistant",
         content: text || (calls.length ? null : ""),
+        ...(calls.length && reasoning ? { reasoning_content: reasoning } : {}),
         ...(calls.length ? { tool_calls: calls } : {}),
       },
     ];
@@ -283,6 +293,10 @@ interface Chunk {
   choices?: {
     delta?: {
       content?: string | null;
+      /** DeepSeek, vLLM and others. */
+      reasoning_content?: string | null;
+      /** Ollama and OpenRouter. */
+      reasoning?: string | null;
       tool_calls?: {
         index?: number;
         id?: string;
@@ -303,6 +317,8 @@ export async function* parseChatCompletionStream(
   const byIndex = new Map<number, PendingCall>();
   let finish: string | null = null;
   let usage: { inputTokens: number; outputTokens: number } | undefined;
+  let reasoning = "";
+  let reasoningField: "reasoning_content" | "reasoning" | undefined;
 
   for await (const event of parseSse(chunks)) {
     const data = event.data.trim();
@@ -333,6 +349,12 @@ export async function* parseChatCompletionStream(
     const choice = chunk.choices?.[0];
     if (!choice) continue;
     const content = choice.delta?.content;
+    const thought = choice.delta?.reasoning_content ?? choice.delta?.reasoning;
+    if (typeof thought === "string" && thought !== "") {
+      reasoning += thought;
+      reasoningField ??=
+        typeof choice.delta?.reasoning_content === "string" ? "reasoning_content" : "reasoning";
+    }
     if (typeof content === "string" && content !== "") yield { type: "text", text: content };
     for (const delta of choice.delta?.tool_calls ?? []) {
       let call: PendingCall | undefined;
@@ -357,6 +379,11 @@ export async function* parseChatCompletionStream(
     if (choice.finish_reason) finish = choice.finish_reason;
   }
 
+  if (reasoning)
+    yield {
+      type: "thinking",
+      block: { type: "thinking", text: reasoning, provider, field: reasoningField },
+    };
   for (const [i, call] of calls.entries()) {
     yield {
       type: "tool_call",
@@ -385,6 +412,8 @@ export async function* parseChatCompletion(
     choices?: {
       message?: {
         content?: string | null;
+        reasoning_content?: string | null;
+        reasoning?: string | null;
         tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[];
       };
       finish_reason?: string | null;
@@ -402,6 +431,17 @@ export async function* parseChatCompletion(
   if (!choice)
     throw new ProviderError("bad_response", `${provider} returned no choices`, { provider });
   if (json.model) yield { type: "model", model: json.model };
+  const reasoned = choice.message?.reasoning_content ?? choice.message?.reasoning;
+  if (reasoned)
+    yield {
+      type: "thinking",
+      block: {
+        type: "thinking",
+        text: reasoned,
+        provider,
+        field: choice.message?.reasoning_content ? "reasoning_content" : "reasoning",
+      },
+    };
   const content = choice.message?.content;
   if (content) yield { type: "text", text: content };
   const calls = choice.message?.tool_calls ?? [];
@@ -505,7 +545,7 @@ export class OpenAICompatibleProvider implements Provider {
   stream(request: ChatRequest): AsyncIterable<StreamEvent> {
     assertSupported(this.id, request, this.capabilities(request.model));
     const body = JSON.stringify(buildRequestBody(this.preset, request));
-    const run = async function* (this: OpenAICompatibleProvider): AsyncGenerator<StreamEvent> {
+    const attempt = async function* (this: OpenAICompatibleProvider): AsyncGenerator<StreamEvent> {
       const response = await send(
         this.options.fetch,
         this.id,
@@ -527,7 +567,10 @@ export class OpenAICompatibleProvider implements Provider {
       }
       if (this.preset.noStreaming) yield* parseChatCompletion(this.id, await response.text());
       else yield* parseChatCompletionStream(this.id, bodyText(response));
-    }.call(this);
-    return guardStream(run, request.signal);
+    }.bind(this);
+    return guardStream(
+      withRetry(() => attempt(), request.signal, this.options.retry),
+      request.signal,
+    );
   }
 }

@@ -70,7 +70,14 @@ const PATTERNS: Pattern[] = [
     label: "Hidden or invisible characters",
     strong: true,
     // Zero-width characters, bidi controls and Unicode tag characters (invisible "ASCII smuggling").
-    re: /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/,
+    // The zero-width joiner (U+200D) is left out here: emoji such as 🕵️‍♂️ are built with it.
+    re: /[\u200B-\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/,
+  },
+  {
+    label: "Hidden or invisible characters",
+    strong: true,
+    // A joiner that doesn't follow an emoji joins nothing visible, so it can hide text.
+    re: /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D/u,
   },
   {
     label: "Talks to the AI directly",

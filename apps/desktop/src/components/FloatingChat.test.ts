@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { EditorView } from "@codemirror/view";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
@@ -430,7 +430,33 @@ describe("floating chat", () => {
     await user.click(await screen.findByRole("button", { name: "Choose a chat" }));
     const list = await screen.findByRole("listbox", { name: "Chats" });
     await waitFor(() => expect(list.textContent).toContain("Trip planning"));
-    expect(list.textContent).not.toContain("Floating note");
+    expect(list.textContent).not.toContain("Notepad");
+  });
+
+  it("opens a slash menu in the note: arrows and Enter pick a command, and Esc closes only the menu", async () => {
+    const user = userEvent.setup();
+    render(FloatingChat);
+    await view(user, "Notes");
+    const note = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(note.getAttribute("contenteditable")).toBe("true"));
+    const editor = editorOf(note);
+    editor.focus();
+    typeInto(note, "/");
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } });
+    expect(await screen.findByRole("listbox", { name: "Insert" })).toBeTruthy();
+    // Esc closes the menu and leaves the window alone.
+    fireEvent.keyDown(note, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Insert" })).toBeNull());
+    expect(hidden).toBe(0);
+    // A new slash opens it again; Down then Enter picks the second heading.
+    replaceNote(note, "");
+    typeInto(note, "/h");
+    editor.dispatch({ selection: { anchor: editor.state.doc.length } });
+    await screen.findByRole("listbox", { name: "Insert" });
+    fireEvent.keyDown(note, { key: "ArrowDown" });
+    fireEvent.keyDown(note, { key: "Enter" });
+    await waitFor(() => expect(noteText(note)).toBe("## "));
+    expect(screen.queryByRole("listbox", { name: "Insert" })).toBeNull();
   });
 
   it("tells the app when the note has the keyboard, and types the talk key's words at the cursor", async () => {
@@ -449,15 +475,15 @@ describe("floating chat", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(noteText(note)).toBe("buy milk");
     await emit("voice-main-key");
-    expect(await screen.findByText("Listening…")).toBeTruthy();
+    expect(await screen.findByRole("status", { name: "Listening" })).toBeTruthy();
     await emit("voice-partial", { text: "and eggs" });
-    expect(await screen.findByText("and eggs")).toBeTruthy();
+    expect(await screen.findByRole("status", { name: "and eggs" })).toBeTruthy();
     await emit("voice-state", { state: "transcribing" });
-    expect(await screen.findByText("Transcribing…")).toBeTruthy();
+    expect(await screen.findByRole("status", { name: "Transcribing" })).toBeTruthy();
     await emit("voice-main-transcript", { text: " and eggs " });
     await emit("voice-state", { state: "idle" });
     await waitFor(() => expect(noteText(note)).toBe("buy milk and eggs"));
-    await waitFor(() => expect(screen.queryByText("Transcribing…")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Transcribing" })).toBeNull());
     await waitFor(() =>
       expect(fs.files.get("lib-1/Notes/Floating note.md")).toBe("buy milk and eggs"),
     );
@@ -860,7 +886,7 @@ describe("floating chat", () => {
     expect(document.activeElement).toBe(search);
     const selected = () =>
       screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true");
-    expect(selected()?.textContent).toContain("Floating note");
+    expect(selected()?.textContent).toContain("Notepad");
     await user.keyboard("{ArrowDown}");
     expect(selected()?.textContent).toContain("Rocket");
     await user.keyboard("{ArrowUp}{ArrowUp}");
@@ -872,7 +898,7 @@ describe("floating chat", () => {
     );
   });
 
-  it("opens and edits a note from an approved Obsidian vault, and goes back to the floating note", async () => {
+  it("opens and edits a note from an approved Obsidian vault, and goes back to the notepad", async () => {
     const user = userEvent.setup();
     vaults = [
       {
@@ -899,7 +925,7 @@ describe("floating chat", () => {
     const list = await screen.findByRole("listbox", { name: "Notes" });
     // Only approved vaults' notes are offered, and the floating note stays first.
     await waitFor(() => expect(list.textContent).toContain("Rocket"));
-    expect(list.textContent).toContain("Floating note");
+    expect(list.textContent).toContain("Notepad");
     expect(list.textContent).not.toContain("Old");
     await user.click(screen.getByRole("option", { name: /Rocket/ }));
     const note = await screen.findByRole("textbox", { name: "Note" });
@@ -913,7 +939,7 @@ describe("floating chat", () => {
     expect(fs.files.has("lib-1/Notes/Floating note.md")).toBe(false);
     expect(localStorage.getItem("floating-note-target")).toContain("Ideas/Rocket.md");
     await user.click(screen.getByRole("button", { name: "Choose a note" }));
-    await user.click(await screen.findByRole("option", { name: /Floating note/ }));
+    await user.click(await screen.findByRole("option", { name: /Notepad/ }));
     await waitFor(() => expect(localStorage.getItem("floating-note-target")).toBeNull());
   });
 
