@@ -373,7 +373,7 @@ fn application_dirs() -> Vec<PathBuf> {
 
 /// Whether `program` is on the PATH.
 fn has_program(program: &str) -> bool {
-    std::env::var_os("PATH")
+    crate::child_env::var("PATH")
         .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
 
@@ -447,7 +447,10 @@ pub fn run(id: &str) -> Result<(), String> {
                 .iter()
                 .find(|(program, _)| has_program(program))
                 .ok_or("No program to do that was found")?;
-            let status = Command::new(program)
+            let mut command = Command::new(program);
+            // Without the AppImage's library paths, which would make a system program fail.
+            crate::child_env::apply(&mut command);
+            let status = command
                 .args(*args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -462,6 +465,7 @@ pub fn run(id: &str) -> Result<(), String> {
         }
         Run::Settings(module) => {
             let mut command = Command::new("systemsettings");
+            crate::child_env::apply(&mut command);
             if !module.is_empty() {
                 command.arg(module);
             }

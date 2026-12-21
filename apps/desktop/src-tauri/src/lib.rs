@@ -13,6 +13,7 @@ pub mod calendar_access;
 pub mod canvas;
 pub mod chat_search;
 pub mod chats;
+pub mod child_env;
 pub mod claude_code;
 pub mod claude_tools;
 pub mod connections;

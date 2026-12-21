@@ -428,7 +428,10 @@ fn launch(path: &str) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn launch(path: &str) -> Result<(), String> {
     // `gio` reads the file's Exec line, so its arguments and quoting are handled as the desktop does.
-    let status = std::process::Command::new("gio")
+    let mut command = std::process::Command::new("gio");
+    // Without the AppImage's library paths, which would make the system `gio` fail.
+    crate::child_env::apply(&mut command);
+    let status = command
         .arg("launch")
         .arg(path)
         .stdin(std::process::Stdio::null())
