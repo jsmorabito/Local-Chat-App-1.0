@@ -68,6 +68,13 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
   self-signed app. Set `INTERFACER_DEV_KEYCHAIN=1` to use the keychain. Released builds ignore it.
   Connectors you signed in to in the installed app need signing in once in a dev build.
 
+## Releasing
+
+Read `docs/release.md` before making or changing a release. The Mac part runs from
+`scripts/release-mac.sh` on John's Mac; publishing the release starts a GitHub workflow that adds
+the Linux AppImage and its `latest.json` entry. Save a release's `latest.json` before running that
+workflow by hand on an old tag, and never upload one without checking it keeps both platforms.
+
 ## Writing
 
 - Comments and UI text are plain, short sentences that say what happens and why, addressed to the
