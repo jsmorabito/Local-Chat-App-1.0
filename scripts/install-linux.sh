@@ -3,8 +3,10 @@
 # Plasma): the app in ~/.local/bin, a small trigger script the shortcut runs, its menu entries and
 # autostart. Run it again after pulling to install a new build.
 #
-#   scripts/install-linux.sh
+#   scripts/install-linux.sh [--no-desktop]
 #
+# The first run on KDE also sets up the desktop look and light/dark switching
+# (scripts/linux/setup-desktop.sh); --no-desktop skips that.
 # See docs/linux-setup.md for the shortcuts to assign, the lock screen script and the desktop
 # customisations. The app it builds is a plain binary, so it doesn't update itself: run this again.
 set -euo pipefail
@@ -44,6 +46,12 @@ entry "Local Chat launcher" "$APPS/local-chat-launcher.desktop" "$BIN/local-chat
 entry "Local Chat note" "$APPS/local-chat-note.desktop" "$BIN/local-chat-trigger --note" hidden
 # Starts hidden at login, so the launcher opens at once.
 entry "Local Chat" "$HOME/.config/autostart/local-chat.desktop" "$BIN/local-chat --hidden"
+
+# The desktop look, once: later runs leave your theme choices alone.
+if [ "${1:-}" != --no-desktop ] && command -v plasma-apply-lookandfeel >/dev/null 2>&1 &&
+  [ ! -d "${XDG_DATA_HOME:-$HOME/.local/share}/plasma/look-and-feel/com.john.mac.light" ]; then
+  scripts/linux/setup-desktop.sh || echo "Desktop setup failed; run scripts/linux/setup-desktop.sh again." >&2
+fi
 
 echo
 echo "Installed. If Local Chat is running, quit it and start it again: $BIN/local-chat --hidden &"

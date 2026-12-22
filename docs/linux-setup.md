@@ -1,7 +1,8 @@
 # Setting up a Linux computer
 
 How John's Linux machine (KDE Plasma on Wayland, CachyOS) is set up, so another one can be set up
-the same way. Everything here is optional except the first section. The scripts are in
+the same way. The first run of the install script also sets up the desktop look and light/dark switching (section 5);
+everything else is optional except the first section. The scripts are in
 `scripts/linux/` and `scripts/install-linux.sh`.
 
 ## 1. The app as a launcher
@@ -70,20 +71,32 @@ silently does nothing and the lock screen looks stock again.
 To preview without locking: `/usr/lib/kscreenlocker_greet --testing`, and take a screenshot from
 another terminal.
 
-## 5. Desktop look (optional, personal taste)
+## 5. Desktop look and light/dark switching
 
-John's desktop is made to feel like macOS. These are in `scripts/linux/desktop/`:
+John's desktop is made to feel like macOS and follows sunrise and sunset. `scripts/install-linux.sh`
+sets this up on its first run (`--no-desktop` skips it); `scripts/linux/setup-desktop.sh` does it
+again by hand. It needs KDE Plasma 6, and for the tile icons and cursor the `librsvg`, `ladybird`
+and `capitaine-cursors` packages. It saves the old settings to `~/config-backup-desktop-<date>/`.
 
-- `tiles-generate.py` and `tiles-index.theme`: an icon theme "tiles" that fits app icons into a
-  rounded shape. Needs `rsvg-convert` and the Ladybird browser's icon as the template. Copy both
-  to `~/.local/share/icons/tiles/` (the index as `index.theme`), run the generator again after
-  installing apps, and choose the theme in System Settings › Icons.
-- `glass-plasma-theme/`: a Plasma theme with translucent panels and dots under running apps. Copy
-  to `~/.local/share/plasma/desktoptheme/glass`, choose it in Appearance › Plasma Style. To
-  refresh after editing it, raise the version in `metadata.json` and apply it again.
-- `com.john.separator/`: a thin divider widget for the dock. Copy to
-  `~/.local/share/plasma/plasmoids/`.
-- Panels: top and bottom set to translucent and auto-hide, by hand in edit mode.
+- Two global themes, "Mac Light" and "Mac Dark", which Plasma switches between. The stock Breeze
+  themes would replace the icons, panels, title bar and cursor.
+- Title bar with traffic-light buttons on the left (`desktop/TrafficLights/`; the light one is made
+  by the script).
+- "tiles" icon theme (and "tiles-light"): app icons in a rounded shape. Run
+  `~/.local/share/icons/tiles/generate.py` again after installing apps.
+- "glass" Plasma theme: translucent panels, dots under running apps.
+- Sunrise and sunset for 39.95, -75.17 (between New York and Washington DC). Elsewhere:
+  `LATITUDE=… LONGITUDE=… scripts/linux/setup-desktop.sh`. No location service is needed. A switch
+  waits until the computer has been idle for a few seconds.
+
+By hand: add the divider widget (installed by the script) before the trash, and set the top and
+bottom panels to translucent and auto-hide in edit mode.
+
+Choosing a global theme yourself turns automatic switching off; turn it on again in System Settings.
+The launcher's Dark mode and Light mode actions change only the colors, not the icons or title bar.
+
+Apps with their own theme setting don't necessarily follow. `fly` (Electron 44.0.0) picks up the
+theme when it starts but not while running, so restart it after a switch. Alacritty doesn't follow.
 
 ## 6. Things that went wrong once
 
@@ -91,3 +104,11 @@ John's desktop is made to feel like macOS. These are in `scripts/linux/desktop/`
   of a hidden window's destroyed surface was reused (`blur.rs`). Fixed; each call makes a new one.
 - `busctl` needs `--` before `call`, or `--launcher` is read as an option.
 - Compiling the Rust tests of the blur code once ran out of memory; compile with other apps closed.
+
+## 7. Log for John's machine
+
+- 2026-12-22: turned on automatic light/dark switching (it had never been on, so the desktop stayed
+  dark), with the "Mac Light" and "Mac Dark" themes. Old settings: `~/config-backup-theme-2026-12-22/`.
+- 2026-12-22: switch times set to sunrise and sunset for 39.95, -75.17. That day: light from about
+  6:48–7:19, dark from about 4:39–5:10 pm.
+- 2026-12-22: found that `fly` doesn't follow a live switch. `fly` itself was not changed.
