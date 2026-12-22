@@ -36,6 +36,22 @@ pub fn clean_transcript(raw: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// How much of Whisper's 30-second window to process for `samples` of 16 kHz audio, or `None` for
+/// all of it. The window is 1500 frames, 50 a second, and the encoder costs as much for silence
+/// as for speech, so a short sentence is many times quicker with a smaller one. Below about 10
+/// seconds' worth Whisper starts repeating or inventing words, so it never goes under that, and it
+/// keeps a margin past the end of the audio.
+#[cfg(any(feature = "whisper", test))]
+fn audio_context(samples: usize) -> Option<i32> {
+    const FRAMES_PER_SECOND: usize = 50;
+    const MARGIN: usize = 128;
+    const MIN: usize = 512;
+    const FULL: usize = 1500;
+    let frames = (samples * FRAMES_PER_SECOND).div_ceil(16_000) + MARGIN;
+    let frames = frames.max(MIN);
+    (frames < FULL).then_some(frames as i32)
+}
+
 #[cfg(feature = "whisper")]
 pub struct WhisperEngine {
     context: whisper_rs::WhisperContext,
@@ -77,6 +93,13 @@ impl Transcriber for WhisperEngine {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
         params.set_no_context(true);
+        // Linux runs Whisper on the processor alone, where the full window takes tens of seconds
+        // on an older one. A Mac's GPU doesn't need the shortcut.
+        if cfg!(target_os = "linux") {
+            if let Some(frames) = audio_context(samples.len()) {
+                params.set_audio_ctx(frames);
+            }
+        }
         let threads = std::thread::available_parallelism()
             .map(|n| n.get().min(8))
             .unwrap_or(4);
@@ -118,6 +141,16 @@ pub fn load_apple() -> Result<Box<dyn Transcriber>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_follows_the_length_of_the_recording() {
+        let seconds = |s: usize| audio_context(s * 16_000);
+        assert_eq!(seconds(0), Some(512));
+        assert_eq!(seconds(3), Some(512));
+        assert_eq!(seconds(15), Some(878));
+        assert_eq!(seconds(28), None);
+        assert_eq!(seconds(180), None);
+    }
 
     #[test]
     fn blank_markers_become_empty() {
