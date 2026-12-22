@@ -5,6 +5,13 @@ Changelog.
 
 ## Unreleased
 
+## 0.15.2 — 2026-12-22
+
+- On Linux, opening apps from the launcher still failed after the app had updated itself and
+  restarted, until you restarted it by hand. The restarted app carried the old copy's AppImage
+  folders in its environment. It now starts clean, and the programs it starts leave out every
+  AppImage folder, not only its own.
+
 ## 0.15.1 — 2026-12-21
 
 - On Linux, the AppImage no longer stops the launcher from opening apps ("Couldn't open the

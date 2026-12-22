@@ -75,5 +75,8 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         )
         .await
         .map_err(|e| format!("Couldn't update: {e}"))?;
+    // The new copy sets up its own AppImage environment; starting it with this copy's would leave
+    // both mounts' folders in it, and the programs it starts would fail.
+    crate::child_env::clean_own();
     app.restart()
 }
