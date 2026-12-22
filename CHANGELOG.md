@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+## 0.15.1 — 2026-12-21
+
 - On Linux, the AppImage no longer stops the launcher from opening apps ("Couldn't open the
   app"). The programs it starts, such as `gio`, System Settings and Claude Code, now get the
   environment without the AppImage's own library paths, which made them fail.
