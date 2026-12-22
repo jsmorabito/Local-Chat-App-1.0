@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.17.0 — 2026-12-22
+
+- On Linux, you can now dictate. Turn it on in Settings › Voice, then give a keyboard shortcut or macro key the command `local-chat-trigger --dictate`: press it once to start listening and again to send.
+
 ## 0.16.1 — 2026-12-22
 
 - On Linux, web search, quicklinks and links could fail to open: the browser started with the app's own libraries and crashed.

@@ -2613,6 +2613,8 @@ enum StartRequest {
     Launcher,
     /// Open or close the floating window on its notes view (`--note`).
     Note,
+    /// Start dictating, or send what was heard (`--dictate`).
+    Dictate,
     /// Run without showing a window (`--hidden`), for starting at login.
     Hidden,
     /// Show the main window.
@@ -2626,6 +2628,8 @@ fn start_request(args: &[String]) -> StartRequest {
         StartRequest::Launcher
     } else if has("--note") {
         StartRequest::Note
+    } else if has("--dictate") {
+        StartRequest::Dictate
     } else if has("--hidden") {
         StartRequest::Hidden
     } else {
@@ -3155,6 +3159,7 @@ pub fn run() {
         let done = match start_request(&args) {
             StartRequest::Launcher => launcher::toggle(app),
             StartRequest::Note => voice::toggle_floating_view(app, "notes"),
+            StartRequest::Dictate => voice::toggle_dictation(app),
             StartRequest::Hidden => Ok(()),
             StartRequest::Window => voice::show_main(app, None),
         };
@@ -3361,6 +3366,7 @@ pub fn run() {
                         let _ = main.hide();
                     }
                 }
+                // `--dictate` only starts the app here: nothing is ready to listen yet.
                 let shown = match request {
                     StartRequest::Launcher => launcher::show(app.handle()),
                     StartRequest::Note => voice::toggle_floating_view(app.handle(), "notes"),
@@ -3655,6 +3661,7 @@ mod tests {
         assert_eq!(ask(&["local-chat", "--hidden"]), StartRequest::Hidden);
         assert_eq!(ask(&["local-chat", "--launcher"]), StartRequest::Launcher);
         assert_eq!(ask(&["local-chat", "--note"]), StartRequest::Note);
+        assert_eq!(ask(&["local-chat", "--dictate"]), StartRequest::Dictate);
     }
 
     #[test]

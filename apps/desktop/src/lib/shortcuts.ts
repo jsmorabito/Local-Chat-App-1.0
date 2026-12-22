@@ -83,7 +83,8 @@ export function shortcutGroups(
       shortcuts: MODES.map((m) => ({ keys: [cap("Alt"), m.key], what: m.label })),
     },
   ];
-  if (voice.enabled) {
+  // Only a Mac has a talk key; elsewhere dictation is run by a desktop shortcut the app can't see.
+  if (voice.enabled && mac) {
     const talk = TALK_KEYS[voice.triggerKey] ?? "Right ⌥";
     // Without auto-send, the words wait in the quick window for you to press Send.
     const done = voice.autoSend ? "send" : "review it before sending";

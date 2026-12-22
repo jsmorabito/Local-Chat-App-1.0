@@ -237,28 +237,36 @@
 
 <h1>Voice</h1>
 <p class="lede">
-  Hold a key anywhere on your Mac, speak, and let go. Your speech is turned into text on this
-  computer and sent to a small quick action window, where you see the reply and approve anything it
-  wants to do. Audio stays in memory: it is never saved or sent anywhere.
+  {#if status?.command}
+    Run the dictation command, speak, and run it again.
+  {:else}
+    Hold a key anywhere on your Mac, speak, and let go.
+  {/if}
+  Your speech is turned into text on this computer and sent to a small quick action window, where you
+  see the reply and approve anything it wants to do. Audio stays in memory: it is never saved or sent
+  anywhere.
 </p>
 
 {#if error}
   <Notice tone="danger">{error}</Notice>
 {/if}
 
-{#if status && !status.supported}
+{#if status && !status.supported && !status.command}
   <Notice tone="warning">Hold-to-talk works on macOS for now. Linux is next.</Notice>
 {/if}
 
 {#if voice && status}
-  <SettingsCard title="Hold to talk">
-    <SettingRow id="voice-enabled" title="Turn on hold-to-talk">
+  <SettingsCard title={status.command ? "Dictation" : "Hold to talk"}>
+    <SettingRow
+      id="voice-enabled"
+      title={status.command ? "Turn on dictation" : "Turn on hold-to-talk"}
+    >
       <input
         id="voice-enabled"
         type="checkbox"
         class="switch"
         checked={voice.enabled}
-        disabled={!status.supported}
+        disabled={!status.supported && !status.command}
         onchange={(e) => update({ enabled: e.currentTarget.checked })}
       />
     </SettingRow>
@@ -270,7 +278,15 @@
         </p>
       </div>
     {/if}
-    {#if voice.enabled}
+    {#if status.command}
+      <div class="note-row">
+        <p class="hint">
+          To talk from anywhere, give a keyboard shortcut in your desktop's settings the command
+          <code>local-chat-trigger --dictate</code>. Press it once to start listening and again to
+          send.
+        </p>
+      </div>
+    {:else if voice.enabled}
       <div class="note-row">
         {#if status.error || !status.listenerRunning}
           <p class="notice warning" role="status">
@@ -288,64 +304,66 @@
         </p>
       </div>
     {/if}
-    <SettingRow
-      id="voice-key"
-      title="Key to hold"
-      description="Hold it to talk and let go to send. Or tap it once to keep listening, then tap again (or press Done) to send. Pressing another key while you hold it cancels."
-    >
-      <select
-        id="voice-key"
-        value={voice.triggerKey}
-        onchange={(e) => update({ triggerKey: e.currentTarget.value as TriggerKey })}
-      >
-        {#each KEYS as k (k.id)}
-          <option value={k.id}>{k.label}</option>
-        {/each}
-      </select>
-    </SettingRow>
-    <SettingRow
-      id="voice-type-into"
-      title="Type into the text field you're in"
-      description="When a text box in another app has the cursor, what you say is typed there instead of opening the quick action chat. Password fields are skipped."
-    >
-      <input
-        id="voice-type-into"
-        type="checkbox"
-        class="switch"
-        checked={voice.typeIntoFields}
-        onchange={(e) => update({ typeIntoFields: e.currentTarget.checked })}
-      />
-    </SettingRow>
-    {#if voice.typeIntoFields}
+    {#if !status.command}
       <SettingRow
-        id="voice-pill-position"
-        title="Dictation pill position"
-        description="Where the small pill shows while you dictate into a field. You can also drag it to put it anywhere; it remembers the spot."
+        id="voice-key"
+        title="Key to hold"
+        description="Hold it to talk and let go to send. Or tap it once to keep listening, then tap again (or press Done) to send. Pressing another key while you hold it cancels."
       >
         <select
-          id="voice-pill-position"
-          value={voice.pillPosition}
-          onchange={(e) =>
-            update({ pillPosition: e.currentTarget.value as PillPosition, pillSpot: null })}
+          id="voice-key"
+          value={voice.triggerKey}
+          onchange={(e) => update({ triggerKey: e.currentTarget.value as TriggerKey })}
         >
-          {#each PILL_POSITIONS as p (p.id)}
-            <option value={p.id}>{p.label}</option>
+          {#each KEYS as k (k.id)}
+            <option value={k.id}>{k.label}</option>
           {/each}
-          {#if voice.pillPosition === "custom"}
-            <option value="custom">Where you dragged it</option>
-          {/if}
         </select>
       </SettingRow>
-    {/if}
-    {#if voice.enabled && voice.typeIntoFields && status.supported && !status.accessibility}
-      <div class="note-row">
-        <p class="notice warning" role="status">
-          macOS needs to allow Interfacer under Accessibility to see which field you're in and type
-          into it. Until then, the talk key always opens the quick action chat.
-          <button type="button" onclick={allowAccessibility}>Allow…</button>
-          <button type="button" onclick={refresh}>Check again</button>
-        </p>
-      </div>
+      <SettingRow
+        id="voice-type-into"
+        title="Type into the text field you're in"
+        description="When a text box in another app has the cursor, what you say is typed there instead of opening the quick action chat. Password fields are skipped."
+      >
+        <input
+          id="voice-type-into"
+          type="checkbox"
+          class="switch"
+          checked={voice.typeIntoFields}
+          onchange={(e) => update({ typeIntoFields: e.currentTarget.checked })}
+        />
+      </SettingRow>
+      {#if voice.typeIntoFields}
+        <SettingRow
+          id="voice-pill-position"
+          title="Dictation pill position"
+          description="Where the small pill shows while you dictate into a field. You can also drag it to put it anywhere; it remembers the spot."
+        >
+          <select
+            id="voice-pill-position"
+            value={voice.pillPosition}
+            onchange={(e) =>
+              update({ pillPosition: e.currentTarget.value as PillPosition, pillSpot: null })}
+          >
+            {#each PILL_POSITIONS as p (p.id)}
+              <option value={p.id}>{p.label}</option>
+            {/each}
+            {#if voice.pillPosition === "custom"}
+              <option value="custom">Where you dragged it</option>
+            {/if}
+          </select>
+        </SettingRow>
+      {/if}
+      {#if voice.enabled && voice.typeIntoFields && status.supported && !status.accessibility}
+        <div class="note-row">
+          <p class="notice warning" role="status">
+            macOS needs to allow Interfacer under Accessibility to see which field you're in and
+            type into it. Until then, the talk key always opens the quick action chat.
+            <button type="button" onclick={allowAccessibility}>Allow…</button>
+            <button type="button" onclick={refresh}>Check again</button>
+          </p>
+        </div>
+      {/if}
     {/if}
     {#if status.supported}
       <div class="note-row">
