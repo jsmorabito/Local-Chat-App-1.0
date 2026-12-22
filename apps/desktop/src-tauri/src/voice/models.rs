@@ -38,12 +38,28 @@ pub const CATALOG: &[ModelSpec] = &[
         note: "Fastest, least accurate.",
     },
     ModelSpec {
+        id: "tiny.en-q8_0",
+        label: "Tiny (English, compressed)",
+        file: "ggml-tiny.en-q8_0.bin",
+        megabytes: 42,
+        english_only: true,
+        note: "Fastest on older processors.",
+    },
+    ModelSpec {
         id: "base.en",
         label: "Base (English)",
         file: "ggml-base.en.bin",
         megabytes: 142,
         english_only: true,
         note: "Fast and good for dictation.",
+    },
+    ModelSpec {
+        id: "base.en-q8_0",
+        label: "Base (English, compressed)",
+        file: "ggml-base.en-q8_0.bin",
+        megabytes: 78,
+        english_only: true,
+        note: "Much faster than Base on older processors.",
     },
     ModelSpec {
         id: "small.en",
