@@ -5,10 +5,19 @@
 //! app starts for you (an app from the launcher, System Settings, Claude Code) get the
 //! environment without what the AppImage added. Outside an AppImage nothing changes.
 //!
-//! The app's own environment is left alone: its web view looks for its helper programs and
-//! libraries there.
+//! The app's own environment is left alone, because its web view looks for its helper programs
+//! and libraries there. The one exception is just before it restarts itself after an update
+//! (`clean_own`): the new copy mounts itself and sets all this again, and starting it with the old
+//! copy's values left both mounts' folders in its environment.
 
 use std::ffi::OsString;
+
+/// Whether `dir` is a folder of an AppImage: inside `appdir`, or inside any AppImage mount (a
+/// folder named `.mount_…`, which an old copy of the app left behind in the environment when it
+/// restarted itself).
+fn is_appimage_dir(dir: &str, appdir: &str) -> bool {
+    dir.starts_with(appdir) || dir.split('/').any(|part| part.starts_with(".mount_"))
+}
 
 /// Variables the AppImage sets to a single path inside itself.
 const SINGLE: &[&str] = &[
@@ -53,7 +62,7 @@ fn edits(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, Option<Stri
         let Some(value) = get(name) else { continue };
         let kept: Vec<&str> = value
             .split(':')
-            .filter(|dir| !dir.is_empty() && !dir.starts_with(appdir.as_str()))
+            .filter(|dir| !dir.is_empty() && !is_appimage_dir(dir, &appdir))
             .collect();
         out.push((name, (!kept.is_empty()).then(|| kept.join(":"))));
     }
@@ -79,6 +88,21 @@ pub fn apply(cmd: &mut std::process::Command) {
             Some(v) => cmd.env(name, v),
             None => cmd.env_remove(name),
         };
+    }
+}
+
+/// Takes the AppImage's variables out of this app's own environment. Only for the moment before
+/// it restarts itself, when nothing else is running that needs them.
+pub fn clean_own() {
+    for (name, value) in current_edits() {
+        // SAFETY: called from the update command just before `restart`, which replaces this
+        // process; nothing else is reading the environment meanwhile.
+        unsafe {
+            match value {
+                Some(v) => std::env::set_var(name, v),
+                None => std::env::remove_var(name),
+            }
+        }
     }
 }
 
@@ -142,5 +166,30 @@ mod tests {
         assert_eq!(get("XDG_DATA_DIRS"), Some(Some("/usr/share".into())));
         // A variable that isn't set isn't touched.
         assert_eq!(get("PYTHONPATH"), None);
+    }
+
+    #[test]
+    fn folders_of_an_older_copys_mount_go_too() {
+        // After an update the new copy's environment holds the old copy's mount as well.
+        let e = edits(env(&[
+            ("APPDIR", "/tmp/.mount_new"),
+            (
+                "PATH",
+                "/tmp/.mount_new/usr/bin:/tmp/.mount_old/usr/bin:/usr/bin",
+            ),
+            (
+                "LD_LIBRARY_PATH",
+                "/tmp/.mount_new/usr/lib:/tmp/.mount_old/usr/lib",
+            ),
+        ]));
+        let get = |n: &str| e.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone());
+        assert_eq!(get("PATH"), Some(Some("/usr/bin".into())));
+        assert_eq!(get("LD_LIBRARY_PATH"), Some(None));
+        // Only mounts: a folder that merely has "mount" in its name stays.
+        assert!(!is_appimage_dir("/mnt/mount_point/bin", "/tmp/.mount_x"));
+        assert!(is_appimage_dir(
+            "/run/user/1000/.mount_abc/usr/lib",
+            "/tmp/.mount_x"
+        ));
     }
 }
