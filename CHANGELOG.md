@@ -3,7 +3,12 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
-## Unreleased
+## 0.16.0 — 2026-12-22
+
+- The launcher does sums, percentages, and unit and currency conversion. Press Enter to copy the answer.
+- The launcher ranks first what you picked last time for the same text.
+- Quicklinks: type a keyword and some words (`gh`, `lin`, or your own) to search that site.
+- The launcher finds chats and notes, and can search file names in your home folder (off until you turn it on in Settings › Launcher).
 
 ## 0.15.2 — 2026-12-22
 

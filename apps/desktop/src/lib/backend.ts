@@ -183,6 +183,8 @@ export interface Settings {
   voice: VoiceSettings;
   /** The launcher's web search: the engine, and the browser that opens the results. */
   web: WebSettings;
+  /** The launcher's file search and quicklinks. */
+  launcher: LauncherSettings;
   /** Features still being tried out; each is off until turned on in Settings › General. */
   experimental: Experimental;
   /** Where the floating window's Add a task saves: "local" (the checklist) or a task app's name. */
@@ -224,6 +226,13 @@ export const DEFAULT_SETTINGS: Settings = {
   obsidian: { enabled: false },
   checkUpdates: true,
   menuBarIcon: true,
+  launcher: {
+    fileSearch: false,
+    quicklinks: [
+      { keyword: "gh", name: "GitHub", url: "https://github.com/search?q={query}" },
+      { keyword: "lin", name: "Linear", url: "https://linear.app/search?q={query}" },
+    ],
+  },
   web: { engine: "google", customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
   experimental: { ...NO_EXPERIMENTS },
   tools: {
@@ -260,6 +269,20 @@ export const DEFAULT_SETTINGS: Settings = {
     pillSpot: null,
   },
 };
+
+/** A saved search: type the keyword, a space and some words. */
+export interface Quicklink {
+  keyword: string;
+  name: string;
+  /** A web address with `{query}` where the words go. */
+  url: string;
+}
+
+export interface LauncherSettings {
+  /** Search file names in your home folder. */
+  fileSearch: boolean;
+  quicklinks: Quicklink[];
+}
 
 export function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -815,6 +838,44 @@ export async function runSystemAction(id: string): Promise<void> {
   await invoke("run_system_action", { id });
 }
 
+/** A note or a file the launcher found by name. */
+export interface FileHit {
+  name: string;
+  path: string;
+}
+
+export async function searchNotes(query: string): Promise<FileHit[]> {
+  if (!inTauri()) return [];
+  return (await invoke<FileHit[] | null>("launcher_search_notes", { query })) ?? [];
+}
+
+export async function openNote(path: string): Promise<void> {
+  if (inTauri()) await invoke("launcher_open_note", { path });
+}
+
+export async function openChatFromLauncher(chatKey: string): Promise<void> {
+  if (inTauri()) await invoke("launcher_open_chat", { chatKey });
+}
+
+/** Files in your home folder; none while file search is off. */
+export async function searchFiles(query: string): Promise<FileHit[]> {
+  if (!inTauri()) return [];
+  return (await invoke<FileHit[] | null>("launcher_search_files", { query })) ?? [];
+}
+
+export async function openFile(path: string): Promise<void> {
+  if (inTauri()) await invoke("launcher_open_file", { path });
+}
+
+export async function openQuicklink(keyword: string, query: string): Promise<void> {
+  if (inTauri()) await invoke("open_quicklink", { keyword, query });
+}
+
+export async function currencyRates(): Promise<Record<string, number> | null> {
+  if (!inTauri()) return null;
+  return invoke("currency_rates");
+}
+
 /** The search engines and installed browsers the web search settings choose from. */
 export interface WebOptions {
   engines: { id: string; name: string }[];
@@ -1039,6 +1100,8 @@ export interface SearchQuery {
   fromMs?: number | null;
   toMs?: number | null;
   limit?: number;
+  /** Leave out the chats helpers made. */
+  skipHelpers?: boolean;
 }
 
 export interface SearchHit {

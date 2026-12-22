@@ -138,6 +138,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: "Launcher",
     words: "hotkey keyboard apps",
   },
+  { label: "File search", section: "launcher", page: "Launcher", words: "files home spotlight" },
+  { label: "Quicklinks", section: "launcher", page: "Launcher", words: "keyword github linear" },
   {
     label: "Floating window shortcut",
     section: "floating",

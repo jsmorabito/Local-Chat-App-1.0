@@ -117,7 +117,7 @@ pub fn engines() -> Vec<Engine> {
 }
 
 /// Whether `template` is an address a search can be sent to: a web address with `{query}` in it.
-fn check_template(template: &str) -> Result<(), String> {
+pub fn check_template(template: &str) -> Result<(), String> {
     let template = template.trim();
     if !template.contains("{query}") {
         return Err("The search address needs {query} where the words go".into());

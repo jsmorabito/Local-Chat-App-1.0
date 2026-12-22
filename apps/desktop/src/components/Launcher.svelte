@@ -1,41 +1,85 @@
 <script lang="ts">
-  // The launcher window: type, and the installed apps that match are listed under the box, with
-  // system actions (shut down, log out, settings pages), and a last row that searches the web for
-  // what you typed. Arrow keys move, Enter opens the
-  // highlighted row, Esc closes the window.
+  // The launcher window: type, and what matches is listed under the box: a sum's answer, saved
+  // quicklinks, apps, system actions, chats, notes, files (if turned on), and a last row that
+  // searches the web. What you picked last time for the same text is first. Arrow keys move,
+  // Enter opens the highlighted row, Esc closes the window.
   import { onMount } from "svelte";
   import {
+    currencyRates,
     getSettings,
     launcherHide,
     launcherSetHeight,
     onLauncherShown,
     openApp,
+    openChatFromLauncher,
+    openFile,
+    openNote,
+    openQuicklink,
     runSystemAction,
     searchApps,
+    searchChats,
+    searchFiles,
+    searchNotes,
     searchSystemActions,
     webOptions,
     webSearch,
     type AppEntry,
+    type FileHit,
+    type Quicklink,
+    type SearchHit,
     type SystemAction,
   } from "../lib/backend";
+  import { keyOf } from "../lib/chats";
+  import { calculate, needsRates, type Rates } from "../lib/launcherCalc";
+  import { picked, promote, remember } from "../lib/launcherHistory";
   import { createScope } from "../lib/scope";
   import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
-  import { hasIcon } from "../lib/icons";
+  import { hasIcon, type IconName } from "../lib/icons";
+
+  /** One line in the results. */
+  interface Row {
+    /** Tells rows apart, and is what is remembered when you pick one. */
+    key: string;
+    label: string;
+    /** A short note on the right: what kind of thing it is, or what Enter does. */
+    hint?: string;
+    icon?: string;
+    /** An app's path, to draw its own icon. */
+    app?: string;
+    /** It ends your session, so it needs a second Enter or click. */
+    confirm?: boolean;
+    failed: string;
+    run: () => Promise<unknown>;
+  }
+
+  /** What one search found. */
+  interface Found {
+    apps: AppEntry[];
+    actions: SystemAction[];
+    chats: SearchHit[];
+    notes: FileHit[];
+    files: FileHit[];
+    rates: Rates | null;
+  }
+
+  const NOTHING: Found = { apps: [], actions: [], chats: [], notes: [], files: [], rates: null };
+  /** Chats, notes and files are searched from this many letters. */
+  const MIN_NAMED = 2;
 
   let query = $state("");
-  /** The apps found for `answered`. */
-  let apps = $state<AppEntry[]>([]);
-  /** The system actions found for `answered`, shown after the apps. */
-  let actions = $state<SystemAction[]>([]);
-  /** The action waiting for a second Enter (one that ends your session). */
+  /** What was found for `answered`. */
+  let found = $state.raw<Found>(NOTHING);
+  /** The row waiting for a second Enter. */
   let armed = $state<string | null>(null);
-  /** The text `apps` was searched for, so "no apps" isn't shown before the answer is in. */
+  /** The text `found` was searched for. */
   let answered = $state("");
-  let active = $state(0);
+  /** The row you moved to; none means the first, whatever arrives. */
+  let selected = $state<string | null>(null);
   let problem = $state<string | null>(null);
   /** The search engine's name for the last row ("the web" until it is known or if it's custom). */
   let engine = $state("the web");
+  let quicklinks = $state.raw<Quicklink[]>([]);
   let input: HTMLInputElement | undefined = $state(undefined);
   let list: HTMLUListElement | undefined = $state(undefined);
   let root: HTMLElement | undefined = $state(undefined);
@@ -43,99 +87,217 @@
   let asked = 0;
   /** The latest search, so Enter can wait for it instead of opening from an older list. */
   let pending: Promise<void> = Promise.resolve();
+  /** The same search with its slower parts (chats, notes, files, rates) in too. */
+  let complete: Promise<unknown> = Promise.resolve();
 
   const text = $derived(query.trim());
-  /** The rows: the apps, then the web search once there is something to search for. */
-  const rows = $derived(apps.length + actions.length + (text ? 1 : 0));
-  const current = $derived(Math.min(active, Math.max(rows - 1, 0)));
 
+  function rowsFor(value: string, results: Found): Row[] {
+    const rows: Row[] = [];
+    const answer = calculate(value, results.rates);
+    if (answer) {
+      rows.push({
+        key: "calc",
+        label: answer.label,
+        hint: "Enter to copy",
+        icon: "copy",
+        failed: "copy the answer",
+        run: () => navigator.clipboard.writeText(answer.copy),
+      });
+    }
+    const [first = "", ...rest] = value.split(/\s+/);
+    const link = quicklinks.find((l) => l.keyword.toLowerCase() === first.toLowerCase());
+    if (link && rest.length) {
+      const words = rest.join(" ");
+      rows.push({
+        key: `link:${link.keyword}`,
+        label: `Search ${link.name} for “${words}”`,
+        icon: "link",
+        failed: `search ${link.name}`,
+        run: () => openQuicklink(link.keyword, words),
+      });
+    }
+    for (const app of results.apps) {
+      rows.push({
+        key: `app:${app.path}`,
+        label: app.name,
+        app: app.path,
+        failed: `open ${app.name}`,
+        run: () => openApp(app.path),
+      });
+    }
+    for (const action of results.actions) {
+      rows.push({
+        key: `action:${action.id}`,
+        label: action.name,
+        icon: hasIcon(action.icon) ? action.icon : "settings",
+        confirm: action.confirm,
+        failed: action.name.toLowerCase(),
+        run: () => runSystemAction(action.id),
+      });
+    }
+    for (const chat of results.chats) {
+      const key = keyOf(chat);
+      rows.push({
+        key: `chat:${key}`,
+        label: chat.title || "Untitled",
+        hint: "Chat",
+        icon: "message-square",
+        failed: "open the chat",
+        run: () => openChatFromLauncher(key),
+      });
+    }
+    for (const note of results.notes) {
+      rows.push({
+        key: `note:${note.path}`,
+        label: note.name.replace(/\.md$/, ""),
+        hint: "Note",
+        icon: "file-text",
+        failed: "open the note",
+        run: () => openNote(note.path),
+      });
+    }
+    for (const file of results.files) {
+      rows.push({
+        key: `file:${file.path}`,
+        label: file.name,
+        // The folder it is in, to tell files with the same name apart.
+        hint: file.path.split("/").slice(-2, -1)[0],
+        icon: "file",
+        failed: "open the file",
+        run: () => openFile(file.path),
+      });
+    }
+    if (value) {
+      rows.push({
+        key: "web",
+        label: `Search ${engine} for “${value}”`,
+        icon: "search",
+        failed: "search the web",
+        run: () => webSearch(value),
+      });
+    }
+    return promote(value, rows);
+  }
+
+  // Until the answer for new text is in, the last answer stays listed (but not its sum).
+  const rows = $derived(rowsFor(text, text ? found : NOTHING));
+  const current = $derived(
+    Math.max(
+      rows.findIndex((row) => row.key === selected),
+      0,
+    ),
+  );
+
+  /**
+   * Lists the apps and actions as soon as they are found, then adds the slower results as they
+   * come. The promise is settled once the apps are listed.
+   */
   async function search(value: string) {
     const turn = ++asked;
+    complete = Promise.resolve();
     if (!value) {
-      apps = [];
-      actions = [];
+      found = NOTHING;
       answered = "";
       return;
     }
+    const results: Found = { ...NOTHING };
+    let listed = false;
+    const publish = () => {
+      if (listed && turn === asked) found = { ...results };
+    };
+    const add = <K extends keyof Found>(key: K, search: Promise<Found[K]>) =>
+      search.then(
+        (result) => {
+          results[key] = result;
+          publish();
+        },
+        // These are extras: only the app search failing is worth telling you about.
+        () => {},
+      );
+    const extras: Promise<void>[] = [];
+    if (value.length >= MIN_NAMED) {
+      extras.push(
+        add(
+          "chats",
+          searchChats({ text: value, limit: 4, skipHelpers: true }).then((r) => r.hits),
+        ),
+        add("notes", searchNotes(value)),
+        add("files", searchFiles(value)),
+      );
+    }
+    if (needsRates(value)) extras.push(add("rates", currencyRates()));
+    complete = Promise.all(extras);
     try {
-      // A desktop without system actions, or an old backend, still gets its apps.
-      const [found, system] = await Promise.all([
+      const [apps, actions] = await Promise.all([
         searchApps(value),
-        searchSystemActions(value).catch(() => [] as SystemAction[]),
+        searchSystemActions(value).catch(() => []),
       ]);
       if (turn !== asked) return;
-      apps = found;
-      actions = system;
-      answered = value;
+      results.apps = apps;
+      results.actions = actions;
     } catch (e) {
       if (turn !== asked) return;
-      apps = [];
-      actions = [];
-      answered = value;
       problem = `Couldn't search apps: ${String(e)}`;
     }
+    listed = true;
+    publish();
+    answered = value;
   }
 
   function typed() {
-    active = 0;
+    selected = null;
     armed = null;
     problem = null;
     pending = search(text);
   }
 
-  async function launch(app: AppEntry | undefined) {
-    if (!app) return;
+  async function choose(row: Row | undefined) {
+    if (!row) return;
     problem = null;
-    try {
-      await openApp(app.path);
-      void launcherHide();
-    } catch (e) {
-      problem = `Couldn't open ${app.name}: ${String(e)}`;
-    }
-  }
-
-  async function runAction(action: SystemAction | undefined) {
-    if (!action) return;
-    problem = null;
-    // Shut down, restart and log out need a second Enter or click, so one stray key can't end the session.
-    if (action.confirm && armed !== action.id) {
-      armed = action.id;
+    // One stray key mustn't end the session.
+    if (row.confirm && armed !== row.key) {
+      armed = row.key;
       return;
     }
     armed = null;
     try {
-      await runSystemAction(action.id);
+      // A sum's answer is different each time, so it isn't worth remembering.
+      if (row.key !== "calc") remember(text, row.key);
+      await row.run();
       void launcherHide();
     } catch (e) {
-      problem = `Couldn't ${action.name.toLowerCase()}: ${String(e)}`;
-    }
-  }
-
-  async function searchWeb() {
-    problem = null;
-    try {
-      await webSearch(text);
-      void launcherHide();
-    } catch (e) {
-      problem = `Couldn't search the web: ${String(e)}`;
+      problem = `Couldn't ${row.failed}: ${String(e)}`;
     }
   }
 
   /** Opens the highlighted row once the list is for what is in the box. */
   async function openFirstAnswer() {
+    // A sum is answered without searching, and copying must happen at the key press: the
+    // webview may refuse the clipboard after a wait.
+    if (rows[current]?.key === "calc") return choose(rows[current]);
     await pending;
     // Typing again meanwhile started another search; that one's answer is for another Enter.
     if (answered !== text) return;
-    if (current < apps.length) void launch(apps[current]);
-    else if (current < apps.length + actions.length) void runAction(actions[current - apps.length]);
-    else if (text) void searchWeb();
+    // What you picked last time, or a conversion, may still be on its way.
+    const last = picked(text);
+    const awaited = (last && !rows.some((row) => row.key === last)) || needsRates(text);
+    if (awaited) {
+      const typedThen = text;
+      await complete;
+      if (typedThen !== text) return;
+      // A conversion that has only now arrived takes another Enter, so it can be copied.
+      if (rows[current]?.key === "calc") return;
+    }
+    await choose(rows[current]);
   }
 
-  /** Reads which engine is chosen, so the last row can name it. */
-  async function loadEngine() {
+  /** Reads which engine is chosen, so the last row can name it, and your quicklinks. */
+  async function loadSettings() {
     try {
       const [{ settings }, options] = await Promise.all([getSettings(), webOptions()]);
       engine = options.engines.find((e) => e.id === settings.web?.engine)?.name ?? "the web";
+      quicklinks = settings.launcher?.quicklinks ?? [];
     } catch {
       engine = "the web";
     }
@@ -147,9 +309,9 @@
       void launcherHide();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (rows === 0) return;
+      if (rows.length === 0) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      active = (current + step + rows) % rows;
+      selected = rows[(current + step + rows.length) % rows.length]?.key ?? null;
       armed = null;
       queueMicrotask(() =>
         list?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }),
@@ -164,20 +326,20 @@
   function reset() {
     asked++;
     pending = Promise.resolve();
+    complete = Promise.resolve();
     query = "";
-    apps = [];
-    actions = [];
+    found = NOTHING;
     armed = null;
     answered = "";
-    active = 0;
+    selected = null;
     problem = null;
     input?.focus();
-    void loadEngine();
+    void loadSettings();
   }
 
   onMount(() => {
     input?.focus();
-    void loadEngine();
+    void loadSettings();
     const scope = createScope();
     scope.keep(onLauncherShown(reset));
     return scope.dispose;
@@ -214,14 +376,14 @@
     bind:value={query}
     oninput={typed}
     type="text"
-    placeholder="Search apps and settings…"
+    placeholder="Search, calculate or convert…"
     aria-label="Search apps"
     autocomplete="off"
     spellcheck="false"
   />
-  {#if rows > 0}
+  {#if rows.length > 0}
     <ul bind:this={list} role="listbox" aria-label="Results">
-      {#each apps as app, n (app.path)}
+      {#each rows as row, n (row.key)}
         <li role="presentation">
           <button
             type="button"
@@ -229,53 +391,23 @@
             aria-selected={n === current}
             class:active={n === current}
             tabindex="-1"
-            onpointermove={() => (active = n)}
-            onclick={() => void launch(app)}
+            onpointermove={() => (selected = row.key)}
+            onclick={() => void choose(row)}
           >
-            <AppIcon path={app.path} fallback="app-window" />
-            <span class="label">{app.name}</span>
-          </button>
-        </li>
-      {/each}
-      {#each actions as action, n (action.id)}
-        {@const row = apps.length + n}
-        <li role="presentation">
-          <button
-            type="button"
-            role="option"
-            aria-selected={row === current}
-            class:active={row === current}
-            tabindex="-1"
-            onpointermove={() => (active = row)}
-            onclick={() => void runAction(action)}
-          >
-            <Icon
-              name={hasIcon(action.icon) ? action.icon : "settings"}
-              size="var(--size-icon-md)"
-            />
-            <span class="label">{action.name}</span>
-            {#if armed === action.id}
+            {#if row.app}
+              <AppIcon path={row.app} fallback="app-window" />
+            {:else}
+              <Icon name={row.icon as IconName} size="var(--size-icon-md)" />
+            {/if}
+            <span class="label">{row.label}</span>
+            {#if armed === row.key}
               <span class="confirm">Press Enter again to confirm</span>
+            {:else if row.hint}
+              <span class="hint">{row.hint}</span>
             {/if}
           </button>
         </li>
       {/each}
-      {#if text}
-        <li role="presentation">
-          <button
-            type="button"
-            role="option"
-            aria-selected={apps.length + actions.length === current}
-            class:active={apps.length + actions.length === current}
-            tabindex="-1"
-            onpointermove={() => (active = apps.length + actions.length)}
-            onclick={() => void searchWeb()}
-          >
-            <Icon name="search" size="var(--size-icon-md)" />
-            <span class="label">Search {engine} for “{text}”</span>
-          </button>
-        </li>
-      {/if}
     </ul>
   {/if}
   {#if problem}
@@ -337,6 +469,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .hint {
+    flex: none;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
   }
   .confirm {
     flex: none;

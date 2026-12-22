@@ -25,6 +25,7 @@ pub mod floating;
 mod fsutil;
 pub mod gate;
 pub mod launcher;
+pub mod launcher_extras;
 pub mod libraries;
 pub mod links;
 pub mod local_servers;
@@ -74,6 +75,7 @@ use secrets::{SecretStore, StorageStatus};
 use serde::Serialize;
 use settings::{LibraryRole, Settings, SettingsStore};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager};
@@ -212,6 +214,9 @@ fn save_settings(
     let stored = store.load().map_err(|e| e.to_string())?.settings;
     let merged = settings::merge_ui_update(&stored, settings);
     store.save(&merged)?;
+    if !merged.launcher.file_search {
+        launcher_extras::forget_files();
+    }
     drop(store);
     // Turning Obsidian off closes its vaults; turning it on opens the ones already approved.
     obsidian::sync(&merged.obsidian, &mut *lock(&state.guard)?);
@@ -370,7 +375,7 @@ fn list_chats(state: tauri::State<'_, AppState>) -> Result<ChatList, String> {
 }
 
 /// Search every chat. The index is built on the first search, then kept current by the watcher.
-#[tauri::command]
+#[tauri::command(async)]
 fn search_chats(
     state: tauri::State<'_, AppState>,
     query: search::SearchQuery,
@@ -2692,6 +2697,106 @@ async fn open_app(path: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open the app: {e}"))?
 }
 
+fn launcher_settings(
+    state: &tauri::State<'_, AppState>,
+) -> Result<launcher_extras::LauncherSettings, String> {
+    let store = lock(&state.settings)?;
+    let loaded = store
+        .load()
+        .map_err(|e| format!("Couldn't read settings: {e}"))?;
+    Ok(loaded.settings.launcher)
+}
+
+fn library_roots(state: &tauri::State<'_, AppState>) -> Result<Vec<PathBuf>, String> {
+    let store = lock(&state.settings)?;
+    let settings = store.load().map_err(|e| e.to_string())?.settings;
+    Ok(settings
+        .libraries
+        .iter()
+        .map(|l| PathBuf::from(&l.path))
+        .collect())
+}
+
+/// Notes (Markdown files that aren't chats) whose name matches.
+#[tauri::command(async)]
+fn launcher_search_notes(
+    state: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<Vec<launcher_extras::FileHit>, String> {
+    Ok(launcher_extras::search_notes(
+        library_roots(&state)?,
+        &query,
+    ))
+}
+
+#[tauri::command]
+async fn launcher_open_note(state: tauri::State<'_, AppState>, path: String) -> Result<(), String> {
+    let roots = library_roots(&state)?;
+    tauri::async_runtime::spawn_blocking(move || launcher_extras::open_note(&roots, &path))
+        .await
+        .map_err(|e| format!("Couldn't open the note: {e}"))?
+}
+
+/// Shows a chat found in the launcher in the main window.
+#[tauri::command]
+fn launcher_open_chat(app: tauri::AppHandle, chat_key: String) -> Result<(), String> {
+    voice::show_main(&app, Some(&chat_key))
+}
+
+/// Files in your home folder whose name matches; nothing while file search is off.
+#[tauri::command(async)]
+fn launcher_search_files(
+    state: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<Vec<launcher_extras::FileHit>, String> {
+    if !launcher_settings(&state)?.file_search {
+        launcher_extras::forget_files();
+        return Ok(Vec::new());
+    }
+    let roots = library_roots(&state)?;
+    Ok(launcher_extras::search_files(&roots, &query))
+}
+
+#[tauri::command]
+async fn launcher_open_file(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || launcher_extras::open_found_file(&path))
+        .await
+        .map_err(|e| format!("Couldn't open the file: {e}"))?
+}
+
+/// Searches a saved quicklink for the words typed after its keyword.
+#[tauri::command]
+async fn open_quicklink(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    keyword: String,
+    query: String,
+) -> Result<(), String> {
+    let link = launcher_settings(&state)?
+        .quicklinks
+        .into_iter()
+        .find(|l| l.keyword.eq_ignore_ascii_case(&keyword))
+        .ok_or("There is no quicklink with that keyword")?;
+    let chosen = {
+        let store = lock(&state.settings)?;
+        store.load().map_err(|e| e.to_string())?.settings.web
+    };
+    let url = web::search_url(
+        &web::WebSettings {
+            engine: web::CUSTOM.into(),
+            custom_url: link.url,
+            ..web::WebSettings::default()
+        },
+        &query,
+    )?;
+    open_in_chosen_browser(app, chosen.browser, url).await
+}
+
+#[tauri::command]
+async fn currency_rates() -> Result<launcher_extras::Rates, String> {
+    launcher_extras::currency_rates().await
+}
+
 /// What the launcher's web search settings can choose from.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2745,12 +2850,20 @@ async fn web_search(
             .web
     };
     let url = web::search_url(&web, &query)?;
+    open_in_chosen_browser(app, web.browser, url).await
+}
+
+/// Opens a web address in the browser chosen for the launcher, or the system's.
+async fn open_in_chosen_browser(
+    app: tauri::AppHandle,
+    chosen: Option<String>,
+    url: String,
+) -> Result<(), String> {
     // A chosen browser that has since been uninstalled falls back to the system's.
-    let browser = tauri::async_runtime::spawn_blocking(move || {
-        web.browser.filter(|path| web::is_installed(path))
-    })
-    .await
-    .map_err(|e| format!("Couldn't open the browser: {e}"))?;
+    let browser =
+        tauri::async_runtime::spawn_blocking(move || chosen.filter(|path| web::is_installed(path)))
+            .await
+            .map_err(|e| format!("Couldn't open the browser: {e}"))?;
     match browser {
         Some(browser) => tauri::async_runtime::spawn_blocking(move || web::open_in(&browser, &url))
             .await
@@ -3367,6 +3480,13 @@ pub fn run() {
             web_options,
             web_search,
             set_web_browser,
+            launcher_search_notes,
+            launcher_open_note,
+            launcher_open_chat,
+            launcher_search_files,
+            launcher_open_file,
+            open_quicklink,
+            currency_rates,
             app_icon,
             list_widgets,
             get_dashboard_layout,
