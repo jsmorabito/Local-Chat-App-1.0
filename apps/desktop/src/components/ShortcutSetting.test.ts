@@ -91,7 +91,12 @@ describe.each(PAGES)(
       render(Page);
       expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
       expect((await field()).value).toBe(settings.voice[key]);
-      expect(screen.getAllByRole("textbox")).toHaveLength(1);
+      // The Launcher page also has its quicklinks' boxes, which aren't shortcuts.
+      const others = ["Keyword", "Name", "Address"];
+      const shortcuts = screen
+        .getAllByRole("textbox")
+        .filter((box) => !others.includes(box.getAttribute("aria-label") ?? ""));
+      expect(shortcuts).toHaveLength(1);
     });
 
     it("records the keys you press and saves only this shortcut", async () => {

@@ -25,6 +25,8 @@ describe("launcher", () => {
   let holdFor: string | null;
   let release: () => void;
   let ran: string[];
+  /** The note search never answers. */
+  let holdNotes: boolean;
 
   beforeEach(() => {
     vi.stubGlobal(
@@ -35,6 +37,7 @@ describe("launcher", () => {
       },
     );
     window.location.hash = "#/launcher";
+    localStorage.clear();
     apps = [
       { name: "Safari", path: "/Applications/Safari.app" },
       { name: "Slack", path: "/Applications/Slack.app" },
@@ -51,11 +54,13 @@ describe("launcher", () => {
     holdFor = null;
     release = () => {};
     ran = [];
+    holdNotes = false;
     fs = fakeFs(undefined, {
       settings: {
         web: { engine, customUrl: "", browser: null, pageEngine: "", pageCustomUrl: "" },
       },
       extra: async (cmd, args) => {
+        if (cmd === "launcher_search_notes" && holdNotes) await new Promise(() => {});
         if (cmd === "search_apps") {
           queries.push(args.query as string);
           const q = String(args.query).toLowerCase();
@@ -298,5 +303,38 @@ describe("launcher", () => {
     await user.type(box, " ");
     await waitFor(() => expect(screen.queryByText("Press Enter again to confirm")).toBeNull());
     expect(ran).toEqual([]);
+  });
+
+  it("answers a sum first and copies it on Enter", async () => {
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText");
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "18% of 240");
+    await screen.findByRole("option", { name: /= 43\.2/ });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(copy).toHaveBeenCalledWith("43.2"));
+  });
+
+  it("lists and opens an app without waiting for the slower searches", async () => {
+    const user = userEvent.setup();
+    holdNotes = true;
+    render(Launcher);
+    await user.type(await screen.findByRole("textbox", { name: "Search apps" }), "sla");
+    await screen.findByRole("option", { name: "Slack" });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(launched).toEqual(["/Applications/Slack.app"]));
+  });
+
+  it("ranks first what you picked last time for the same text", async () => {
+    const user = userEvent.setup();
+    render(Launcher);
+    const box = await screen.findByRole("textbox", { name: "Search apps" });
+    await user.type(box, "s");
+    await screen.findByRole("option", { name: "Slack" });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(launched).toEqual(["/Applications/Slack.app"]));
+    await emit("launcher-shown");
+    await user.type(box, "s");
+    await waitFor(() => expect(screen.getAllByRole("option")[0]?.textContent).toContain("Slack"));
   });
 });

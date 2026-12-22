@@ -1,5 +1,7 @@
 <script lang="ts">
   import { DEFAULT_LAUNCHER_SHORTCUT } from "../lib/backend";
+  import FileSearchSettings from "./FileSearchSettings.svelte";
+  import QuicklinkSettings from "./QuicklinkSettings.svelte";
   import SettingRow from "./SettingRow.svelte";
   import SettingsCard from "./SettingsCard.svelte";
   import ShortcutSetting from "./ShortcutSetting.svelte";
@@ -22,6 +24,12 @@
 </SettingsCard>
 <SettingsCard title="Web search">
   <WebSearchSettings />
+</SettingsCard>
+<SettingsCard title="Files">
+  <FileSearchSettings />
+</SettingsCard>
+<SettingsCard title="Quicklinks">
+  <QuicklinkSettings />
 </SettingsCard>
 <SettingsCard title="Apps">
   <SettingRow

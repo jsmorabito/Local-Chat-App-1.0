@@ -184,6 +184,17 @@ Enter, not the assistant, so it doesn't go through the gate and the assistant ha
 Rust opens only a path that is in its own list of installed apps (`apps.rs`), so the page can't
 ask for any other program or file. App icons are made the same way, only for an installed app, and kept as small PNGs in the app's cache folder.
 
+## Other things the launcher reads and opens
+
+These happen only because you typed in the launcher; none are offered to a model.
+
+- **Notes:** Markdown files in your library folders, matched by name. Only a `.md` file inside a library can be opened.
+- **Files:** off until you turn on Settings › Launcher › Search files. Names under your home folder (not hidden or build folders) are kept in memory, never written to disk or sent anywhere. Only a path in that list can be opened, with your system's default app.
+- **What you pick** is remembered with the text you typed, on this computer, to rank it first next time. File picks are not remembered.
+- **Quicklinks:** the address you saved, with your words in it, opens in the launcher's browser.
+- **Currency rates:** asked from `api.frankfurter.app` only when you type a conversion. The request holds nothing you typed.
+- **Copying a sum's answer** puts it on the clipboard when you press Enter.
+
 ## Web search from the launcher
 
 The launcher's last row searches the web for what you typed. Like opening an app, this is you

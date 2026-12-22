@@ -431,6 +431,9 @@ pub struct Settings {
     /// The launcher's web search: the engine and the browser that opens the results.
     #[serde(default)]
     pub web: crate::web::WebSettings,
+    /// The launcher's file search and quicklinks.
+    #[serde(default)]
+    pub launcher: crate::launcher_extras::LauncherSettings,
     /// Features still being tried out (off by default).
     #[serde(default)]
     pub experimental: Experimental,
@@ -458,13 +461,14 @@ impl Default for Settings {
             check_updates: true,
             menu_bar_icon: true,
             web: crate::web::WebSettings::default(),
+            launcher: Default::default(),
             experimental: Experimental::default(),
             extra: Map::new(),
         }
     }
 }
 
-const KNOWN_KEYS: [&str; 17] = [
+const KNOWN_KEYS: [&str; 18] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -481,6 +485,7 @@ const KNOWN_KEYS: [&str; 17] = [
     "checkUpdates",
     "menuBarIcon",
     "web",
+    "launcher",
     "experimental",
 ];
 
@@ -566,6 +571,14 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
             Err(e) => warnings.push(format!("Ignored the web search settings: {e}")),
         }
     }
+    if let Some(v) =
+        take::<crate::launcher_extras::LauncherSettings>(&mut map, "launcher", &mut warnings)
+    {
+        match crate::launcher_extras::validate(&v) {
+            Ok(()) => settings.launcher = v,
+            Err(e) => warnings.push(format!("Ignored the launcher settings: {e}")),
+        }
+    }
     for key in KNOWN_KEYS {
         map.remove(key);
     }
@@ -583,6 +596,7 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
         }
     }
     crate::web::validate(&settings.web)?;
+    crate::launcher_extras::validate(&settings.launcher)?;
     let mut ids = std::collections::HashSet::new();
     for lib in &settings.libraries {
         if lib.id.trim().is_empty() || !ids.insert(lib.id.as_str()) {
