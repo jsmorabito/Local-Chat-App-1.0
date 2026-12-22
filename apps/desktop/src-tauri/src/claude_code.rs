@@ -81,7 +81,9 @@ fn path_from_shell_output(output: &str) -> Option<PathBuf> {
 /// Asks the user's login shell where `claude` is (it knows about nvm, Volta and the like).
 fn find_with_login_shell() -> Option<PathBuf> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let mut child = std::process::Command::new(shell)
+    let mut command = std::process::Command::new(shell);
+    crate::child_env::apply(&mut command);
+    let mut child = command
         .args(["-ilc", "command -v claude"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -211,7 +213,9 @@ fn command(claude: &Path) -> Command {
         path.push(dir);
         path.push(":");
     }
-    path.push(std::env::var_os("PATH").unwrap_or_default());
+    path.push(crate::child_env::var("PATH").unwrap_or_default());
+    // Without the AppImage's library paths, which would make Node and the program fail.
+    crate::child_env::apply_tokio(&mut cmd);
     cmd.env("PATH", path)
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("ANTHROPIC_AUTH_TOKEN")

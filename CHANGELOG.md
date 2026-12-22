@@ -5,6 +5,12 @@ Changelog.
 
 ## Unreleased
 
+## 0.15.1 — 2026-12-21
+
+- On Linux, the AppImage no longer stops the launcher from opening apps ("Couldn't open the
+  app"). The programs it starts, such as `gio`, System Settings and Claude Code, now get the
+  environment without the AppImage's own library paths, which made them fail.
+
 ## 0.15.0 — 2026-12-21
 
 - **The assistant can find your newest notes in one step.** `list_notes` can now sort by last change and shows each note's date, across all your libraries at once. "Read my 5 most recent notes" used to take a model a dozen calls (and a small model gave up); now it takes one to find them. Docs: Chats and libraries.
