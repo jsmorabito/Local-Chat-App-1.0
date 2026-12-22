@@ -24,6 +24,11 @@ the entries the script made:
 | Local Chat launcher | Alt+Space     | the launcher (search apps, system actions, the web) |
 | Local Chat note     | Meta+Z        | the floating note                                   |
 | Local Chat          | Meta+A        | the main window                                     |
+| Local Chat dictate  | (your choice) | starts dictation; run again to send                 |
+
+Dictation needs turning on in the app first (Settings › Voice), with a speech model downloaded. It
+is hands-free: there is no hold-to-talk on Linux, and it doesn't type into other apps. If the app
+isn't running, the command only starts it; run it again to talk.
 
 If the launcher still feels slow, the cause is usually KWin's window-open animation (System Settings
 › Window Management › Desktop Effects › Scale), which applies to every window. To measure rather

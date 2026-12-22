@@ -36,6 +36,7 @@ describe("Settings › Voice", () => {
     settings = structuredClone(DEFAULT_SETTINGS);
     status = {
       supported: true,
+      command: false,
       keyPermission: false,
       listenerRunning: false,
       error: null,
@@ -96,6 +97,18 @@ describe("Settings › Voice", () => {
       name: /hold-to-talk/i,
     })) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
+    await user.click(toggle);
+    await waitFor(() => expect(saved.at(-1)?.voice.enabled).toBe(true));
+  });
+
+  it("turns on dictation where a command runs it, without the talk key settings", async () => {
+    status = { ...status, supported: false, command: true };
+    const user = userEvent.setup();
+    render(VoiceSettings);
+    const toggle = await screen.findByRole("checkbox", { name: /turn on dictation/i });
+    expect(screen.getByText("local-chat-trigger --dictate")).toBeTruthy();
+    expect(screen.queryByText("Key to hold")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /type into the text field/i })).toBeNull();
     await user.click(toggle);
     await waitFor(() => expect(saved.at(-1)?.voice.enabled).toBe(true));
   });

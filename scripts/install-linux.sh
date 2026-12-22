@@ -42,6 +42,7 @@ entry() { # name, file, exec, hidden?
 entry "Local Chat" "$APPS/local-chat.desktop" "$BIN/local-chat"
 entry "Local Chat launcher" "$APPS/local-chat-launcher.desktop" "$BIN/local-chat-trigger --launcher" hidden
 entry "Local Chat note" "$APPS/local-chat-note.desktop" "$BIN/local-chat-trigger --note" hidden
+entry "Local Chat dictate" "$APPS/local-chat-dictate.desktop" "$BIN/local-chat-trigger --dictate" hidden
 # Starts hidden at login, so the launcher opens at once.
 entry "Local Chat" "$HOME/.config/autostart/local-chat.desktop" "$BIN/local-chat --hidden"
 

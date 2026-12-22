@@ -42,6 +42,8 @@ pub const VOICE_MAIN_TRANSCRIPT: &str = "voice-main-transcript";
 /// Event telling a window that the talk key started dictation for its own text box (it had the
 /// keyboard), so it shows the listening state as it does for the main window's mic button.
 pub const VOICE_MAIN_KEY: &str = "voice-main-key";
+/// Only macOS can watch a key held down anywhere.
+const HAS_TALK_KEY: bool = cfg!(target_os = "macos");
 /// The main window's label.
 const MAIN_LABEL: &str = "main";
 
@@ -379,7 +381,7 @@ pub fn apply(app: &AppHandle, voice: &VoiceSettings) {
     if voice.enabled && !keys::permission::granted() {
         keys::permission::request();
     }
-    if voice.enabled && !state.voice.listener_running.load(Ordering::SeqCst) {
+    if HAS_TALK_KEY && voice.enabled && !state.voice.listener_running.load(Ordering::SeqCst) {
         start_listener(app);
     }
 }
@@ -394,7 +396,7 @@ pub fn ensure_listener(app: &AppHandle) {
     if state.voice.listener_running.load(Ordering::SeqCst) {
         return;
     }
-    if current_settings(app).is_some_and(|v| v.enabled) {
+    if HAS_TALK_KEY && current_settings(app).is_some_and(|v| v.enabled) {
         start_listener(app);
     }
 }
@@ -432,13 +434,34 @@ fn on_edge(app: &AppHandle, edge: keys::KeyEdge) {
     match (edge, listening_state(app)) {
         // Tapping the key while hands-free listening is on sends what you said.
         (keys::KeyEdge::Down, Some((true, _))) => finish(app, voice),
-        (keys::KeyEdge::Down, _) => begin(app, &voice, key_dest(app), false),
+        (keys::KeyEdge::Down, _) => begin(app, &voice, key_dest(app), Trigger::TalkKey),
         // Releasing after a quick tap keeps listening (hands-free); after a hold, it sends.
         (keys::KeyEdge::Up, Some((false, held))) if held < TAP_MAX => latch(app),
         (keys::KeyEdge::Up, Some((false, _))) => finish(app, voice),
         (keys::KeyEdge::Up, _) => {}
         (keys::KeyEdge::Cancel, _) => cancel(app),
     }
+}
+
+/// `--dictate`: starts listening hands-free, or sends what was heard when already listening.
+/// It goes where the talk key's dictation would. Linux has no talk key, so a desktop shortcut
+/// runs this instead.
+#[cfg(target_os = "linux")]
+pub fn toggle_dictation(app: &AppHandle) -> Result<(), String> {
+    let voice = current_settings(app).ok_or("The app isn't ready.")?;
+    if !voice.enabled {
+        show_action_panel(app, Dest::Action);
+        emit_state(
+            app,
+            "error",
+            Some("Turn on dictation in Settings › Voice first.".into()),
+        );
+    } else if listening_state(app).is_some() {
+        finish(app, voice);
+    } else {
+        begin(app, &voice, key_dest(app), Trigger::Command);
+    }
+    Ok(())
 }
 
 /// While recording: whether it is latched on, and how long it has been going.
@@ -535,9 +558,21 @@ fn transcript_target(direct: Option<&'static str>, note_open: bool) -> Option<&'
     }
 }
 
-/// Starts a recording for `dest`. `latched` starts it hands-free (the mic button); otherwise it
-/// is the talk key, held down.
-fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, latched: bool) {
+/// What started a recording.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    /// The talk key, held down.
+    TalkKey,
+    /// The main window's mic button: hands-free, and that window already shows it is listening.
+    MicButton,
+    /// `--dictate` (Linux): hands-free, until it is run again.
+    #[cfg(target_os = "linux")]
+    Command,
+}
+
+/// Starts a recording for `dest`.
+fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, trigger: Trigger) {
+    let latched = trigger != Trigger::TalkKey;
     let Some(state) = voice_state(app) else {
         return;
     };
@@ -556,8 +591,9 @@ fn begin(app: &AppHandle, voice: &VoiceSettings, dest: Dest, latched: bool) {
         Dest::Note => DIRECT_NOTE,
     };
     state.voice.direct.store(direct, Ordering::SeqCst);
-    // The talk key into a window's own box: tell it first, so it follows this recording's events.
-    if !latched {
+    // Into a window's own box from outside it: tell it first, so it follows this recording's
+    // events.
+    if trigger != Trigger::MicButton {
         if let Some(label) = direct_label(app) {
             let _ = app.emit_to(label, VOICE_MAIN_KEY, ());
         }
@@ -951,6 +987,8 @@ fn transcribe(
 pub struct VoiceStatus {
     /// This build can listen for the key (macOS only for now).
     pub supported: bool,
+    /// Dictation can be started and stopped with `--dictate` (Linux).
+    pub command: bool,
     pub key_permission: bool,
     pub listener_running: bool,
     pub error: Option<String>,
@@ -972,7 +1010,8 @@ fn status(app: &AppHandle) -> Result<VoiceStatus, String> {
         .or(lock(&state.voice.problem)?.clone());
     let downloading = lock(&state.voice.downloading)?.iter().cloned().collect();
     Ok(VoiceStatus {
-        supported: cfg!(target_os = "macos"),
+        supported: HAS_TALK_KEY,
+        command: cfg!(target_os = "linux"),
         key_permission: keys::permission::granted(),
         listener_running: state.voice.listener_running.load(Ordering::SeqCst),
         error,
@@ -1139,7 +1178,7 @@ pub fn voice_start_main(app: AppHandle) -> Result<(), String> {
         return Err("Dictation is already running.".into());
     }
     // The mic button is hands-free from the start: it listens until Done.
-    begin(&app, &voice, Dest::Main, true);
+    begin(&app, &voice, Dest::Main, Trigger::MicButton);
     Ok(())
 }
 

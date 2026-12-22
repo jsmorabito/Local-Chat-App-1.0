@@ -2127,6 +2127,8 @@ export interface VoiceModel {
 export interface VoiceStatus {
   /** This system can watch the trigger key (macOS only for now). */
   supported: boolean;
+  /** Dictation can be started and stopped with `--dictate` (Linux). */
+  command: boolean;
   keyPermission: boolean;
   listenerRunning: boolean;
   error: string | null;
@@ -2155,6 +2157,7 @@ export interface ModelProgress {
 
 const NO_VOICE: VoiceStatus = {
   supported: false,
+  command: false,
   keyPermission: false,
   listenerRunning: false,
   error: null,

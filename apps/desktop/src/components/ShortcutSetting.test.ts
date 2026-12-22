@@ -50,6 +50,7 @@ describe.each(PAGES)(
       settings = structuredClone(DEFAULT_SETTINGS);
       status = {
         supported: true,
+        command: false,
         keyPermission: true,
         listenerRunning: true,
         error: null,
