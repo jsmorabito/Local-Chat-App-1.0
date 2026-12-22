@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.16.1 — 2026-12-22
+
+- On Linux, web search, quicklinks and links could fail to open: the browser started with the app's own libraries and crashed.
+
 ## 0.16.0 — 2026-12-22
 
 - The launcher does sums, percentages, and unit and currency conversion. Press Enter to copy the answer.

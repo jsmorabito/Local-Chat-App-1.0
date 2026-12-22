@@ -80,7 +80,6 @@ use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_opener::OpenerExt;
 
 pub struct AppState {
     settings: Mutex<SettingsStore>,
@@ -2093,9 +2092,7 @@ async fn sign_in_mcp_server(
         .ok_or("The secret store isn't ready yet")?;
     mcp_oauth::sign_in(access, &id, &url, client, |page| {
         let page = links::checked_link(page)?;
-        app.opener()
-            .open_url(page, None::<&str>)
-            .map_err(|e| format!("Couldn't open the browser: {e}"))
+        links::open(&app, &page).map_err(|e| format!("Couldn't open the browser: {e}"))
     })
     .await?;
     let values = mcp_secrets(&state.secrets, &id);
@@ -2164,9 +2161,7 @@ async fn device_sign_in_start(
     if let Some(previous) = previous {
         previous.cancel.notify_one();
     }
-    app.opener()
-        .open_url(page, None::<&str>)
-        .map_err(|e| format!("Couldn't open the browser: {e}"))?;
+    links::open(&app, &page).map_err(|e| format!("Couldn't open the browser: {e}"))?;
     Ok(shown)
 }
 
@@ -2607,9 +2602,7 @@ fn cancel_tool_call(state: tauri::State<'_, AppState>, invocation_id: String) {
 #[tauri::command]
 fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let url = links::checked_link(&url)?;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| format!("Couldn't open the link: {e}"))
+    links::open(&app, &url).map_err(|e| format!("Couldn't open the link: {e}"))
 }
 
 /// What a start of the app asks for, read from its command line.
@@ -2868,10 +2861,7 @@ async fn open_in_chosen_browser(
         Some(browser) => tauri::async_runtime::spawn_blocking(move || web::open_in(&browser, &url))
             .await
             .map_err(|e| format!("Couldn't open the browser: {e}"))?,
-        None => app
-            .opener()
-            .open_url(url, None::<&str>)
-            .map_err(|e| format!("Couldn't open the browser: {e}")),
+        None => links::open(&app, &url).map_err(|e| format!("Couldn't open the browser: {e}")),
     }
 }
 

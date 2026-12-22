@@ -1,6 +1,41 @@
 //! Links clicked in messages open in the system browser, never in the app window. Message text
 //! can't be trusted, so only plain web and mail links are opened.
 
+/// Opens a checked link in the system browser (or mail app).
+#[cfg(target_os = "linux")]
+pub fn open<R: tauri::Runtime>(_app: &tauri::AppHandle<R>, url: &str) -> Result<(), String> {
+    let status = opener_command(url).status().map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("The system couldn't open it".into())
+    }
+}
+
+/// `gio open` without the AppImage's library paths. With them the browser it starts loads the
+/// app's bundled libraries and can crash before it shows anything.
+#[cfg(target_os = "linux")]
+fn opener_command(url: &str) -> std::process::Command {
+    let mut command = std::process::Command::new("gio");
+    crate::child_env::apply(&mut command);
+    command
+        .arg("open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    command
+}
+
+/// Opens a checked link in the system browser (or mail app).
+#[cfg(not(target_os = "linux"))]
+pub fn open<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &str) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// Checks a link from a message and returns it normalized, or why it won't be opened.
 pub fn checked_link(raw: &str) -> Result<String, String> {
     let url = reqwest::Url::parse(raw.trim()).map_err(|_| "That link isn't valid".to_string())?;
