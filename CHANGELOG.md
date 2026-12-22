@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.19.0 — 2026-12-22
+
+- On KDE, dictation now has hold-to-talk: hold your shortcut, speak and let go, or tap it to keep listening and tap again to send. Set the shortcut under Local Chat › Dictate in System Settings › Keyboard › Shortcuts.
+
 ## 0.18.0 — 2026-12-22
 
 - On Linux, dictation is much faster for short recordings: it no longer processes 30 seconds of audio when you spoke for a few.

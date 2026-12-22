@@ -107,6 +107,7 @@ describe("Settings › Voice", () => {
     render(VoiceSettings);
     const toggle = await screen.findByRole("checkbox", { name: /turn on dictation/i });
     expect(screen.getByText("local-chat-trigger --dictate")).toBeTruthy();
+    expect(screen.getByText("Local Chat › Dictate")).toBeTruthy();
     expect(screen.queryByText("Key to hold")).toBeNull();
     expect(screen.queryByRole("checkbox", { name: /type into the text field/i })).toBeNull();
     await user.click(toggle);

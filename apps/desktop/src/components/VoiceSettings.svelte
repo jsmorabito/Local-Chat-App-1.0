@@ -238,7 +238,7 @@
 <h1>Voice</h1>
 <p class="lede">
   {#if status?.command}
-    Run the dictation command, speak, and run it again.
+    Hold your dictation shortcut, speak, and let go.
   {:else}
     Hold a key anywhere on your Mac, speak, and let go.
   {/if}
@@ -281,10 +281,17 @@
     {#if status.command}
       <div class="note-row">
         <p class="hint">
-          To talk from anywhere, give a keyboard shortcut in your desktop's settings the command
-          <code>local-chat-trigger --dictate</code>. Press it once to start listening and again to
-          send.
+          On KDE, turn this on, then give <strong>Local Chat › Dictate</strong> a shortcut in System Settings
+          › Keyboard › Shortcuts. Hold it to talk and let go to send, or tap it once to keep listening
+          and tap again to send.
         </p>
+        <p class="hint">
+          On other desktops, give a shortcut the command <code>local-chat-trigger --dictate</code>.
+          It can only be tapped: once to start and again to send.
+        </p>
+        {#if voice.enabled && status.error}
+          <p class="notice warning" role="status">{status.error}</p>
+        {/if}
       </div>
     {:else if voice.enabled}
       <div class="note-row">

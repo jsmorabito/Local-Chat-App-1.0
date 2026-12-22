@@ -42,8 +42,9 @@ pub const VOICE_MAIN_TRANSCRIPT: &str = "voice-main-transcript";
 /// Event telling a window that the talk key started dictation for its own text box (it had the
 /// keyboard), so it shows the listening state as it does for the main window's mic button.
 pub const VOICE_MAIN_KEY: &str = "voice-main-key";
-/// Only macOS can watch a key held down anywhere.
-const HAS_TALK_KEY: bool = cfg!(target_os = "macos");
+/// Whether the app hears a key being held: macOS watches the chosen key, and on Linux KDE reports
+/// the app's own shortcut.
+const HAS_TALK_KEY: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 /// The main window's label.
 const MAIN_LABEL: &str = "main";
 
@@ -1010,7 +1011,7 @@ fn status(app: &AppHandle) -> Result<VoiceStatus, String> {
         .or(lock(&state.voice.problem)?.clone());
     let downloading = lock(&state.voice.downloading)?.iter().cloned().collect();
     Ok(VoiceStatus {
-        supported: HAS_TALK_KEY,
+        supported: cfg!(target_os = "macos"),
         command: cfg!(target_os = "linux"),
         key_permission: keys::permission::granted(),
         listener_running: state.voice.listener_running.load(Ordering::SeqCst),
