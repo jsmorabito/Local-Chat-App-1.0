@@ -40,6 +40,15 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # Whisper is otherwise built for the build machine's processor, and the app then crashes
+      # ("illegal instruction") on an older one. These keep it to what a 2011 x86-64 chip has (AVX).
+      GGML_NATIVE: "OFF"
+      GGML_SSE42: "ON"
+      GGML_AVX: "ON"
+      GGML_AVX2: "OFF"
+      GGML_FMA: "OFF"
+      GGML_F16C: "OFF"
+      GGML_BMI2: "OFF"
     steps:
       - name: Check the signing key is set
         run: |
@@ -68,6 +77,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
+          # So a change to the GGML_ settings above rebuilds Whisper instead of reusing it.
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
