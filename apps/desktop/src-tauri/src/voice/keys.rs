@@ -221,17 +221,130 @@ pub fn start(
         .unwrap_or_else(|_| Err("Couldn't watch the keyboard.".into()))
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Linux can't watch a modifier key everywhere, but KDE says when a global shortcut goes down and
+/// comes back up. The app registers one, "Dictate" under Local Chat in System Settings, with no
+/// keys until you give it some. It only tells apart press and release for shortcuts an app
+/// registered itself, not for ones that run a command.
+#[cfg(target_os = "linux")]
+pub fn start(
+    _key: SharedKey,
+    on_edge: impl Fn(KeyEdge) + Send + Sync + 'static,
+) -> Result<(), String> {
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    // Its own thread from the start: zbus's blocking calls mustn't run inside an async task.
+    std::thread::Builder::new()
+        .name("dictate-shortcut".into())
+        .spawn(move || match kde::register() {
+            Ok(signals) => {
+                let _ = ready_tx.send(Ok(()));
+                // One thread reads both signals, so a release can't overtake its press.
+                for message in signals {
+                    let header = message.header();
+                    if let Some(edge) = header.member().and_then(|m| kde::edge(m.as_str())) {
+                        on_edge(edge);
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = ready_tx.send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| format!("Couldn't watch for the shortcut: {e}"))?;
+    ready_rx
+        .recv()
+        .unwrap_or_else(|_| Err("the listener stopped".into()))
+        .map_err(|e| format!("Couldn't register the dictation shortcut with KDE: {e}"))
+}
+
+#[cfg(target_os = "linux")]
+mod kde {
+    use super::KeyEdge;
+    use zbus::blocking::{proxy::SignalIterator, Connection, Proxy};
+
+    const SERVICE: &str = "org.kde.kglobalaccel";
+    /// The component, action, and their names in System Settings. The component must not end in
+    /// `.desktop`: KDE would treat it as a command to run and report no release.
+    const ACTION: [&str; 4] = [
+        "local-chat",
+        "dictate",
+        "Local Chat",
+        "Dictate (tap or hold)",
+    ];
+    /// `setShortcut`'s "this action is here now". Without its "don't load" flag, the keys the
+    /// user saved are kept.
+    const SET_PRESENT: u32 = 2;
+
+    pub fn register() -> zbus::Result<SignalIterator<'static>> {
+        let bus = Connection::session()?;
+        let accel = Proxy::new(&bus, SERVICE, "/kglobalaccel", "org.kde.KGlobalAccel")?;
+        accel.call::<_, _, ()>("doRegister", &(&ACTION[..],))?;
+        let _: Vec<i32> = accel.call(
+            "setShortcut",
+            &(&ACTION[..], Vec::<i32>::new(), SET_PRESENT),
+        )?;
+        let component = Proxy::new(
+            &bus,
+            SERVICE,
+            "/component/local_chat",
+            "org.kde.kglobalaccel.Component",
+        )?;
+        component.receive_all_signals()
+    }
+
+    /// A held key also repeats; only going down and coming up matter.
+    pub fn edge(signal: &str) -> Option<KeyEdge> {
+        match signal {
+            "globalShortcutPressed" => Some(KeyEdge::Down),
+            "globalShortcutReleased" => Some(KeyEdge::Up),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn start(
     _key: SharedKey,
     _on_edge: impl Fn(KeyEdge) + Send + Sync + 'static,
 ) -> Result<(), String> {
-    Err("Hold-to-talk isn't available on this system yet (macOS only for now).".into())
+    Err("Hold-to-talk isn't available on this system yet.".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_press_and_release_are_edges() {
+        assert_eq!(kde::edge("globalShortcutPressed"), Some(KeyEdge::Down));
+        assert_eq!(kde::edge("globalShortcutReleased"), Some(KeyEdge::Up));
+        assert_eq!(kde::edge("globalShortcutRepeated"), None);
+    }
+
+    /// Needs a KDE session: `cargo test kde_reports -- --ignored`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn kde_reports_the_shortcut_to_the_app() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        start(SharedKey::new(TriggerKey::RightOption), move |edge| {
+            let _ = tx.send(edge);
+        })
+        .unwrap();
+        let bus = zbus::blocking::Connection::session().unwrap();
+        bus.call_method(
+            Some("org.kde.kglobalaccel"),
+            "/component/local_chat",
+            Some("org.kde.kglobalaccel.Component"),
+            "invokeShortcut",
+            &("dictate",),
+        )
+        .unwrap();
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(KeyEdge::Down)
+        );
+    }
 
     const RIGHT_OPTION: i64 = 61;
     const LEFT_OPTION: i64 = 58;

@@ -1,6 +1,6 @@
 [package]
 name = "local-chat"
-version = "0.18.0"
+version = "0.19.0"
 description = "Local-first AI chat desktop app"
 license = "MIT"
 edition = "2021"
@@ -66,6 +66,8 @@ objc2-event-kit = { version = "0.3", default-features = false, features = ["std"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-plugin-single-instance = "2"
+# Hearing the dictation shortcut go down and up from KDE (see src/voice/keys.rs).
+zbus = "5"
 # Asking the desktop to blur what is behind the small windows (see src/blur.rs).
 raw-window-handle = "0.6"
 wayland-client = "0.31"
