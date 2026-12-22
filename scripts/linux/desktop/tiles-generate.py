@@ -69,10 +69,13 @@ def compose(name, src):
     full = 0.93 < bw / bh < 1.07 and len(solid) / (bw * bh) > 0.9
     rgb = [sum(px[y][x][i] for x, y in solid) / len(solid) for i in range(3)]
     if name in ("org.kde.dolphin", "system-file-manager"):
-        # the folder itself, stretched to the sides; its back colour fills above the tab
-        s = 824 / bw
-        body = ('<rect width="1024" height="1024" fill="#2b79bd"/>'
-                + image(png, 100 - x0 * s, 924 - y1 * s, 512 * s, 512 * s))
+        # the whole folder, centred on light blue with room around it
+        s_ = 600 / max(bw, bh)
+        body = ('<rect width="1024" height="1024" fill="#d6ebfa"/>'
+                + image(png, 512 - (x0 + x1) / 2 * s_, 507 - (y0 + y1) / 2 * s_, 512 * s_, 512 * s_))
+    elif name.startswith("brave-clphkeofiaighjmoflmhebhiibkkkckp"):
+        # Penpot's drawing reaches the edges of its white square: shrink it onto white
+        body = '<rect width="1024" height="1024" fill="#ffffff"/>' + image(png, 232, 227, 560, 560)
     elif full:
         # crop slightly inside the slab so its own corners and edge lines fall outside
         s = 824 / (min(bw, bh) * 0.94)
@@ -86,6 +89,11 @@ def compose(name, src):
     doc = f'{head}<clipPath id="shape"><path d="{shape}"/></clipPath><g clip-path="url(#shape)">{body}</g></svg>'
     (apps / f"{name}.png").write_bytes(render(doc.encode(), 256, 256))
     return full
+
+# Brave web apps point at their icon by full path, which skips icon themes; use the name
+for f in (home / ".local/share/applications").glob("brave-*.desktop"):
+    text = f.read_text()
+    f.write_text(re.sub(r"(?m)^Icon=/.*/(brave-[^/]+)\.png$", r"Icon=\1", text))
 
 names = {"preferences-system", "system-file-manager"}
 for d in ("/usr/share/applications", str(home / ".local/share/applications")):
