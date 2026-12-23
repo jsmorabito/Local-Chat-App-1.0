@@ -3,8 +3,8 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeFs } from "../test-support/fake-fs";
-import { readChecklist, updateChecklist, withItem } from "./checklist";
-import { noteLibrary } from "./homeNotes";
+import { currentItem, parseChecklist, readChecklist, updateChecklist, withItem } from "./checklist";
+import { movedFrom, noteLibrary } from "./homeNotes";
 
 const libraries = [
   { id: "chats", label: "Chats", path: "/x/Chats" },
@@ -21,7 +21,10 @@ function start(agentLibrary?: string) {
   return fs;
 }
 
-afterEach(() => clearMocks());
+afterEach(() => {
+  clearMocks();
+  localStorage.clear();
+});
 
 describe("where the checklist is kept", () => {
   it("is the first chat folder until there is an agent folder", async () => {
@@ -46,6 +49,26 @@ describe("where the checklist is kept", () => {
     expect(await noteLibrary("Floating note")).toBe("agent");
     expect(fs.files.get("agent/Notes/Floating note.md")).toBe("buy milk");
     expect(fs.files.has("chats/Notes/Floating note.md")).toBe(false);
+  });
+
+  it("follows the agent folder when you choose another", async () => {
+    const settings: { agentLibrary: string } = { agentLibrary: "agent" };
+    const fs = fakeFs([...libraries, { id: "other", label: "Other", path: "/x/Other" }], {
+      settings,
+      extra: (cmd, args) =>
+        cmd === "trash_chat" ? fs.files.delete(`${args.library}/${args.path}`) : undefined,
+    });
+    await updateChecklist((t) => withItem(t, "A"));
+    settings.agentLibrary = "other";
+    expect(await readChecklist()).toBe("- [ ] A\n");
+    expect(fs.files.has(NEW)).toBe(false);
+    expect(movedFrom("Checklist")).toBe(NEW);
+  });
+
+  it("finds an open item again after a sync tags or moves its line", () => {
+    const [item] = parseChecklist("- [ ] A\n");
+    expect(currentItem("- [ ] B\n- [ ] A ^tk-1\n", item!)?.line).toBe(1);
+    expect(currentItem("- [ ] A changed ^tk-1\n", item!)).toBeUndefined();
   });
 
   it("leaves both files alone when the agent folder already has one", async () => {

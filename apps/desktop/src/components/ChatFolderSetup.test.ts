@@ -67,6 +67,13 @@ describe("first-load chat folder prompt", () => {
     render(ChatFolderSetup);
     expect(await screen.findByRole("dialog", { name: "Choose your agent folder" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+    // No way to close it, and Tab stays inside.
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    for (let i = 0; i < 4; i++) {
+      await userEvent.tab();
+      expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+    }
     await userEvent.click(screen.getByRole("button", { name: "Use Vault" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((settings as Settings & { agentLibrary?: string }).agentLibrary).toBe("lib-1");

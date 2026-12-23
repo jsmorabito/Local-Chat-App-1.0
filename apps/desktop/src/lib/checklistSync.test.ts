@@ -59,11 +59,32 @@ describe("reconcile", () => {
     expect(plan.adds).toEqual([]);
   });
 
-  it("matches afresh, without ticking the file off, when none of the known items are there", () => {
+  it("ticks lines off, and makes nothing again, when none of the known items are there", () => {
     const state = linked({ "1": ["A", false], "2": ["B", false] });
-    const plan = reconcile("- [ ] A\n- [ ] B\n", [], state);
-    expect(plan.text).toBe("- [ ] A\n- [ ] B\n");
-    expect(plan.adds).toEqual(["A", "B"]);
+    const plan = reconcile("- [ ] A ^tk-1\n- [ ] B ^tk-2\n", [], state, all);
+    expect(plan.text).toBe("- [x] A ^tk-1\n- [x] B ^tk-2\n");
+    expect(plan.adds).toEqual([]);
+  });
+
+  it("doesn't take its own block id for a change to words that hold a due day", () => {
+    const remote = [r("9", "Rent 📅 2026-12-01")];
+    const first = reconcile("", remote, empty, all);
+    expect(first.text).toBe("- [ ] Rent 📅 2026-12-01 ^tk-9\n");
+    const second = reconcile(first.text, remote, first.state, all);
+    expect(second.edits).toEqual([]);
+    expect(second.text).toBe(first.text);
+    // A new day in the file goes over with the words.
+    const moved = reconcile(first.text.replace("12-01", "12-05"), remote, first.state, all);
+    expect(moved.edits).toEqual([{ id: "9", text: "Rent 📅 2026-12-05" }]);
+    // And new words from Task App don't end up with two days.
+    const renamed = reconcile(first.text, [r("9", "Rent! 📅 2026-12-01")], first.state, all);
+    expect(renamed.text).toBe("- [ ] Rent! 📅 2026-12-01 ^tk-9\n");
+  });
+
+  it("doesn't send words too long for Task App", () => {
+    const state = linked({ "1": ["A", false] });
+    const plan = reconcile(`- [ ] ${"x".repeat(501)} ^tk-1\n`, [r("1", "A")], state, all);
+    expect(plan.edits).toEqual([]);
   });
 
   it("takes a rewording from Task App, keeping the due day", () => {

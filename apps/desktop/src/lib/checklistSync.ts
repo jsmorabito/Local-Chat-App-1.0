@@ -12,7 +12,10 @@ import {
   withItemEdit,
 } from "./checklist";
 import type { Item } from "./checklist";
+import { ymd } from "./agenda";
+import { listMcpServers } from "./backend";
 import { callTool, sourcesOf } from "./connectorData";
+import { movedFrom } from "./homeNotes";
 
 /** The longest item Task App takes. */
 export const MAX_ITEM = 500;
@@ -27,6 +30,8 @@ export interface Remote {
 
 export interface SyncState {
   connection: string;
+  /** The connector's address, so another server under the same name is matched afresh. */
+  server?: string;
   /** The checklist file this is about: another chat folder has another file. */
   file: string;
   /** Items in both places, as they were when last agreed. */
@@ -56,8 +61,16 @@ export interface Plan {
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** The line as written, without its block id. */
+const written = (item: Item) =>
+  item.ref ? item.raw.slice(0, item.raw.lastIndexOf(`^${item.ref}`)) : item.raw;
 const says = (item: Item, text: string) =>
-  oneLine(item.text) === oneLine(text) || oneLine(item.raw) === oneLine(text);
+  oneLine(item.text) === oneLine(text) || oneLine(written(item)) === oneLine(text);
+/** The words to send for a reworded line. A due day that is part of Task App's words stays. */
+const newWords = (was: string, item: Item) =>
+  /📅\s*\d{4}-\d{2}-\d{2}\s*$/.test(was) && item.due
+    ? `${oneLine(item.text)} 📅 ${ymd(item.due)}`
+    : oneLine(item.text);
 /** The block id an item of Task App's gets in the file, the same on every computer. */
 export const refOf = (id: string) => `tk-${id.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}`;
 /** Nothing but the words of a line: safe to delete without losing anything you wrote. */
@@ -74,13 +87,14 @@ export function reconcile(
   let dropped = new Set(before.dropped);
   const there = new Map(remote.map((r) => [r.id, r]));
   const unused = parseChecklist(text);
-  // Not one of the items known is there: another account or a new database. And an empty file
-  // where several open items were: the file was lost, not cleared. Either way, match afresh
-  // rather than ticking off or deleting everything.
+  // Not one of the items known is there: you deleted them all, or the database is new. Lines are
+  // then ticked off and kept, so nothing is lost from the file or made again in Task App.
   const known = [...Object.keys(links), ...dropped];
-  const wrongAccount = known.length > 1 && !known.some((id) => there.has(id));
+  const allGone = known.length > 1 && !known.some((id) => there.has(id));
+  // An empty file where several open items were: it was lost, not cleared. Match afresh rather
+  // than deleting everything.
   const lostFile = unused.length === 0 && Object.values(links).filter((l) => !l.done).length > 1;
-  if (wrongAccount || lostFile) {
+  if (lostFile) {
     links = {};
     dropped = new Set();
   }
@@ -119,8 +133,7 @@ export function reconcile(
     const r = there.get(id);
     let item =
       found.get(id) ?? take((i) => says(i, link.text) || (!!r && says(i, r.text)), link.done);
-    const fileText = item ? oneLine(item.text) : "";
-    const reworded = !!item && fileText !== link.text && !(r && says(item, r.text));
+    const reworded = !!item && !says(item, link.text) && !(r && says(item, r.text));
     if (r && item && reworded && !can.edit) {
       // It can't be told the new words: tick the old item off and add the line as a new one.
       unused.push(item);
@@ -129,7 +142,7 @@ export function reconcile(
     if (!r) {
       // Gone from Task App.
       if (item) {
-        if (can.remove && isPlain(item)) deletions.push(item);
+        if (can.remove && !allGone && isPlain(item)) deletions.push(item);
         else if (!item.done) flips.push(item);
       }
       delete links[id];
@@ -150,8 +163,9 @@ export function reconcile(
         next.done = r.done;
       }
       if (reworded) {
-        // Reworded in the file: that wins too.
-        edits.push({ id, text: fileText });
+        // Reworded in the file: that wins too. Words too long for Task App stay in the file.
+        const words = newWords(link.text, item);
+        if (words.length <= MAX_ITEM) edits.push({ id, text: words });
       } else {
         const theirs = oneLine(r.text);
         if (theirs !== link.text && !says(item, r.text)) changes.push({ item, text: theirs });
@@ -176,7 +190,10 @@ export function reconcile(
     if (item) {
       links[r.id] = { text: words, done: r.done, ref: tag(item, refOf(r.id)) };
       // Found by its id with other words, and nothing remembered: the file's are what you see.
-      if (!says(item, r.text) && can.edit) edits.push({ id: r.id, text: oneLine(item.text) });
+      const mine = newWords(words, item);
+      if (!says(item, r.text) && can.edit && mine.length <= MAX_ITEM) {
+        edits.push({ id: r.id, text: mine });
+      }
       if (item.done !== r.done) {
         // Done on either side counts as done.
         if (item.done) ticks.push({ id: r.id, done: true, text: words });
@@ -218,22 +235,24 @@ export function reconcile(
   };
 }
 
-function load(connection: string, file: string): SyncState {
+function load(connection: string, server: string | undefined, file: string): SyncState {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as SyncState | null;
     if (
       saved &&
       saved.connection === connection &&
-      saved.file === file &&
+      (!server || !saved.server || saved.server === server) &&
+      // The same file, or the one it was moved from.
+      (saved.file === file || saved.file === movedFrom("Checklist")) &&
       saved.links &&
       Array.isArray(saved.dropped)
     ) {
-      return saved;
+      return { ...saved, file, server: server ?? saved.server };
     }
   } catch {
     // Unreadable: items are matched by their id or words again.
   }
-  return { connection, file, links: {}, dropped: [] };
+  return { connection, server, file, links: {}, dropped: [] };
 }
 
 function save(state: SyncState) {
@@ -274,9 +293,12 @@ async function once(): Promise<Synced | null> {
     throw new Error("Task App's answer couldn't be read. The list may be too long to load here.");
   }
   const file = await checklistKey();
+  const servers = (await listMcpServers().catch(() => null)) ?? [];
+  const entry = servers.find((s) => s.name === connection);
+  const server = entry?.url || entry?.command || undefined;
   let plan!: Plan;
   let text = await updateChecklist((t) => {
-    plan = reconcile(t, found, load(connection, file), can);
+    plan = reconcile(t, found, load(connection, server, file), can);
     return plan.text;
   });
   const { state } = plan;

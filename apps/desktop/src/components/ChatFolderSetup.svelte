@@ -2,6 +2,7 @@
   // What a first launch needs: a folder for chats, and an agent folder, which is required.
   import { untrack } from "svelte";
   import { agentLibrary } from "../lib/agentFolder";
+  import Modal from "./Modal.svelte";
   import {
     chooseLibraryFolder,
     defaultChatFolder,
@@ -96,9 +97,8 @@
 </script>
 
 {#if step === "chats"}
-  <div class="backdrop">
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="folder-setup-title">
-      <h2 id="folder-setup-title">Where should chats be saved?</h2>
+  <Modal title="Where should chats be saved?" onClose={later}>
+    <div class="setup">
       <p>Chats are plain Markdown files, kept in a folder on this computer.</p>
       <p class="path"><code>{folder}</code></p>
       {#if error}
@@ -113,11 +113,10 @@
       </div>
       <p class="hint">You can add or change folders later in Settings › Libraries.</p>
     </div>
-  </div>
+  </Modal>
 {:else if step === "agent"}
-  <div class="backdrop">
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="agent-setup-title">
-      <h2 id="agent-setup-title">Choose your agent folder</h2>
+  <Modal title="Choose your agent folder" required>
+    <div class="setup">
       <p>
         It holds your checklist and the files the models make. Its AGENTS.md, if it has one, is read
         with every reply.
@@ -137,33 +136,15 @@
       </div>
       <p class="hint">You can change it later in Settings › Libraries.</p>
     </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>
-  /* Over everything in the window: the chat pane comes later on the page, so without this its
-     greeting and message box draw over the dialog and take its clicks. */
-  .backdrop {
-    position: fixed;
-    inset: var(--space-0);
-    z-index: var(--z-modal);
-    display: grid;
-    place-items: center;
-    background: var(--color-overlay);
-  }
-  .dialog {
+  .setup {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    width: min(100%, var(--size-content-max));
-    max-width: calc(var(--size-content-max) / 1.5);
-    padding: var(--space-5);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-md);
   }
-  h2,
   p {
     margin: var(--space-0);
   }

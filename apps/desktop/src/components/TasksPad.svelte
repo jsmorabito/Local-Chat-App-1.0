@@ -32,7 +32,7 @@
     withItemDue,
     withItemEdit,
     withItems,
-    itemMatches,
+    currentItem,
     withoutDone,
     type Item,
   } from "../lib/checklist";
@@ -599,12 +599,15 @@
       open: { label: "Open in Interfacer", run: forItem(item).open },
       save: async (c) => {
         const oldList = checklist;
+        let line = item.line;
         checklist = parseChecklist(
           await updateChecklist((t) => {
-            if (!itemMatches(t, item)) {
+            const now = currentItem(t, item);
+            if (!now) {
               throw new Error("This item changed in the file. Go back and open it again.");
             }
-            return withItemEdit(t, item, {
+            line = now.line;
+            return withItemEdit(t, now, {
               text: c.title,
               notes: c.notes,
               due: c.due,
@@ -614,7 +617,7 @@
         );
         void sync();
         const before = itemOrderKey(item, oldList);
-        item = checklist.find((i) => i.line === item.line) ?? item;
+        item = checklist.find((i) => i.line === line) ?? item;
         // A renamed item keeps its place.
         const after = itemOrderKey(item, checklist);
         if (before !== after && order.includes(before)) {

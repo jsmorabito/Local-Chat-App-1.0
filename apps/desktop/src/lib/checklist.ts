@@ -123,10 +123,22 @@ export function itemsFromText(text: string): string[] {
 export const withItems = (text: string, items: string[]): string =>
   items.reduce((t, item) => withItem(t, item), text);
 
-/** Whether the line the item was read from still says what it did. */
-export function itemMatches(text: string, item: Item): boolean {
-  const m = LINE.exec(text.split("\n")[item.line] ?? "");
-  return !!m && m[4]!.trim() === item.raw;
+/**
+ * The item as it is in the text now, if what it says hasn't changed. A sync may have given its line
+ * an id or moved it since it was opened.
+ */
+export function currentItem(text: string, item: Item): Item | undefined {
+  const all = parseChecklist(text);
+  const same = (i: Item) =>
+    i.text === item.text &&
+    i.due?.getTime() === item.due?.getTime() &&
+    i.notes === item.notes &&
+    i.links.join("\n") === item.links.join("\n");
+  return (
+    (item.ref ? all.find((i) => i.ref === item.ref && same(i)) : undefined) ??
+    all.find((i) => i.line === item.line && same(i)) ??
+    (item.ref ? undefined : all.find(same))
+  );
 }
 
 /** The text with one item ticked or unticked, or removed (with its details). A line that no longer fits is left. */
@@ -156,7 +168,9 @@ export function withItemEdit(text: string, item: Item, edit: ItemEdit): string {
   if (!m || m[4]!.trim() !== item.raw) return text;
   const end = blockEnd(lines, item.line);
   const words = (edit.text ?? item.text).trim() || item.text;
-  const due = edit.due === undefined ? item.due : edit.due;
+  // New words that end in a due day carry it themselves.
+  const own = edit.text !== undefined && DUE.test(words);
+  const due = edit.due !== undefined ? edit.due : own ? null : item.due;
   const ref = edit.ref ?? item.ref;
   const first = `${m[1]}${m[2]}${m[3]}${words}${due ? ` 📅 ${ymd(startOfDay(due))}` : ""}${ref ? ` ^${ref}` : ""}`;
   const rest =
