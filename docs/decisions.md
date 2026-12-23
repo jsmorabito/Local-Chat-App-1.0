@@ -1243,3 +1243,23 @@ doesn't refresh while it is open, only on Refresh or when the window gets focus.
 - Lucide is drawn on a 24-unit grid. The line uses `vector-effect: non-scaling-stroke` and `--size-icon-stroke`, so it is the same pixel width at every size (before, the width changed with the icon's grid and size).
 - Left hand-drawn on purpose: brand and service logos and favicons, the glyph background and sacred-geometry art, the orbs, the typing, thinking and voice-wave animations, the status circles of task issues (`lib/issues.ts`), which show content and not an action, and the spectrum bars in the composer.
 - To add an icon, copy its nodes under its Lucide name. Treat the package as data: fetch it with `npm pack --ignore-scripts` and read the JSON; run nothing from it.
+
+## D34 — The floating window's Checklist view is Task App's checklist (2026-12-23)
+
+**Decision:** a Checklist view in the floating window (⌘7 / Ctrl+7) calls `list_checklist`,
+`add_checklist_item` and `set_checklist_item_done` through the same fixed list as D20. They run only on
+a connector named Task App; Linear has no checklist, and a connector named for GitHub or Linear as well
+gets none. Task App has no tool to edit or delete an item, so the view offers neither.
+
+- **Its own view, not part of Tasks.** Tasks already has a checklist kept in `Notes/Checklist.md` (D20).
+  That one stays as it is; the two are not merged or copied into each other.
+- **Shown at once, taken back on failure.** `lib/appChecklist.svelte.ts` shows a change before Task App
+  answers and undoes it, with the reason, if the call fails. A new item that fails goes back in the box
+  if the box is empty.
+- **One call at a time.** Reads and writes share one queue, so items are added in the order typed or
+  pasted, a reload includes the changes before it, and the view stays well within the call limits.
+  A long paste is saved over a few seconds, and a call refused as too fast waits and is tried again.
+  The window keeps the queue while you switch views.
+- **Reloads** when the view opens and when the window gets focus. There is no timer, apart from looking
+  for the connector for half a minute after opening, as Tasks does.
+- **⌘7, after Browser,** so the other views keep their shortcuts.

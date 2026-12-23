@@ -3,6 +3,11 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- The floating window has a Checklist view (⌘7, or Ctrl+7 on Linux) for your Task App checklist. Press Enter to add items one after another, paste several lines to add one item per line, and tick them off. If Task App was already connected, you may need to update it and reconnect it first.
+- Tasks, Calendar and Checklist now wait and try again when the app says they are asking too fast, instead of showing an error.
+
 ## 0.20.3 — 2026-12-22
 
 - Closing the main window and opening it again now fits it to the screen too.

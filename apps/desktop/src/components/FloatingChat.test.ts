@@ -238,11 +238,11 @@ describe("floating chat", () => {
   });
 
   describe("the view menu", () => {
-    it("is one button instead of a button per view, and lists the six views", async () => {
+    it("is one button instead of a button per view, and lists the seven views", async () => {
       const user = userEvent.setup();
       render(FloatingChat);
       const button = await screen.findByRole("button", { name: "View" });
-      for (const name of ["Chat", "Notes", "Tasks", "Calendar", "Canvas", "Browser"]) {
+      for (const name of ["Chat", "Notes", "Tasks", "Calendar", "Canvas", "Browser", "Checklist"]) {
         expect(screen.queryByRole("button", { name })).toBeNull();
       }
       expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -255,10 +255,12 @@ describe("floating chat", () => {
         "Calendar ⌘4",
         "Canvas ⌘5",
         "Browser ⌘6",
+        "Checklist ⌘7",
       ]);
       // The view you're in is the one checked.
       expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual([
         "true",
+        "false",
         "false",
         "false",
         "false",
@@ -292,7 +294,7 @@ describe("floating chat", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
-    it("still switches with ⌘1 to ⌘6", async () => {
+    it("still switches with ⌘1 to ⌘7", async () => {
       const user = userEvent.setup();
       render(FloatingChat);
       await screen.findByRole("button", { name: "View" });
@@ -304,6 +306,10 @@ describe("floating chat", () => {
       await user.keyboard("{Meta>}6{/Meta}");
       expect(localStorage.getItem("floating-chat-mode")).toBe("browser");
       expect(await screen.findByRole("textbox", { name: "Address" })).toBeTruthy();
+      // Ctrl is what Linux has in place of ⌘.
+      await user.keyboard("{Control>}7{/Control}");
+      expect(localStorage.getItem("floating-chat-mode")).toBe("checklist");
+      expect(await screen.findByText(/Connect Task App in Settings/)).toBeTruthy();
     });
   });
 
