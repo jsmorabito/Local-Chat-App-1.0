@@ -1,13 +1,14 @@
-//! The connector tools the floating window's Tasks, Calendar and Checklist views use, with nothing
+//! The connector tools the floating window's Tasks and Calendar views use, with nothing
 //! to set up. Only the tools below can be asked for. Calendar tools (`list_events`, `list-events`,
 //! `calendar_events`) are specific enough to take from any connector. The issue tools have names
 //! other servers share (GitHub has `update_issue`), so they are used only on a connector that is a
 //! task app by name: Task App or Linear. GitHub is allowed one read, `search_issues`, to list the
-//! issues assigned to you; it gets no write. The Checklist view's three tools are used only on a
-//! connector named Task App. The reads show your own issues, events and checklist; the writes
-//! (`create_issue`, `update_issue`, `save_issue`, `add_checklist_item`, `set_checklist_item_done`)
-//! run without a prompt, only when you act in a view (a button, checkbox, Enter or paste). The
-//! gate's hard limits still apply to every call. See D20 and D34 in docs/decisions.md.
+//! issues assigned to you; it gets no write. The checklist tools, for syncing the checklist, are
+//! used only on a connector named Task App. The reads show your own issues, events and
+//! checklist; the writes (`create_issue`, `update_issue`, `save_issue`, `add_checklist_item`,
+//! `set_checklist_item_done`, `update_checklist_item`, `delete_checklist_item`) run without a prompt, only when you act in a view (or, for the
+//! checklist, have turned on syncing). The gate's hard limits still apply to every call. See D20
+//! and D34 in docs/decisions.md.
 
 use std::collections::HashSet;
 
@@ -24,11 +25,13 @@ const ISSUES: &[&str] = &[
     "list_projects",
 ];
 
-/// The Checklist view's tools, taken only from a connector named Task App.
+/// The checklist sync's tools, taken only from a connector named Task App.
 const CHECKLIST: &[&str] = &[
     "list_checklist",
     "add_checklist_item",
     "set_checklist_item_done",
+    "update_checklist_item",
+    "delete_checklist_item",
 ];
 
 /// The one tool taken from a connector named GitHub: a search for the issues assigned to you.
@@ -160,6 +163,8 @@ mod tests {
             "list_checklist",
             "add_checklist_item",
             "set_checklist_item_done",
+            "update_checklist_item",
+            "delete_checklist_item",
         ] {
             assert!(supports("Task App", tool), "{tool}");
             assert!(supports("task-app", tool), "{tool}");
@@ -168,7 +173,7 @@ mod tests {
             assert!(!supports("GitHub (Task App)", tool), "{tool}");
             assert!(!supports("Google Calendar", tool), "{tool}");
         }
-        assert!(!supports("Task App", "delete_checklist_item"));
+        assert!(!supports("Task App", "clear_checklist"));
     }
 
     #[test]

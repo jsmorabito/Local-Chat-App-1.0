@@ -154,6 +154,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   { label: "New task", section: "floating", page: "Floating window", words: "task connector" },
   {
+    label: "Sync checklist with Task App",
+    section: "floating",
+    page: "Floating window",
+    words: "checklist task app",
+  },
+  {
     label: "Hold to talk",
     section: "voice",
     page: "Voice",

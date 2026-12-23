@@ -21,6 +21,8 @@ export interface Item {
   text: string;
   /** Its text as written in the file, due day included; a change checks the line still says this. */
   raw: string;
+  /** The Obsidian block id at the end of the line (`^abc`), which stays when it is reworded. */
+  ref?: string;
   due: Date | null;
   /** Details written under it: the indented lines that follow it, without their indent. */
   notes: string;
@@ -28,6 +30,9 @@ export interface Item {
   links: string[];
   done: boolean;
 }
+
+/** A block id at the very end of a line, as Obsidian writes them. */
+const REF = /(?:^|\s+)\^([A-Za-z0-9-]+)$/;
 
 const LINK_LINE = /^🔗\s*(\S+)\s*$/;
 
@@ -79,12 +84,16 @@ export function parseChecklist(text: string): Item[] {
     const m = LINE.exec(row);
     if (!m || !m[4]!.trim()) return;
     const raw = m[4]!.trim();
-    const day = DUE.exec(raw);
+    const ref = REF.exec(raw)?.[1];
+    // A line that is nothing but an id has no words of its own, so it is shown as written.
+    const body = raw.replace(REF, "") || raw;
+    const day = DUE.exec(body);
     const due = day ? (parseDate(day[1]!, true)?.date ?? null) : null;
     items.push({
       line,
-      text: day && due ? raw.replace(DUE, "").trim() || raw : raw,
+      text: day && due ? body.replace(DUE, "").trim() || body : body,
       raw,
+      ...(ref && body !== raw ? { ref } : {}),
       due: due ? startOfDay(due) : null,
       ...splitBlock(lines.slice(line + 1, blockEnd(lines, line) + 1)),
       done: m[2] !== " ",
@@ -136,6 +145,8 @@ export interface ItemEdit {
   links?: string[];
   /** A day, or null to clear it. */
   due?: Date | null;
+  /** The block id the line ends with. */
+  ref?: string;
 }
 
 /** The text with one item's words, details or due day changed. A line that no longer fits is left. */
@@ -146,7 +157,8 @@ export function withItemEdit(text: string, item: Item, edit: ItemEdit): string {
   const end = blockEnd(lines, item.line);
   const words = (edit.text ?? item.text).trim() || item.text;
   const due = edit.due === undefined ? item.due : edit.due;
-  const first = `${m[1]}${m[2]}${m[3]}${words}${due ? ` 📅 ${ymd(startOfDay(due))}` : ""}`;
+  const ref = edit.ref ?? item.ref;
+  const first = `${m[1]}${m[2]}${m[3]}${words}${due ? ` 📅 ${ymd(startOfDay(due))}` : ""}${ref ? ` ^${ref}` : ""}`;
   const rest =
     edit.notes === undefined && edit.links === undefined
       ? lines.slice(item.line + 1, end + 1)

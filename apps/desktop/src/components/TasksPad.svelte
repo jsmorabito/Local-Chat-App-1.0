@@ -9,7 +9,7 @@
 
 <script lang="ts">
   import MenuList, { type MenuItem } from "./ui/MenuList.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import {
     getSettings,
     saveTaskView,
@@ -23,6 +23,7 @@
   import { sourcesOf } from "../lib/connectorData";
   import {
     changeItem,
+    itemsFromText,
     checklistKey,
     parseChecklist,
     readChecklist,
@@ -30,10 +31,12 @@
     withItem,
     withItemDue,
     withItemEdit,
+    withItems,
     itemMatches,
     withoutDone,
     type Item,
   } from "../lib/checklist";
+  import { syncChecklist } from "../lib/checklistSync";
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import {
     addTask,
@@ -126,6 +129,7 @@
   /** The connector being signed in to in the browser (from an error line), if any. */
   let signingIn = $state<string | null>(null);
   let draft = $state("");
+  let draftBox = $state<HTMLInputElement | null>(null);
   let adding = $state(false);
   let dueToday = $state(true);
   /** Where new tasks go: this app's checklist, or the name of a task app (Settings › General). */
@@ -163,6 +167,30 @@
   /** Counts choices made here and saves in flight, so a load that read older ones doesn't apply them. */
   let prefsEpoch = 0;
   let saving = 0;
+
+  /** The checklist is kept in step with Task App's (Settings › Floating window). */
+  let syncing = false;
+  /** What the last sync couldn't do. */
+  let syncProblems = $state<string[]>([]);
+
+  /** Brings the file and Task App's checklist into step, then shows the file again. */
+  async function sync() {
+    if (!syncing) return;
+    try {
+      const result = await syncChecklist();
+      syncProblems = result?.problems ?? [];
+      // Read again: you may have changed the file while it was syncing.
+      if (result) checklist = parseChecklist(await readChecklist());
+    } catch (e) {
+      syncProblems = [`Couldn't sync with Task App: ${e instanceof Error ? e.message : String(e)}`];
+    }
+  }
+
+  /** Changes the checklist file, shows it, and sends the change on if it is synced. */
+  async function writeList(change: (text: string) => string) {
+    checklist = parseChecklist(await updateChecklist(change));
+    void sync();
+  }
 
   /** Counts loads; a load that finishes after a newer one started or a task was ticked is dropped. */
   let loadId = 0;
@@ -288,6 +316,9 @@
       if (id !== loadId) return;
       tools = found;
       checklist = parseChecklist(text);
+      syncing = saved.settings.taskChecklistSync === true;
+      if (!syncing) syncProblems = [];
+      void sync();
       if (clean && saving === 0 && epoch === prefsEpoch) {
         const strings = (v: unknown) =>
           Array.isArray(v) ? v.filter((n): n is string => typeof n === "string") : [];
@@ -425,13 +456,35 @@
           problem = `Added, but ${chosen.connection} didn't say which issue it made, so it may not be assigned to you.`;
         }
       } else {
-        checklist = parseChecklist(await updateChecklist((t) => withItem(t, title)));
+        await writeList((t) => withItem(t, title));
       }
       draft = "";
     });
     adding = false;
-    // A line that couldn't be saved stays, with what you typed, next to the reason.
-    if (!draft.trim()) drafting = false;
+    // The checklist's line stays open, so you can type the next item. A line that couldn't be
+    // saved stays too, with what you typed, next to the reason.
+    if (chosen && !draft.trim()) drafting = false;
+    else {
+      await tick();
+      draftBox?.focus();
+    }
+  }
+
+  /** Several lines pasted into the checklist's new line become one item each. */
+  async function pasteItems(event: ClipboardEvent) {
+    if (chosen) return;
+    const lines = (text: string) => itemsFromText(text.replace(/\r\n?/g, "\n"));
+    const pasted = event.clipboardData?.getData("text/plain") ?? "";
+    if (lines(pasted).length < 2) return;
+    event.preventDefault();
+    const input = event.currentTarget as HTMLInputElement;
+    const start = input.selectionStart ?? draft.length;
+    const end = input.selectionEnd ?? start;
+    const items = lines(draft.slice(0, start) + pasted + draft.slice(end));
+    const typed = draft;
+    draft = "";
+    const saved = await attempt("Couldn't add them", () => writeList((t) => withItems(t, items)));
+    if (!saved && !draft) draft = typed;
   }
 
   /** Leaving the new line empty takes it away; with something typed it stays open. */
@@ -464,12 +517,12 @@
 
   const change = (item: Item, how: "toggle" | "remove") =>
     attempt("Couldn't change the checklist", async () => {
-      checklist = parseChecklist(await updateChecklist((t) => changeItem(t, item, how)));
+      await writeList((t) => changeItem(t, item, how));
     });
 
   const clearDone = () =>
     attempt("Couldn't clear the checklist", async () => {
-      checklist = parseChecklist(await updateChecklist(withoutDone));
+      await writeList(withoutDone);
     });
 
   /** The task whose own page is open, in place of the list. */
@@ -559,6 +612,7 @@
             });
           }),
         );
+        void sync();
         const before = itemOrderKey(item, oldList);
         item = checklist.find((i) => i.line === item.line) ?? item;
         // A renamed item keeps its place.
@@ -764,7 +818,7 @@
       ),
     moveDue: (day) =>
       attempt("Couldn't change the due date", async () => {
-        checklist = parseChecklist(await updateChecklist((t) => withItemDue(t, item, day)));
+        await writeList((t) => withItemDue(t, item, day));
       }),
     remove: () => void change(item, "remove"),
   });
@@ -872,7 +926,9 @@
           <span class="tick" aria-hidden="true"></span>
           <input
             use:focusOnMount
+            bind:this={draftBox}
             bind:value={draft}
+            onpaste={pasteItems}
             type="text"
             placeholder="Add a task"
             aria-label="Add a task"
@@ -1023,6 +1079,9 @@
             {/if}
           </ul>
         </section>
+      {/each}
+      {#each syncProblems as problem, i (i)}
+        <div class="error" role="alert"><p>{problem}</p></div>
       {/each}
       {#each errors as line (line)}
         {@const err = splitError(line)}

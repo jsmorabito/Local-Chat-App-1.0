@@ -1244,22 +1244,41 @@ doesn't refresh while it is open, only on Refresh or when the window gets focus.
 - Left hand-drawn on purpose: brand and service logos and favicons, the glyph background and sacred-geometry art, the orbs, the typing, thinking and voice-wave animations, the status circles of task issues (`lib/issues.ts`), which show content and not an action, and the spectrum bars in the composer.
 - To add an icon, copy its nodes under its Lucide name. Treat the package as data: fetch it with `npm pack --ignore-scripts` and read the JSON; run nothing from it.
 
-## D34 — The floating window's Checklist view is Task App's checklist (2026-12-23)
+## D34 — The Tasks checklist can be kept in step with Task App's (2026-12-23)
 
-**Decision:** a Checklist view in the floating window (⌘7 / Ctrl+7) calls `list_checklist`,
-`add_checklist_item` and `set_checklist_item_done` through the same fixed list as D20. They run only on
-a connector named Task App; Linear has no checklist, and a connector named for GitHub or Linear as well
-gets none. Task App has no tool to edit or delete an item, so the view offers neither.
+**Decision:** Settings › Floating window › Sync checklist with Task App (off by default) keeps
+`Notes/Checklist.md` and Task App's checklist in step. The Tasks view goes on showing the file, so
+there is one checklist, readable in Obsidian, with due days in Calendar as before.
 
-- **Its own view, not part of Tasks.** Tasks already has a checklist kept in `Notes/Checklist.md` (D20).
-  That one stays as it is; the two are not merged or copied into each other.
-- **Shown at once, taken back on failure.** `lib/appChecklist.svelte.ts` shows a change before Task App
-  answers and undoes it, with the reason, if the call fails. A new item that fails goes back in the box
-  if the box is empty.
-- **One call at a time.** Reads and writes share one queue, so items are added in the order typed or
-  pasted, a reload includes the changes before it, and the view stays well within the call limits.
-  A long paste is saved over a few seconds, and a call refused as too fast waits and is tried again.
-  The window keeps the queue while you switch views.
-- **Reloads** when the view opens and when the window gets focus. There is no timer, apart from looking
-  for the connector for half a minute after opening, as Tasks does.
-- **⌘7, after Browser,** so the other views keep their shortcuts.
+**Options considered:**
+
+1. _A separate Checklist view that shows Task App's list._ Two things called Checklist, and you look
+   for your items in the one inside Tasks. Built first, then dropped.
+2. _Task App as the only store._ Loses due days and details, and the Markdown file.
+3. _The file is what's shown, synced with Task App_ (chosen).
+
+**Telling items apart.** A synced line ends with an Obsidian block id made from Task App's id
+(`^tk-1a2b3c4d`), so a reworded line is still the same item. An id you wrote yourself is kept and used
+instead.
+
+**With `update_checklist_item` and `delete_checklist_item`** (newer Task App):
+
+- Rewording on either side changes the other. If both changed, the file wins.
+- An item removed from the file is deleted in Task App, so Clear there deletes for good.
+- An item gone from Task App is removed from the file, or ticked and kept if it has a due day or
+  details.
+
+**Without them:** an item removed or reworded in the file is ticked off in Task App (a reworded one is
+added anew), and one gone from Task App is ticked off in the file.
+
+**Guards against losing things.** If none of the known items are in Task App (another account), or the
+file has no items where several open ones were (it was lost), items are matched afresh and nothing is
+removed. What was agreed is remembered per checklist file, so another chat folder starts fresh.
+
+- Due days and details stay in the file. Items already done are not brought in or sent.
+- A tick made on either side since the last sync carries over; on first meeting, done wins.
+
+**How.** `lib/checklistSync.ts` compares the file and Task App with what they last agreed on (kept in
+the webview's storage). It runs when Tasks is opened, when the window gets focus and after a change in
+Tasks, so an edit made in Obsidian goes over the next time. A failed call leaves the file as it is and
+is tried again. The tools are on D20's fixed list, only for a connector named Task App.

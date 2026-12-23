@@ -18,8 +18,6 @@
   import SideChat from "./SideChat.svelte";
   import { sideContext } from "../lib/sideChat";
   import CalendarPad from "./CalendarPad.svelte";
-  import ChecklistPad from "./ChecklistPad.svelte";
-  import { AppChecklist } from "../lib/appChecklist.svelte";
   import BrowserPad, { type BrowserCommand } from "./BrowserPad.svelte";
   import CanvasPad, { type CanvasCommand } from "./CanvasPad.svelte";
   import {
@@ -53,8 +51,8 @@
   let listOpen = $state(false);
   /** Where the mode choice is kept between launches. */
   const MODE_KEY = "floating-chat-mode";
-  type Mode = "chat" | "notes" | "tasks" | "calendar" | "canvas" | "browser" | "checklist";
-  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar", "canvas", "browser", "checklist"];
+  type Mode = "chat" | "notes" | "tasks" | "calendar" | "canvas" | "browser";
+  const MODES: Mode[] = ["chat", "notes", "tasks", "calendar", "canvas", "browser"];
   const LABELS: Record<Mode, string> = {
     chat: "Chat",
     notes: "Notes",
@@ -62,9 +60,8 @@
     calendar: "Calendar",
     canvas: "Canvas",
     browser: "Browser",
-    checklist: "Checklist",
   };
-  /** Chat, a note, your tasks, your calendar, the canvas, a web page or Task App's checklist; the window opens in whichever you left it. */
+  /** Chat, a note, your tasks, your calendar, the canvas or a web page; the window opens in whichever you left it. */
   let mode = $state<Mode>(readMode());
 
   function readMode(): Mode {
@@ -160,9 +157,6 @@
   let taskCurrent = $state("");
   let taskMenu = $state(false);
   let addEventRequest = $state(0);
-  /** Kept here, so changes still being saved carry on while you look at another view. */
-  const checklist = new AppChecklist();
-  let addItemRequest = $state(0);
   /** The canvas view's latest request: a new card, add images, fit the view, clear it. */
   let canvasCommand = $state<CanvasCommand>({ name: "fit", n: 0 });
   const askCanvas = (name: CanvasCommand["name"]) =>
@@ -182,7 +176,6 @@
     calendar: { label: "New event" },
     canvas: { label: "New note card" },
     browser: { label: "Go to address" },
-    checklist: { label: "New item" },
   };
 
   /** The + button: a new chat, note, task or event, whichever view is open. */
@@ -193,7 +186,6 @@
     else if (mode === "tasks") addTaskRequest++;
     else if (mode === "calendar") addEventRequest++;
     else if (mode === "browser") askBrowser("focus");
-    else if (mode === "checklist") addItemRequest++;
     else askCanvas("text");
   }
 
@@ -251,7 +243,6 @@
     clear: "trash",
     browser: "globe",
     reload: "rotate-cw",
-    checklist: "circle-check",
   } as const satisfies Record<string, IconName>;
 
   /** What the panel offers: the actions of the open view, then a way to each of the other views. */
@@ -316,44 +307,42 @@
               ]
             : mode === "calendar"
               ? [{ id: "new-event", label: "New event", icon: ICONS.plus, run: addNew }]
-              : mode === "checklist"
-                ? [{ id: "new-item", label: "New item", icon: ICONS.plus, run: addNew }]
-                : mode === "browser"
-                  ? [
-                      {
-                        id: "go-to-address",
-                        label: "Go to address…",
-                        icon: ICONS.browser,
-                        run: () => askBrowser("focus"),
-                      },
-                      {
-                        id: "reload-page",
-                        label: "Reload page",
-                        icon: ICONS.reload,
-                        run: () => askBrowser("reload"),
-                      },
-                    ]
-                  : [
-                      { id: "new-card", label: "New note card", icon: ICONS.plus, run: addNew },
-                      {
-                        id: "add-image",
-                        label: "Add image…",
-                        icon: ICONS.image,
-                        run: () => askCanvas("image"),
-                      },
-                      {
-                        id: "fit-canvas",
-                        label: "Fit everything in view",
-                        icon: ICONS.fit,
-                        run: () => askCanvas("fit"),
-                      },
-                      {
-                        id: "clear-canvas",
-                        label: "Clear canvas",
-                        icon: ICONS.clear,
-                        run: () => askCanvas("clear"),
-                      },
-                    ];
+              : mode === "browser"
+                ? [
+                    {
+                      id: "go-to-address",
+                      label: "Go to address…",
+                      icon: ICONS.browser,
+                      run: () => askBrowser("focus"),
+                    },
+                    {
+                      id: "reload-page",
+                      label: "Reload page",
+                      icon: ICONS.reload,
+                      run: () => askBrowser("reload"),
+                    },
+                  ]
+                : [
+                    { id: "new-card", label: "New note card", icon: ICONS.plus, run: addNew },
+                    {
+                      id: "add-image",
+                      label: "Add image…",
+                      icon: ICONS.image,
+                      run: () => askCanvas("image"),
+                    },
+                    {
+                      id: "fit-canvas",
+                      label: "Fit everything in view",
+                      icon: ICONS.fit,
+                      run: () => askCanvas("fit"),
+                    },
+                    {
+                      id: "clear-canvas",
+                      label: "Clear canvas",
+                      icon: ICONS.clear,
+                      run: () => askCanvas("clear"),
+                    },
+                  ];
     const views = MODES.map((m, n) => ({
       id: `view-${m}`,
       label: `Go to ${LABELS[m]}`,
@@ -557,7 +546,7 @@
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       toggleActions();
-    } else if ((event.metaKey || event.ctrlKey) && /^[1-7]$/.test(event.key)) {
+    } else if ((event.metaKey || event.ctrlKey) && /^[1-6]$/.test(event.key)) {
       event.preventDefault();
       setMode(MODES[Number(event.key) - 1] ?? "chat");
     } else if (
@@ -798,8 +787,6 @@
     </div>
   {:else if mode === "calendar"}
     <div class="body"><CalendarPad addRequest={addEventRequest} /></div>
-  {:else if mode === "checklist"}
-    <div class="body"><ChecklistPad list={checklist} addRequest={addItemRequest} /></div>
   {:else if mode === "canvas"}
     <div class="body"><CanvasPad command={canvasCommand} /></div>
   {:else if mode === "browser"}

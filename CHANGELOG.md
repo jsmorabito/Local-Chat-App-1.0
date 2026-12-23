@@ -5,8 +5,9 @@ Changelog.
 
 ## Unreleased
 
-- The floating window has a Checklist view (⌘7, or Ctrl+7 on Linux) for your Task App checklist. Press Enter to add items one after another, paste several lines to add one item per line, and tick them off. If Task App was already connected, you may need to update it and reconnect it first.
-- Tasks, Calendar and Checklist now wait and try again when the app says they are asking too fast, instead of showing an error.
+- Settings › Floating window has Sync checklist with Task App. With it on, items you add, tick, reword or delete in Task App or in Tasks change in both, and are written to Notes/Checklist.md, each line ending with a short ID. Deleting is permanent, Clear included. An older Task App ticks items off instead of rewording or deleting them. If Task App was already connected, you may need to update it and reconnect it first.
+- Adding to the checklist in Tasks now keeps the line open for the next item, and pasting several lines adds one item per line.
+- Tasks and Calendar now wait and try again when the app says they are asking too fast, instead of showing an error.
 
 ## 0.20.3 — 2026-12-22
 

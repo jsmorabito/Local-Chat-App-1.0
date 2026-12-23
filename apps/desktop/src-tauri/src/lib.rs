@@ -2252,14 +2252,15 @@ fn stop_connection_suggestion(state: tauri::State<'_, AppState>, id: String) -> 
     Ok(())
 }
 
-/// The Tasks view's choices: where new tasks go, and which sources and repositories or teams are
-/// hidden. Each one given replaces the stored value. Plain settings updates leave them alone.
+/// The Tasks view's choices: where new tasks go, which sources and repositories or teams are
+/// hidden, and whether the checklist is kept in step with Task App. Each one given replaces the stored value. Plain settings updates leave them alone.
 #[tauri::command]
 fn save_task_view(
     state: tauri::State<'_, AppState>,
     add_to: Option<String>,
     hidden_sources: Option<Vec<String>>,
     hidden_scopes: Option<Vec<String>>,
+    checklist_sync: Option<bool>,
 ) -> Result<(), String> {
     let store = lock(&state.settings)?;
     let mut settings = store.load().map_err(|e| e.to_string())?.settings;
@@ -2277,6 +2278,11 @@ fn save_task_view(
         settings
             .extra
             .insert("taskScopesHidden".into(), serde_json::json!(list));
+    }
+    if let Some(on) = checklist_sync {
+        settings
+            .extra
+            .insert("taskChecklistSync".into(), serde_json::Value::Bool(on));
     }
     store.save(&settings)
 }
