@@ -26,11 +26,12 @@ DEST="/Applications/Interfacer.app"
 
 echo "Building Interfacer…"
 # Faster than a published build: no whole-program optimisation, parallel and incremental
-# compiling. Only this script changes these; `pnpm tauri build` and CI keep the release profile.
+# compiling. No updater files either: signing them needs the release key, which a local install
+# has no use for. Only this script changes these; `pnpm tauri build` and CI keep the release profile.
 CARGO_PROFILE_RELEASE_LTO=false \
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
   CARGO_PROFILE_RELEASE_INCREMENTAL=true \
-  pnpm tauri build --bundles app
+  pnpm tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 # Sign with the same certificate every time so macOS keeps the permissions you granted (Input
 # Monitoring for the talk key, the microphone). Without one the build is ad-hoc signed and each
