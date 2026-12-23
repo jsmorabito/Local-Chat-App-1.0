@@ -4,6 +4,7 @@ import {
   groupTasks,
   loadTasks,
   needsSignIn,
+  troubles,
   splitError,
   tasksIn,
   writers,
@@ -209,5 +210,28 @@ describe("sign-in errors", () => {
   it("spots errors that a sign-in fixes", () => {
     expect(needsSignIn("The MCP server failed: Transport send error: Auth required")).toBe(true);
     expect(needsSignIn("Timed out")).toBe(false);
+  });
+});
+
+describe("troubles", () => {
+  const refresh =
+    "The MCP server failed: Transport send error: Transport [..] error: Auth error: OAuth token refresh failed: Request failed";
+
+  it("shows one card for a connector that both calls and the sync failed on", () => {
+    const cards = troubles(
+      [`Task App: ${refresh}`],
+      [`Couldn't sync with Task App: ${refresh}`],
+      "Task App",
+    );
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ kind: "unreachable", title: "Can't reach Task App" });
+    expect(cards[0]!.hint).toContain("saved here");
+    expect(cards[0]!.details).toHaveLength(2);
+  });
+
+  it("asks you to sign in only when the sign-in itself was refused", () => {
+    const rejected = "The MCP server failed: OAuth refresh token was rejected: invalid_grant";
+    expect(troubles([`Task App: ${rejected}`], [], "Task App")[0]!.kind).toBe("sign-in");
+    expect(troubles(["Task App: something odd"], [], "Task App")[0]!.kind).toBe("other");
   });
 });

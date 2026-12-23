@@ -669,8 +669,7 @@ impl McpManager {
             None => e,
         });
         let service = served.map_err(|e| {
-            let lower = e.to_lowercase();
-            if lower.contains("auth") || lower.contains("401") || lower.contains("unauthorized") {
+            if wants_sign_in(&e) {
                 let why = if had_sign_in {
                     "the saved sign-in no longer works"
                 } else {
@@ -885,6 +884,14 @@ impl Tool for McpTool {
     }
 }
 
+/// Whether a failed connection means signing in would help. A token refresh that got no answer
+/// ("Request failed": offline, say) has "auth" in it but leaves the saved sign-in as good as ever.
+fn wants_sign_in(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    !lower.contains("token refresh failed: request failed")
+        && (lower.contains("auth") || lower.contains("401") || lower.contains("unauthorized"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -971,6 +978,14 @@ mod tests {
             input,
         };
         f.gate.call(&f.guard, &f.env, req, |_| *asked = true).await
+    }
+
+    #[test]
+    fn a_refresh_that_got_no_answer_does_not_ask_for_a_sign_in() {
+        assert!(!super::wants_sign_in(
+            "Auth error: OAuth token refresh failed: Request failed"
+        ));
+        assert!(super::wants_sign_in("Auth required"));
     }
 
     #[test]

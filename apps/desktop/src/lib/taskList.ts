@@ -2,7 +2,7 @@
 // grouping them by day, and making or finishing one, through whichever task connectors you have
 // connected (lib/connectorData.ts). The Task App's tools follow its own tool descriptions;
 // Linear's follow its documentation. Neither has been run against a real account.
-import type { WidgetTool } from "./backend";
+import type { WidgetTool, McpServer } from "./backend";
 import { DUE, firstOf, isDone, parseDate, startOfDay, ymd } from "./agenda";
 import { MAX_AT_ONCE, callTool, mapLimit } from "./connectorData";
 
@@ -275,9 +275,100 @@ export function splitError(line: string): { connection: string; message: string 
 
 /** Whether an error says the connector needs you to sign in again. */
 export function needsSignIn(message: string): boolean {
-  return /auth required|unauthori[sz]ed|\b401\b|sign in again|not signed in|token (has )?expired/i.test(
+  return /auth required|authorization required|refresh token was rejected|invalid_grant|unauthori[sz]ed|\b401\b|sign in again|not signed in|token (has )?expired/i.test(
     message,
   );
+}
+
+/**
+ * Whether an error says nothing answered. A token refresh that got no answer ("Request failed") is
+ * this, not a sign-in problem: the saved sign-in may well still be good.
+ */
+export function isUnreachable(message: string): boolean {
+  return /request failed|error sending request|transport|couldn't reach|didn't answer|isn't connected|connection (refused|reset|closed)|timed? ?out|network|offline|dns error/i.test(
+    message,
+  );
+}
+
+/** A connector the Tasks view reads from, going by its name (as `floating.rs` decides it). */
+const isTaskSource = (name: string) => /github|linear|task[ -]?app/i.test(name);
+
+/**
+ * Task apps that are turned on but not connected, with why. They offer no tools, so no call fails
+ * and only this says they are missing.
+ */
+export function disconnected(servers: McpServer[]): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const s of servers) {
+    if (!s.enabled || !isTaskSource(s.name)) continue;
+    if (s.status?.needsAuth) found[s.name] = "Auth required";
+    else if (s.status?.state === "failed") found[s.name] = s.status.error ?? "Couldn't reach it";
+  }
+  return found;
+}
+
+/** What one card about a connector that isn't working says. */
+export interface Trouble {
+  connection: string;
+  kind: "sign-in" | "unreachable" | "other";
+  title: string;
+  hint: string;
+  /** The errors as they came, for when the hint isn't enough. */
+  details: string[];
+}
+
+/**
+ * One card per connector, however many calls failed. `errors` are `loadTasks` lines; `sync` are the
+ * checklist sync's problems, all with the connector `syncedWith`. `waiting` are connectors the
+ * checklist can't sync with for now.
+ */
+export function troubles(
+  errors: string[],
+  sync: string[],
+  syncedWith: string,
+  waiting: string[] = [],
+): Trouble[] {
+  const found = new Map<string, { details: string[]; synced: boolean }>();
+  const add = (connection: string, detail: string, synced: boolean) => {
+    const at = found.get(connection) ?? { details: [], synced: false };
+    if (!at.details.includes(detail)) at.details.push(detail);
+    at.synced ||= synced;
+    found.set(connection, at);
+  };
+  for (const line of errors) {
+    const { connection, message } = splitError(line);
+    add(connection, message, false);
+  }
+  for (const line of sync) add(syncedWith, line, true);
+
+  return [...found].map(([connection, { details, synced }]) => {
+    const name = connection || "A task app";
+    const kept =
+      synced || waiting.includes(connection)
+        ? " Your checklist changes are saved here and will sync later."
+        : "";
+    const card = { connection, details };
+    if (details.some(needsSignIn))
+      return {
+        ...card,
+        kind: "sign-in",
+        title: `${name} needs you to sign in again`,
+        hint: `Sign in to see its tasks.${kept}`,
+      };
+    if (details.some(isUnreachable))
+      return {
+        ...card,
+        kind: "unreachable",
+        title: `Can't reach ${name}`,
+        hint: `Check your internet connection, then try again.${kept}`,
+      };
+    return {
+      ...card,
+      kind: "other",
+      title: `${name} isn't working`,
+      hint: `Try again. If it keeps failing, see Details.${kept}`,
+    };
+  });
 }
 
 export async function loadTasks(tools: WidgetTool[]): Promise<Loaded> {

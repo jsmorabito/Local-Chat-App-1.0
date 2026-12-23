@@ -17,6 +17,7 @@
     openInMainWindow,
     openLink,
     openRouteInMainWindow,
+    reconnectMcpServer,
     signInMcpServer,
     type McpServer,
   } from "../lib/backend";
@@ -49,8 +50,8 @@
     loadCompleted,
     loadDescription,
     loadTasks,
-    needsSignIn,
-    splitError,
+    troubles,
+    disconnected,
     readers,
     writers,
     LOCAL_TASKS,
@@ -128,6 +129,8 @@
   let problem = $state<string | null>(null);
   /** The connector being signed in to in the browser (from an error line), if any. */
   let signingIn = $state<string | null>(null);
+  /** The connector being connected to again (from an error card), if any. */
+  let retrying = $state<string | null>(null);
   let draft = $state("");
   let draftBox = $state<HTMLInputElement | null>(null);
   let adding = $state(false);
@@ -317,6 +320,8 @@
       tools = found;
       checklist = parseChecklist(text);
       syncing = saved.settings.taskChecklistSync === true;
+      // Not waited for: the list shouldn't be held up by it.
+      void checkServers();
       if (!syncing) syncProblems = [];
       void sync();
       if (clean && saving === 0 && epoch === prefsEpoch) {
@@ -349,6 +354,14 @@
       }
     }
   }
+
+  /** Reads the connectors, to say which task apps are turned on but not connected. */
+  async function checkServers() {
+    servers = (await listMcpServers().catch(() => null)) ?? servers;
+  }
+  const down = $derived(
+    Object.entries(disconnected(servers)).filter(([name]) => !hidden.includes(name)),
+  );
 
   /** Shows or hides one source, and remembers it. A source being shown again is read again. */
   async function toggleSource(name: string) {
@@ -405,15 +418,42 @@
     filterOpen = true;
   }
 
+  const cards = $derived(
+    troubles(
+      [...errors, ...down.map(([name, why]) => `${name}: ${why}`)],
+      syncProblems,
+      tools.find((t) => t.tool === "list_checklist")?.connection ?? "Task App",
+      syncing ? down.map(([name]) => name).filter((n) => !/linear|github/i.test(n)) : [],
+    ),
+  );
+
+  async function serverNamed(connection: string): Promise<McpServer> {
+    const all = await listMcpServers();
+    const server = all.find((s) => s.name === connection || s.id === connection);
+    if (!server) throw new Error("That connector isn't set up. Add it in Settings › Connectors.");
+    return server;
+  }
+
+  /** Connects to the connector again, then reads the tasks. A dead connection stays dead without it. */
+  async function retry(connection: string) {
+    retrying = connection;
+    problem = null;
+    try {
+      await reconnectMcpServer((await serverNamed(connection)).id);
+      await load();
+    } catch (e) {
+      problem = `Couldn't reconnect to ${connection}: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      retrying = null;
+    }
+  }
+
   /** Opens the connector's sign-in page, then reads the tasks again. */
   async function signInTo(connection: string) {
     signingIn = connection;
     problem = null;
     try {
-      const servers = await listMcpServers();
-      const server = servers.find((s) => s.name === connection || s.id === connection);
-      if (!server) throw new Error("That connector isn't set up. Add it in Settings › Connectors.");
-      await signInMcpServer(server.id);
+      await signInMcpServer((await serverNamed(connection)).id);
       await load();
     } catch (e) {
       problem = `Couldn't sign in to ${connection}: ${e instanceof Error ? e.message : String(e)}`;
@@ -846,18 +886,17 @@
 
   onMount(() => {
     void load();
-    void listMcpServers()
-      .then((found) => (servers = found ?? []))
-      .catch(() => {});
     // Your apps connect a moment after the app starts, so the first look can find none: look
     // again every few seconds until one shows up, for up to half a minute.
     let looks = 0;
     const lookAgain = setInterval(() => {
-      if (readers(tools).length > 0 || ++looks > 10) {
+      const settled = !servers.some((s) => s.enabled && s.status?.state === "connecting");
+      if ((readers(tools).length > 0 && settled) || ++looks > 10) {
         clearInterval(lookAgain);
         return;
       }
       // Only the list of apps is read; the whole view is read again once one is there.
+      void checkServers();
       void sourcesOf()
         .then((found) => {
           if (readers(found).length > 0 && readers(tools).length === 0) {
@@ -960,10 +999,10 @@
       {/if}
       {#if loading && rows.length === 0}
         <p class="empty">Loading…</p>
-      {:else if rows.length === 0 && errors.length === 0 && hidden.length + hiddenScopes.length > 0}
+      {:else if rows.length === 0 && cards.length === 0 && hidden.length + hiddenScopes.length > 0}
         <p class="empty">Your filters are hiding everything.</p>
         <p class="empty"><button type="button" class="link" onclick={showAll}>Show all</button></p>
-      {:else if rows.length === 0 && errors.length === 0 && (!showChecklist || checklist.length === 0)}
+      {:else if rows.length === 0 && cards.length === 0 && (!showChecklist || checklist.length === 0)}
         {#if current === "checklist" && hasApp}
           <p class="empty">Your checklist is empty. Click + to add a task.</p>
         {:else if hasApp}
@@ -1083,24 +1122,33 @@
           </ul>
         </section>
       {/each}
-      {#each syncProblems as problem, i (i)}
-        <div class="error" role="alert"><p>{problem}</p></div>
-      {/each}
-      {#each errors as line (line)}
-        {@const err = splitError(line)}
+      {#each cards as card (card.connection)}
         <div class="error" role="alert">
-          {#if needsSignIn(err.message) && err.connection}
-            <p>{err.connection} needs you to sign in again.</p>
+          <p class="title">{card.title}</p>
+          <p class="hint">{card.hint}</p>
+          {#if card.connection && card.kind === "sign-in"}
             <button
               type="button"
               class="primary"
               disabled={signingIn !== null}
-              onclick={() => void signInTo(err.connection)}
-              >{signingIn === err.connection ? "Waiting for your browser…" : "Sign in"}</button
+              onclick={() => void signInTo(card.connection)}
+              >{signingIn === card.connection ? "Waiting for your browser…" : "Sign in"}</button
             >
-          {:else}
-            <p>{line}</p>
+          {:else if card.connection}
+            <button
+              type="button"
+              class="primary"
+              disabled={retrying !== null}
+              onclick={() => void retry(card.connection)}
+              >{retrying === card.connection ? "Connecting…" : "Try again"}</button
+            >
           {/if}
+          <details>
+            <summary>Details</summary>
+            {#each card.details as detail (detail)}
+              <p>{detail}</p>
+            {/each}
+          </details>
         </div>
       {/each}
       {#if asking && rows.length > 0}
@@ -1683,6 +1731,19 @@
     background: var(--color-accent);
     border: none;
     border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .error .title {
+    font-weight: var(--font-weight-semibold);
+  }
+  .error .hint {
+    color: var(--color-text);
+  }
+  .error details {
+    margin-top: var(--space-2);
+    color: var(--color-text-muted);
+  }
+  .error summary {
     cursor: pointer;
   }
   .error button:disabled {
