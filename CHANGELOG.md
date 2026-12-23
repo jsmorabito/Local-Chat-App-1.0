@@ -3,6 +3,12 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.21.1 — 2026-12-23
+
+- When a task app isn't working, Tasks now says what to do, with Try again or Sign in, instead of showing the technical error. The error is under Details.
+- A task app that isn't connected when Interfacer starts is now shown, instead of its tasks silently missing.
+- Being offline is no longer reported as needing to sign in again.
+
 ## 0.21.0 — 2026-12-23
 
 - You're now asked to choose an agent folder when Interfacer opens without one, and it can't be skipped or set back to none.
