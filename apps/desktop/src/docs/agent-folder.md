@@ -13,15 +13,16 @@ The app needs one: if none is chosen, it asks when it opens.
 
 ## What goes in it
 
-| Path                 | What it is                                                                                         |
-| -------------------- | -------------------------------------------------------------------------------------------------- |
-| `AGENTS.md`          | Standing instructions, sent at the start of every reply. Long files are cut, and the chat says so. |
-| `Persona.md`         | Optional. Voice and manner only. It never overrides `AGENTS.md`, permissions or what you ask.      |
-| `Memory/`            | Two short notes the assistant keeps itself. See [Memory](memory.md).                               |
-| `Skills/`            | Written instructions for kinds of task. See [Skills](skills.md).                                   |
-| `Schedules/`         | Prompts that run on a timetable. See [Scheduled tasks](schedules.md).                              |
-| `Reports/`           | Where the assistant saves what it makes. You can choose another folder name in Settings.           |
-| `Notes/Checklist.md` | The checklist in Tasks.                                                                            |
+| Path                     | What it is                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `AGENTS.md`              | Standing instructions, sent at the start of every reply. Long files are cut, and the chat says so. |
+| `Persona.md`             | Optional. Voice and manner only. It never overrides `AGENTS.md`, permissions or what you ask.      |
+| `Memory/`                | Two short notes the assistant keeps itself. See [Memory](memory.md).                               |
+| `Skills/`                | Written instructions for kinds of task. See [Skills](skills.md).                                   |
+| `Schedules/`             | Prompts that run on a timetable. See [Scheduled tasks](schedules.md).                              |
+| `Reports/`               | Where the assistant saves what it makes. You can choose another folder name in Settings.           |
+| `Notes/Checklist.md`     | The checklist in Tasks.                                                                            |
+| `Notes/Floating note.md` | The note in the floating window.                                                                   |
 
 > [!note] A write to `Persona.md`, a memory note, a `SKILL.md` or a schedule always asks first, in every mode, because each steers everything that comes after.
 

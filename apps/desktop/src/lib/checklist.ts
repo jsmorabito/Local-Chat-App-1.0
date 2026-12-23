@@ -1,16 +1,15 @@
 // The plain checklist of the Tasks view. It is a Markdown file of `- [ ] item` lines,
 // Notes/Checklist.md in your agent folder (or your first chat folder until you choose one), so
-// Obsidian shows it as ticks too. Every change reads the file first and writes it back only if it hasn't changed since,
-// so an edit made elsewhere in between isn't lost.
-import { agentLibrary } from "./agentFolder";
-import { chatLibraries, createChat, getSettings, readChat, trashChat, writeChat } from "./backend";
+// Obsidian shows it as ticks too. Every change reads the file first and writes it back only if it
+// hasn't changed since, so an edit made elsewhere in between isn't lost.
+import { createChat, readChat, writeChat } from "./backend";
+import { MISSING, noteLibrary, textAt } from "./homeNotes";
 import { parseDate, startOfDay, ymd } from "./agenda";
 
 const FOLDER = "Notes";
 const NAME = "Checklist";
 const PATH = `${FOLDER}/${NAME}.md`;
 const LINE = /^(\s*[-*] \[)([ xX])(\] )(.*)$/;
-const MISSING = /no such (file|chat)|not found|os error 2\b/i;
 
 /** A due day written the way Obsidian's Tasks plugin does: `📅 2026-12-08`, at the end of an item. */
 const DUE = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/;
@@ -193,47 +192,15 @@ export function withoutDone(text: string): string {
   return out.join("\n");
 }
 
-/** The file's text, or null when there isn't one. */
-async function textAt(lib: string): Promise<string | null> {
-  try {
-    return (await readChat(lib, PATH)).text;
-  } catch (e) {
-    if (MISSING.test(String(e))) return null;
-    throw e;
-  }
-}
-
-/** One move at a time, so two readers can't both copy the file. */
-let moving: Promise<void> | null = null;
-
-/**
- * The checklist used to be in the first chat folder. It moves to the agent folder, unless there is
- * one there already, in which case nothing moves.
- */
-async function move(from: string, to: string): Promise<void> {
-  if ((await textAt(to)) !== null) return;
-  const old = await textAt(from);
-  if (old === null) return;
-  await createChat(to, FOLDER, NAME, old);
-  // To the folder's .trash. If that fails there are two copies, and only the new one is used.
-  await trashChat(from, PATH, null, false).catch(() => {});
-}
-
 async function library(): Promise<string> {
-  const { settings } = await getSettings();
-  const first = chatLibraries(settings.libraries)[0]?.id;
-  const id = agentLibrary(settings)?.id ?? first;
+  const id = await noteLibrary(NAME);
   if (!id) throw new Error("Choose an agent folder in Settings to keep a checklist.");
-  if (first && first !== id) {
-    moving ??= move(first, id).finally(() => (moving = null));
-    await moving;
-  }
   return id;
 }
 
 /** The checklist's text; empty when there isn't one yet. */
 export async function readChecklist(): Promise<string> {
-  return (await textAt(await library())) ?? "";
+  return (await textAt(await library(), PATH)) ?? "";
 }
 
 /** Applies a change to the file as it is now. Tries again if the file changed under it. */

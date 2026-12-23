@@ -6,7 +6,7 @@ Changelog.
 ## Unreleased
 
 - You're now asked to choose an agent folder when Interfacer opens without one, and it can't be skipped or set back to none.
-- The checklist in Tasks is now kept in your agent folder (Notes/Checklist.md). Your current one moves there, unless that folder already has a checklist.
+- The checklist and the floating note are now kept in your agent folder, under Notes. The ones you have move there, unless that folder already has its own.
 - Settings › Floating window has Sync checklist with Task App. With it on, items you add, tick, reword or delete in Task App or in Tasks change in both, and are written to Notes/Checklist.md, each line ending with a short ID. Deleting is permanent, Clear included. An older Task App ticks items off instead of rewording or deleting them. If Task App was already connected, you may need to update it and reconnect it first.
 - Adding to the checklist in Tasks now keeps the line open for the next item, and pasting several lines adds one item per line.
 - Tasks and Calendar now wait and try again when the app says they are asking too fast, instead of showing an error.

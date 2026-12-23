@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-// Where the checklist file is kept: the agent folder, moved there from the first chat folder.
+// Where the checklist and floating note are kept: the agent folder, moved there from the first chat folder.
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeFs } from "../test-support/fake-fs";
 import { readChecklist, updateChecklist, withItem } from "./checklist";
+import { noteLibrary } from "./homeNotes";
 
 const libraries = [
   { id: "chats", label: "Chats", path: "/x/Chats" },
@@ -37,6 +38,14 @@ describe("where the checklist is kept", () => {
     expect(fs.files.get(NEW)).toBe(text);
     expect(fs.files.has(OLD)).toBe(false);
     expect(fs.calls.filter((c) => c.cmd === "create_chat")).toHaveLength(1);
+  });
+
+  it("moves the floating note the same way", async () => {
+    const fs = start("agent");
+    fs.files.set("chats/Notes/Floating note.md", "buy milk");
+    expect(await noteLibrary("Floating note")).toBe("agent");
+    expect(fs.files.get("agent/Notes/Floating note.md")).toBe("buy milk");
+    expect(fs.files.has("chats/Notes/Floating note.md")).toBe(false);
   });
 
   it("leaves both files alone when the agent folder already has one", async () => {

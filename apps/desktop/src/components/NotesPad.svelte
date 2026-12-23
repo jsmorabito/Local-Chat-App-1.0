@@ -17,9 +17,7 @@
   import { createScope } from "../lib/scope";
   import VoiceGlyph from "./VoiceGlyph.svelte";
   import {
-    chatLibraries,
     createChat,
-    getSettings,
     onAppWillRestart,
     onChatFileChanged,
     onVoiceMainKey,
@@ -34,6 +32,7 @@
     voiceNoteOpen,
     writeChat,
   } from "../lib/backend";
+  import { MISSING, noteLibrary } from "../lib/homeNotes";
 
   interface Props {
     /** An existing note to edit (in an Obsidian vault you approved); unset for the floating note. */
@@ -46,7 +45,7 @@
   // svelte-ignore state_referenced_locally
   const chosen = target;
 
-  /** The note lives in a plain Markdown file in your first chat folder, so Obsidian sees it too. */
+  /** The note is a plain Markdown file in your agent folder, so Obsidian sees it too. */
   const FOLDER = "Notes";
   const NAME = "Floating note";
   /** How long after you stop typing the note is saved. */
@@ -55,11 +54,9 @@
   let text = $state("");
   /** Whether the note has been read from disk (or found missing), so typing can't race the load. */
   let ready = $state(false);
-  /** What a read of a file that isn't there reports (from the file system or the stand-in). */
-  const MISSING = /no such (file|chat)|not found|os error 2\b/i;
   /** The note exists but couldn't be read, so it is left as it is. */
   let blocked = $state(false);
-  /** Set when no chat folder exists to keep the note in. */
+  /** What went wrong, such as there being no folder to keep the note in. */
   let problem = $state<string | null>(null);
   let host: HTMLDivElement | undefined = $state(undefined);
   let editor = $state.raw<NoteEditor | undefined>(undefined);
@@ -243,10 +240,13 @@
       return;
     }
     try {
-      const { settings } = await getSettings();
-      library = chatLibraries(settings.libraries)[0]?.id;
-    } catch {
-      library = undefined;
+      library = await noteLibrary(NAME);
+    } catch (e) {
+      // Not knowing where it is, or half moved: nothing is written.
+      problem = `Couldn't open the note: ${String(e)}`;
+      blocked = true;
+      ready = true;
+      return;
     }
     if (!library) {
       problem = "Add a chat folder in Settings to keep notes.";
