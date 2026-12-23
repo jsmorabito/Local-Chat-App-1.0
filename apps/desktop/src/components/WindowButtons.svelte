@@ -27,7 +27,8 @@
       onmousedown={keepFocus}
       onclick={() => void windowControl(b.action)}
     >
-      <Icon name={b.icon} />
+      <!-- The size has to be given here: the icon sets it on itself, which a style can't undo. -->
+      <Icon name={b.icon} size="100%" />
     </button>
   {/each}
 </div>
@@ -35,17 +36,17 @@
 <style>
   .buttons {
     position: fixed;
-    top: calc((var(--size-titlebar) - var(--size-light)) / 2);
-    left: var(--space-4);
+    top: calc((var(--size-titlebar) - var(--size-window-button)) / 2);
+    left: var(--size-window-buttons-left);
     z-index: var(--z-window-buttons);
     display: flex;
-    gap: var(--space-2);
+    gap: var(--size-window-button-gap);
   }
   button {
     display: grid;
     place-items: center;
-    width: var(--size-light);
-    height: var(--size-light);
+    width: var(--size-window-button);
+    height: var(--size-window-button);
     padding: var(--space-0);
     border: none;
     border-radius: var(--radius-full);
@@ -64,10 +65,8 @@
     background: var(--color-light-off);
   }
   button :global(svg) {
-    width: 100%;
-    height: 100%;
     color: var(--color-light-glyph);
-    stroke-width: 3;
+    stroke-width: var(--border-width-medium);
     opacity: 0;
   }
   .buttons:hover button :global(svg) {
