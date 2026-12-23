@@ -195,6 +195,8 @@ export interface Settings {
   taskSourcesHidden?: string[];
   /** Repositories and teams hidden in Tasks, each as "<connection>::<repository or team>". */
   taskScopesHidden?: string[];
+  /** Whether the Tasks checklist is kept in step with Task App's. */
+  taskChecklistSync?: boolean;
   /** The floating window's side chat: "off" (not kept), a chat folder's id, or unset for the first one. */
   sideChatSave?: string;
   /** The help and settings button wears a glass orb instead of the turning solid. */
@@ -1499,6 +1501,7 @@ export async function saveTaskView(choices: {
   addTo?: string;
   hiddenSources?: string[];
   hiddenScopes?: string[];
+  checklistSync?: boolean;
 }): Promise<void> {
   if (!inTauri()) return;
   return invoke("save_task_view", choices);

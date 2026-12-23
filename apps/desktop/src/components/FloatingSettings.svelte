@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DEFAULT_PANEL_SHORTCUT } from "../lib/backend";
   import BrowserSearchSetting from "./BrowserSearchSetting.svelte";
+  import ChecklistSyncSetting from "./ChecklistSyncSetting.svelte";
   import NewTaskSetting from "./NewTaskSetting.svelte";
   import SideChatSetting from "./SideChatSetting.svelte";
   import SettingsCard from "./SettingsCard.svelte";
@@ -22,6 +23,7 @@
   />
 </SettingsCard>
 <NewTaskSetting />
+<ChecklistSyncSetting />
 <SideChatSetting />
 <SettingsCard title="Browser">
   <BrowserSearchSetting />

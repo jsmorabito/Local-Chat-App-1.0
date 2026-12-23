@@ -1,12 +1,14 @@
-//! The connector tools the floating window's Tasks and Calendar views use, with nothing to set
-//! up. Only the tools below can be asked for. Calendar tools (`list_events`, `list-events`,
+//! The connector tools the floating window's Tasks and Calendar views use, with nothing
+//! to set up. Only the tools below can be asked for. Calendar tools (`list_events`, `list-events`,
 //! `calendar_events`) are specific enough to take from any connector. The issue tools have names
 //! other servers share (GitHub has `update_issue`), so they are used only on a connector that is a
 //! task app by name: Task App or Linear. GitHub is allowed one read, `search_issues`, to list the
-//! issues assigned to you; it gets no write. The reads show your own issues and events; the writes
-//! (`create_issue`, `update_issue`, `save_issue`) run only from a button or Enter in the view,
-//! without a prompt. The gate's hard limits still apply to every call. See D20 in
-//! docs/decisions.md.
+//! issues assigned to you; it gets no write. The checklist tools, for syncing the checklist, are
+//! used only on a connector named Task App. The reads show your own issues, events and
+//! checklist; the writes (`create_issue`, `update_issue`, `save_issue`, `add_checklist_item`,
+//! `set_checklist_item_done`, `update_checklist_item`, `delete_checklist_item`) run without a prompt, only when you act in a view (or, for the
+//! checklist, have turned on syncing). The gate's hard limits still apply to every call. See D20
+//! and D34 in docs/decisions.md.
 
 use std::collections::HashSet;
 
@@ -23,6 +25,15 @@ const ISSUES: &[&str] = &[
     "list_projects",
 ];
 
+/// The checklist sync's tools, taken only from a connector named Task App.
+const CHECKLIST: &[&str] = &[
+    "list_checklist",
+    "add_checklist_item",
+    "set_checklist_item_done",
+    "update_checklist_item",
+    "delete_checklist_item",
+];
+
 /// The one tool taken from a connector named GitHub: a search for the issues assigned to you.
 const GITHUB: &[&str] = &["search_issues"];
 
@@ -35,6 +46,7 @@ pub fn all_tools() -> impl Iterator<Item = &'static str> {
         .iter()
         .chain(ISSUES.iter())
         .chain(GITHUB.iter())
+        .chain(CHECKLIST.iter())
         .copied()
 }
 
@@ -42,11 +54,16 @@ pub fn all_tools() -> impl Iterator<Item = &'static str> {
 pub fn is_task_app(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     // A connector named for GitHub is GitHub, whatever else its name says.
+    !n.contains("github") && (n.contains("linear") || is_task_app_itself(&n))
+}
+
+/// Whether a connector is Task App itself, going by its name.
+pub fn is_task_app_itself(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    // A name that also says GitHub or Linear is taken to be that one.
     !n.contains("github")
-        && (n.contains("linear")
-            || n.contains("task app")
-            || n.contains("task-app")
-            || n.contains("taskapp"))
+        && !n.contains("linear")
+        && (n.contains("task app") || n.contains("task-app") || n.contains("taskapp"))
 }
 
 /// Whether a connector is GitHub, going by its name.
@@ -59,6 +76,7 @@ pub fn supports(connection: &str, tool: &str) -> bool {
     CALENDAR.contains(&tool)
         || (ISSUES.contains(&tool) && is_task_app(connection))
         || (GITHUB.contains(&tool) && is_github(connection))
+        || (CHECKLIST.contains(&tool) && is_task_app_itself(connection))
 }
 
 /// The connector tools on offer: each enabled connector's usable tools, as (name, tool) pairs.
@@ -137,6 +155,40 @@ mod tests {
         assert!(supports("Apple Calendar", "calendar_events"));
         assert!(!supports("Task App", "delete_issue"));
         assert!(!supports("Task App", ""));
+    }
+
+    #[test]
+    fn checklist_tools_are_for_task_app_only() {
+        for tool in [
+            "list_checklist",
+            "add_checklist_item",
+            "set_checklist_item_done",
+            "update_checklist_item",
+            "delete_checklist_item",
+        ] {
+            assert!(supports("Task App", tool), "{tool}");
+            assert!(supports("task-app", tool), "{tool}");
+            assert!(!supports("Linear", tool), "{tool}");
+            assert!(!supports("Linear (Task App)", tool), "{tool}");
+            assert!(!supports("GitHub (Task App)", tool), "{tool}");
+            assert!(!supports("Google Calendar", tool), "{tool}");
+        }
+        assert!(!supports("Task App", "clear_checklist"));
+    }
+
+    #[test]
+    fn resolve_and_sources_cover_the_checklist() {
+        let servers = vec![server("a", "Task App", true), server("c", "Linear", true)];
+        assert!(resolve(&servers, "Task App", "add_checklist_item").is_ok());
+        assert!(resolve(&servers, "Linear", "add_checklist_item").is_err());
+        let offered: HashSet<String> = ["Task App", "Linear"]
+            .iter()
+            .map(|c| crate::mcp::qualified_name(c, "list_checklist"))
+            .collect();
+        assert_eq!(
+            sources(&servers, &offered),
+            vec![("Task App".to_string(), "list_checklist".to_string())]
+        );
     }
 
     #[test]

@@ -897,7 +897,10 @@
               disabled={!settings}
               onchange={(e) => setAgentFolder(e.currentTarget.value || null)}
             >
-              <option value="">None</option>
+              <!-- It is required, so there is no going back to none. -->
+              {#if !agent}
+                <option value="" disabled>Choose one…</option>
+              {/if}
               {#each settings?.libraries ?? [] as lib (lib.id)}
                 <option value={lib.id}>{lib.label}</option>
               {/each}

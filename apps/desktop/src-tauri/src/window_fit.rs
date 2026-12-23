@@ -1,6 +1,7 @@
 //! The main window: kept within the screen it is on, and on Linux, if you ask for it, without
 //! the desktop's title bar (the page then draws the window buttons in its own top row).
 
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 
 use tauri::utils::config::WindowConfig;
@@ -102,6 +103,7 @@ pub fn prepare<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
 }
 
 /// The saved setting. Only reads: a damaged file is left for the app's own start to deal with.
+#[cfg(any(target_os = "linux", test))]
 fn wanted(config_dir: &Path) -> bool {
     std::fs::read_to_string(config_dir.join("settings.json"))
         .ok()
@@ -175,11 +177,12 @@ mod tests {
             height: 760.0,
             ..Default::default()
         };
-        fit_config(&mut config, (600.0, 500.0));
+        // Shorter than the minimum height, whether or not room is left for panels.
+        fit_config(&mut config, (600.0, 400.0));
         assert_eq!(config.width, 600.0);
-        assert_eq!(config.height, 500.0 - PANEL_ROOM);
+        assert_eq!(config.height, 400.0 - PANEL_ROOM);
         assert_eq!(config.min_width, Some(600.0));
-        assert_eq!(config.min_height, Some(500.0 - PANEL_ROOM));
+        assert_eq!(config.min_height, Some(400.0 - PANEL_ROOM));
     }
 
     #[test]

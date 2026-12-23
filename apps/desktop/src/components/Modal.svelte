@@ -1,6 +1,6 @@
 <script lang="ts">
   // A dialog over the whole window: a titled card on a dimmed backdrop. Escape, the close button
-  // or a click outside the card closes it.
+  // or a click outside the card closes it. A required one can't be closed, and keeps the keyboard.
   import Icon from "./Icon.svelte";
   import type { Snippet } from "svelte";
 
@@ -8,12 +8,16 @@
     title,
     onClose,
     wide = false,
+    required = false,
     children,
   }: {
     title: string;
-    onClose: () => void;
+    /** Unset for a required dialog. */
+    onClose?: () => void;
     /** For longer reading, like the changelog. */
     wide?: boolean;
+    /** It has to be answered: no close button, and Tab stays inside. */
+    required?: boolean;
     children: Snippet;
   } = $props();
 
@@ -30,6 +34,20 @@
     return { destroy: () => node.remove() };
   }
 
+  /** Tab goes round the dialog's own controls, never to the app behind it. */
+  function keepInside(e: KeyboardEvent) {
+    const controls = [
+      ...(card?.querySelectorAll<HTMLElement>(
+        "button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]",
+      ) ?? []),
+    ];
+    const at = controls.indexOf(document.activeElement as HTMLElement);
+    const edge = e.shiftKey ? at <= 0 : at < 0 || at === controls.length - 1;
+    if (!edge) return;
+    e.preventDefault();
+    (controls[e.shiftKey ? controls.length - 1 : 0] ?? card)?.focus();
+  }
+
   $effect(() => {
     // Focus the card unless something inside it (a text field) already took focus.
     if (card && !card.contains(document.activeElement)) card.focus();
@@ -40,8 +58,8 @@
   onkeydown={(e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
-    }
+      if (!required) onClose?.();
+    } else if (e.key === "Tab" && required) keepInside(e);
   }}
 />
 
@@ -49,7 +67,7 @@
   class="backdrop"
   role="presentation"
   use:toBody
-  onclick={(e) => e.target === e.currentTarget && onClose()}
+  onclick={(e) => e.target === e.currentTarget && !required && onClose?.()}
 >
   <div
     class="card"
@@ -62,9 +80,11 @@
   >
     <header>
       <h2 {id}>{title}</h2>
-      <button type="button" class="close" aria-label="Close" onclick={onClose}>
-        <Icon name="x" />
-      </button>
+      {#if !required}
+        <button type="button" class="close" aria-label="Close" onclick={onClose}>
+          <Icon name="x" />
+        </button>
+      {/if}
     </header>
     <div class="body">
       {@render children()}

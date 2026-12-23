@@ -1,15 +1,25 @@
 <script lang="ts">
+  // What a first launch needs: a folder for chats, and an agent folder, which is required.
+  import { untrack } from "svelte";
+  import { agentLibrary } from "../lib/agentFolder";
+  import Modal from "./Modal.svelte";
   import {
     chooseLibraryFolder,
     defaultChatFolder,
     getSettings,
     useDefaultChatFolder,
     chatLibraries,
+    LIBRARIES_CHANGED,
+    saveSettings,
+    type Library,
+    type Settings,
   } from "../lib/backend";
 
   const DISMISSED_KEY = "local-chat:chat-folder-setup-dismissed";
 
-  let visible = $state(false);
+  /** Which question is showing, if any. */
+  let step = $state<"chats" | "agent" | null>(null);
+  let libraries = $state<Library[]>([]);
   let folder = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -22,19 +32,28 @@
     }
   }
 
-  // First load: no chat folder yet, so offer the default one.
+  /** Asks for what is still missing: a chat folder (which can wait), then an agent folder. */
+  async function next() {
+    const { settings } = await getSettings();
+    libraries = settings.libraries;
+    if (chatLibraries(libraries).length === 0 && !dismissedThisSession()) {
+      folder = await defaultChatFolder();
+      step = "chats";
+    } else step = agentLibrary(settings) ? null : "agent";
+  }
+
   $effect(() => {
-    if (dismissedThisSession()) return;
-    void Promise.all([getSettings(), defaultChatFolder()])
-      .then(([{ settings }, path]) => {
-        if (chatLibraries(settings.libraries).length === 0) {
-          folder = path;
-          visible = true;
-        }
-      })
-      .catch(() => {
+    const check = () => {
+      // While answering, `run` asks again itself.
+      if (busy) return;
+      void next().catch(() => {
         // Settings errors show on the settings page; no prompt without them.
       });
+    };
+    untrack(check);
+    // Removing the agent folder in Settings brings the question back.
+    window.addEventListener(LIBRARIES_CHANGED, check);
+    return () => window.removeEventListener(LIBRARIES_CHANGED, check);
   });
 
   async function run(action: () => Promise<unknown>) {
@@ -42,12 +61,29 @@
     error = null;
     try {
       const result = await action();
-      if (result !== null) visible = false; // null: the picker was cancelled
+      if (result !== null) await next(); // null: the picker was cancelled
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
       busy = false;
     }
+  }
+
+  async function useAsAgent(id: string) {
+    const { settings } = await getSettings();
+    const changed = $state.snapshot(settings) as Settings;
+    changed.agentLibrary = id;
+    return saveSettings(changed);
+  }
+
+  /** Picks a folder, added as a vault, and makes it the agent folder. */
+  async function chooseAgentFolder() {
+    const before = new Set(libraries.map((l) => l.id));
+    const updated = await chooseLibraryFolder("vault");
+    if (!updated) return null;
+    const added = updated.libraries.find((l) => !before.has(l.id));
+    if (!added) throw new Error("That folder is already one of your folders. Pick it above.");
+    return useAsAgent(added.id);
   }
 
   function later() {
@@ -56,14 +92,13 @@
     } catch {
       // Private mode: the prompt just returns on the next launch.
     }
-    visible = false;
+    void next().catch(() => (step = null));
   }
 </script>
 
-{#if visible}
-  <div class="backdrop">
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="folder-setup-title">
-      <h2 id="folder-setup-title">Where should chats be saved?</h2>
+{#if step === "chats"}
+  <Modal title="Where should chats be saved?" onClose={later}>
+    <div class="setup">
       <p>Chats are plain Markdown files, kept in a folder on this computer.</p>
       <p class="path"><code>{folder}</code></p>
       {#if error}
@@ -78,33 +113,38 @@
       </div>
       <p class="hint">You can add or change folders later in Settings › Libraries.</p>
     </div>
-  </div>
+  </Modal>
+{:else if step === "agent"}
+  <Modal title="Choose your agent folder" required>
+    <div class="setup">
+      <p>
+        It holds your checklist and the files the models make. Its AGENTS.md, if it has one, is read
+        with every reply.
+      </p>
+      {#if error}
+        <p class="error" role="alert">{error}</p>
+      {/if}
+      <div class="actions">
+        {#each libraries as lib (lib.id)}
+          <button disabled={busy} title={lib.path} onclick={() => run(() => useAsAgent(lib.id))}>
+            Use {lib.label}
+          </button>
+        {/each}
+        <button class="primary" disabled={busy} onclick={() => run(chooseAgentFolder)}>
+          Choose a folder…
+        </button>
+      </div>
+      <p class="hint">You can change it later in Settings › Libraries.</p>
+    </div>
+  </Modal>
 {/if}
 
 <style>
-  /* Over everything in the window: the chat pane comes later on the page, so without this its
-     greeting and message box draw over the dialog and take its clicks. */
-  .backdrop {
-    position: fixed;
-    inset: var(--space-0);
-    z-index: var(--z-modal);
-    display: grid;
-    place-items: center;
-    background: var(--color-overlay);
-  }
-  .dialog {
+  .setup {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    width: min(100%, var(--size-content-max));
-    max-width: calc(var(--size-content-max) / 1.5);
-    padding: var(--space-5);
-    background: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-md);
   }
-  h2,
   p {
     margin: var(--space-0);
   }
