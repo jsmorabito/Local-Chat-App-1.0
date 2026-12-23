@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use tauri::utils::config::WindowConfig;
 use tauri::{AppHandle, LogicalSize, Manager, Monitor, Window};
 
 /// Room left for panels and docks when the window first opens. Wayland reports the whole screen
@@ -32,6 +33,27 @@ fn fitted(size: (f64, f64), area: (f64, f64), room: f64) -> (f64, f64) {
     (size.0.min(area.0), size.1.min((area.1 - room).max(1.0)))
 }
 
+/// The screen to assume when a window can't say which one it is on.
+fn smallest(monitors: Vec<Monitor>) -> Option<Monitor> {
+    monitors
+        .into_iter()
+        .min_by(|a, b| area(a).1.total_cmp(&area(b).1))
+}
+
+/// Cuts a window's settings down to the screen, before it is made.
+fn fit_config(config: &mut WindowConfig, screen: (f64, f64)) {
+    let min = fitted(MIN, screen, PANEL_ROOM);
+    (config.min_width, config.min_height) = (Some(min.0), Some(min.1));
+    (config.width, config.height) = fitted((config.width, config.height), screen, PANEL_ROOM);
+}
+
+/// The same for a main window that is being made again after it was closed.
+pub fn fit_new(app: &AppHandle, config: &mut WindowConfig) {
+    if let Some(monitor) = smallest(app.available_monitors().unwrap_or_default()) {
+        fit_config(config, area(&monitor));
+    }
+}
+
 /// Shrinks the main window if it is bigger than its screen. With `opening`, room is also left for
 /// panels, and a screen that can't be told (a hidden Wayland window) counts as the smallest one.
 /// Later calls leave a window you sized yourself alone unless it no longer fits at all.
@@ -41,11 +63,7 @@ pub fn fit(window: &Window, opening: bool) {
     }
     let mut monitor = window.current_monitor().ok().flatten();
     if monitor.is_none() && opening {
-        monitor = window
-            .available_monitors()
-            .unwrap_or_default()
-            .into_iter()
-            .min_by(|a, b| area(a).1.total_cmp(&area(b).1));
+        monitor = smallest(window.available_monitors().unwrap_or_default());
     }
     let Some(monitor) = monitor else { return };
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
@@ -148,6 +166,20 @@ mod tests {
             std::fs::write(&file, text).unwrap();
             assert_eq!(wanted(dir.path()), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn a_new_windows_settings_are_cut_down_before_it_is_made() {
+        let mut config = WindowConfig {
+            width: 1100.0,
+            height: 760.0,
+            ..Default::default()
+        };
+        fit_config(&mut config, (600.0, 500.0));
+        assert_eq!(config.width, 600.0);
+        assert_eq!(config.height, 500.0 - PANEL_ROOM);
+        assert_eq!(config.min_width, Some(600.0));
+        assert_eq!(config.min_height, Some(500.0 - PANEL_ROOM));
     }
 
     #[test]
