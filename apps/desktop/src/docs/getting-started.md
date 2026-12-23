@@ -28,6 +28,6 @@ Each chat has a permission mode, shown above the message box. New chats start in
 
 ## Next steps
 
-- Give the assistant standing instructions and memory in the [agent folder](agent-folder.md).
+- Choose your [agent folder](agent-folder.md) when the app asks, and give the assistant standing instructions and memory in it.
 - Learn what a chat file looks like in [the chat file format](chat-format.md).
 - Find your way around the code in [Architecture](architecture.md).

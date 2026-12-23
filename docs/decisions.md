@@ -1282,3 +1282,15 @@ removed. What was agreed is remembered per checklist file, so another chat folde
 the webview's storage). It runs when Tasks is opened, when the window gets focus and after a change in
 Tasks, so an edit made in Obsidian goes over the next time. A failed call leaves the file as it is and
 is tried again. The tools are on D20's fixed list, only for a connector named Task App.
+
+## D35 — An agent folder is required, and holds the checklist (2026-12-23)
+
+The agent folder is where the things that are yours and not chats belong, so the app asks for one on
+opening when none is chosen, with no "Not now", and Settings has no way back to none. Without it the
+checklist sat among the chat files, where people didn't look for it.
+
+The checklist is `Notes/Checklist.md` in the agent folder. One found in the first chat folder is
+copied there and the old file goes to that folder's `.trash`; if the agent folder already has a
+checklist, both are left alone. Code that reads the agent folder still copes with none (the prompt
+may not have been answered, and other windows don't show it), so the checklist falls back to the
+first chat folder.

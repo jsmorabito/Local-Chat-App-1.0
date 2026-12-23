@@ -514,17 +514,14 @@ describe("settings page with the Rust backend (mocked IPC)", () => {
       await waitFor(() => expect("agentReportsFolder" in saved.at(-1)!).toBe(false));
     });
 
-    it("clears the choice with None", async () => {
+    it("has no way back to none, since it is required", async () => {
       more = { libraries: [VAULT as never], agentLibrary: "lib-v" };
-      const user = userEvent.setup();
       render(SettingsPage, { section: "libraries" });
       const select = (await screen.findByRole("combobox", {
         name: "Agent folder",
       })) as HTMLSelectElement;
       await waitFor(() => expect(select.value).toBe("lib-v"));
-      await user.selectOptions(select, "");
-      await waitFor(() => expect(saved.at(-1)).toBeDefined());
-      expect("agentLibrary" in saved.at(-1)!).toBe(false);
+      expect([...select.options].map((o) => o.value)).not.toContain("");
     });
   });
 
