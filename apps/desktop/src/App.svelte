@@ -107,7 +107,7 @@
     void titleBarMerged()
       .then((merged) => {
         mergedTitleBar = merged;
-        if (merged) document.documentElement.classList.add("titlebar-overlay");
+        if (merged) document.documentElement.classList.add("titlebar-overlay", "titlebar-merged");
       })
       .catch(() => {});
   });

@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.20.2 — 2026-12-22
+
+- On Linux with a merged title bar, the top row is a little taller, so the window buttons sit where they do in the fly terminal.
+
 ## 0.20.1 — 2026-12-22
 
 - On Linux with a merged title bar, the close, minimize and maximize symbols now stay inside their buttons, which are a little larger.
