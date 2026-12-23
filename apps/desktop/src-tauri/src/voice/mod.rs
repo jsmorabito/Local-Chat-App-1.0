@@ -1404,13 +1404,14 @@ fn open_main(app: &AppHandle, chat_key: Option<&str>, route: Option<&str>) -> Re
     }
     // It was closed: make a new one from the app's window settings. A new window can't be told
     // what to open once it is running, so its first page is set before the app's scripts start.
-    let config = app
+    let mut config = app
         .config()
         .app
         .windows
         .first()
         .cloned()
         .ok_or("The main window isn't set up.")?;
+    crate::window_fit::fit_new(app, &mut config);
     let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)
         .map_err(|e| format!("Couldn't reopen the main window: {e}"))?;
     if let Some(key) = chat_key {

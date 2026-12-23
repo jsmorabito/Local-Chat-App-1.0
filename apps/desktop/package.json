@@ -1,6 +1,6 @@
 {
   "name": "@local-chat/desktop",
-  "version": "0.20.2",
+  "version": "0.20.3",
   "private": true,
   "description": "Local-first AI chat desktop app (Tauri + Svelte).",
   "license": "MIT",
