@@ -5,6 +5,7 @@
   import Launcher from "./components/Launcher.svelte";
   import VoicePill from "./components/VoicePill.svelte";
   import ActionWindow from "./components/ActionWindow.svelte";
+  import WindowButtons from "./components/WindowButtons.svelte";
   import FloatingChat from "./components/FloatingChat.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import { href, parseRoute } from "./lib/router";
@@ -28,6 +29,7 @@
     onOpenRoute,
     openInMainWindow,
     openRouteInMainWindow,
+    titleBarMerged,
     type UpdateInfo,
   } from "./lib/backend";
   import { applyTheme, loadTheme, saveTheme } from "./lib/theme";
@@ -98,6 +100,18 @@
     firstPage === "pill"
       ? location.hash
       : null;
+  // Linux, opt-in: the page stands in for the title bar, laid out as on macOS.
+  let mergedTitleBar = $state(false);
+  $effect(() => {
+    if (smallWindowHash) return;
+    void titleBarMerged()
+      .then((merged) => {
+        mergedTitleBar = merged;
+        if (merged) document.documentElement.classList.add("titlebar-overlay");
+      })
+      .catch(() => {});
+  });
+
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
 
@@ -239,6 +253,7 @@
 {:else}
   <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
   <div class="titlebar" data-tauri-drag-region></div>
+  {#if mergedTitleBar}<WindowButtons />{/if}
   <ChatFolderSetup />
 {/if}
 

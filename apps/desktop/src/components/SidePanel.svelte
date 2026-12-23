@@ -67,7 +67,7 @@
     onpointerup={() => (dragging = false)}
     onpointercancel={() => (dragging = false)}
   ></div>
-  <header>
+  <header data-tauri-drag-region="deep">
     <div class="tabs" role="tablist" aria-label="Open pages">
       <button
         type="button"

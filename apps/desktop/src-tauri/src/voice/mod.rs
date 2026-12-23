@@ -1391,6 +1391,8 @@ fn open_main(app: &AppHandle, chat_key: Option<&str>, route: Option<&str>) -> Re
     if let Some(main) = app.get_window("main") {
         main.show().map_err(|e| e.to_string())?;
         main.unminimize().map_err(|e| e.to_string())?;
+        // The screen may have changed since it was last shown.
+        crate::window_fit::fit(&main, false);
         main.set_focus().map_err(|e| e.to_string())?;
         if let Some(key) = chat_key {
             let _ = app.emit_to("main", "open-chat", key);

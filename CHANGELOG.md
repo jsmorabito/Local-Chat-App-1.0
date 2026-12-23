@@ -3,6 +3,11 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.20.0 — 2026-12-22
+
+- The main window now fits the screen it is on: on a small one it opens smaller instead of being cut off.
+- On Linux, Settings › General has Merge title bar: red, yellow and green window buttons move into the app's top row, in place of a separate title bar. It takes effect when the app next starts.
+
 ## 0.19.0 — 2026-12-22
 
 - On KDE, dictation now has hold-to-talk: hold your shortcut, speak and let go, or tap it to keep listening and tap again to send. Set the shortcut under Local Chat › Dictate in System Settings › Keyboard › Shortcuts.

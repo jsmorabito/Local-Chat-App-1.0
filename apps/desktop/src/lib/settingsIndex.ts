@@ -17,6 +17,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { label: "Mermaid diagrams", section: "general", page: "General", words: "draw chart" },
   { label: "Check for updates", section: "general", page: "General", words: "version upgrade" },
   { label: "Menu bar icon", section: "general", page: "General", words: "tray status" },
+  {
+    label: "Merge title bar",
+    section: "general",
+    page: "General",
+    words: "linux window buttons traffic lights",
+  },
   { label: "Suggest a task", section: "general", page: "General", words: "experimental card" },
   {
     label: "Scheduled tasks",

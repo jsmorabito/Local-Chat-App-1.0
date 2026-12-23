@@ -428,6 +428,9 @@ pub struct Settings {
     /// Show the menu bar icon while the app is running.
     #[serde(default = "enabled_by_default")]
     pub menu_bar_icon: bool,
+    /// Linux: no desktop title bar; the window buttons sit in the app's top row. Read at start.
+    #[serde(default)]
+    pub merge_title_bar: bool,
     /// The launcher's web search: the engine and the browser that opens the results.
     #[serde(default)]
     pub web: crate::web::WebSettings,
@@ -460,6 +463,7 @@ impl Default for Settings {
             obsidian: crate::obsidian::ObsidianSettings::default(),
             check_updates: true,
             menu_bar_icon: true,
+            merge_title_bar: false,
             web: crate::web::WebSettings::default(),
             launcher: Default::default(),
             experimental: Experimental::default(),
@@ -468,7 +472,7 @@ impl Default for Settings {
     }
 }
 
-const KNOWN_KEYS: [&str; 18] = [
+const KNOWN_KEYS: [&str; 19] = [
     "version",
     "theme",
     "defaultPermissionMode",
@@ -484,6 +488,7 @@ const KNOWN_KEYS: [&str; 18] = [
     "obsidian",
     "checkUpdates",
     "menuBarIcon",
+    "mergeTitleBar",
     "web",
     "launcher",
     "experimental",
@@ -560,6 +565,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "menuBarIcon", &mut warnings) {
         settings.menu_bar_icon = v;
+    }
+    if let Some(v) = take(&mut map, "mergeTitleBar", &mut warnings) {
+        settings.merge_title_bar = v;
     }
     if let Some(v) = take(&mut map, "experimental", &mut warnings) {
         settings.experimental = v;
