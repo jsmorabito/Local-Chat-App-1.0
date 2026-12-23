@@ -533,6 +533,12 @@
   --size-titlebar: 38px;
 }
 
+/* Linux with the title bar merged: the same height as the fly terminal's top bar, so the window
+   buttons sit at the same place in both. */
+:root.titlebar-overlay.titlebar-merged {
+  --size-titlebar: 44px;
+}
+
 /* The floating chat and quick action windows are rounded glass, like Raycast's notes window:
    macOS blurs what is behind them, so their own background is only a light tint, and each
    message is a soft translucent bubble. Kept last so it wins over the dark themes. */
