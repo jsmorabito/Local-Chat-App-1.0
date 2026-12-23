@@ -3,7 +3,7 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
-## Unreleased
+## 0.21.0 — 2026-12-23
 
 - You're now asked to choose an agent folder when Interfacer opens without one, and it can't be skipped or set back to none.
 - The checklist and the floating note are now kept in your agent folder, under Notes. The ones you have move there, unless that folder already has its own. They follow if you choose another agent folder.
