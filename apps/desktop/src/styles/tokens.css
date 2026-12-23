@@ -357,6 +357,10 @@
   --size-toggle: 28px;
   /* One of the window's dots (Linux floating windows). */
   --size-light: 12px;
+  /* The main window's own buttons on Linux, sized and spaced as in the fly terminal. */
+  --size-window-button: 14px;
+  --size-window-button-gap: 10px;
+  --size-window-buttons-left: 10px;
   --size-toggle-left: 84px;
   /* Where a header can start while the sidebar is collapsed: past the traffic lights and toggle. */
   --size-chrome-clear: calc(var(--size-toggle-left) + var(--size-toggle) + var(--space-2));

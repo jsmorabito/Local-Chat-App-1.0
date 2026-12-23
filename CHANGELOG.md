@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.20.1 — 2026-12-22
+
+- On Linux with a merged title bar, the close, minimize and maximize symbols now stay inside their buttons, which are a little larger.
+
 ## 0.20.0 — 2026-12-22
 
 - The main window now fits the screen it is on: on a small one it opens smaller instead of being cut off.
