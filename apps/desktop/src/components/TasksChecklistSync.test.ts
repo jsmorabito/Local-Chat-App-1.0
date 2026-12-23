@@ -12,7 +12,23 @@ let fs: FakeFs;
 let items: { id: string; text: string; done: boolean }[];
 let failing: boolean;
 
+let unreachable: boolean;
+let reconnects: number;
+let state: string;
+const server = (state: string) => ({
+  id: "s1",
+  name: "Task App",
+  enabled: true,
+  status: { state, needsAuth: false, error: state === "failed" ? "Couldn't reach it" : null },
+});
+
 const extra = (cmd: string, args: Record<string, unknown>) => {
+  if (cmd === "list_mcp_servers") return [server(state)];
+  if (cmd === "reconnect_mcp_server") {
+    reconnects++;
+    state = unreachable ? "failed" : "connected";
+    return [server(state)];
+  }
   if (cmd === "floating_sources") {
     return ["list_checklist", "update_checklist_item", "delete_checklist_item"].map((tool) => ({
       connection: "Task App",
@@ -23,6 +39,11 @@ const extra = (cmd: string, args: Record<string, unknown>) => {
   }
   if (cmd !== "floating_tool_call") return null;
   const input = args.input as { id?: string; text?: string; done?: boolean };
+  if (unreachable)
+    return {
+      status: "error",
+      reason: "The MCP server failed: OAuth token refresh failed: Request failed",
+    };
   if (failing && args.tool !== "list_checklist") return { status: "error", reason: "Offline" };
   let result: unknown = items;
   if (args.tool === "add_checklist_item") {
@@ -55,6 +76,9 @@ const start = (on: boolean) => {
 beforeEach(() => {
   localStorage.clear();
   failing = false;
+  unreachable = false;
+  reconnects = 0;
+  state = "connected";
   items = [{ id: "i1", text: "Wrap gift", done: false }];
 });
 afterEach(async () => {
@@ -139,5 +163,42 @@ describe("Tasks checklist synced with Task App", () => {
     render(TasksPad, { addRequest: 0 });
     expect(await screen.findByText(/Couldn't add “Get gmail” to Task App: Offline/)).toBeTruthy();
     expect(fs.files.get(FILE)).toContain("- [ ] Get gmail");
+  });
+
+  it("offers to try again when Task App can't be reached, and recovers", async () => {
+    start(true);
+    unreachable = true;
+    const user = userEvent.setup();
+    render(TasksPad, { addRequest: 0 });
+    expect(await screen.findByText("Can't reach Task App")).toBeTruthy();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    // Still down: the card stays.
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(reconnects).toBe(1));
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+
+    unreachable = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(await screen.findByText("Wrap gift")).toBeTruthy();
+  });
+
+  it("says so when Task App wasn't connected to begin with", async () => {
+    // Not connected, so it offers no tools.
+    fs = fakeFs(undefined, {
+      settings: { taskChecklistSync: true },
+      extra: (cmd) => {
+        if (cmd === "floating_sources") return [];
+        if (cmd === "list_mcp_servers") return [server("failed")];
+        return null;
+      },
+    });
+    fs.files.set(FILE, "- [ ] Get gmail\n");
+    render(TasksPad, { addRequest: 0 });
+    expect(await screen.findByText("Can't reach Task App")).toBeTruthy();
+    expect(screen.getByText(/checklist changes are saved here/)).toBeTruthy();
+    expect(screen.getByText("Get gmail")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });
