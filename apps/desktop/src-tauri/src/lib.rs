@@ -68,6 +68,7 @@ pub mod web;
 pub mod web_search;
 pub mod webkit_browser;
 pub mod widgets;
+mod window_fit;
 
 use libraries::{ChatList, LibraryProblem};
 use pathguard::PathGuard;
@@ -3149,6 +3150,15 @@ fn reload_focused_window(app: &tauri::AppHandle) {
     }
 }
 
+/// The app's configuration as built, with what has to change before any window exists.
+fn context() -> tauri::Context {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    window_fit::prepare(&mut context);
+    context
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -3384,6 +3394,7 @@ pub fn run() {
                     .is_none_or(|l| l.settings.menu_bar_icon)
             };
             tray::sync(app.handle(), show_icon);
+            window_fit::open(app.handle());
             // Start the MCP servers in the background; their status shows in Settings.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -3412,6 +3423,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            window_fit::title_bar_merged,
+            window_fit::window_control,
             browser_program_path,
             browser_pane_bounds,
             updates::check_for_update,
@@ -3597,7 +3610,7 @@ pub fn run() {
             voice::open_route_in_main_window,
             voice::open_in_main_window
         ])
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("error while building the Tauri application")
         .run(|app, event| match event {
             // Quitting stops the MCP servers the app started.

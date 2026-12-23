@@ -179,6 +179,8 @@ export interface Settings {
   checkUpdates: boolean;
   /** Show an icon in the menu bar while the app is running. */
   menuBarIcon: boolean;
+  /** Linux: window buttons in the app's top row instead of a title bar. Read at start. */
+  mergeTitleBar?: boolean;
   /** Hold-to-talk and the floating quick-chat panel. */
   voice: VoiceSettings;
   /** The launcher's web search: the engine, and the browser that opens the results. */
@@ -2394,6 +2396,15 @@ export async function voiceCancel(): Promise<void> {
 /** Show the floating window (the same as its shortcut). */
 export async function quickShow(): Promise<void> {
   if (inTauri()) await invoke("quick_show");
+}
+
+/** Whether the main window started without the desktop's title bar (Linux, opt-in). */
+export async function titleBarMerged(): Promise<boolean> {
+  return inTauri() ? (await invoke<boolean>("title_bar_merged")) === true : false;
+}
+
+export async function windowControl(action: "close" | "minimize" | "toggle-maximize") {
+  if (inTauri()) await invoke("window_control", { action });
 }
 
 export async function quickHide(): Promise<void> {

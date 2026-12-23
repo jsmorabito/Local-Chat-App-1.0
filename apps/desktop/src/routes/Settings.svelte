@@ -178,6 +178,7 @@
       rendering: { ...d.rendering },
       checkUpdates: d.checkUpdates,
       menuBarIcon: d.menuBarIcon,
+      mergeTitleBar: false,
       experimental: { ...d.experimental },
       defaultSystemPrompt: d.defaultSystemPrompt,
       redaction: { ...d.redaction },
@@ -516,6 +517,17 @@
     }
   }
 
+  async function setMergeTitleBar(on: boolean) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.mergeTitleBar = on;
+    try {
+      settings = await persist(next);
+    } catch (e) {
+      error = failed(e);
+    }
+  }
+
   async function setExperiment(key: keyof Experimental, on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -738,6 +750,23 @@
               onchange={(e) => setCheckUpdates(e.currentTarget.checked)}
             />
           </SettingRow>
+          {#if navigator.userAgent.includes("Linux")}
+            <SettingRow
+              id="merge-title-bar"
+              title="Merge title bar"
+              description="Puts red, yellow and green window buttons in the app's top row instead of a separate title bar. Takes effect when Interfacer next starts."
+            >
+              <input
+                id="merge-title-bar"
+                type="checkbox"
+                class="switch"
+                aria-describedby="merge-title-bar-description"
+                checked={settings?.mergeTitleBar ?? false}
+                disabled={!settings}
+                onchange={(e) => setMergeTitleBar(e.currentTarget.checked)}
+              />
+            </SettingRow>
+          {/if}
           <SettingRow
             id="menu-bar-icon"
             title="Menu bar icon"

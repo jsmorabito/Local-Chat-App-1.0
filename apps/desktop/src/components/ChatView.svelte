@@ -1938,7 +1938,7 @@
   aria-label="Chat"
 >
   {#if open && !quick}
-    <header class:with-orb={channel}>
+    <header class:with-orb={channel} data-tauri-drag-region="deep">
       {#if channel}
         <!-- The channel's assistant, centered like the quick chat's: it gallops while replying. -->
         <span class="orb-slot"><HorseOrb working={streaming} /></span>

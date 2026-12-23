@@ -79,6 +79,7 @@
   --color-light-min: #febc2e;
   --color-light-max: #28c840;
   --color-light-off: #8a8a93;
+  --color-light-glyph: rgb(0 0 0 / 0.6);
   --color-danger-subtle: #fdecec;
   --color-warning: #a15c00;
   --color-warning-subtle: #fff4e0;
@@ -350,6 +351,8 @@
   --z-raised: 10;
   --z-popover: 20;
   --z-chrome: 30;
+  /* The window's own buttons stay above dialogs, as native ones would. */
+  --z-window-buttons: 1000;
   --size-icon-sm: 1.1rem;
   --size-toggle: 28px;
   /* One of the window's dots (Linux floating windows). */
@@ -424,6 +427,7 @@
     --color-light-min: #febc2e;
     --color-light-max: #28c840;
     --color-light-off: #8a8a93;
+    --color-light-glyph: rgb(0 0 0 / 0.6);
     --color-danger-subtle: #3a1d1f;
     --color-warning: #f0a54a;
     --color-warning-subtle: #3a2a14;
@@ -496,6 +500,7 @@
   --color-light-min: #febc2e;
   --color-light-max: #28c840;
   --color-light-off: #8a8a93;
+  --color-light-glyph: rgb(0 0 0 / 0.6);
   --color-danger-subtle: #3a1d1f;
   --color-warning: #f0a54a;
   --color-warning-subtle: #3a2a14;
