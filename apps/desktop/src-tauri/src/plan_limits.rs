@@ -7,7 +7,6 @@
 //! shows a short reason, and nothing else is affected.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -114,6 +113,8 @@ fn limits_of(json: &str) -> Result<Vec<Limit>, String> {
 /// item, so another account's isn't read.
 #[cfg(any(target_os = "macos", test))]
 fn keychain_service(config_dir: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+
     let mut name = "Claude Code-credentials".to_string();
     if let Some(dir) = config_dir {
         name.push('-');
