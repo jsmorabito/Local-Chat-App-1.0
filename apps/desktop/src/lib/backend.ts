@@ -1699,6 +1699,32 @@ export async function clearUsageLog(): Promise<void> {
   if (inTauri()) await invoke("clear_usage_log");
 }
 
+/** One of your Claude plan's limits, such as the 5-hour session. */
+export interface PlanLimit {
+  kind: string;
+  /** The model a per-model limit is for. */
+  model: string | null;
+  percent: number;
+  severity: string | null;
+  /** ISO 8601. */
+  resetsAt: string | null;
+}
+
+export interface PlanLimits {
+  plan: string | null;
+  limits: PlanLimit[];
+}
+
+/** Whether Claude Code has a subscription sign-in, and for which plan. Quick: it asks no one. */
+export async function claudePlanSignIn(): Promise<{ plan: string | null } | null> {
+  return inTauri() ? await invoke<{ plan: string | null } | null>("claude_plan_sign_in") : null;
+}
+
+/** How much of your Claude plan is used, or null without a subscription sign-in in Claude Code. */
+export async function claudePlanLimits(): Promise<PlanLimits | null> {
+  return inTauri() ? await invoke<PlanLimits | null>("claude_plan_limits") : null;
+}
+
 /** A skill in a GitHub repository, before it is installed. */
 export interface HubSkill {
   /** The skill's folder in the repository (empty for the root); also its id. */

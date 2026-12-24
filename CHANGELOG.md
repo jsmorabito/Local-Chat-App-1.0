@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- Settings › Usage now shows how much of your Claude plan you've used: the 5-hour session and weekly limits, with when each resets. It needs Claude Code signed in with a Claude subscription. Opening the page asks Anthropic for the numbers, using Claude Code's sign-in.
+
 ## 0.21.1 — 2026-12-23
 
 - When a task app isn't working, Tasks now says what to do, with Try again or Sign in, instead of showing the technical error. The error is under Details.

@@ -4,6 +4,7 @@
   // log kept on this Mac, with no text in it.
   import Button from "./ui/Button.svelte";
   import Notice from "./ui/Notice.svelte";
+  import PlanLimitsCard from "./PlanLimitsCard.svelte";
   import SettingRow from "./SettingRow.svelte";
   import SettingsCard from "./SettingsCard.svelte";
   import Switch from "./ui/Switch.svelte";
@@ -82,10 +83,12 @@
 </script>
 
 <h1>Usage</h1>
+<PlanLimitsCard />
+
 <p class="lede">
-  The tokens each model call used, as the provider reported them. It isn't a bill, and calls made
-  outside Interfacer, such as in Claude Code, aren't counted. The log is kept on this Mac and holds
-  no chat text, no chat names and no library names.
+  Below are the tokens each model call used, as the provider reported them. It isn't a bill, and
+  calls made outside Interfacer, such as in Claude Code, aren't counted. The log is kept on this Mac
+  and holds no chat text, no chat names and no library names.
 </p>
 {#if error}<Notice tone="danger">{error}</Notice>{/if}
 

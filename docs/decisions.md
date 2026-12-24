@@ -919,6 +919,13 @@ insights view; this is a small local version.
 
 - **After review.** The log is created readable by you only (mode 0600). The page sends the start of each of the 30 days (its own local midnights, worked out one by one) instead of one time-zone offset, so a 23 or 25 hour day around a clock change ends at your midnight. The page looks again when the window gains focus and after you switch the log. Tests check the purpose each background call is counted under: scheduled runs, subagents, the helper model (and the injection check), and compaction.
 
+- **Claude plan limits.** Settings › Usage also shows the bars behind Claude Code's `/usage`. They
+  cover the whole account, so the log can't work them out. They come from
+  `GET api.anthropic.com/api/oauth/usage`, with the sign-in Claude Code keeps (the login keychain
+  on a Mac, else its credentials file). The app only reads that sign-in: it never renews, stores or logs
+  it, and it stays in Rust. The endpoint isn't documented and may change, so it is read defensively.
+  It is asked when the page opens and on Refresh, never on a timer.
+
 ## Persona file
 
 Hermes keeps who the assistant is (its voice and manner) in `SOUL.md`, apart from the rules for the

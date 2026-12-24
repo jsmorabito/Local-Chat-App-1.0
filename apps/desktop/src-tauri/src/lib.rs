@@ -39,6 +39,7 @@ pub mod memory;
 pub mod obsidian;
 pub mod open_app;
 pub mod pathguard;
+pub mod plan_limits;
 pub mod process;
 pub mod projects;
 pub mod provider_http;
@@ -2494,6 +2495,19 @@ fn clear_usage_log(app: tauri::AppHandle) -> Result<(), String> {
     usage::clear(&dir)
 }
 
+/// Whether Claude Code has a subscription sign-in, and for which plan. Asks nothing of Anthropic.
+#[tauri::command]
+async fn claude_plan_sign_in() -> Result<Option<plan_limits::SignIn>, String> {
+    plan_limits::sign_in().await
+}
+
+/// How much of your Claude plan is used (see plan_limits.rs). `None` without a subscription
+/// sign-in in Claude Code.
+#[tauri::command]
+async fn claude_plan_limits() -> Result<Option<plan_limits::PlanLimits>, String> {
+    plan_limits::fetch().await
+}
+
 /// The skills in a GitHub repository or folder the user pasted. Only lists them.
 #[tauri::command]
 async fn skill_hub_find(app: tauri::AppHandle, input: String) -> Result<skill_hub::Found, String> {
@@ -3583,6 +3597,8 @@ pub fn run() {
             usage_summary,
             set_usage_log,
             clear_usage_log,
+            claude_plan_sign_in,
+            claude_plan_limits,
             skill_hub_find,
             skill_hub_text,
             skill_hub_install,
