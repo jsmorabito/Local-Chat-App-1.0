@@ -95,7 +95,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     label: "Usage",
     section: "usage",
     page: "Usage",
-    words: "tokens calls insights spend log statistics",
+    words: "tokens calls insights spend log statistics claude plan limits quota",
   },
   {
     label: "Skills",
