@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## 0.22.1 — 2026-12-24
+
+- On Linux, the tray icon is now white when your desktop is dark, so you can see it on a dark panel.
+
 ## 0.22.0 — 2026-12-24
 
 - Settings › Usage now shows how much of your Claude plan you've used: the 5-hour session and weekly limits, with when each resets. It needs Claude Code signed in with a Claude subscription. Opening the page asks Anthropic for the numbers, using Claude Code's sign-in.
