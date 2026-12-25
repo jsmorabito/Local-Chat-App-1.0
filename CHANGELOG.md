@@ -3,7 +3,7 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
-## Unreleased
+## 0.22.1 — 2026-12-24
 
 - On Linux, the tray icon is now white when your desktop is dark, so you can see it on a dark panel.
 
