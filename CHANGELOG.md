@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- Submenus open beside their menu, and the sidebar's group and sort button shows when you
+  point at the Chats heading.
 - Link a folder to a project, so all the code chats run in it show under that project.
 - A project opens on its own page, with a breadcrumb bar leading back to Projects.
 - The funnel beside Chats in the sidebar groups your chats by project or date, sorts them by last

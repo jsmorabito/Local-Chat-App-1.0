@@ -169,7 +169,8 @@
         const current = VIEW_CHOICES[key].find(([value]) => value === view[key])?.[1];
         return {
           type: "submenu",
-          label: `${VIEW_LABELS[key]}: ${current}`,
+          label: VIEW_LABELS[key],
+          value: current,
           menuLabel: VIEW_LABELS[key],
           items: VIEW_CHOICES[key].map(([value, label]) => ({
             label,
@@ -695,6 +696,16 @@
     position: relative;
   }
   /* Beside the Chats heading rather than in it, so pressing it doesn't fold the list. */
+  /* Shown while you point at the Chats heading, or are using it. */
+  .chats-group > .view-button {
+    opacity: 0;
+  }
+  .chats-group:has(> details > summary:hover) > .view-button,
+  .chats-group > .view-button:hover,
+  .chats-group > .view-button:focus-visible,
+  .chats-group > .view-button[aria-expanded="true"] {
+    opacity: 1;
+  }
   .view-button {
     position: absolute;
     top: var(--space-1);

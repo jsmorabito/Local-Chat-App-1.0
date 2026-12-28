@@ -27,8 +27,9 @@
     | MenuItem
     | { type: "separator" }
     | { type: "heading"; label: string }
-    /** A line that opens a short list of choices right under it (no flyout, so it works by keyboard). */
-    | { type: "submenu"; label: string; items: MenuItem[]; menuLabel?: string }
+    /** A line that opens a short list of choices beside it, or right under it where there is no
+     *  room (and in the floating window). `value` is what is chosen now, shown on the line. */
+    | { type: "submenu"; label: string; items: MenuItem[]; menuLabel?: string; value?: string }
     /** Anything else a menu needs, such as a date picker. */
     | { type: "custom"; content: Snippet };
 </script>
@@ -38,6 +39,8 @@
   // (WAI-ARIA menu pattern). Up and Down move, Home and End jump, Enter picks, Escape closes and
   // Tab leaves. It closes on a press outside it and when the window loses focus. Menu puts a button
   // in front of it; some places have their own button and use this directly.
+  import { tick } from "svelte";
+
   let {
     items,
     label,
@@ -71,11 +74,62 @@
   let opened = $state<string | null>(null);
 
   // Items, plus anything marked data-menu-focus (a date input in a custom row, say).
-  const focusable = () => [
-    ...(root?.querySelectorAll<HTMLElement>(
-      '[role^="menuitem"]:not(:disabled), [data-menu-focus]:not(:disabled)',
-    ) ?? []),
-  ];
+  const FOCUSABLE = '[role^="menuitem"]:not(:disabled), [data-menu-focus]:not(:disabled)';
+  const focusable = () => [...(root?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+  /** What Up and Down walk through: a submenu beside the menu is a list of its own. */
+  function level(from: Element | null) {
+    const beside = from?.closest(".sub.fly");
+    return beside
+      ? [...beside.querySelectorAll<HTMLElement>(FOCUSABLE)]
+      : focusable().filter((el) => !el.closest(".sub.fly"));
+  }
+
+  // Passing over another line on the way to a submenu shouldn't shut it at once.
+  const CLOSE_AFTER_MS = 200;
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  const keepSub = () => clearTimeout(closing);
+  function closeSubSoon() {
+    clearTimeout(closing);
+    closing = setTimeout(() => (opened = null), CLOSE_AFTER_MS);
+  }
+  $effect(() => () => clearTimeout(closing));
+
+  async function openSub(label: string, trigger: HTMLElement, focus: boolean) {
+    keepSub();
+    opened = label;
+    if (!focus) return;
+    await tick();
+    const sub = trigger.nextElementSibling;
+    const items = [...(sub?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+    (items.find((el) => el.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
+  }
+  function closeSub(sub: Element) {
+    (sub.previousElementSibling as HTMLElement | null)?.focus();
+    opened = null;
+  }
+
+  /** Puts a submenu beside the menu. Without room on either side it stays under its line. */
+  function fly(node: HTMLElement) {
+    if (glass || !root) return;
+    const menu = root.getBoundingClientRect();
+    const line = (node.previousElementSibling as HTMLElement).getBoundingClientRect();
+    node.classList.add("fly");
+    const { offsetWidth: width, offsetHeight: height } = node;
+    const gap = 4;
+    let x = menu.right + gap;
+    if (x + width > window.innerWidth) x = menu.left - gap - width;
+    if (x < 0) {
+      node.classList.remove("fly");
+      return;
+    }
+    const y = Math.max(gap, Math.min(line.top - gap, window.innerHeight - height - gap));
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+    // An ancestor can make "fixed" mean fixed to itself, so correct by where it really landed.
+    const at = node.getBoundingClientRect();
+    node.style.left = `${2 * x - at.left}px`;
+    node.style.top = `${2 * y - at.top}px`;
+  }
 
   $effect(() => {
     if (autofocus === "none") return;
@@ -93,8 +147,20 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    const list = focusable();
-    const i = list.indexOf(document.activeElement as HTMLElement);
+    const current = document.activeElement as HTMLElement;
+    const sub = current.closest(".sub");
+    if (e.key === "ArrowRight" && current.getAttribute("aria-haspopup") === "menu") {
+      e.preventDefault();
+      void openSub(current.dataset.sub!, current, true);
+      return;
+    }
+    if (e.key === "ArrowLeft" && sub) {
+      e.preventDefault();
+      closeSub(sub);
+      return;
+    }
+    const list = level(current);
+    const i = list.indexOf(current);
     // In a text or date field the arrows belong to the field; Tab walks on through it.
     const inField = (e.target as Element).closest?.("[data-menu-focus]") !== null;
     if (e.key === "Tab") {
@@ -141,7 +207,10 @@
     if (!nowhere && !inside(t)) return;
     e.preventDefault();
     e.stopPropagation();
-    onclose(true);
+    // In a submenu beside the menu, Escape goes back one step.
+    const sub = t.closest?.(".sub.fly");
+    if (sub) closeSub(sub);
+    else onclose(true);
   }}
   onpointerdowncapture={(e) => {
     if (root && !inside(e.target)) onclose(false);
@@ -162,6 +231,7 @@
     class:on={entry.checked && !entry.multi}
     disabled={entry.disabled}
     onclick={() => choose(entry)}
+    onpointerenter={(e) => (e.currentTarget.closest(".sub") ? keepSub() : closeSubSoon())}
   >
     {#if entry.multi}<span class="box" class:ticked={entry.checked} aria-hidden="true"
         >{#if entry.checked}✓{/if}</span
@@ -203,13 +273,31 @@
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={opened === entry.label}
-        onclick={() => (opened = opened === entry.label ? null : entry.label)}
+        data-sub={entry.label}
+        onpointerenter={(e) => {
+          if (!glass) void openSub(entry.label, e.currentTarget, false);
+        }}
+        onclick={(e) => {
+          const trigger = e.currentTarget;
+          // A second press folds it away again where it sits under its line.
+          if (opened === entry.label && glass && e.detail > 0) opened = null;
+          // Picked with the keyboard (no click count): go into it.
+          else void openSub(entry.label, trigger, e.detail === 0);
+        }}
       >
         <span class="text">{entry.label}</span>
-        <span class="chevron" class:open={opened === entry.label} aria-hidden="true">›</span>
+        {#if entry.value}<span class="value">{entry.value}</span>{/if}
+        <span class="chevron" aria-hidden="true">›</span>
       </button>
       {#if opened === entry.label}
-        <div class="sub" role="menu" aria-label={entry.menuLabel ?? entry.label}>
+        <div
+          class="sub"
+          role="menu"
+          tabindex="-1"
+          aria-label={entry.menuLabel ?? entry.label}
+          use:fly
+          onpointerenter={keepSub}
+        >
           {#each entry.items as sub (sub.label)}{@render row(sub)}{/each}
         </div>
       {/if}
@@ -349,16 +437,24 @@
     flex-direction: column;
     padding-left: var(--space-3);
   }
+  .sub:global(.fly) {
+    position: fixed;
+    z-index: var(--z-menu);
+    box-sizing: border-box;
+    min-width: var(--size-menu-min);
+    max-height: var(--size-menu-max-height);
+    padding: var(--space-1);
+    overflow-y: auto;
+    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+  }
+  button[aria-expanded="true"] {
+    background: var(--color-bg-subtle);
+  }
+  .value,
   .chevron {
     color: var(--color-text-muted);
-    transition: transform var(--duration-fast);
-  }
-  .chevron.open {
-    transform: rotate(90deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chevron {
-      transition: none;
-    }
   }
 </style>
