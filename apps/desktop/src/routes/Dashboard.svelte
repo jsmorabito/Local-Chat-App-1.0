@@ -2,9 +2,14 @@
   // The Dashboard: a hub where your widgets sit on a grid. In Edit layout you drag a widget by its
   // grip to move it, and drag its corner to resize it (or use the arrow keys on either). The
   // layout is kept between launches (docs/decisions.md D18, lib/dashboardLayout.ts).
+  import Icon from "../components/Icon.svelte";
+  import Button from "../components/ui/Button.svelte";
+  import EmptyState from "../components/ui/EmptyState.svelte";
   import WidgetHost from "../components/WidgetHost.svelte";
   import { href } from "../lib/router";
   import {
+    addStarterWidgets,
+    closeHome,
     getDashboardLayout,
     getSettings,
     listWidgets,
@@ -21,6 +26,22 @@
     type Box,
     type Tile,
   } from "../lib/dashboardLayout";
+
+  interface Props {
+    /** The full-screen Home window: it has its own switch, shows the date and can be closed. */
+    home?: boolean;
+  }
+  let { home = false }: Props = $props();
+
+  const today = new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+
+  function escape(event: KeyboardEvent) {
+    if (home && event.key === "Escape" && !event.defaultPrevented) void closeHome();
+  }
 
   let widgets = $state<WidgetInfo[]>([]);
   let problems = $state<string[]>([]);
@@ -61,7 +82,8 @@
 
   async function load() {
     try {
-      off = (await getSettings().catch(() => null))?.settings.experimental?.dashboard !== true;
+      off =
+        !home && (await getSettings().catch(() => null))?.settings.experimental?.dashboard !== true;
       if (off) return;
       const [list, saved] = await Promise.all([
         listWidgets(),
@@ -90,6 +112,19 @@
   $effect(() => {
     void load();
   });
+
+  let adding = $state(false);
+  async function addStarters() {
+    adding = true;
+    try {
+      await addStarterWidgets();
+      await load();
+    } catch (e) {
+      error = `Couldn't add the widgets: ${String(e)}`;
+    } finally {
+      adding = false;
+    }
+  }
 
   /** After a widget's access changed: its tools show again, the layout stays as it is. */
   async function refresh() {
@@ -180,17 +215,26 @@
   }
 </script>
 
-<main class="dashboard">
+<svelte:window onkeydown={escape} />
+
+<main class="dashboard" class:home>
   <header>
-    <h1>Dashboard</h1>
-    {#if widgets.length > 0}
-      <button
-        type="button"
-        class:active={editing}
-        aria-pressed={editing}
-        onclick={() => (editing = !editing)}>{editing ? "Done" : "Edit layout"}</button
-      >
-    {/if}
+    <h1>{home ? today : "Dashboard"}</h1>
+    <div class="actions">
+      {#if widgets.length > 0}
+        <button
+          type="button"
+          class:active={editing}
+          aria-pressed={editing}
+          onclick={() => (editing = !editing)}>{editing ? "Done" : "Edit layout"}</button
+        >
+      {/if}
+      {#if home}
+        <button type="button" aria-label="Close Home" onclick={() => void closeHome()}>
+          <Icon name="x" />
+        </button>
+      {/if}
+    </div>
   </header>
 
   {#if off}
@@ -253,12 +297,18 @@
     {/each}
   </div>
 
-  {#if loaded && widgets.length === 0 && !error}
-    <p class="empty">
-      No widgets yet. A widget is a folder in the app's config folder under <code>widgets/</code>
-      with a <code>widget.json</code> and a web page. <code>examples/widgets/</code> in the repository
-      has some to copy, such as a calendar and an active projects list.
-    </p>
+  {#if loaded && !off && widgets.length === 0 && !error}
+    <div class="no-widgets">
+      <EmptyState title="Add your first widgets">
+        Start with a month calendar and a list of your active projects. Each one shows what it wants
+        to read from your connectors, and waits for you to allow it.
+        {#snippet action()}
+          <Button variant="primary" loading={adding} onclick={() => void addStarters()}
+            >Add starter widgets</Button
+          >
+        {/snippet}
+      </EmptyState>
+    </div>
   {/if}
 </main>
 
@@ -277,6 +327,15 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+  }
+  .actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+  /* The Home window has no shell around it, so the page fills and scrolls the window itself. */
+  .dashboard.home {
+    box-sizing: border-box;
+    height: 100vh;
   }
   h1 {
     margin: var(--space-0);
@@ -298,11 +357,21 @@
     border-color: var(--color-accent);
   }
   .hint,
-  .empty,
   .problem {
     margin: var(--space-0);
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
+  }
+  /* In the middle of what is left of the page, so an empty Home doesn't look broken. */
+  .no-widgets {
+    display: grid;
+    flex: 1;
+    place-content: center;
+  }
+  .no-widgets :global(.empty) {
+    align-items: center;
+    max-width: var(--size-empty-text);
+    text-align: center;
   }
   .error {
     margin: var(--space-0);

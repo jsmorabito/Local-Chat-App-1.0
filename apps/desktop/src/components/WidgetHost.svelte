@@ -17,7 +17,9 @@
   import {
     answer,
     parseRequest,
+    parseStoreRequest,
     parseToolsRequest,
+    storeReply,
     themeScheme,
     themeVars,
     toolsReply,
@@ -133,6 +135,8 @@
       }
       const asking = parseToolsRequest(event.data);
       if (asking) post(toolsReply(asking, tools));
+      const storing = parseStoreRequest(event.data);
+      if (storing) post(storeReply(storing, id, localStorage));
     };
     window.addEventListener("message", onMessage);
     scope.add(() => window.removeEventListener("message", onMessage));

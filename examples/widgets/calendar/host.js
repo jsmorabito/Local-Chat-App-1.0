@@ -44,5 +44,17 @@
     async tools() {
       return JSON.parse(await ask({ type: "tools" }));
     },
+    /** What this widget saved last, or {} if nothing. */
+    async load() {
+      try {
+        return JSON.parse((await ask({ type: "load" })) || "{}");
+      } catch {
+        return {};
+      }
+    },
+    /** Keeps a small object for next time. */
+    save(value) {
+      return ask({ type: "save", value: JSON.stringify(value) });
+    },
   };
 })();

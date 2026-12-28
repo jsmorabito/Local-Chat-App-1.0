@@ -24,6 +24,7 @@ pub mod float_browser;
 pub mod floating;
 mod fsutil;
 pub mod gate;
+pub mod home;
 pub mod launcher;
 pub mod launcher_extras;
 pub mod libraries;
@@ -1409,6 +1410,7 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
             Vec::new()
         };
         gate::ToolEnv {
+            for_view: false,
             projects,
             libraries: usable
                 .iter()
@@ -2658,6 +2660,12 @@ fn start_request(args: &[String]) -> StartRequest {
     }
 }
 
+/// Closes Home (Esc or its close button).
+#[tauri::command]
+fn home_close(app: tauri::AppHandle) {
+    home::close(&app);
+}
+
 /// Hides the launcher (Esc, or after an app opens).
 #[tauri::command]
 fn launcher_hide(app: tauri::AppHandle) {
@@ -2929,6 +2937,23 @@ fn widgets_dir_of(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> 
     Ok(widgets::widgets_dir(&config))
 }
 
+/// Adds the example calendar and projects widgets, from the empty Dashboard or Home.
+#[tauri::command]
+fn add_starter_widgets(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let connectors: Vec<String> = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .mcp_servers
+        .into_iter()
+        .map(|server| server.name)
+        .collect();
+    widgets::add_starters(&widgets_dir_of(&app)?, &connectors)
+}
+
 /// The widgets installed in the app's config folder, with their tool grants.
 #[tauri::command]
 fn list_widgets(app: tauri::AppHandle) -> Result<WidgetList, String> {
@@ -3065,10 +3090,12 @@ async fn widget_tool_call(
         "widget-{}",
         WIDGET_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
-    Ok(state
+    let mut outcome = state
         .gate
         .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
-        .await)
+        .await;
+    outcome.result = outcome.result.map(widgets::data_only);
+    Ok(outcome)
 }
 
 /// A connector tool the floating window's views can use, and that is connected right now.
@@ -3126,10 +3153,12 @@ async fn floating_tool_call(
         "floating-{}",
         WIDGET_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
-    Ok(state
+    let mut outcome = state
         .gate
         .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
-        .await)
+        .await;
+    outcome.result = outcome.result.map(widgets::data_only);
+    Ok(outcome)
 }
 
 /// The View menu's Reload item.
@@ -3500,6 +3529,7 @@ pub fn run() {
             update_provider,
             remove_provider,
             open_link,
+            home_close,
             launcher_hide,
             launcher_set_height,
             search_apps,
@@ -3518,6 +3548,7 @@ pub fn run() {
             currency_rates,
             app_icon,
             list_widgets,
+            add_starter_widgets,
             get_dashboard_layout,
             set_dashboard_layout,
             set_widget_grants,

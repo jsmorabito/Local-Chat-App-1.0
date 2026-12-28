@@ -72,6 +72,45 @@ describe("the Dashboard", () => {
       .sort((x, y) => Number(x.style.order) - Number(y.style.order))
       .map((e) => e.dataset.tile);
 
+  it("shows your widgets as Home without the Dashboard switch, and closes on Escape", async () => {
+    mockIPC((cmd) => {
+      calls.push({ cmd, args: {} });
+      if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
+      if (cmd === "get_dashboard_layout") return [];
+      if (cmd === "home_close") return;
+      if (cmd === "list_mcp_servers") return [];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    render(Dashboard, { home: true });
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Close Home" }));
+
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "home_close")).toHaveLength(2));
+  });
+
+  it("offers to add the starter widgets when there are none", async () => {
+    let installed: WidgetInfo[] = [];
+    mockIPC((cmd) => {
+      if (cmd === "list_widgets") return { widgets: structuredClone(installed), problems: [] };
+      if (cmd === "get_dashboard_layout") return [];
+      if (cmd === "add_starter_widgets") {
+        installed = widgets;
+        return;
+      }
+      if (cmd === "list_mcp_servers") return [];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    render(Dashboard, { home: true });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add starter widgets" }));
+
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    expect(screen.queryByText("Add your first widgets")).toBeNull();
+  });
+
   it("lays widgets out at the size they ask for, or a default", async () => {
     render(Dashboard);
     await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
@@ -102,7 +141,7 @@ describe("the Dashboard", () => {
   it("says how to get a widget when there are none, and offers no editing", async () => {
     widgets = [];
     render(Dashboard);
-    expect(await screen.findByText(/No widgets yet/)).toBeTruthy();
+    expect(await screen.findByText("Add your first widgets")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit layout" })).toBeNull();
   });
 

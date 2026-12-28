@@ -72,6 +72,9 @@ pub struct ProjectRef {
 /// What a tool knows while planning and running, besides its input.
 #[derive(Debug, Clone, Default)]
 pub struct ToolEnv {
+    /// The answer goes to a widget or the floating window, not the model, so a longer one is kept
+    /// whole. `call_granted` sets it.
+    pub for_view: bool,
     /// The folders the call may use: every library, or only the chat's own (`folders`).
     pub libraries: Vec<LibraryRef>,
     /// Settings › Integrations › "Let the assistant run commands" (off by default).
@@ -1063,6 +1066,10 @@ impl Gate {
         name: &str,
         input: &Value,
     ) -> Outcome {
+        let env = &ToolEnv {
+            for_view: true,
+            ..env.clone()
+        };
         if let Err(e) = check_invocation_id(invocation_id) {
             return Outcome::of(OutcomeStatus::Error, Some(e), None);
         }

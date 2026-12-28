@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "quick",
-  "description": "The floating chat, quick action, launcher and pill windows get the same core defaults as the main window and nothing more.",
-  "windows": ["quick", "action", "launcher", "pill"],
+  "description": "The floating chat, quick action, launcher, pill and Home windows get the same core defaults as the main window and nothing more.",
+  "windows": ["quick", "action", "launcher", "pill", "home"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

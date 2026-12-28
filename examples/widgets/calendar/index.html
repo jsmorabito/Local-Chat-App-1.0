@@ -14,12 +14,22 @@
         <button id="next" type="button" aria-label="Next month">›</button>
       </div>
       <h1 id="title"></h1>
+      <div class="views" role="group" aria-label="View">
+        <button type="button" data-view="month">Month</button>
+        <button type="button" data-view="week">Week</button>
+        <button type="button" data-view="day">Day</button>
+      </div>
+      <button id="pick" type="button" aria-expanded="false" aria-controls="picker">
+        Calendars
+      </button>
       <button id="refresh" type="button" aria-label="Refresh" title="Refresh">↻</button>
     </header>
     <div id="legend" class="legend" aria-label="Sources"></div>
+    <div id="picker" class="picker" hidden></div>
     <div id="problems" class="problems" role="status"></div>
     <div class="layout">
       <section id="month" class="month" aria-label="Month"></section>
+      <section id="timeline" class="timeline" aria-label="Hours" hidden></section>
       <aside class="agenda" aria-live="polite">
         <h2 id="agenda-title"></h2>
         <ul id="agenda-list"></ul>

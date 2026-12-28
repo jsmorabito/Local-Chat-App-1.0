@@ -3,6 +3,14 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **Home on the Fn key (experimental, macOS).** Turn it on in Settings › General › Experimental, then tap Fn (the Globe key) to see your Dashboard widgets full screen over any app. Tap Fn again, press Escape or switch apps to close it. It needs Input Monitoring, and “Press 🌐 key to” set to Do Nothing in System Settings › Keyboard. It does nothing while Fn is your talk key.
+- The calendar widget and the floating window's Calendar now show your Apple Calendar events. They showed none before, and a busy calendar's answer was cut off partway.
+- On a Mac, connectors that run a program, such as Apple Calendar, now start when Interfacer is opened from the Dock or Finder. Node installed with Homebrew wasn't found before.
+- The calendar widget has week and day views, and **Calendars** to choose which calendars it shows. It keeps your choices. If you added the widget before this, copy `examples/widgets/calendar/` over your copy to get them.
+- With no widgets yet, the Dashboard and Home now offer to add a calendar and an active projects list for you.
+
 ## 0.22.0 — 2026-12-24
 
 - Settings › Usage now shows how much of your Claude plan you've used: the 5-hour session and weekly limits, with when each resets. It needs Claude Code signed in with a Claude subscription. Opening the page asks Anthropic for the numbers, using Claude Code's sign-in.

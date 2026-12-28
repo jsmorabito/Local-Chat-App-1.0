@@ -61,6 +61,13 @@ export const EXPERIMENTS: ExperimentSwitch[] = [
       "The Dashboard page and its link in the sidebar. Off, the link is hidden and the page says it is off; your widgets and layout are kept.",
   },
   {
+    key: "home",
+    id: "experiment-home",
+    title: "Home on the Fn key",
+    description:
+      "Tap Fn (the Globe key) to see your widgets full screen, over any app, and tap it again to close. macOS only. It needs Input Monitoring, and “Press 🌐 key to” set to Do Nothing in System Settings › Keyboard. It does nothing while Fn is your talk key.",
+  },
+  {
     key: "channels",
     id: "experiment-channels",
     title: "Channels",

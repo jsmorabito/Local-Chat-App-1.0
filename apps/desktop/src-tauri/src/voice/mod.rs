@@ -109,6 +109,8 @@ enum Session {
 pub struct VoiceState {
     key: keys::SharedKey,
     listener_running: AtomicBool,
+    /// Whether a tap of Fn opens Home (Settings › General › Experimental).
+    home_key: AtomicBool,
     listener_error: Mutex<Option<String>>,
     /// A setup problem to show in Settings (the panel couldn't be created, a shortcut was taken).
     problem: Mutex<Option<String>>,
@@ -159,6 +161,7 @@ impl Default for VoiceState {
         Self {
             key: keys::SharedKey::new(crate::settings::TriggerKey::default()),
             listener_running: AtomicBool::new(false),
+            home_key: AtomicBool::new(false),
             listener_error: Mutex::new(None),
             problem: Mutex::new(None),
             session: Mutex::new(Session::Idle),
@@ -372,22 +375,53 @@ pub fn apply(app: &AppHandle, voice: &VoiceSettings) {
         return;
     };
     state.voice.key.set(voice.trigger_key);
+    let home = home_key_on(app);
+    state.voice.home_key.store(home, Ordering::SeqCst);
 
     register_panel_shortcut(app, voice);
 
     preload(app, voice);
 
-    // The hold-to-talk key. With voice on and the permission missing, ask for it now, so macOS
-    // shows its prompt (and lists the app under Input Monitoring) instead of failing silently.
-    if voice.enabled && !keys::permission::granted() {
+    // The hold-to-talk key and the Home key. With one on and the permission missing, ask for it
+    // now, so macOS shows its prompt (and lists the app under Input Monitoring) instead of failing
+    // silently.
+    let listens = voice.enabled || home;
+    if listens && !keys::permission::granted() {
         keys::permission::request();
     }
-    if HAS_TALK_KEY && voice.enabled && !state.voice.listener_running.load(Ordering::SeqCst) {
+    if HAS_TALK_KEY && listens && !state.voice.listener_running.load(Ordering::SeqCst) {
         start_listener(app);
     }
 }
 
-/// Starts the key listener if voice is on and it isn't running. Called whenever a window gains
+fn home_key_on(app: &AppHandle) -> bool {
+    voice_state(app)
+        .and_then(|state| lock(&state.settings).ok()?.load().ok())
+        .is_some_and(|loaded| loaded.settings.experimental.home)
+}
+
+/// A tap of Fn: opens or closes Home, unless Fn is your talk key, which dictation keeps.
+fn on_fn_tap(app: &AppHandle) {
+    let Some(state) = voice_state(app) else {
+        return;
+    };
+    if !state.voice.home_key.load(Ordering::SeqCst) {
+        return;
+    }
+    if current_settings(app)
+        .is_some_and(|v| v.enabled && v.trigger_key == crate::settings::TriggerKey::Fn)
+    {
+        return;
+    }
+    // Off the key listener's thread: making the window mustn't hold up your typing.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Nowhere to say it failed from here; tapping again tries again.
+        let _ = crate::home::toggle(&app);
+    });
+}
+
+/// Starts the key listener if voice or the Home key is on and it isn't running. Called whenever a window gains
 /// focus, so allowing the app under Input Monitoring in System Settings and switching back is
 /// enough, without relaunching it. A no-op when it is already running.
 pub fn ensure_listener(app: &AppHandle) {
@@ -397,7 +431,10 @@ pub fn ensure_listener(app: &AppHandle) {
     if state.voice.listener_running.load(Ordering::SeqCst) {
         return;
     }
-    if HAS_TALK_KEY && current_settings(app).is_some_and(|v| v.enabled) {
+    if HAS_TALK_KEY
+        && (state.voice.home_key.load(Ordering::SeqCst)
+            || current_settings(app).is_some_and(|v| v.enabled))
+    {
         start_listener(app);
     }
 }
@@ -407,9 +444,12 @@ fn start_listener(app: &AppHandle) {
         return;
     };
     let handle = app.clone();
-    let result = keys::start(state.voice.key.clone(), move |edge| {
-        on_edge(&handle, edge);
-    });
+    let tapped = app.clone();
+    let result = keys::start(
+        state.voice.key.clone(),
+        move |edge| on_edge(&handle, edge),
+        move || on_fn_tap(&tapped),
+    );
     match result {
         Ok(()) => {
             state.voice.listener_running.store(true, Ordering::SeqCst);

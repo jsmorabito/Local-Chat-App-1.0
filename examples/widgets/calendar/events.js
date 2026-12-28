@@ -103,6 +103,8 @@
       source,
       url: typeof (obj.url || obj.htmlLink) === "string" ? obj.url || obj.htmlLink : "",
       detail,
+      // Which calendar it is in, when the connector says (Apple Calendar does).
+      calendar: typeof obj.calendar === "string" ? obj.calendar : "",
     };
   }
 
@@ -170,6 +172,44 @@
     const last = new Date(year, month + 1, 0);
     const weeks = Math.ceil((first.getDay() + last.getDate()) / 7);
     return Array.from({ length: weeks * 7 }, (_, i) => addDays(from, i));
+  }
+
+  /**
+   * Where a day's timed entries sit on an hour grid: minutes from midnight, and which of how many
+   * side-by-side lanes, so ones at the same time don't cover each other.
+   */
+  function layoutDay(items, day) {
+    const from = startOfDay(day);
+    const minutes = (d) => (d < from ? 0 : Math.min(1440, (d - from) / 60000));
+    const timed = sortItems(items.filter((it) => !it.allDay && onDay(it, day))).map((it) => {
+      const top = ymd(it.start) === ymd(day) ? it.start.getHours() * 60 + it.start.getMinutes() : 0;
+      const ends = it.end && it.end > it.start ? minutes(it.end) : top + 30;
+      // Short ones are drawn half an hour tall, so their title can be read.
+      return { item: it, top, bottom: Math.min(1440, Math.max(ends, top + 30)), lane: 0, lanes: 1 };
+    });
+    // Entries that overlap, directly or through others, share the width between them.
+    let group = [];
+    let groupEnd = 0;
+    const close = () => {
+      const lanes = Math.max(0, ...group.map((g) => g.lane)) + 1;
+      for (const g of group) g.lanes = lanes;
+      group = [];
+    };
+    for (const entry of timed) {
+      if (entry.top >= groupEnd) close();
+      const taken = new Set(group.filter((g) => g.bottom > entry.top).map((g) => g.lane));
+      while (taken.has(entry.lane)) entry.lane++;
+      group.push(entry);
+      groupEnd = Math.max(groupEnd, entry.bottom);
+    }
+    close();
+    return timed;
+  }
+
+  /** The seven days of a day's week, from Sunday. */
+  function weekDays(day) {
+    const from = addDays(day, -day.getDay());
+    return Array.from({ length: 7 }, (_, i) => addDays(from, i));
   }
 
   /** The arguments to ask a connector's tool for the entries between two days (end exclusive). */
@@ -247,6 +287,8 @@
     onDay,
     sortItems,
     monthDays,
+    weekDays,
+    layoutDay,
     argsFor,
     optionsFor,
     nextPage,

@@ -20,6 +20,18 @@ export interface ToolsRequest {
   id: string;
 }
 
+/** A widget reading or saving its own small note of your choices, such as which view you use. */
+export interface StoreRequest {
+  source: "local-chat-widget";
+  type: "load" | "save";
+  id: string;
+  /** What to keep (`save` only). */
+  value?: string;
+}
+
+/** The most a widget can keep, in characters. */
+export const MAX_STORED = 20_000;
+
 /** What the page sends back (a result, or the theme's colors). */
 export type HostMessage =
   | { source: "local-chat-host"; type: "result"; id: string; ok: true; result: string }
@@ -57,6 +69,37 @@ export function parseToolsRequest(data: unknown): ToolsRequest | null {
   if (d.source !== "local-chat-widget" || d.type !== "tools") return null;
   if (typeof d.id !== "string" || d.id.length === 0 || d.id.length > 200) return null;
   return { source: "local-chat-widget", type: "tools", id: d.id };
+}
+
+/** A load or save from a widget, or null. One that would keep too much is refused. */
+export function parseStoreRequest(data: unknown): StoreRequest | null {
+  if (typeof data !== "object" || data === null) return null;
+  const d = data as Record<string, unknown>;
+  if (d.source !== "local-chat-widget" || (d.type !== "load" && d.type !== "save")) return null;
+  if (typeof d.id !== "string" || d.id.length === 0 || d.id.length > 200) return null;
+  const request: StoreRequest = { source: "local-chat-widget", type: d.type, id: d.id };
+  if (d.type === "load") return request;
+  if (typeof d.value !== "string" || d.value.length > MAX_STORED) return null;
+  return { ...request, value: d.value };
+}
+
+/**
+ * Does a load or save. Each widget has its own entry, named by the app and not by the message, so
+ * one can't reach another's.
+ */
+export function storeReply(
+  request: StoreRequest,
+  widgetId: string,
+  storage: Pick<Storage, "getItem" | "setItem">,
+): HostMessage {
+  const reply = { source: "local-chat-host" as const, type: "result" as const, id: request.id };
+  const key = `widget-store:${widgetId}`;
+  try {
+    if (request.type === "save") storage.setItem(key, request.value ?? "");
+    return { ...reply, ok: true, result: storage.getItem(key) ?? "" };
+  } catch (e) {
+    return { ...reply, ok: false, error: String(e) };
+  }
 }
 
 /**

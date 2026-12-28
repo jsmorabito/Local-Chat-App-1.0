@@ -113,6 +113,8 @@ export interface Experimental {
   dashboard: boolean;
   /** The sidebar's Channels section. */
   channels: boolean;
+  /** A tap of the Fn / Globe key opens Home (macOS). */
+  home: boolean;
 }
 
 /** Every switch at its starting value: off. */
@@ -125,6 +127,7 @@ export const NO_EXPERIMENTS: Experimental = {
   alwaysAllowCommands: false,
   dashboard: false,
   channels: false,
+  home: false,
 };
 
 export interface Settings {
@@ -2579,4 +2582,14 @@ export async function requestCalendarAccess(): Promise<CalendarAccess> {
 export async function openCalendarPrivacySettings(): Promise<void> {
   if (!inTauri()) return;
   await invoke("open_calendar_privacy_settings");
+}
+
+/** Closes the Home window. */
+export async function closeHome(): Promise<void> {
+  if (inTauri()) await invoke("home_close");
+}
+
+/** Adds the example calendar and projects widgets. They still ask before reading anything. */
+export async function addStarterWidgets(): Promise<void> {
+  if (inTauri()) await invoke("add_starter_widgets");
 }

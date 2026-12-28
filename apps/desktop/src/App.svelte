@@ -97,7 +97,8 @@
     firstPage === "quick" ||
     firstPage === "action" ||
     firstPage === "launcher" ||
-    firstPage === "pill"
+    firstPage === "pill" ||
+    firstPage === "home"
       ? location.hash
       : null;
   // Linux, opt-in: the page stands in for the title bar, laid out as on macOS.
@@ -136,7 +137,8 @@
           target.name !== "quick" &&
           target.name !== "action" &&
           target.name !== "launcher" &&
-          target.name !== "pill"
+          target.name !== "pill" &&
+          target.name !== "home"
         )
           location.hash = href(target);
       }),
@@ -250,6 +252,9 @@
 {:else if route.name === "pill"}
   <!-- The pill shown while you dictate into a field in another app. -->
   <VoicePill />
+{:else if route.name === "home"}
+  <!-- The full-screen window a tap of Fn opens. -->
+  <Dashboard home />
 {:else}
   <!-- Drag strip over the empty band under the traffic lights; columns pad down by the same height. -->
   <div class="titlebar" data-tauri-drag-region></div>
@@ -262,7 +267,7 @@
   <UpdateDialog initial={found} onClose={laterForUpdate} />
 {/if}
 
-{#if route.name === "quick" || route.name === "action" || route.name === "launcher" || route.name === "pill"}
+{#if route.name === "quick" || route.name === "action" || route.name === "launcher" || route.name === "pill" || route.name === "home"}
   <!-- nothing else: the window above is everything -->
 {:else if route.name === "settings"}
   <Settings section={route.section} item={route.item} />

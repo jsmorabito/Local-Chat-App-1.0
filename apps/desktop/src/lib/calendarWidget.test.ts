@@ -22,6 +22,8 @@ interface Api {
   onDay(item: Item, day: Date): boolean;
   sortItems(items: Item[]): Item[];
   monthDays(year: number, month: number): Date[];
+  weekDays(day: Date): Date[];
+  layoutDay(items: Item[], day: Date): { item: Item; top: number; lane: number; lanes: number }[];
   argsFor(source: { connection: string; tool: string }, from: Date, to: Date): unknown;
   optionsFor(source: { tool: string }): { inclusiveEnd: boolean; tasks: boolean };
   nextPage(
@@ -432,5 +434,40 @@ describe("pages of an answer", () => {
       api.nextPage({ connection: "Google Calendar", tool: "list_events" }, "Not connected"),
     ).toBeNull();
     expect(api.nextPage({ connection: "Google Calendar", tool: "list_events" }, null)).toBeNull();
+  });
+});
+
+describe("the week and day views", () => {
+  const at = (title: string, start: string, end: string) => ({
+    title,
+    startDate: start,
+    endDate: end,
+    calendar: "Work",
+  });
+
+  it("starts a week on Sunday, across months", () => {
+    const days = api.weekDays(new Date(2026, 11, 31));
+    expect([days[0]!.getDate(), days[6]!.getMonth()]).toEqual([27, 0]);
+  });
+
+  it("puts entries at the same time side by side, and later ones back at full width", () => {
+    const events = api;
+    const items = events.collect(
+      {
+        records: [
+          at("A", "2026-12-28T09:00:00", "2026-12-28T10:00:00"),
+          at("B", "2026-12-28T09:30:00", "2026-12-28T10:30:00"),
+          at("C", "2026-12-28T13:00:00", "2026-12-28T13:05:00"),
+        ],
+      },
+      "Apple Calendar",
+    );
+    const laid = events.layoutDay(items, new Date(2026, 11, 28));
+    expect(laid.map((e) => [e.item.title, e.top, e.lane, e.lanes])).toEqual([
+      ["A", 540, 0, 2],
+      ["B", 570, 1, 2],
+      ["C", 780, 0, 1],
+    ]);
+    expect((items[0] as unknown as { calendar: string }).calendar).toBe("Work");
   });
 });
