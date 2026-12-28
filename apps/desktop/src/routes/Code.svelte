@@ -1,14 +1,15 @@
 <script lang="ts">
-  // Code: your Claude Code sessions, read from the files Claude Code keeps. You can read one here
-  // and continue it in the Claude app or a terminal. Nothing here writes to those files.
+  // One Claude Code session, read from the file Claude Code keeps, or with none picked, the place
+  // to start a new one. The sessions are listed in the sidebar. Nothing here writes to those files.
   import Markdown from "../components/Markdown.svelte";
   import ToolGroup from "../components/ToolGroup.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
-  import TextField from "../components/ui/TextField.svelte";
+  import { codeChats, watchCodeChats } from "../lib/codeChats.svelte";
   import {
     getSettings,
-    listCodeChats,
+    newCodeChat,
+    pickConnectionFolder,
     openCodeChat,
     readCodeChat,
     type CodeChatEntry,
@@ -18,9 +19,10 @@
   import { href } from "../lib/router";
   import { isMac } from "../lib/shortcuts";
   import { groupReply } from "../lib/toolSummary";
+  import { untrack } from "svelte";
 
-  /** How many messages one read returns (code_chats.rs). */
-  const PAGE = 100;
+  /** How far from the bottom still counts as there: a scroll position can be a fraction. */
+  const AT_END_SLACK = 8;
 
   interface Props {
     /** The session being read, by id. */
@@ -30,11 +32,6 @@
 
   // Experimental: off until turned on in Settings › General.
   let enabled = $state<boolean | null>(null);
-  let items = $state<CodeChatSummary[]>([]);
-  let listed = $state(false);
-  let listError = $state<string | null>(null);
-  let filter = $state("");
-
   let open = $state<CodeChatSummary | null>(null);
   let entries = $state<CodeChatEntry[]>([]);
   let start = $state(0);
@@ -43,27 +40,39 @@
   let loadingEarlier = $state(false);
   let thread: HTMLDivElement | undefined = $state();
 
-  const shown = $derived.by(() => {
-    const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter((i) => {
-      const text = `${i.title} ${i.project} ${i.branch ?? ""}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-    });
-  });
-
-  async function loadList() {
+  async function loadEnabled() {
     try {
       const { settings } = await getSettings();
       enabled = settings.experimental?.codeChats === true;
-      if (!enabled) return;
-      items = await listCodeChats();
-      listError = null;
     } catch (e) {
-      listError = String(e);
-    } finally {
-      listed = true;
+      readError = String(e);
     }
   }
+
+  // Folders you've worked in, latest first, for starting a new session.
+  const RECENT = 8;
+  const recent = $derived(
+    [...new Set(codeChats.sessions.map((s) => s.folder).filter(Boolean))].slice(0, RECENT),
+  );
+  let folder = $state("");
+  let startError = $state<string | null>(null);
+
+  async function chooseFolder() {
+    const picked = await pickConnectionFolder("Choose a folder for the new session");
+    if (picked) folder = picked;
+  }
+
+  async function startNew(target: CodeChatTarget) {
+    startError = null;
+    try {
+      await newCodeChat(folder, target);
+    } catch (e) {
+      startError = String(e);
+    }
+  }
+
+  const status = $derived(open ? codeChats.status[open.id] : undefined);
+  const statusWords = { busy: "Working", waiting: "Waiting for you", idle: "Open" };
 
   // Reading takes a moment, and you may have picked another session by the time it's done.
   let reading = 0;
@@ -74,10 +83,18 @@
       if (mine !== reading) return;
       // Only follow the newest message if you were already there.
       const atEnd =
-        !thread || open?.id !== id || thread.scrollHeight - thread.scrollTop <= thread.clientHeight;
+        !thread ||
+        open?.id !== id ||
+        thread.scrollHeight - thread.scrollTop - thread.clientHeight <= AT_END_SLACK;
+      // Keep the earlier messages you loaded, as long as the newest ones still join on to them.
+      const kept = found.start - start;
+      if (open?.id === id && kept > 0 && kept <= entries.length) {
+        entries = [...entries.slice(0, kept), ...found.entries];
+      } else {
+        entries = found.entries;
+        start = found.start;
+      }
       open = found.summary;
-      entries = found.entries;
-      start = found.start;
       readError = null;
       if (atEnd)
         requestAnimationFrame(() => {
@@ -114,7 +131,10 @@
   }
 
   $effect(() => {
-    void loadList();
+    void loadEnabled();
+  });
+  $effect(() => {
+    if (enabled) return watchCodeChats();
   });
   $effect(() => {
     openError = null;
@@ -127,12 +147,22 @@
     }
   });
 
-  // A session goes on elsewhere while this page is in the background.
+  // A session goes on elsewhere: read it again while it is working, when it stops, and when you
+  // come back. Not while earlier messages are on their way, which reading again would discard.
+  const FOLLOW_MS = 5000;
   function refresh() {
-    void loadList();
-    // Not while you've loaded earlier messages: reading again would drop them.
-    if (enabled && session && entries.length <= PAGE) void load(session);
+    if (enabled && session && !loadingEarlier) void load(session);
   }
+  let before: string | undefined;
+  $effect(() => {
+    const now = session ? codeChats.status[session] : undefined;
+    const stopped = before === "busy" && now !== "busy";
+    before = now;
+    if (stopped) untrack(refresh);
+    if (now !== "busy") return;
+    const timer = setInterval(refresh, FOLLOW_MS);
+    return () => clearInterval(timer);
+  });
 
   async function continueIn(target: CodeChatTarget) {
     if (!open) return;
@@ -164,32 +194,6 @@
       under Experimental.
     </EmptyState>
   {:else}
-    <section class="side" aria-label="Sessions">
-      <h1>Code</h1>
-      <TextField bind:value={filter} placeholder="Filter by title or project" aria-label="Filter" />
-      {#if listError}
-        <p class="notice" role="alert">{listError}</p>
-      {/if}
-      {#if listed && !listError && items.length === 0}
-        <EmptyState title="No sessions yet">Sessions you run in Claude Code show here.</EmptyState>
-      {:else if listed && items.length > 0 && shown.length === 0}
-        <p class="meta">Nothing matches.</p>
-      {/if}
-      <ul class="list">
-        {#each shown as item (item.id)}
-          <li>
-            <a
-              href={href({ name: "code", session: item.id })}
-              aria-current={item.id === session ? "page" : undefined}
-            >
-              <span class="title">{item.title}</span>
-              <span class="meta">{item.project} · {when(item.updated)}</span>
-            </a>
-          </li>
-        {/each}
-      </ul>
-    </section>
-
     <section class="reader" aria-label="Session">
       {#if open}
         <header>
@@ -199,6 +203,7 @@
               <span title={open.folder}>{open.project}</span>
               {#if open.branch}· {open.branch}{/if}
               · {when(open.updated)}
+              {#if status}· {statusWords[status]}{/if}
             </p>
           </div>
           <div class="actions">
@@ -241,9 +246,41 @@
       {:else if readError}
         <p class="notice" role="alert">{readError}</p>
       {:else if !session}
-        <EmptyState title="Pick a session">
-          You can read it here, then continue it in Claude or a terminal.
-        </EmptyState>
+        <div class="new">
+          <h1>New code chat</h1>
+          <p class="meta">
+            Pick a folder, then start Claude Code there. To read an earlier session, pick it in the
+            sidebar.
+          </p>
+          {#if recent.length > 0}
+            <ul class="folders" aria-label="Recent folders">
+              {#each recent as path (path)}
+                <li>
+                  <button
+                    type="button"
+                    aria-pressed={folder === path}
+                    onclick={() => (folder = path)}>{path}</button
+                  >
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <div class="actions">
+            <Button onclick={chooseFolder}>Choose a folder…</Button>
+          </div>
+          {#if folder}
+            <p class="meta">Start in <code>{folder}</code></p>
+            <div class="actions">
+              {#if isMac()}
+                <Button variant="primary" onclick={() => startNew("desktop")}
+                  >Start in Claude</Button
+                >
+              {/if}
+              <Button onclick={() => startNew("terminal")}>Start in Terminal</Button>
+            </div>
+          {/if}
+          {#if startError}<p class="notice" role="alert">{startError}</p>{/if}
+        </div>
       {/if}
     </section>
   {/if}
@@ -256,57 +293,50 @@
     min-height: 0;
     padding-top: var(--size-titlebar);
   }
-  .side {
+  .new {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    flex: none;
-    width: var(--size-sidebar);
-    min-height: 0;
-    padding: var(--space-4) var(--space-3);
-    border-right: var(--border-width) solid var(--color-border);
+    width: 100%;
+    max-width: var(--size-content-max);
+    margin: var(--space-0) auto;
+    padding: var(--space-8) var(--space-4);
+    overflow-y: auto;
   }
   h1 {
     margin: var(--space-0);
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
   }
+  .folders {
+    margin: var(--space-0);
+    padding: var(--space-0);
+    list-style: none;
+  }
+  .folders button {
+    width: 100%;
+    padding: var(--space-2);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    text-align: left;
+    overflow-wrap: anywhere;
+    background: none;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .folders button:hover {
+    background: var(--color-surface);
+  }
+  .folders button[aria-pressed="true"] {
+    background: var(--color-accent-subtle);
+  }
   h2 {
     margin: var(--space-0);
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
     overflow-wrap: anywhere;
-  }
-  .list {
-    flex: 1;
-    min-height: 0;
-    margin: var(--space-0);
-    padding: var(--space-0);
-    overflow-y: auto;
-    list-style: none;
-  }
-  .list a {
-    display: flex;
-    flex-direction: column;
-    padding: var(--space-2);
-    border-radius: var(--radius-md);
-    color: var(--color-text);
-    text-decoration: none;
-  }
-  .list a:hover {
-    background: var(--color-surface);
-  }
-  .list a[aria-current="page"] {
-    background: var(--color-accent-subtle);
-  }
-  .title,
-  .list .meta {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .title {
-    font-size: var(--font-size-sm);
   }
   .meta {
     margin: var(--space-0);

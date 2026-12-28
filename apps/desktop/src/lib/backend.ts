@@ -2662,3 +2662,24 @@ export async function readCodeChat(id: string, before?: number): Promise<CodeCha
 export async function openCodeChat(id: string, target: CodeChatTarget): Promise<void> {
   if (inTauri()) await invoke("code_chats_open", { id, target });
 }
+
+export type CodeChatStatus = "busy" | "waiting" | "idle";
+
+export interface CodeChatHit {
+  id: string;
+  snippet: string;
+}
+
+/** Sessions with a message holding every word of `query`. */
+export async function searchCodeChats(query: string): Promise<CodeChatHit[]> {
+  return inTauri() ? invoke("code_chats_search", { query }) : [];
+}
+
+/** What each running session is doing, by id. */
+export async function codeChatStatuses(): Promise<Record<string, CodeChatStatus>> {
+  return inTauri() ? invoke("code_chats_status") : {};
+}
+
+export async function newCodeChat(folder: string, target: CodeChatTarget): Promise<void> {
+  if (inTauri()) await invoke("code_chats_new", { folder, target });
+}

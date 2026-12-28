@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
 
@@ -312,12 +313,23 @@ fn typed(content: &Value) -> Option<String> {
             .join("\n\n"),
         _ => return None,
     };
-    // A slash command is stored as tags; show it as you typed it.
-    if let Some(name) = between(&text, "command-name") {
-        let args = between(&text, "command-args").unwrap_or_default();
-        return Some(format!("{name} {args}").trim().to_string());
+    let text = strip_added(&text);
+    // A slash command is stored as tags; show it as you typed it. Only a message that starts with
+    // them is one: you can also write about them.
+    if text.starts_with("<command-name>") || text.starts_with("<command-message>") {
+        if let Some(name) = between(&text, "command-name") {
+            let args = between(&text, "command-args").unwrap_or_default();
+            return Some(format!("{name} {args}").trim().to_string());
+        }
     }
-    Some(strip_added(&text)).filter(|t| !t.is_empty())
+    Some(text).filter(|t| !t.is_empty())
+}
+
+/// The notice Claude Code writes as a `user` record when you stop a reply.
+fn is_interrupt(r: &Value) -> bool {
+    r.pointer("/message/content")
+        .and_then(typed)
+        .is_some_and(|t| t.starts_with("[Request interrupted by user") && t.ends_with(']'))
 }
 
 /// The message you typed in a `user` record, and when. Records Claude Code wrote itself (tool
@@ -326,7 +338,9 @@ fn prompt_of(r: &Value) -> Option<(String, Option<String>)> {
     if flag(r, "isMeta") || flag(r, "isVisibleInTranscriptOnly") || flag(r, "isCompactSummary") {
         return None;
     }
-    if r.pointer("/origin/kind").and_then(Value::as_str) == Some("task-notification") {
+    if r.pointer("/origin/kind").and_then(Value::as_str) == Some("task-notification")
+        || is_interrupt(r)
+    {
         return None;
     }
     let text = typed(r.pointer("/message/content")?)?;
@@ -454,7 +468,9 @@ fn entries(records: &[Value]) -> Vec<Entry> {
                             json!(result_text(b.get("content").unwrap_or(&Value::Null)));
                     }
                 }
-                if let Some((text, time)) = prompt_of(r) {
+                if is_interrupt(r) {
+                    say(&mut out, "note", time, "You stopped Claude.".into());
+                } else if let Some((text, time)) = prompt_of(r) {
                     say(&mut out, "user", time, text);
                 }
             }
@@ -544,6 +560,196 @@ pub fn read(root: &Path, id: &str, before: Option<usize>) -> Result<Session, Str
     })
 }
 
+/// A session whose words matched a search.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Hit {
+    pub id: String,
+    /// The text around the first match.
+    pub snippet: String,
+}
+
+/// How much text a snippet shows before and after what matched, in characters.
+const SNIPPET_BEFORE: usize = 30;
+const SNIPPET_AFTER: usize = 90;
+
+/// Counts searches, so an older one stops reading once you've typed more.
+static SEARCHES: AtomicU64 = AtomicU64::new(0);
+
+/// The words of a message: what you typed, or what Claude wrote. Tool results aren't searched.
+fn spoken(r: &Value) -> Option<String> {
+    if flag(r, "isSidechain") {
+        return None;
+    }
+    match text_of(r, "type")? {
+        "user" => prompt_of(r).map(|(text, _)| text),
+        "attachment" => queued_prompt(r).map(|(text, _)| text),
+        "assistant" => {
+            let text = r
+                .pointer("/message/content")?
+                .as_array()?
+                .iter()
+                .filter(|b| text_of(b, "type") == Some("text"))
+                .filter_map(|b| text_of(b, "text"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some(text).filter(|t| !t.is_empty())
+        }
+        _ => None,
+    }
+}
+
+/// Whether `line` holds `word` (lower case ASCII), ignoring case. A quick look before parsing.
+fn holds(line: &[u8], word: &[u8]) -> bool {
+    let first = word[0];
+    let upper = first.to_ascii_uppercase();
+    line.windows(word.len())
+        .any(|w| (w[0] == first || w[0] == upper) && w.eq_ignore_ascii_case(word))
+}
+
+fn snippet_of(text: &str, word: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Lower-casing can change a few characters' lengths, so count characters, not bytes.
+    let lower = text.to_lowercase();
+    let at = lower.find(word).map_or(0, |i| lower[..i].chars().count());
+    let from = at.saturating_sub(SNIPPET_BEFORE);
+    let shown: String = text
+        .chars()
+        .skip(from)
+        .take(SNIPPET_BEFORE + SNIPPET_AFTER)
+        .collect();
+    let before = if from > 0 { "…" } else { "" };
+    let after = if text.chars().count() > from + SNIPPET_BEFORE + SNIPPET_AFTER {
+        "…"
+    } else {
+        ""
+    };
+    format!("{before}{shown}{after}")
+}
+
+/// The first message in a file that has every word.
+fn find_in(path: &Path, words: &[String], stop: &dyn Fn() -> bool) -> Option<String> {
+    let mut reader = BufReader::new(File::open(path).ok()?);
+    // A quick look before parsing, for the longest run of plain letters and digits in any word.
+    // JSON writes those as they are, and the longest run rules out the most lines.
+    let quick = words
+        .iter()
+        .flat_map(|w| w.split(|c: char| !c.is_ascii_alphanumeric()))
+        .filter(|run| !run.is_empty())
+        .max_by_key(|run| run.len());
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line).ok()? == 0 || stop() {
+            return None;
+        }
+        if quick.is_some_and(|w| !holds(&line, w.as_bytes())) {
+            continue;
+        }
+        let Some(text) = serde_json::from_slice::<Value>(&line)
+            .ok()
+            .as_ref()
+            .and_then(spoken)
+        else {
+            continue;
+        };
+        let lower = text.to_lowercase();
+        if words.iter().all(|w| lower.contains(w.as_str())) {
+            return Some(snippet_of(&text, &words[0]));
+        }
+    }
+}
+
+/// Sessions with a message holding every word of `query`. Blocking: it reads every file.
+pub fn search(root: &Path, query: &str) -> Vec<Hit> {
+    let mine = SEARCHES.fetch_add(1, Ordering::SeqCst) + 1;
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    // A newer search takes over, except in tests, which run side by side.
+    let stop = move || !cfg!(test) && SEARCHES.load(Ordering::Relaxed) != mine;
+    let files = session_files(root);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    let next = AtomicU64::new(0);
+    let hits = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some((id, path)) = files.get(next.fetch_add(1, Ordering::SeqCst) as usize)
+                {
+                    if let Some(snippet) = find_in(path, &words, &stop) {
+                        if let Ok(mut hits) = hits.lock() {
+                            hits.push(Hit {
+                                id: id.clone(),
+                                snippet,
+                            });
+                        }
+                    }
+                }
+            });
+        }
+    });
+    hits.into_inner().unwrap_or_default()
+}
+
+#[cfg(unix)]
+fn running(pid: i32) -> bool {
+    // Signal 0 sends nothing; it only asks whether the process is there.
+    pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+}
+
+#[cfg(not(unix))]
+fn running(_pid: i32) -> bool {
+    false
+}
+
+/// What each running session is doing: `busy`, `waiting` (for you) or `idle`. Claude Code keeps a
+/// small file for each one in `sessions`, beside `projects`.
+pub fn statuses(root: &Path) -> HashMap<String, String> {
+    let Some(folder) = root.parent().map(|p| p.join("sessions")) else {
+        return HashMap::new();
+    };
+    let Ok(files) = std::fs::read_dir(folder) else {
+        return HashMap::new();
+    };
+    let mut found = HashMap::new();
+    for file in files.flatten() {
+        // The folder holds keys too; only the `.json` files are read.
+        let path = file.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Some(record) = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        else {
+            continue;
+        };
+        let (Some(id), Some(status), Some(pid)) = (
+            text_of(&record, "sessionId"),
+            text_of(&record, "status"),
+            record.get("pid").and_then(Value::as_i64),
+        ) else {
+            continue;
+        };
+        // A file can be left behind by a session that crashed.
+        if valid_id(id)
+            && matches!(status, "busy" | "waiting" | "idle")
+            && i32::try_from(pid).is_ok_and(running)
+        {
+            // A session can be running in two places. Say the one that most wants you.
+            let urgency = |s: &str| ["idle", "busy", "waiting"].iter().position(|o| *o == s);
+            let shown = found
+                .entry(id.to_string())
+                .or_insert_with(|| status.to_string());
+            if urgency(status) > urgency(shown) {
+                *shown = status.to_string();
+            }
+        }
+    }
+    found
+}
+
 /// Where to continue a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -562,18 +768,40 @@ pub fn desktop_link(id: &str) -> Result<String, String> {
     Ok(format!("claude://resume?session={id}"))
 }
 
+/// The link that starts a session in a folder, as the Claude app's own Finder service does.
+pub fn new_session_link(folder: &str) -> String {
+    let encoded: String = folder
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("claude://code/new?folder={encoded}")
+}
+
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// The script a terminal runs to resume a session. It removes itself, and leaves you a shell.
-pub fn resume_script(folder: &str, claude: &Path, id: &str) -> Result<String, String> {
+/// The script a terminal runs: `claude` in the folder, resuming `session` if there is one. It
+/// removes itself, and leaves you a shell.
+pub fn terminal_script(
+    folder: &str,
+    claude: &Path,
+    session: Option<&str>,
+) -> Result<String, String> {
     let claude = claude.to_str().ok_or("Claude Code's path can't be read.")?;
-    if !valid_id(id) || folder.chars().chain(claude.chars()).any(char::is_control) {
-        return Err("That session can't be opened in a terminal.".into());
+    if session.is_some_and(|id| !valid_id(id))
+        || folder.chars().chain(claude.chars()).any(char::is_control)
+    {
+        return Err("That can't be opened in a terminal.".into());
     }
+    let resume = session.map_or_else(String::new, |id| format!(" --resume {id}"));
     Ok(format!(
-        "#!/bin/sh\nrm -f -- \"$0\"\ncd -- {} || exit 1\n{} --resume {id}\nexec \"${{SHELL:-/bin/sh}}\"\n",
+        "#!/bin/sh\nrm -f -- \"$0\"\ncd -- {} || exit 1\n{}{resume}\nexec \"${{SHELL:-/bin/sh}}\"\n",
         quoted(folder),
         quoted(claude),
     ))
@@ -625,17 +853,27 @@ fn run_in_terminal(script: &Path) -> Result<(), String> {
     Err("Couldn't find a terminal to open.".into())
 }
 
+fn open_link(link: &str) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Opening in the Claude app works on macOS only.".into());
+    }
+    start("open", &[link.as_ref()]).map_err(|e| format!("Couldn't open Claude: {e}"))
+}
+
+fn open_terminal(folder: &str, session: Option<&str>) -> Result<(), String> {
+    let claude = crate::claude_code::find_claude()
+        .ok_or("Claude Code isn't installed or couldn't be found.")?;
+    let script = terminal_script(folder, &claude, session)?;
+    let file = write_script(session.unwrap_or("new"), &script)
+        .map_err(|e| format!("Couldn't prepare the terminal command: {e}"))?;
+    run_in_terminal(&file)
+}
+
 /// Opens a session where you asked. Blocking: it looks for programs.
 pub fn open(root: &Path, id: &str, target: Target) -> Result<(), String> {
     let path = find(root, id)?;
     match target {
-        Target::Desktop => {
-            if !cfg!(target_os = "macos") {
-                return Err("Opening in the Claude app works on macOS only.".into());
-            }
-            let link = desktop_link(id)?;
-            start("open", &[link.as_ref()]).map_err(|e| format!("Couldn't open Claude: {e}"))
-        }
+        Target::Desktop => open_link(&desktop_link(id)?),
         Target::Terminal => {
             let summary = summarize(id, &path)
                 .map_err(|e| format!("Couldn't read that session: {e}"))?
@@ -643,13 +881,19 @@ pub fn open(root: &Path, id: &str, target: Target) -> Result<(), String> {
             if !Path::new(&summary.folder).is_dir() {
                 return Err(format!("The session's folder is gone: {}", summary.folder));
             }
-            let claude = crate::claude_code::find_claude()
-                .ok_or("Claude Code isn't installed or couldn't be found.")?;
-            let script = resume_script(&summary.folder, &claude, id)?;
-            let file = write_script(id, &script)
-                .map_err(|e| format!("Couldn't prepare the terminal command: {e}"))?;
-            run_in_terminal(&file)
+            open_terminal(&summary.folder, Some(id))
         }
+    }
+}
+
+/// Starts a new session in a folder. Blocking: it looks for programs.
+pub fn start_new(folder: &str, target: Target) -> Result<(), String> {
+    if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
+        return Err(format!("That folder isn't there: {folder}"));
+    }
+    match target {
+        Target::Desktop => open_link(&new_session_link(folder)),
+        Target::Terminal => open_terminal(folder, None),
     }
 }
 
@@ -890,15 +1134,15 @@ mod tests {
 
     #[test]
     fn the_terminal_script_quotes_the_folder_and_program() {
-        let script = resume_script(
+        let script = terminal_script(
             "/made/up/o'brien; rm -rf x",
             Path::new("/opt/my bin/claude"),
-            ID,
+            Some(ID),
         )
         .unwrap();
         assert!(script.contains(r"cd -- '/made/up/o'\''brien; rm -rf x' || exit 1"));
         assert!(script.contains(&format!("'/opt/my bin/claude' --resume {ID}\n")));
-        assert!(resume_script("a\nb", Path::new("claude"), ID).is_err());
+        assert!(terminal_script("a\nb", Path::new("claude"), None).is_err());
     }
 
     /// Runs the script itself, with a stand-in for Claude Code that records what it was given.
@@ -913,7 +1157,7 @@ mod tests {
         std::fs::write(&claude, "#!/bin/sh\n{ pwd; echo \"$@\"; } > ran\n").unwrap();
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
         let script = dir.path().join("resume.command");
-        let text = resume_script(folder.to_str().unwrap(), &claude, ID).unwrap();
+        let text = terminal_script(folder.to_str().unwrap(), &claude, Some(ID)).unwrap();
         std::fs::write(&script, text).unwrap();
 
         // The shell it leaves you in is `true` here, so the script ends.
@@ -941,6 +1185,108 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
+    #[test]
+    fn finds_sessions_by_what_was_said_but_not_by_tool_results() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            ID,
+            &[
+                user("1", "0", json!("Why is the Countdown negative?")),
+                reply(
+                    "2",
+                    "1",
+                    json!([{ "type": "text", "text": "The loop subtracts first." }]),
+                ),
+                user(
+                    "3",
+                    "2",
+                    json!([{ "type": "tool_result", "tool_use_id": "a", "content": "telemetry" }]),
+                ),
+            ],
+        );
+        assert_eq!(search(dir.path(), "countdown NEGATIVE")[0].id, ID);
+        assert!(search(dir.path(), "subtracts")[0]
+            .snippet
+            .contains("subtracts first"));
+        assert!(search(dir.path(), "telemetry").is_empty());
+        // Every word has to be in the same message.
+        assert!(search(dir.path(), "countdown loop").is_empty());
+        assert!(search(dir.path(), "  ").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_running_sessions_have_a_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir(&sessions).unwrap();
+        let other = "99999999-2222-3333-4444-555555555555";
+        let record = |id: &str, pid: u32, status: &str| {
+            json!({ "sessionId": id, "pid": pid, "status": status }).to_string()
+        };
+        std::fs::write(
+            sessions.join("a.json"),
+            record(ID, std::process::id(), "busy"),
+        )
+        .unwrap();
+        // No process has this id, so the file was left behind.
+        std::fs::write(sessions.join("b.json"), record(other, 999_999_999, "busy")).unwrap();
+        // The same session in a second place, idle: the busy one is shown.
+        for name in ["0.json", "z.json"] {
+            std::fs::write(sessions.join(name), record(ID, std::process::id(), "idle")).unwrap();
+        }
+        let found = statuses(&dir.path().join("projects"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[ID], "busy");
+    }
+
+    #[test]
+    fn an_interrupt_is_a_note_and_command_tags_in_your_words_are_kept() {
+        let records = [
+            user(
+                "1",
+                "0",
+                json!([{ "type": "text", "text": "[Request interrupted by user]" }]),
+            ),
+            user(
+                "2",
+                "1",
+                json!("What does <command-name>/loop</command-name> mean?"),
+            ),
+        ];
+        assert_eq!(
+            texts(&entries(&records)),
+            [
+                "note: You stopped Claude.",
+                "user: What does <command-name>/loop</command-name> mean?",
+            ]
+        );
+    }
+
+    #[test]
+    fn searches_words_with_punctuation() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            ID,
+            &[user("1", "0", json!("Why doesn't code_chats.rs build?"))],
+        );
+        for query in ["code_chats.rs", "doesn't", "?"] {
+            assert_eq!(search(dir.path(), query).len(), 1, "{query}");
+        }
+        assert!(search(dir.path(), "code_chats.ts").is_empty());
+    }
+
+    #[test]
+    fn the_new_session_link_encodes_the_folder() {
+        assert_eq!(
+            new_session_link("/made up/a&b#c"),
+            "claude://code/new?folder=/made%20up/a%26b%23c"
+        );
+        assert!(start_new("relative", Target::Terminal).is_err());
+    }
+
     /// Times the list and every read against your own sessions, printing only counts.
     #[test]
     #[ignore = "reads your own Claude Code sessions"]
@@ -958,6 +1304,10 @@ mod tests {
             .filter(|s| read(&root, &s.id, None).is_err())
             .count();
         println!("read all in {:?}, {failed} failed", started.elapsed());
+        let started = std::time::Instant::now();
+        let hits = search(&root, "sidebar");
+        println!("searched in {:?}, {} hits", started.elapsed(), hits.len());
+        println!("{} running", statuses(&root).len());
         let untitled = found
             .iter()
             .filter(|s| s.title == "Untitled session")

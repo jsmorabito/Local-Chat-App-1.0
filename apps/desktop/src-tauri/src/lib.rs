@@ -2555,6 +2555,42 @@ async fn code_chats_open(
         .map_err(|e| e.to_string())?
 }
 
+/// The sessions with a message holding every word of the query.
+#[tauri::command]
+async fn code_chats_search(
+    window: tauri::Window,
+    query: String,
+) -> Result<Vec<code_chats::Hit>, String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::search(&root, &query))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Which sessions are running now, and what each is doing.
+#[tauri::command]
+async fn code_chats_status(
+    window: tauri::Window,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::statuses(&root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Starts a new session in a folder you chose, in the Claude app or a terminal.
+#[tauri::command]
+async fn code_chats_new(
+    window: tauri::Window,
+    folder: String,
+    target: code_chats::Target,
+) -> Result<(), String> {
+    code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::start_new(&folder, target))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The skills in a GitHub repository or folder the user pasted. Only lists them.
 #[tauri::command]
 async fn skill_hub_find(app: tauri::AppHandle, input: String) -> Result<skill_hub::Found, String> {
@@ -3689,6 +3725,9 @@ pub fn run() {
             code_chats_list,
             code_chats_read,
             code_chats_open,
+            code_chats_search,
+            code_chats_status,
+            code_chats_new,
             skill_hub_find,
             skill_hub_text,
             skill_hub_install,

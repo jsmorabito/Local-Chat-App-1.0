@@ -5,7 +5,7 @@ Changelog.
 
 ## Unreleased
 
-- **Code chats (experimental).** Turn it on in Settings › General › Experimental to get a **Code** page that lists your Claude Code sessions by title, project, branch and last activity. You can read one, with its tool calls folded, and continue it in the Claude app (macOS) or a terminal. Interfacer only reads the session files.
+- **Code chats (experimental).** Turn it on in Settings › General › Experimental to see your Claude Code sessions in the sidebar with your other chats. You can search what was said in them, read one with its tool calls folded, see which are working or waiting for you, and continue one or start a new one in the Claude app (macOS) or a terminal. Interfacer only reads the session files.
 
 ## 0.23.0 — 2026-12-28
 
