@@ -33,6 +33,11 @@ CI and the pre-push hook run `pnpm lint`, `pnpm test`, `pnpm typecheck` (and CI 
   `--z-menu` 50 < `--z-modal` 60. The chat pane isolates its layers (for the glyph background),
   so anything that must cover the window has to live outside it: use `Modal.svelte`, which moves
   itself to `<body>`.
+- **Penpot mirrors the design system:** Personal Projects › Interfacer › "Design system"
+  (foundations, icons, components, chat and settings screens). The code is the source of truth
+  and nothing syncs them. When you change `tokens.css`, `lib/icons.ts` or a component drawn
+  there, update the file too, or say that it is now out of date. Editing it needs the file open
+  in Penpot with MCP › Connect on. It covers light and dark, and leaves out the floating windows.
 
 ## Svelte and the frontend
 
