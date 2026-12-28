@@ -95,11 +95,14 @@ const STARTERS: [(&str, &[(&str, &str)]); 2] = [
     ),
 ];
 
-/// Adds the starter widgets to `dir`, leaving alone any folder already there. They get no access:
+/// Adds the starter widgets to `dir` (all of them, or `only` the one named), leaving alone any folder already there. They get no access:
 /// each one still waits for you to allow its tools. A second workspace of a service, such as
 /// "Linear (Work)", is only listed if you have a connector by that name (`connectors`).
-pub fn add_starters(dir: &Path, connectors: &[String]) -> Result<(), String> {
+pub fn add_starters(dir: &Path, connectors: &[String], only: Option<&str>) -> Result<(), String> {
     for (id, files) in STARTERS {
+        if only.is_some_and(|name| name != id) {
+            continue;
+        }
         let folder = dir.join(id);
         if folder.exists() {
             continue;
@@ -557,7 +560,10 @@ mod tests {
     fn starter_widgets_load_and_keep_what_is_there() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
-        add_starters(dir, &["linear (fielder)".to_string()]).unwrap();
+        add_starters(dir, &[], Some("calendar")).unwrap();
+        assert_eq!(load_all(dir).0.len(), 1);
+        fs::remove_dir_all(dir.join("calendar")).unwrap();
+        add_starters(dir, &["linear (fielder)".to_string()], None).unwrap();
         let (found, problems) = load_all(dir);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(found.len(), 2);
@@ -572,7 +578,7 @@ mod tests {
 
         // Adding again doesn't undo your own changes.
         fs::write(dir.join("calendar/widget.css"), "mine").unwrap();
-        add_starters(dir, &[]).unwrap();
+        add_starters(dir, &[], None).unwrap();
         assert_eq!(
             fs::read_to_string(dir.join("calendar/widget.css")).unwrap(),
             "mine"

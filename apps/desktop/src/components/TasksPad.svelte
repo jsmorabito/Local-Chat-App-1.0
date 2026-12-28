@@ -12,6 +12,7 @@
   import { onMount, tick, untrack } from "svelte";
   import {
     getSettings,
+    holdHome,
     saveTaskView,
     listMcpServers,
     openInMainWindow,
@@ -452,12 +453,15 @@
   async function signInTo(connection: string) {
     signingIn = connection;
     problem = null;
+    // On Home, stay open behind the browser until the sign-in is done.
+    void holdHome(true);
     try {
       await signInMcpServer((await serverNamed(connection)).id);
       await load();
     } catch (e) {
       problem = `Couldn't sign in to ${connection}: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
+      void holdHome(false);
       signingIn = null;
     }
   }

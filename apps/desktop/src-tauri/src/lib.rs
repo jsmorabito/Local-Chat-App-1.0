@@ -2945,11 +2945,13 @@ fn widgets_dir_of(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> 
     Ok(widgets::widgets_dir(&config))
 }
 
-/// Adds the example calendar and projects widgets, from the empty Dashboard or Home.
+/// Adds the example calendar and projects widgets, or only the one named, from the Dashboard
+/// or Home.
 #[tauri::command]
 fn add_starter_widgets(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    only: Option<String>,
 ) -> Result<(), String> {
     let connectors: Vec<String> = lock(&state.settings)?
         .load()
@@ -2959,7 +2961,7 @@ fn add_starter_widgets(
         .into_iter()
         .map(|server| server.name)
         .collect();
-    widgets::add_starters(&widgets_dir_of(&app)?, &connectors)
+    widgets::add_starters(&widgets_dir_of(&app)?, &connectors, only.as_deref())
 }
 
 /// The widgets installed in the app's config folder, with their tool grants.

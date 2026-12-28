@@ -2535,6 +2535,8 @@ export interface DashboardTile {
   id: string;
   cols: number;
   rows: number;
+  /** Removed from the grid with the button in Edit layout. */
+  hidden?: boolean;
 }
 
 /** The Dashboard's saved layout, in order. Empty until the user has changed it. */
@@ -2602,7 +2604,16 @@ export async function closeHome(): Promise<void> {
   if (inTauri()) await invoke("home_close");
 }
 
-/** Adds the example calendar and projects widgets. They still ask before reading anything. */
-export async function addStarterWidgets(): Promise<void> {
-  if (inTauri()) await invoke("add_starter_widgets");
+/** The widgets the app can add for you (`STARTERS` in widgets.rs). */
+export const STARTER_WIDGETS = [
+  { id: "calendar", name: "Calendar" },
+  { id: "active-projects", name: "Active projects" },
+];
+
+/**
+ * Adds the example calendar and projects widgets, or only the one named. They still ask before
+ * reading anything.
+ */
+export async function addStarterWidgets(only?: string): Promise<void> {
+  if (inTauri()) await invoke("add_starter_widgets", only ? { only } : {});
 }

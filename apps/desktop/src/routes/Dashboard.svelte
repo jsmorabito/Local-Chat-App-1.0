@@ -1,11 +1,15 @@
 <script lang="ts">
   // The Dashboard: a hub where your widgets sit on a grid. In Edit layout you drag a widget by its
-  // grip to move it, and drag its corner to resize it (or use the arrow keys on either). The
+  // grip to move it, and drag its corner to resize it (or use the arrow keys on either). You can
+  // also remove a widget there, and add it back from "Add widget". The
   // layout is kept between launches (docs/decisions.md D18, lib/dashboardLayout.ts).
   import Icon from "../components/Icon.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
+  import Menu from "../components/ui/Menu.svelte";
+  import type { MenuEntry } from "../components/ui/MenuList.svelte";
   import WidgetHost from "../components/WidgetHost.svelte";
+  import TasksTile from "../components/TasksTile.svelte";
   import { href } from "../lib/router";
   import {
     addStarterWidgets,
@@ -14,6 +18,7 @@
     getSettings,
     listWidgets,
     setDashboardLayout,
+    STARTER_WIDGETS,
     type WidgetInfo,
   } from "../lib/backend";
   import {
@@ -67,8 +72,13 @@
    * where it was.
    */
   let unseen: Tile[] = [];
+  /** Widgets that are part of the app. They are on the grid only once you add them. */
+  const BUILT_IN = [{ id: "builtin-tasks", name: "Tasks", size: { cols: 4, rows: 6 } }];
+  /** Widgets you removed from the grid, with the size each had. */
+  let removed = $state<Tile[]>([]);
 
   const byId = $derived(new Map(widgets.map((w) => [w.id, w])));
+  const nameOf = (id: string) => byId.get(id)?.name ?? BUILT_IN.find((b) => b.id === id)?.name;
   /**
    * The tiles' elements stay in this order in the page, and CSS `order` puts them where the layout
    * says. Moving the elements themselves would drop the keyboard focus and end a drag in progress.
@@ -78,13 +88,39 @@
   const place = $derived(new Map(tiles.map((t, i) => [t.id, i])));
 
   /** The layout worked out from what was saved and the widgets there are now. */
-  function fit(saved: unknown, list: WidgetInfo[]): Tile[] {
+  function fit(saved: unknown, list: Pick<WidgetInfo, "id" | "size">[]): Tile[] {
     const preferred = Object.fromEntries(list.filter((w) => w.size).map((w) => [w.id, w.size!]));
     return normalize(
       saved,
       list.map((w) => w.id),
       preferred,
     );
+  }
+
+  /** Splits a saved layout into what is on the grid, what you removed and what isn't there. */
+  function lay(saved: unknown, list: WidgetInfo[]) {
+    const savedIds = Array.isArray(saved)
+      ? saved
+          .map((t) => (t as { id?: unknown })?.id)
+          .filter((id): id is string => typeof id === "string")
+      : [];
+    const all = fit(saved, [...list, ...BUILT_IN.filter((b) => savedIds.includes(b.id))]);
+    tiles = all.filter((t) => !t.hidden);
+    removed = all.filter((t) => t.hidden);
+    const here = new Set(all.map((t) => t.id));
+    unseen = normalize(saved, savedIds).filter((t) => !here.has(t.id));
+  }
+
+  /** Every place there is to keep, as it is saved. */
+  const layout = () => [...$state.snapshot(tiles), ...$state.snapshot(removed), ...unseen];
+
+  /** Keeps the page's order of elements in step with which tiles are on the grid. */
+  function syncDomOrder() {
+    const on = new Set(tiles.map((t) => t.id));
+    domOrder = [
+      ...domOrder.filter((id) => on.has(id)),
+      ...tiles.map((t) => t.id).filter((id) => !domOrder.includes(id)),
+    ];
   }
 
   async function load() {
@@ -98,16 +134,7 @@
       ]);
       widgets = list.widgets;
       problems = list.problems;
-      tiles = fit(saved, list.widgets);
-      const here = new Set(tiles.map((t) => t.id));
-      unseen = normalize(
-        saved,
-        Array.isArray(saved)
-          ? saved
-              .map((t) => (t as { id?: unknown })?.id)
-              .filter((id): id is string => typeof id === "string")
-          : [],
-      ).filter((t) => !here.has(t.id));
+      lay(saved, list.widgets);
       domOrder = tiles.map((t) => t.id);
       error = null;
     } catch (e) {
@@ -139,11 +166,8 @@
       const list = await listWidgets();
       widgets = list.widgets;
       problems = list.problems;
-      tiles = fit(tiles, list.widgets);
-      domOrder = [
-        ...domOrder.filter((id) => byId.has(id)),
-        ...tiles.map((t) => t.id).filter((id) => !domOrder.includes(id)),
-      ];
+      lay(layout(), list.widgets);
+      syncDomOrder();
     } catch (e) {
       error = `Couldn't load your widgets: ${String(e)}`;
     }
@@ -151,14 +175,66 @@
 
   async function save() {
     try {
-      const kept = await setDashboardLayout([...$state.snapshot(tiles), ...unseen]);
-      // What came back includes the unseen ones; the grid shows only the widgets that are here.
-      tiles = fit(kept, widgets);
+      const kept = await setDashboardLayout(layout());
+      // What came back includes removed and unseen ones; the grid shows only the rest.
+      lay(kept, widgets);
       error = null;
     } catch (e) {
       error = `Couldn't save the layout: ${String(e)}`;
     }
   }
+
+  // ── Removing and adding ──────────────────────────────────────────────────────────────────
+  /** Takes a widget off the grid. Its files and permissions stay. */
+  function remove(id: string) {
+    const tile = tiles.find((t) => t.id === id);
+    if (!tile) return;
+    removed = [...removed, { ...tile, hidden: true }];
+    tiles = tiles.filter((t) => t.id !== id);
+    syncDomOrder();
+    void save();
+  }
+
+  /** Puts a widget at the end of the grid, installing it first if it is one the app has. */
+  async function add(id: string) {
+    adding = true;
+    try {
+      const builtIn = BUILT_IN.find((b) => b.id === id);
+      if (!builtIn && !byId.has(id)) {
+        await addStarterWidgets(id);
+        await refresh();
+      }
+      const all = layout();
+      const found = all.find((t) => t.id === id) ?? (builtIn && { id, ...builtIn.size });
+      if (!found) return;
+      const { hidden: _, ...tile } = found;
+      lay([...all.filter((t) => t.id !== id), tile], widgets);
+      syncDomOrder();
+      await save();
+    } catch (e) {
+      error = `Couldn't add the widget: ${String(e)}`;
+    } finally {
+      adding = false;
+    }
+  }
+
+  const addable = $derived.by<MenuEntry[]>(() => {
+    const choices = [
+      ...removed.map((t) => ({ id: t.id, name: nameOf(t.id) ?? t.id })),
+      ...BUILT_IN.filter((b) => ![...tiles, ...removed].some((t) => t.id === b.id)),
+      // A broken one is named in a problem line, and adding wouldn't replace its folder.
+      ...STARTER_WIDGETS.filter(
+        (s) => !byId.has(s.id) && !problems.some((p) => p.startsWith(`${s.id}:`)),
+      ),
+    ];
+    if (choices.length === 0)
+      return [{ label: "All your widgets are here", disabled: true, onselect: () => {} }];
+    return choices.map((c) => ({
+      label: c.name,
+      disabled: adding,
+      onselect: () => void add(c.id),
+    }));
+  });
 
   // ── Moving and resizing with the pointer ─────────────────────────────────────────────────
   function boxes(): Box[] {
@@ -252,7 +328,14 @@
   <header>
     <h1>{home ? today : "Dashboard"}</h1>
     <div class="actions">
-      {#if widgets.length > 0}
+      {#if editing}
+        <span class="add-widget">
+          <Menu label="Add widget" items={addable}>
+            {#snippet trigger()}<Icon name="plus" /> Add widget{/snippet}
+          </Menu>
+        </span>
+      {/if}
+      {#if loaded && !off}
         <button
           type="button"
           class:active={editing}
@@ -284,7 +367,8 @@
     {#each domOrder as id (id)}
       {@const tile = tileById.get(id)}
       {@const widget = byId.get(id)}
-      {#if tile && widget}
+      {@const name = nameOf(id)}
+      {#if tile && name}
         <div
           class="tile"
           class:editing
@@ -294,12 +378,23 @@
           style:--rows={tile.rows}
           style:order={place.get(tile.id)}
         >
-          <WidgetHost {widget} fill onChange={() => void refresh()} />
+          {#if widget}
+            <WidgetHost {widget} fill onChange={() => void refresh()} />
+          {:else}
+            <!-- Nothing inside can be used while you arrange the grid. -->
+            <div class="built-in" inert={editing}><TasksTile /></div>
+          {/if}
           {#if editing}
             <button
               type="button"
+              class="remove"
+              aria-label={`Remove ${name}`}
+              onclick={() => remove(tile.id)}><Icon name="x" /></button
+            >
+            <button
+              type="button"
               class="grip"
-              aria-label={`Move ${widget.name}`}
+              aria-label={`Move ${name}`}
               onpointerdown={(e) => begin(e, tile.id, "move")}
               onpointermove={(e) => track(e, tile.id)}
               onpointerup={finish}
@@ -309,7 +404,7 @@
             <button
               type="button"
               class="corner"
-              aria-label={`Resize ${widget.name}`}
+              aria-label={`Resize ${name}`}
               onpointerdown={(e) => begin(e, tile.id, "resize")}
               onpointermove={(e) => track(e, tile.id)}
               onpointerup={finish}
@@ -322,7 +417,11 @@
     {/each}
   </div>
 
-  {#if loaded && !off && widgets.length === 0 && !error}
+  {#if loaded && !off && removed.length > 0 && tiles.length === 0}
+    <p class="hint">You removed every widget. Press Edit layout, then Add widget.</p>
+  {/if}
+
+  {#if loaded && !off && widgets.length === 0 && tiles.length === 0 && removed.length === 0 && !error}
     <div class="no-widgets">
       <EmptyState title="Add your first widgets">
         Start with a month calendar and a list of your active projects. Each one shows what it wants
@@ -356,6 +455,14 @@
   .actions {
     display: flex;
     gap: var(--space-2);
+  }
+  .add-widget :global(.trigger) {
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border-strong);
   }
   /* The Home window has no shell around it, so the page fills and scrolls the window itself. */
   .dashboard.home {
@@ -425,6 +532,13 @@
       grid-column: 1 / -1;
     }
   }
+  .built-in {
+    height: 100%;
+  }
+  /* The remove button sits where the tile's own + is, and that can't be used now anyway. */
+  .built-in[inert] :global(.new) {
+    visibility: hidden;
+  }
   /* A frame swallows the pointer, so while arranging it lets everything through to the grip. */
   .tile.editing :global(iframe) {
     pointer-events: none;
@@ -438,6 +552,7 @@
     opacity: var(--opacity-soft);
     z-index: var(--z-raised);
   }
+  .remove,
   .grip,
   .corner {
     position: absolute;
@@ -450,6 +565,19 @@
     box-shadow: var(--shadow-sm);
     cursor: grab;
     touch-action: none;
+  }
+  .remove {
+    top: var(--space-2);
+    right: var(--space-2);
+    width: var(--space-6);
+    height: var(--space-6);
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .remove:hover,
+  .remove:focus-visible {
+    color: var(--color-danger);
+    border-color: var(--color-danger);
   }
   .grip {
     top: var(--space-2);

@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- Home and the Dashboard have a **Tasks** widget, the same list as in the floating window: your checklist and task apps, where you can add, tick off and reschedule tasks. Add it from Edit layout › Add widget.
+- In Edit layout on Home and the Dashboard, you can remove a widget and add it back with **Add widget**, at the size it had. Add widget also offers the built-in Calendar and Active projects if you don't have them. Removing keeps the widget's files and permissions.
 - **Home on the Fn key (experimental, macOS).** Turn it on in Settings › General › Experimental, then tap Fn (the Globe key) to see your Dashboard widgets full screen over any app. Tap Fn again, press Escape or switch apps to close it. It needs Input Monitoring, and “Press 🌐 key to” set to Do Nothing in System Settings › Keyboard. It does nothing while Fn is your talk key.
 - The calendar widget and the floating window's Calendar now show your Apple Calendar events. They showed none before, and a busy calendar's answer was cut off partway.
 - On a Mac, connectors that run a program, such as Apple Calendar, now start when Interfacer is opened from the Dock or Finder. Node installed with Homebrew wasn't found before.

@@ -1319,4 +1319,10 @@ to Do Nothing. When Fn is the talk key, dictation keeps it.
 The window is made on each open and closed, not hidden, so widgets load fresh and none run while it
 is closed. It closes when it loses the keyboard, so switching apps never leaves it in the way.
 
+**Removing and adding.** In Edit layout a widget can be removed and added back. Removing marks its
+tile `hidden` in `dashboard.json`, so it keeps its size; its files and grants stay. The **Tasks**
+widget is part of the app (`TasksTile.svelte`, the floating window's `TasksPad`), not a sandboxed
+widget, because it shows and changes the checklist file, which a widget can't reach (D18). It is on
+the grid only once you add it, as the tile `builtin-tasks`.
+
 Not yet: widgets that read Obsidian notes, and other systems than macOS.
