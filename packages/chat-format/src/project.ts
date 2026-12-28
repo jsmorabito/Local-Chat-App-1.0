@@ -27,6 +27,8 @@ export interface Project {
   githubRepo?: string;
   /** The name of the Linear connector whose workspace is linked. */
   linearWorkspace?: string;
+  /** Links kept with the project, each a Markdown link (`[Title](https://…)`) or a bare address. */
+  resources?: string[];
   /** The body: shared instructions, added before each chat's own system prompt. */
   instructions: string;
 }
@@ -107,6 +109,13 @@ export function parseProject(text: string, slug: string): ParsedProject {
     });
     pinnedNotes = [];
   }
+  const resources = strList(data["resources"]);
+  if (resources === undefined)
+    warnings.push({
+      code: "unexpected-shape",
+      key: "resources",
+      message: `"resources" has an unexpected value; it is kept as written but not used`,
+    });
   const name = field("name")?.trim();
   const id = field("id")?.trim();
   const created = field("created");
@@ -125,6 +134,7 @@ export function parseProject(text: string, slug: string): ParsedProject {
       ...(taskAppTeam ? { taskAppTeam } : {}),
       ...(githubRepo ? { githubRepo } : {}),
       ...(linearWorkspace ? { linearWorkspace } : {}),
+      ...(resources?.length ? { resources } : {}),
       instructions: split.body.trim(),
     },
     warnings,
@@ -177,6 +187,11 @@ export function serializeProject(project: Project, text?: string, slug?: string)
   if (project.linearWorkspace)
     set("linear-workspace", project.linearWorkspace, before.linearWorkspace);
   else if (doc.has("linear-workspace")) doc.delete("linear-workspace");
+  // Only written when it changed, so a value this code can't read isn't deleted.
+  if (JSON.stringify(before.resources ?? []) !== JSON.stringify(project.resources ?? [])) {
+    if (project.resources?.length) doc.set("resources", [...project.resources]);
+    else doc.delete("resources");
+  }
   // The plugin reads `pinned-notes` as a block list (`  - item`), so write it as one.
   const list = doc.get("pinned-notes", true) as { flow?: boolean } | undefined;
   if (list && typeof list === "object" && project.pinnedNotes.length > 0) list.flow = false;

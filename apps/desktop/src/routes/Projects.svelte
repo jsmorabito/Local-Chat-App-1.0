@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import Modal from "../components/Modal.svelte";
   import ProjectArtifacts from "../components/ProjectArtifacts.svelte";
   import ProjectIssues from "../components/ProjectIssues.svelte";
+  import ProjectResources from "../components/ProjectResources.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
@@ -262,13 +264,48 @@
   }
 
   // ── Editing ───────────────────────────────────────────────────────────────────────────
+  // Each field saves when you leave it. `shown` is what a box was filled with, so only what you
+  // typed is written, never an older value over a change made in Obsidian.
+  type Field = "name" | "description" | "instructions";
+  const FIELDS: Field[] = ["name", "description", "instructions"];
   let form = $state({ name: "", description: "", instructions: "" });
+  let shown = { name: "", description: "", instructions: "" };
+  // Not reactive: after a clash it is cleared, and the reloaded project then fills the boxes.
   let formFor: string | null = null;
   $effect(() => {
     if (!open || formFor === keyOf(open)) return;
-    formFor = keyOf(open);
-    form = { name: open.name, description: open.description, instructions: open.instructions };
+    const next = open;
+    untrack(() => {
+      commitAll();
+      formFor = keyOf(next);
+      form = { name: next.name, description: next.description, instructions: next.instructions };
+      shown = { ...form };
+    });
   });
+  function commit(field: Field) {
+    if (!formFor || form[field] === shown[field]) return;
+    const value = field === "instructions" ? form[field] : form[field].trim();
+    if (field === "name" && !value) {
+      form.name = shown.name;
+      error = "A project needs a name.";
+      return;
+    }
+    error = null;
+    form[field] = value;
+    shown[field] = value;
+    void save({ [field]: value }, formFor);
+  }
+  function commitAll() {
+    for (const field of FIELDS) commit(field);
+  }
+  // A shortcut can leave the page while you are still in a box.
+  onDestroy(commitAll);
+  /** Enter finishes a one-line box. */
+  function finish(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).blur();
+  }
   // A notice is about the project it was shown for.
   $effect(() => {
     void openKey;
@@ -292,47 +329,34 @@
     tab = TABS[(i + step + TABS.length) % TABS.length]!.id;
     (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`#tab-${tab}`)?.focus();
   }
-  const dirty = $derived(
-    !!open &&
-      (form.name !== open.name ||
-        form.description !== open.description ||
-        form.instructions !== open.instructions),
-  );
-  let saving = $state(false);
+  let pending = $state(0);
+  const saving = $derived(pending > 0);
+  let queue = Promise.resolve();
 
-  async function save(changes: Partial<LoadedProject>) {
-    if (!open) return;
-    saving = true;
-    try {
-      const r = await saveProject(open, changes);
-      if (r.status === "conflict") {
-        notice =
-          "This project was changed outside Interfacer. It has been reloaded; make your change again.";
-        formFor = null;
-        await reload();
-        return;
+  function save(changes: Partial<LoadedProject>, key = open ? keyOf(open) : null) {
+    pending++;
+    queue = queue.then(async () => {
+      try {
+        const current = projects.find((p) => keyOf(p) === key);
+        if (!current) return;
+        const r = await saveProject(current, changes);
+        if (r.status === "conflict") {
+          notice =
+            "This project was changed outside Interfacer. It has been reloaded; make your change again.";
+          formFor = null;
+          shown = { ...form };
+          await reload();
+          return;
+        }
+        projects = projects.map((p) => (keyOf(p) === keyOf(r.project) ? r.project : p));
+        notice = null;
+      } catch (e) {
+        error = `Couldn't save the project: ${String(e)}`;
+      } finally {
+        pending--;
       }
-      projects = projects.map((p) => (keyOf(p) === keyOf(r.project) ? r.project : p));
-      notice = null;
-    } catch (e) {
-      error = `Couldn't save the project: ${String(e)}`;
-    } finally {
-      saving = false;
-    }
-  }
-
-  function saveForm(e: SubmitEvent) {
-    e.preventDefault();
-    if (!form.name.trim()) {
-      error = "A project needs a name.";
-      return;
-    }
-    error = null;
-    void save({
-      name: form.name.trim(),
-      description: form.description.trim(),
-      instructions: form.instructions,
     });
+    return queue;
   }
 
   // ── Chats ─────────────────────────────────────────────────────────────────────────────
@@ -518,29 +542,44 @@
     return out;
   });
 
-  // The repository box starts from what the project has. It is reset only when that, or the
-  // project, changes, so saving something else keeps what you were typing.
+  // The repository is a chip that turns into a box while you change it.
   const openedKey = $derived(open ? keyOf(open) : "");
-  const savedRepo = $derived(open?.githubRepo ?? "");
-  let repoText = $derived.by(() => {
+  let repoEditing = $derived.by(() => {
     void openedKey;
-    return savedRepo;
+    return false;
   });
+  let repoText = $state("");
   let repoError = $derived.by((): string | null => {
     void openedKey;
     return null;
   });
-  function saveRepo(e: SubmitEvent) {
-    e.preventDefault();
+  function editRepo() {
+    repoText = open?.githubRepo ?? "";
+    repoError = null;
+    repoEditing = true;
+  }
+  function saveRepo() {
+    if (!repoEditing) return;
     const repo = repoText.trim() ? repoName(repoText) : "";
     if (repo === null) {
       repoError = "Write the repository as owner/name, or paste its GitHub address.";
       return;
     }
     repoError = null;
-    repoText = repo;
-    void save({ githubRepo: repo || undefined });
+    repoEditing = false;
+    if (repo !== (open?.githubRepo ?? "")) void save({ githubRepo: repo || undefined });
   }
+  function repoKey(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveRepo();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      repoError = null;
+      repoEditing = false;
+    }
+  }
+  const focusNow = (node: HTMLInputElement) => node.focus();
   /** The task apps' name, for headings and text. */
   const taskName = $derived(
     task.connection ?? [...new Set(teams.teams.map((t) => t.connection))].join(", "),
@@ -781,45 +820,46 @@
             >{/if}
         {:else}
           <div class="hero">
-            <h1>{open.name}</h1>
-            {#if open.description}<p class="about">{open.description}</p>{/if}
+            <h1 aria-label={open.name}>
+              <input
+                class="title"
+                aria-label="Name"
+                maxlength="120"
+                bind:value={form.name}
+                onchange={() => commit("name")}
+                onkeydown={finish}
+              />
+            </h1>
+            <textarea
+              class="about"
+              aria-label="Description"
+              rows="1"
+              maxlength="300"
+              placeholder="Add a description…"
+              bind:value={form.description}
+              onchange={() => commit("description")}
+              onkeydown={finish}></textarea>
             <p class="facts">
               <Badge>{open.libraryLabel}</Badge>
               <span>{recent.length === 1 ? "1 chat" : `${recent.length} chats`}</span>
             </p>
           </div>
 
-          <form class="card" onsubmit={saveForm}>
-            <label>
-              <span>Name</span>
-              <TextField bind:value={form.name} maxlength={120} />
-            </label>
-            <label>
-              <span>Description</span>
-              <TextField bind:value={form.description} maxlength={300} />
-            </label>
-            <label>
-              <span>Shared instructions</span>
-              <TextField bind:value={form.instructions} rows={8} />
-            </label>
-            <p class="hint">
-              Sent before each chat's own system prompt, in every chat in this project.
-            </p>
-            <div class="actions">
-              <Button variant="primary" type="submit" disabled={!dirty || saving}>Save</Button>
-            </div>
-          </form>
-
-          {#if taskName}
-            <div class="card">
-              <h2>{linkedTeam?.connection ?? linkedTask?.connection ?? taskName}</h2>
-              <label>
-                <span>Linked team</span>
+          <div class="links" role="group" aria-label="Linked to">
+            {#if taskName}
+              <span
+                class="chip"
+                title={linkedTeam && isLinear(linkedTeam.connection)
+                  ? "Its open issues show on the Issues tab."
+                  : "Its open issues, with its sub-teams', show on the Issues tab."}
+              >
+                <Icon name="list-checks" size="var(--size-icon-sm)" />
+                {#if open.taskAppTeam}<span class="kind">Team</span>{/if}
                 <Select
+                  label="Linked team"
                   value={open.taskAppTeam ?? ""}
-                  disabled={saving}
                   options={[
-                    { value: "", label: "Not linked" },
+                    { value: "", label: "Link a team" },
                     ...(open.taskAppTeam && !linkedTeam
                       ? [
                           {
@@ -838,29 +878,15 @@
                   ]}
                   onchange={(v) => void save({ taskAppTeam: v || undefined })}
                 />
-              </label>
-              <p class="hint">
-                Its open issues show on the Issues tab{linkedTeam && isLinear(linkedTeam.connection)
-                  ? "."
-                  : ", with its sub-teams'."}
-              </p>
-              {#if linkedTask}
-                <p class="facts">
-                  {@render dot(linkedTask.status)}{statusLabel(linkedTask.status)}
-                  {#if linkedTask.targetDate}· Target {showTargetDate(linkedTask.targetDate)}{/if}
-                  {#if linkedTask.progress !== undefined}· {linkedTask.progress}%{/if}
-                </p>
-                {#if linkedTask.goal}<p class="hint">{linkedTask.goal}</p>{/if}
-              {:else if open.taskAppProject && answered.task}
-                <p class="hint">The linked project wasn't found in {task.connection}.</p>
-              {/if}
-              <label>
-                <span>Linked project</span>
+              </span>
+              <span class="chip">
+                <Icon name="box" size="var(--size-icon-sm)" />
+                {#if open.taskAppProject}<span class="kind">Project</span>{/if}
                 <Select
+                  label="Linked project"
                   value={open.taskAppProject ?? ""}
-                  disabled={saving}
                   options={[
-                    { value: "", label: "Not linked" },
+                    { value: "", label: `Link a ${taskName} project` },
                     ...(open.taskAppProject && !linkedTask
                       ? [
                           {
@@ -879,37 +905,40 @@
                   ]}
                   onchange={(v) => void save({ taskAppProject: v || undefined })}
                 />
-              </label>
-              <p class="hint">
-                Its status, target date and progress show on the project cards, and its issues on
-                the Issues tab. Nothing is changed in {taskName}.
-              </p>
-            </div>
-          {/if}
-
-          <div class="card">
-            <h2>GitHub and Linear</h2>
-            <form class="repo" onsubmit={saveRepo}>
-              <label>
-                <span>GitHub repository</span>
-                <TextField bind:value={repoText} placeholder="owner/name" />
-              </label>
-              <Button
-                type="submit"
-                disabled={saving || repoText.trim() === (open.githubRepo ?? "")}
+              </span>
+            {/if}
+            {#if repoEditing}
+              <input
+                class="ui-input repo"
+                aria-label="GitHub repository"
+                placeholder="owner/name"
+                bind:value={repoText}
+                use:focusNow
+                onkeydown={repoKey}
+                onblur={saveRepo}
+              />
+            {:else}
+              <button
+                type="button"
+                class="chip"
+                aria-label={open.githubRepo
+                  ? `Change repository ${open.githubRepo}`
+                  : "Link a repository"}
+                onclick={editRepo}
               >
-                Save repository
-              </Button>
-            </form>
-            {#if repoError}<Notice tone="danger">{repoError}</Notice>{/if}
+                <Icon name="code" size="var(--size-icon-sm)" />
+                {open.githubRepo ?? "Link a repository"}
+              </button>
+            {/if}
             {#if sources.linear.length > 0 || open.linearWorkspace}
-              <label>
-                <span>Linear workspace</span>
+              <span class="chip">
+                <Icon name="globe" size="var(--size-icon-sm)" />
+                {#if open.linearWorkspace}<span class="kind">Workspace</span>{/if}
                 <Select
+                  label="Linear workspace"
                   value={open.linearWorkspace ?? ""}
-                  disabled={saving}
                   options={[
-                    { value: "", label: "Not linked" },
+                    { value: "", label: "Link a Linear workspace" },
                     ...(open.linearWorkspace && !sources.linear.includes(open.linearWorkspace)
                       ? [
                           {
@@ -924,14 +953,75 @@
                   ]}
                   onchange={(v) => void save({ linearWorkspace: v || undefined })}
                 />
-              </label>
+              </span>
             {/if}
+          </div>
+          {#if repoError}<Notice tone="danger">{repoError}</Notice>{/if}
+          {#if linkedTask}
+            <p class="facts">
+              {@render dot(linkedTask.status)}{statusLabel(linkedTask.status)}
+              {#if linkedTask.targetDate}· Target {showTargetDate(linkedTask.targetDate)}{/if}
+              {#if linkedTask.progress !== undefined}· {linkedTask.progress}%{/if}
+            </p>
+            {#if linkedTask.goal}<p class="hint">{linkedTask.goal}</p>{/if}
+          {/if}
+          <p class="hint">
+            Open issues from what you link show on the Issues tab; nothing is changed there. Connect
+            apps in <a href={href({ name: "settings", section: "integrations" })}
+              >Settings › Integrations</a
+            >.
+          </p>
+
+          <ProjectResources
+            resources={open.resources ?? []}
+            {saving}
+            onchange={(resources) => void save({ resources })}
+          />
+
+          <div class="card">
+            <h2>Reference files</h2>
             <p class="hint">
-              Their open issues show on the Issues tab. Nothing is changed in GitHub or Linear. Each
-              Linear workspace is its own connector in <a
-                href={href({ name: "settings", section: "integrations" })}
-                >Settings › Integrations</a
-              >.
+              Notes from {open.libraryLabel} sent with every message in this project's chats.
+            </p>
+            {#if open.pinnedNotes.length > 0}
+              <ul class="refs" aria-label="Reference files">
+                {#each open.pinnedNotes as path (path)}
+                  <li>
+                    <code>{path}</code>
+                    <Button size="sm" disabled={saving} onclick={() => removeReference(path)}
+                      >Remove</Button
+                    >
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            <form class="add" onsubmit={addReference}>
+              <TextField
+                bind:value={pick}
+                list="project-notes"
+                placeholder="Notes/Some note.md"
+                aria-label="Note to add"
+              />
+              <datalist id="project-notes">
+                {#each choices as n (n)}
+                  <option value={n}></option>
+                {/each}
+              </datalist>
+              <Button type="submit" disabled={saving || !pick.trim()}>Add</Button>
+            </form>
+          </div>
+          <div class="card">
+            <label>
+              <span>Shared instructions</span>
+              <textarea
+                class="ui-input"
+                rows="8"
+                bind:value={form.instructions}
+                onchange={() => commit("instructions")}></textarea>
+            </label>
+            <p class="hint">
+              Sent before each chat's own system prompt, in every chat in this project. Saved when
+              you click away.
             </p>
           </div>
 
@@ -966,38 +1056,6 @@
             </div>
           {/if}
 
-          <div class="card">
-            <h2>Reference files</h2>
-            <p class="hint">
-              Notes from {open.libraryLabel} sent with every message in this project's chats.
-            </p>
-            {#if open.pinnedNotes.length > 0}
-              <ul class="refs" aria-label="Reference files">
-                {#each open.pinnedNotes as path (path)}
-                  <li>
-                    <code>{path}</code>
-                    <Button size="sm" disabled={saving} onclick={() => removeReference(path)}
-                      >Remove</Button
-                    >
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-            <form class="add" onsubmit={addReference}>
-              <TextField
-                bind:value={pick}
-                list="project-notes"
-                placeholder="Notes/Some note.md"
-                aria-label="Note to add"
-              />
-              <datalist id="project-notes">
-                {#each choices as n (n)}
-                  <option value={n}></option>
-                {/each}
-              </datalist>
-              <Button type="submit" disabled={saving || !pick.trim()}>Add</Button>
-            </form>
-          </div>
           <p class="hint where">Stored in {open.libraryLabel}: <code>{open.path}</code></p>
         {/if}
       </section>
@@ -1187,9 +1245,67 @@
     flex-direction: column;
     gap: var(--space-2);
   }
+  /* The name and description look like the page's text until you point at them. */
+  .title,
   .about {
-    margin: var(--space-0);
+    box-sizing: border-box;
+    width: 100%;
+    padding: var(--space-0) var(--space-2);
+    margin-inline: calc(-1 * var(--space-2));
+    font: inherit;
+    color: var(--color-text);
+    background: transparent;
+    border: var(--border-width) solid transparent;
+    border-radius: var(--radius-md);
+  }
+  .about {
     color: var(--color-text-muted);
+    resize: none;
+    field-sizing: content;
+  }
+  .title:hover,
+  .about:hover {
+    border-color: var(--color-border);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 100%;
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-full);
+  }
+  button.chip {
+    cursor: pointer;
+  }
+  .chip:hover {
+    border-color: var(--color-border-strong);
+  }
+  .kind {
+    color: var(--color-text-muted);
+  }
+  /* A dropdown inside a chip takes the chip's shape, not its own. */
+  .chip :global(select.ui-input) {
+    min-width: 0;
+    min-height: 0;
+    padding-block: var(--space-0);
+    padding-left: var(--space-0);
+    background-color: transparent;
+    border: none;
+    field-sizing: content;
+  }
+  .repo {
+    border-radius: var(--radius-full);
   }
   .toolbar {
     display: flex;
@@ -1446,15 +1562,6 @@
   code {
     font-family: var(--font-mono);
     font-size: var(--font-size-xs);
-  }
-  .repo {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-  }
-  .repo label {
-    flex: 1;
-    min-width: 0;
   }
   .add {
     display: flex;

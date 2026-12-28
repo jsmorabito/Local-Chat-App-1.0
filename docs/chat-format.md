@@ -391,6 +391,7 @@ Shared instructions for every chat in this project.
   - `task-app-project` and `task-app-team` are the ids of a linked task app project and team,
     `github-repo` is a repository as `owner/name`, and `linear-workspace` is the name of a Linear
     connector. The app shows their open issues on the project's page.
+  - `resources` are links kept with the project, each written as a Markdown link.
   - The body is the **shared instructions**, added before the chat's own system prompt.
 - **Membership:** a chat belongs to a project when its `project-id` matches the project's `id`.
   It also writes `project:` (the display name) so the old plugin shows it. The project file does

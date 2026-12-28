@@ -263,16 +263,14 @@ describe("the Projects page with a task app", () => {
     const user = userEvent.setup();
     render(Projects, { project: "v/Projects/Launcher" });
     const note = () => files.get("Projects/Launcher/Launcher.md")!.text;
-    const box = await screen.findByLabelText("GitHub repository");
-    await user.type(box, "not a repo");
-    await user.click(screen.getByRole("button", { name: "Save repository" }));
-    // The message sits in the card with the box.
-    const card = box.closest(".card") as HTMLElement;
-    expect(within(card).getByText(/as owner\/name/)).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Link a repository" }));
+    const box = screen.getByLabelText("GitHub repository");
+    await user.type(box, "not a repo{Enter}");
+    expect(screen.getByText(/as owner\/name/)).toBeTruthy();
     await user.clear(box);
-    await user.type(box, "https://github.com/me/launcher.git");
-    await user.click(screen.getByRole("button", { name: "Save repository" }));
+    await user.type(box, "https://github.com/me/launcher.git{Enter}");
     await waitFor(() => expect(note()).toContain("github-repo: me/launcher"));
+    expect(screen.getByRole("button", { name: "Change repository me/launcher" })).toBeTruthy();
     await user.selectOptions(await screen.findByLabelText("Linear workspace"), "Linear");
     await waitFor(() => expect(note()).toContain("linear-workspace: Linear"));
     await user.click(screen.getByRole("tab", { name: "Issues" }));
@@ -318,16 +316,16 @@ describe("the Projects page with a task app", () => {
     expect(screen.queryByText(/linked team/)).toBeNull();
   });
 
-  it("keeps a half-typed repository name when you save something else", async () => {
+  it("saves the repository as you leave it, without clashing with the next save", async () => {
     const user = userEvent.setup();
     render(Projects, { project: "v/Projects/Launcher" });
-    const box = (await screen.findByLabelText("GitHub repository")) as HTMLInputElement;
-    await user.type(box, "me/half");
+    const note = () => files.get("Projects/Launcher/Launcher.md")!.text;
+    await user.click(await screen.findByRole("button", { name: "Link a repository" }));
+    await user.type(screen.getByLabelText("GitHub repository"), "me/half");
     await user.selectOptions(await screen.findByLabelText("Linear workspace"), "Linear");
-    await waitFor(() =>
-      expect(files.get("Projects/Launcher/Launcher.md")!.text).toContain("linear-workspace"),
-    );
-    expect(box.value).toBe("me/half");
+    await waitFor(() => expect(note()).toContain("linear-workspace"));
+    expect(note()).toContain("github-repo: me/half");
+    expect(screen.queryByText(/changed outside Interfacer/)).toBeNull();
   });
 
   it("says to link something before there are issues to show", async () => {
@@ -344,7 +342,7 @@ describe("the Projects page with a task app", () => {
     await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
     // The one already linked to another project isn't offered.
     expect([...select.options].map((o) => o.textContent)).toEqual([
-      "Not linked",
+      "Link a Task App project",
       "Fielder",
       "Spare",
     ]);
