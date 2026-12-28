@@ -17,6 +17,10 @@ Changelog.
 - In the calendar widget’s week and day views, all-day events sit above the hours, a multi-day one as a single bar, and the list on the right is gone (Month view keeps it). If you added the widget before this, copy `examples/widgets/calendar/` over your copy.
 - With no widgets yet, the Dashboard and Home now offer to add a calendar and an active projects list for you.
 
+## 0.22.1 — 2026-12-24
+
+- On Linux, the tray icon is now white when your desktop is dark, so you can see it on a dark panel.
+
 ## 0.22.0 — 2026-12-24
 
 - Settings › Usage now shows how much of your Claude plan you've used: the 5-hour session and weekly limits, with when each resets. It needs Claude Code signed in with a Claude subscription. Opening the page asks Anthropic for the numbers, using Claude Code's sign-in.

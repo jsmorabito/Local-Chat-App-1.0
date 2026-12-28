@@ -10,6 +10,10 @@ use tauri::AppHandle;
 /// background. macOS draws it in the menu bar's own color.
 const ICON: &[u8] = include_bytes!("../icons/tray.png");
 
+/// The same hexagon in white. Linux panels show the picture as it is, so a dark desktop needs it.
+#[cfg(target_os = "linux")]
+const ICON_WHITE: &[u8] = include_bytes!("../icons/tray-white.png");
+
 /// How long to wait after a menu choice before showing a window that hides when it loses focus.
 const MENU_CLOSE: std::time::Duration = std::time::Duration::from_millis(150);
 
@@ -123,14 +127,93 @@ fn create(app: &AppHandle) -> tauri::Result<()> {
                 run(app, a);
             }
         });
-    if let Ok(icon) = tauri::image::Image::from_bytes(ICON) {
+    if let Ok(icon) = tauri::image::Image::from_bytes(picture()) {
         builder = builder.icon(icon).icon_as_template(true);
     } else if let Some(icon) = app.default_window_icon() {
         // The colored app icon, which must not be drawn as a one-color template.
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
+    #[cfg(target_os = "linux")]
+    linux::follow_theme(app);
     Ok(())
+}
+
+/// The picture to show now.
+fn picture() -> &'static [u8] {
+    #[cfg(target_os = "linux")]
+    return linux::picture(linux::color_scheme());
+    #[cfg(not(target_os = "linux"))]
+    ICON
+}
+
+/// Keeps the icon readable on Linux, where nothing recolors it for you.
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::{AppHandle, ICON, ICON_WHITE, ID};
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::OwnedValue;
+
+    const NAMESPACE: &str = "org.freedesktop.appearance";
+    const KEY: &str = "color-scheme";
+    /// The desktop portal's value for "prefer dark".
+    const DARK: u32 = 1;
+
+    /// White on a dark desktop. Black when it is light or doesn't say.
+    pub fn picture(scheme: Option<u32>) -> &'static [u8] {
+        if scheme == Some(DARK) {
+            ICON_WHITE
+        } else {
+            ICON
+        }
+    }
+
+    fn portal(bus: &Connection) -> zbus::Result<Proxy<'static>> {
+        Proxy::new(
+            bus,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+        )
+    }
+
+    /// The desktop's light or dark preference, if it has a portal to ask.
+    pub fn color_scheme() -> Option<u32> {
+        let bus = Connection::session().ok()?;
+        let value: OwnedValue = portal(&bus).ok()?.call("ReadOne", &(NAMESPACE, KEY)).ok()?;
+        u32::try_from(value).ok()
+    }
+
+    /// Changes the icon when the desktop switches between light and dark. Listens once, however
+    /// often the icon is hidden and shown again.
+    pub fn follow_theme(app: &AppHandle) {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        STARTED.call_once(|| {
+            let app = app.clone();
+            // Its own thread: waiting for signals blocks.
+            std::thread::spawn(move || {
+                let _ = listen(&app);
+            });
+        });
+    }
+
+    fn listen(app: &AppHandle) -> zbus::Result<()> {
+        let bus = Connection::session()?;
+        for signal in portal(&bus)?.receive_signal("SettingChanged")? {
+            let (namespace, key, value): (String, String, OwnedValue) =
+                signal.body().deserialize()?;
+            if namespace != NAMESPACE || key != KEY {
+                continue;
+            }
+            let icon = picture(u32::try_from(value).ok());
+            if let (Some(tray), Ok(image)) =
+                (app.tray_by_id(ID), tauri::image::Image::from_bytes(icon))
+            {
+                let _ = tray.set_icon(Some(image));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -159,5 +242,15 @@ mod tests {
     fn the_icon_is_a_small_png() {
         assert!(ICON.starts_with(b"\x89PNG"));
         assert!(tauri::image::Image::from_bytes(ICON).is_ok());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dark_desktop_gets_the_white_icon() {
+        assert_eq!(linux::picture(Some(1)), ICON_WHITE);
+        assert_eq!(linux::picture(Some(2)), ICON);
+        assert_eq!(linux::picture(Some(0)), ICON);
+        assert_eq!(linux::picture(None), ICON);
+        assert!(tauri::image::Image::from_bytes(ICON_WHITE).is_ok());
     }
 }
