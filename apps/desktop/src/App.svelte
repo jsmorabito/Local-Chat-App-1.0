@@ -39,6 +39,7 @@
   import Dashboard from "./routes/Dashboard.svelte";
   import Skills from "./routes/Skills.svelte";
   import Schedules from "./routes/Schedules.svelte";
+  import Code from "./routes/Code.svelte";
   import Docs from "./routes/Docs.svelte";
   import { startScheduler } from "./lib/scheduleRunner";
   import StyleGuide from "./StyleGuide.svelte";
@@ -326,6 +327,8 @@
       <Skills skill={route.skill} />
     {:else if route.name === "schedules"}
       <Schedules />
+    {:else if route.name === "code"}
+      <Code session={route.session} />
     {:else if route.name === "dashboard"}
       <Dashboard />
     {:else}

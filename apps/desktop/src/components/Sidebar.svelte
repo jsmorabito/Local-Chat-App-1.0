@@ -1,6 +1,8 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import HelpMenu from "./HelpMenu.svelte";
+  import CodeChatRow from "./CodeChatRow.svelte";
+  import { codeChats, watchCodeChats } from "../lib/codeChats.svelte";
   import {
     CHATS_CHANGED,
     EXPERIMENTS_CHANGED,
@@ -36,10 +38,20 @@
   /** Every library, with or without chats, for "Move to" in a chat's menu. */
   let allLibraries = $state<{ id: string; label: string }[]>([]);
 
-  /** The Dashboard, Channels and scheduled tasks switches (Settings › General › Experimental); all start off. */
+  /** The Code, Dashboard, Channels and scheduled tasks switches (Settings › General › Experimental); all start off. */
   let showSchedules = $state(false);
   let showDashboard = $state(false);
+  let showCode = $state(false);
   let showChannels = $state(false);
+
+  // Code chats sit in the chat list, mixed with your own by when they were last used. There can
+  // be hundreds, so only the latest show until you ask for more.
+  const CODE_PAGE = 30;
+  let codeShown = $state(CODE_PAGE);
+  $effect(() => {
+    if (showCode) return watchCodeChats();
+  });
+  const activeCode = $derived(route.name === "code" ? route.session : undefined);
 
   async function refresh() {
     // Projects are only for grouping: without them, the list still works.
@@ -55,6 +67,7 @@
         showSchedules = r.settings.experimental?.schedules === true;
         showDashboard = r.settings.experimental?.dashboard === true;
         showChannels = r.settings.experimental?.channels === true;
+        showCode = r.settings.experimental?.codeChats === true;
       })
       .catch(() => {});
     try {
@@ -115,6 +128,17 @@
   const projectOptions = $derived(toProjectOptions(projects, items));
   const sections = $derived(splitChats(items));
   const grouped = $derived(groupByProject(sections.rest, projects));
+  const mixed = $derived(
+    [
+      ...grouped.rest.map((chat) => ({ key: chat.key, at: chat.updated, chat, code: null })),
+      ...(showCode ? codeChats.sessions.slice(0, codeShown) : []).map((code) => ({
+        key: `code:${code.id}`,
+        at: Date.parse(code.updated ?? "") || 0,
+        chat: null,
+        code,
+      })),
+    ].sort((a, b) => b.at - a.at),
+  );
   const channelGroups = $derived(groupByProject(sections.channels, projects));
   let showArchived = $state(false);
   let showHelpers = $state(false);
@@ -203,6 +227,16 @@
         <Icon name="panels-top-left" />
         Artifacts
       </a>
+      {#if showCode}
+        <a
+          class="nav-item"
+          href={href({ name: "code" })}
+          aria-current={route.name === "code" && !route.session ? "page" : undefined}
+        >
+          <Icon name="square-terminal" />
+          New code chat
+        </a>
+      {/if}
       {#if showSchedules}
         <a
           class="nav-item"
@@ -227,6 +261,8 @@
 
     {#if searchOpen}
       <SearchPanel
+        code={showCode}
+        {activeCode}
         libraries={libraryOptions}
         projects={projectOptions}
         {activeKey}
@@ -241,7 +277,10 @@
       {#if error}
         <p class="problem" role="alert">{error}</p>
       {/if}
-      {#if loaded && items.length === 0}
+      {#if showCode && codeChats.error}
+        <p class="problem" role="alert">{codeChats.error}</p>
+      {/if}
+      {#if loaded && items.length === 0 && !(showCode && codeChats.sessions.length > 0)}
         <p class="empty">No chats yet.</p>
       {/if}
       {#snippet chatItem(item: SidebarItem, label?: string, nested = false)}
@@ -342,10 +381,23 @@
           <p class="group-name rest">Other chats</p>
         {/if}
         <ul aria-label="Chat list">
-          {#each grouped.rest as item (item.key)}
-            {@render chatItem(item)}
+          {#each mixed as row (row.key)}
+            {#if row.chat}
+              {@render chatItem(row.chat)}
+            {:else}
+              <CodeChatRow
+                session={row.code}
+                status={codeChats.status[row.code.id]}
+                active={activeCode === row.code.id}
+              />
+            {/if}
           {/each}
         </ul>
+        {#if showCode && codeChats.sessions.length > codeShown}
+          <button type="button" class="archived-toggle" onclick={() => (codeShown += CODE_PAGE)}>
+            Show more code chats ({codeChats.sessions.length - codeShown})
+          </button>
+        {/if}
         {#if sections.archived.length > 0}
           <button
             type="button"

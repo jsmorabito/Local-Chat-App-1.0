@@ -68,6 +68,13 @@ export const EXPERIMENTS: ExperimentSwitch[] = [
       "Tap Fn (the Globe key) to see your widgets full screen, over any app, and tap it again to close. macOS only. It needs Input Monitoring, and “Press 🌐 key to” set to Do Nothing in System Settings › Keyboard. It does nothing while Fn is your talk key.",
   },
   {
+    key: "codeChats",
+    id: "experiment-code-chats",
+    title: "Code chats",
+    description:
+      "A Code page that lists your Claude Code sessions. You can read one and continue it in the Claude app or a terminal. It reads the files Claude Code keeps and never changes them.",
+  },
+  {
     key: "channels",
     id: "experiment-channels",
     title: "Channels",

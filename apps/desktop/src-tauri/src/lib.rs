@@ -16,6 +16,7 @@ pub mod chats;
 pub mod child_env;
 pub mod claude_code;
 pub mod claude_tools;
+pub mod code_chats;
 pub mod connections;
 pub mod dashboard;
 pub mod device_auth;
@@ -2510,6 +2511,86 @@ async fn claude_plan_limits() -> Result<Option<plan_limits::PlanLimits>, String>
     plan_limits::fetch().await
 }
 
+/// The Code page is in the main window only, and session text can hold anything, so no other
+/// window may ask for it.
+fn code_chats_root(window: &tauri::Window) -> Result<PathBuf, String> {
+    if window.label() != "main" {
+        return Err("Code chats are only shown in the main window.".into());
+    }
+    code_chats::projects_dir().ok_or_else(|| "Couldn't find your home folder.".into())
+}
+
+/// Your Claude Code sessions, newest first (see code_chats.rs).
+#[tauri::command]
+async fn code_chats_list(window: tauri::Window) -> Result<Vec<code_chats::Summary>, String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::list(&root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The latest messages of one session, or those before `before`.
+#[tauri::command]
+async fn code_chats_read(
+    window: tauri::Window,
+    id: String,
+    before: Option<usize>,
+) -> Result<code_chats::Session, String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::read(&root, &id, before))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Continues a session in the Claude app or a terminal. You pressed the button.
+#[tauri::command]
+async fn code_chats_open(
+    window: tauri::Window,
+    id: String,
+    target: code_chats::Target,
+) -> Result<(), String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::open(&root, &id, target))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The sessions with a message holding every word of the query.
+#[tauri::command]
+async fn code_chats_search(
+    window: tauri::Window,
+    query: String,
+) -> Result<Vec<code_chats::Hit>, String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::search(&root, &query))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Which sessions are running now, and what each is doing.
+#[tauri::command]
+async fn code_chats_status(
+    window: tauri::Window,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let root = code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::statuses(&root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Starts a new session in a folder you chose, in the Claude app or a terminal.
+#[tauri::command]
+async fn code_chats_new(
+    window: tauri::Window,
+    folder: String,
+    target: code_chats::Target,
+) -> Result<(), String> {
+    code_chats_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::start_new(&folder, target))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The skills in a GitHub repository or folder the user pasted. Only lists them.
 #[tauri::command]
 async fn skill_hub_find(app: tauri::AppHandle, input: String) -> Result<skill_hub::Found, String> {
@@ -3641,6 +3722,12 @@ pub fn run() {
             clear_usage_log,
             claude_plan_sign_in,
             claude_plan_limits,
+            code_chats_list,
+            code_chats_read,
+            code_chats_open,
+            code_chats_search,
+            code_chats_status,
+            code_chats_new,
             skill_hub_find,
             skill_hub_text,
             skill_hub_install,

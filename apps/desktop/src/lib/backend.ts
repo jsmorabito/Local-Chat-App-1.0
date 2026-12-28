@@ -1,5 +1,6 @@
 // Calls into the Rust backend. Outside Tauri (browser dev server, tests without IPC mocks) a
 // small in-memory stand-in keeps the UI usable; it never stores API keys anywhere.
+import type { Part } from "@local-chat/chat-format";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -115,6 +116,8 @@ export interface Experimental {
   channels: boolean;
   /** A tap of the Fn / Globe key opens Home (macOS). */
   home: boolean;
+  /** The Code page: your Claude Code sessions, and its link in the sidebar. */
+  codeChats: boolean;
 }
 
 /** Every switch at its starting value: off. */
@@ -127,6 +130,7 @@ export const NO_EXPERIMENTS: Experimental = {
   alwaysAllowCommands: false,
   dashboard: false,
   channels: false,
+  codeChats: false,
   home: false,
 };
 
@@ -2616,4 +2620,66 @@ export const STARTER_WIDGETS = [
  */
 export async function addStarterWidgets(only?: string): Promise<void> {
   if (inTauri()) await invoke("add_starter_widgets", only ? { only } : {});
+}
+
+/** A Claude Code session in the Code page's list (code_chats.rs). */
+export interface CodeChatSummary {
+  id: string;
+  title: string;
+  folder: string;
+  project: string;
+  branch: string | null;
+  updated: string | null;
+  /** Started somewhere other than the Claude desktop app. */
+  fromTerminal: boolean;
+}
+
+export interface CodeChatEntry {
+  role: "user" | "assistant" | "note";
+  time: string | null;
+  parts: Part[];
+}
+
+export interface CodeChatSession {
+  summary: CodeChatSummary;
+  entries: CodeChatEntry[];
+  /** Where `entries` starts in the session; above 0 there are earlier ones. */
+  start: number;
+}
+
+export type CodeChatTarget = "desktop" | "terminal";
+
+export async function listCodeChats(): Promise<CodeChatSummary[]> {
+  return inTauri() ? invoke("code_chats_list") : [];
+}
+
+/** The latest messages of a session, or those before `before`. */
+export async function readCodeChat(id: string, before?: number): Promise<CodeChatSession> {
+  if (!inTauri()) throw new Error("Code chats can only be read in the app.");
+  return invoke("code_chats_read", { id, before: before ?? null });
+}
+
+export async function openCodeChat(id: string, target: CodeChatTarget): Promise<void> {
+  if (inTauri()) await invoke("code_chats_open", { id, target });
+}
+
+export type CodeChatStatus = "busy" | "waiting" | "idle";
+
+export interface CodeChatHit {
+  id: string;
+  snippet: string;
+}
+
+/** Sessions with a message holding every word of `query`. */
+export async function searchCodeChats(query: string): Promise<CodeChatHit[]> {
+  return inTauri() ? invoke("code_chats_search", { query }) : [];
+}
+
+/** What each running session is doing, by id. */
+export async function codeChatStatuses(): Promise<Record<string, CodeChatStatus>> {
+  return inTauri() ? invoke("code_chats_status") : {};
+}
+
+export async function newCodeChat(folder: string, target: CodeChatTarget): Promise<void> {
+  if (inTauri()) await invoke("code_chats_new", { folder, target });
 }

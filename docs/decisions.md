@@ -1326,3 +1326,31 @@ widget, because it shows and changes the checklist file, which a widget can't re
 the grid only once you add it, as the tile `builtin-tasks`.
 
 Not yet: widgets that read Obsidian notes, and other systems than macOS.
+
+## D37 — Code chats are read where Claude Code keeps them (2026-12-28)
+
+The Code page (experimental) lists and reads Claude Code's session files and hands off to another
+app to continue one. It doesn't copy them into the chat folders, so there is no second copy to fall
+out of date or to sync into Obsidian, and it doesn't reply in them: that would mean running the
+agent, with its permission prompts and tool output, which the Claude app and the terminal already
+do. Managing terminals (as `fly` does) stays out for the same reason.
+
+Code chats are listed in the chat sidebar, mixed by date with your own, not behind a Chat / Code
+switch, so there is one list to look in. They stay out of the chat index: they aren't Markdown
+files and can't be renamed, moved or deleted from here.
+
+`code_chats.rs` owns the format, which isn't documented: it reads the records it knows and skips
+the rest, never writes, takes a session id rather than a path, and answers the main window only. The
+list reads the first and last part of each file and keeps the result until the file changes, since
+the files run to gigabytes in all. Search reads them all each time, on several threads, and a newer
+search stops an older one; an index would be a second copy to keep up to date.
+
+Which sessions are running comes from the small files Claude Code keeps in `~/.claude/sessions`,
+so no hooks are needed and its settings aren't changed.
+
+The Claude app is opened with `claude://resume?session=<id>` and, for a new session, the
+`claude://code/new?folder=<path>` link its own Finder service uses. Tried on 2026-12-28: resume
+opens a session the app already has, and imports one started in a terminal once. The terminal gets
+a `.command` script that removes itself, which needs no Automation permission.
+
+Not yet: Codex and other agents, replying from Interfacer, and saving a session as a chat.

@@ -3,6 +3,10 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- **Code chats (experimental).** Turn it on in Settings › General › Experimental to see your Claude Code sessions in the sidebar with your other chats. You can search what was said in them, read one with its tool calls folded, see which are working or waiting for you, and continue one or start a new one in the Claude app (macOS) or a terminal. Interfacer only reads the session files.
+
 ## 0.23.0 — 2026-12-28
 
 - Home and the Dashboard have a **Tasks** widget, the same list as in the floating window: your checklist and task apps, where you can add, tick off and reschedule tasks. Add it from Edit layout › Add widget.

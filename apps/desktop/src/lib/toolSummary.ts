@@ -135,6 +135,17 @@ export function describeCall(call: ToolPart, underWay = false): string {
       return say("Listing background commands", "Listed background commands");
     case "process_stop":
       return say("Stopping a background command", "Stopped a background command");
+    // Claude Code's own tools, which the Code page shows.
+    case "Bash": {
+      const command = field(input, "command");
+      return say("Running", "Ran", typeof command === "string" ? `“${short(command)}”` : "");
+    }
+    case "Read":
+      return say("Reading", "Read", noteName(field(input, "file_path")));
+    case "Edit":
+      return say("Editing", "Edited", noteName(field(input, "file_path")));
+    case "Write":
+      return say("Writing", "Wrote", noteName(field(input, "file_path")));
     case "web_search": {
       const query = field(input, "query");
       return say(
