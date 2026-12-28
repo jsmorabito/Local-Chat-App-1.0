@@ -3,7 +3,7 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
-## Unreleased
+## 0.23.0 — 2026-12-28
 
 - Home and the Dashboard have a **Tasks** widget, the same list as in the floating window: your checklist and task apps, where you can add, tick off and reschedule tasks. Add it from Edit layout › Add widget.
 - In Edit layout on Home and the Dashboard, you can remove a widget and add it back with **Add widget**, at the size it had. Add widget also offers the built-in Calendar and Active projects if you don't have them. Removing keeps the widget's files and permissions.
