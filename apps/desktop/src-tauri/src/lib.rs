@@ -2666,6 +2666,14 @@ fn home_close(app: tauri::AppHandle) {
     home::close(&app);
 }
 
+/// Keeps Home open while a sign-in waits on your browser. Only Home itself can ask.
+#[tauri::command]
+fn home_hold(app: tauri::AppHandle, window: tauri::WebviewWindow, hold: bool) {
+    if window.label() == home::LABEL {
+        home::hold(&app, hold);
+    }
+}
+
 /// Hides the launcher (Esc, or after an app opens).
 #[tauri::command]
 fn launcher_hide(app: tauri::AppHandle) {
@@ -3530,6 +3538,7 @@ pub fn run() {
             remove_provider,
             open_link,
             home_close,
+            home_hold,
             launcher_hide,
             launcher_set_height,
             search_apps,

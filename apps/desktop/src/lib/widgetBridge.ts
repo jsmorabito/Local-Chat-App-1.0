@@ -71,6 +71,16 @@ export function parseToolsRequest(data: unknown): ToolsRequest | null {
   return { source: "local-chat-widget", type: "tools", id: d.id };
 }
 
+/**
+ * A widget passing on Escape. Keys pressed inside its frame never reach the page, so without this
+ * Home stays open once you've clicked in a widget.
+ */
+export function isEscape(data: unknown): boolean {
+  if (typeof data !== "object" || data === null) return false;
+  const d = data as Record<string, unknown>;
+  return d.source === "local-chat-widget" && d.type === "escape";
+}
+
 /** A load or save from a widget, or null. One that would keep too much is refused. */
 export function parseStoreRequest(data: unknown): StoreRequest | null {
   if (typeof data !== "object" || data === null) return null;

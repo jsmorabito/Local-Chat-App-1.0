@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { MAX_STORED, parseStoreRequest, storeReply } from "./widgetBridge";
+import { isEscape, MAX_STORED, parseStoreRequest, storeReply } from "./widgetBridge";
 import { describe, expect, it, vi } from "vitest";
 import {
   answer,
@@ -167,5 +167,13 @@ describe("what a widget keeps", () => {
     expect(ask("save", "x".repeat(MAX_STORED + 1))).toBeNull();
     expect(ask("save", { view: "week" })).toBeNull();
     expect(ask("delete")).toBeNull();
+  });
+});
+
+describe("Escape from a widget", () => {
+  it("is only taken from a widget's own message", () => {
+    expect(isEscape({ source: "local-chat-widget", type: "escape" })).toBe(true);
+    expect(isEscape({ source: "other", type: "escape" })).toBe(false);
+    expect(isEscape(null)).toBe(false);
   });
 });

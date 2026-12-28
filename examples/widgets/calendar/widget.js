@@ -278,13 +278,21 @@ function renderTimeline(all) {
   }
 
   const whole = el("div", "columns whole");
-  whole.append(el("span", "label", "All day"));
-  for (const d of days) {
-    const cell = el("div", "cell");
-    for (const it of E.sortItems(all.filter((x) => x.allDay && E.onDay(x, d)))) {
-      cell.append(pillFor(it));
-    }
-    whole.append(cell);
+  const bars = E.allDayBars(all, days);
+  const rows = Math.max(1, ...bars.map((bar) => bar.row + 1));
+  const label = el("span", "label", "All day");
+  label.style.gridArea = `1 / 1 / span ${rows}`;
+  whole.append(label);
+  // The lines between days, behind the bars.
+  days.forEach((_, i) => {
+    const line = el("div", "cell");
+    line.style.gridArea = `1 / ${i + 2} / span ${rows}`;
+    whole.append(line);
+  });
+  for (const bar of bars) {
+    const pill = pillFor(bar.item);
+    pill.style.gridArea = `${bar.row + 1} / ${bar.from + 2} / auto / ${bar.to + 3}`;
+    whole.append(pill);
   }
 
   const hours = el("div", "hours");
@@ -378,9 +386,13 @@ function render() {
   $("next").setAttribute("aria-label", `Next ${view}`);
   $("month").hidden = view !== "month";
   $("timeline").hidden = view === "month";
-  if (view === "month") renderMonth(all);
-  else renderTimeline(all);
-  renderAgenda(all);
+  // Week and day show everything on the grid, all-day entries above it, so they have no list.
+  $("agenda").hidden = view !== "month";
+  document.querySelector(".layout").classList.toggle("wide", view !== "month");
+  if (view === "month") {
+    renderMonth(all);
+    renderAgenda(all);
+  } else renderTimeline(all);
 }
 
 /** Picks a day, and reads its month if that isn't the one already shown. */

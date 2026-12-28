@@ -3,7 +3,7 @@
 // needs real layout, which jsdom doesn't have; the arithmetic is in lib/dashboardLayout.test.ts and
 // the keyboard path through the same functions is tested here.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -109,6 +109,38 @@ describe("the Dashboard", () => {
 
     await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
     expect(screen.queryByText("Add your first widgets")).toBeNull();
+  });
+
+  it("fills the left half while dragged to the left edge, and goes back if dragged away", async () => {
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    await userEvent.click(screen.getByRole("button", { name: "Edit layout" }));
+    const grip = screen.getByRole("button", { name: "Move Projects" });
+    grip.setPointerCapture = () => {};
+    const before = tile("projects").style.getPropertyValue("--cols");
+
+    await fireEvent.pointerDown(grip, { pointerId: 1 });
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 10 });
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("6");
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 600 });
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe(before);
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 10 });
+    await fireEvent.pointerUp(grip, { pointerId: 1 });
+
+    await waitFor(() => expect(saved[0]).toMatchObject({ id: "projects", cols: 6 }));
+  });
+
+  it("fills the left half with Shift and the left arrow", async () => {
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    await userEvent.click(screen.getByRole("button", { name: "Edit layout" }));
+
+    screen.getByRole("button", { name: "Move Projects" }).focus();
+    await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+
+    await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("6");
+    await waitFor(() => expect(saved[0]).toMatchObject({ id: "projects", cols: 6 }));
   });
 
   it("lays widgets out at the size they ask for, or a default", async () => {

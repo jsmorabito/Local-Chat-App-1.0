@@ -2584,6 +2584,19 @@ export async function openCalendarPrivacySettings(): Promise<void> {
   await invoke("open_calendar_privacy_settings");
 }
 
+/** Whether this page is the Home window. */
+const inHome = () => location.hash === "#/home";
+
+/** Keeps Home open while you sign in somewhere else, or lets it close again. */
+export async function holdHome(hold: boolean): Promise<void> {
+  if (inHome() && inTauri()) await invoke("home_hold", { hold });
+}
+
+/** Closes Home if this page is it (Escape pressed inside a widget). */
+export async function escapeHome(): Promise<void> {
+  if (inHome()) await closeHome();
+}
+
 /** Closes the Home window. */
 export async function closeHome(): Promise<void> {
   if (inTauri()) await invoke("home_close");

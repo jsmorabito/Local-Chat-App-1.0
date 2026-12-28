@@ -108,6 +108,11 @@ button:hover {
     grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
   }
 }
+/* Week and day have no list beside them. */
+.layout.wide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
 .month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -324,16 +329,25 @@ button:hover {
   font-size: 0.7rem;
   text-align: right;
 }
-.cell {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-height: 1.6rem;
-  max-height: 6rem;
-  min-width: 0;
+/* All-day entries sit close together: fixed rows with a hairline between, never stretched. */
+.columns.whole {
+  flex: none;
+  align-content: start;
+  grid-auto-rows: 1.25rem;
+  row-gap: 1px;
+  max-height: 9rem;
   overflow: auto;
-  padding: 0.2rem;
+  padding-block: 1px;
+}
+.cell {
+  min-width: 0;
   border-left: 1px solid var(--color-border);
+}
+.whole .pill {
+  align-self: stretch;
+  margin: 0 2px;
+  line-height: 1.25rem;
+  padding-block: 0;
 }
 .hours {
   flex: 1;

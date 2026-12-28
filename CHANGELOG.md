@@ -9,6 +9,10 @@ Changelog.
 - The calendar widget and the floating window's Calendar now show your Apple Calendar events. They showed none before, and a busy calendar's answer was cut off partway.
 - On a Mac, connectors that run a program, such as Apple Calendar, now start when Interfacer is opened from the Dock or Finder. Node installed with Homebrew wasn't found before.
 - The calendar widget has week and day views, and **Calendars** to choose which calendars it shows. It keeps your choices. If you added the widget before this, copy `examples/widgets/calendar/` over your copy to get them.
+- In Edit layout, drag a widget to the left edge to make it fill the left half of the screen (or press Shift and the left arrow on its grip).
+- Home stays open while you connect a service from it, and waits behind your browser until the sign-in is done. Escape now closes it after you've clicked in a widget too (copy the new `host.js` over widgets you added earlier).
+- Edit layout no longer shows a line of instructions above the widgets, so they stay where they are when you press it.
+- In the calendar widget’s week and day views, all-day events sit above the hours, a multi-day one as a single bar, and the list on the right is gone (Month view keeps it). If you added the widget before this, copy `examples/widgets/calendar/` over your copy.
 - With no widgets yet, the Dashboard and Home now offer to add a calendar and an active projects list for you.
 
 ## 0.22.0 — 2026-12-24

@@ -23,6 +23,7 @@ interface Api {
   sortItems(items: Item[]): Item[];
   monthDays(year: number, month: number): Date[];
   weekDays(day: Date): Date[];
+  allDayBars(items: Item[], days: Date[]): { item: Item; from: number; to: number; row: number }[];
   layoutDay(items: Item[], day: Date): { item: Item; top: number; lane: number; lanes: number }[];
   argsFor(source: { connection: string; tool: string }, from: Date, to: Date): unknown;
   optionsFor(source: { tool: string }): { inclusiveEnd: boolean; tasks: boolean };
@@ -469,5 +470,33 @@ describe("the week and day views", () => {
       ["C", 780, 0, 1],
     ]);
     expect((items[0] as unknown as { calendar: string }).calendar).toBe("Work");
+  });
+});
+
+describe("all-day entries in the week view", () => {
+  const allDay = (title: string, startDate: string, endDate: string) => ({
+    title,
+    startDate,
+    endDate,
+    isAllDay: true,
+  });
+
+  it("draws one bar across its days, and stacks the ones that share a day", () => {
+    const items = api.collect(
+      {
+        records: [
+          allDay("Visit", "2026-12-27", "2027-01-02"),
+          allDay("Holiday", "2026-12-31", "2026-12-31"),
+          allDay("Later", "2027-01-02", "2027-01-02"),
+        ],
+      },
+      "Apple Calendar",
+    );
+    const bars = api.allDayBars(items, api.weekDays(new Date(2026, 11, 28)));
+    expect(bars.map((b) => [b.item.title, b.from, b.to, b.row])).toEqual([
+      ["Visit", 0, 5, 0],
+      ["Holiday", 4, 4, 1],
+      ["Later", 6, 6, 0],
+    ]);
   });
 });

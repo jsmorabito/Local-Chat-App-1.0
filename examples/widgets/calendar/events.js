@@ -206,6 +206,26 @@
     return timed;
   }
 
+  /**
+   * The all-day entries of a run of days as bars: the first and last day column each one covers,
+   * and the row it sits in, so an entry lasting several days is drawn once across them.
+   */
+  function allDayBars(items, days) {
+    const rows = [];
+    return sortItems(items.filter((it) => it.allDay))
+      .map((item) => {
+        const on = days.map((d) => onDay(item, d));
+        return { item, from: on.indexOf(true), to: on.lastIndexOf(true), row: 0 };
+      })
+      .filter((bar) => bar.from >= 0)
+      .sort((a, b) => a.from - b.from || b.to - b.from - (a.to - a.from))
+      .map((bar) => {
+        while (rows[bar.row] >= bar.from) bar.row++;
+        rows[bar.row] = bar.to;
+        return bar;
+      });
+  }
+
   /** The seven days of a day's week, from Sunday. */
   function weekDays(day) {
     const from = addDays(day, -day.getDay());
@@ -289,6 +309,7 @@
     monthDays,
     weekDays,
     layoutDay,
+    allDayBars,
     argsFor,
     optionsFor,
     nextPage,

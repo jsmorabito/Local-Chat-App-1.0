@@ -11,6 +11,7 @@
     openCalendarPrivacySettings,
     deviceSignInFinish,
     deviceSignInStart,
+    holdHome,
     listMcpServers,
     serviceIcon,
     openLink,
@@ -119,6 +120,14 @@
   $effect(() => {
     void entry;
     void look();
+  });
+
+  // A sign-in takes you to the browser or a macOS prompt, and Home would close behind you.
+  const busy = $derived(phase === "working" || phase === "signing-in" || phase === "code");
+  $effect(() => {
+    if (!busy) return;
+    void holdHome(true);
+    return () => void holdHome(false);
   });
 
   // Closing the card (another chat, the floating window shut) stops a code sign-in it was

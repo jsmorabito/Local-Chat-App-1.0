@@ -79,6 +79,14 @@ export function resize(tiles: Tile[], id: string, cols: number, rows: number): T
   return changed ? next : tiles;
 }
 
+/**
+ * The tiles with `id` filling the left half: first in the order, six columns wide and `rows` tall.
+ * The grid packs the others beside it.
+ */
+export function fillLeft(tiles: Tile[], id: string, rows: number): Tile[] {
+  return resize(move(tiles, id, 0), id, GRID_COLS / 2, rows);
+}
+
 export interface Box {
   id: string;
   left: number;

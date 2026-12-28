@@ -17,8 +17,10 @@
     type WidgetInfo,
   } from "../lib/backend";
   import {
+    fillLeft,
     GRID_COLS,
     indexUnder,
+    MAX_ROWS,
     move,
     normalize,
     resize,
@@ -54,6 +56,11 @@
   /** The tile being dragged or resized by the pointer, and which. */
   let drag = $state<{ id: string; mode: "move" | "resize" } | null>(null);
   let grid = $state<HTMLElement>();
+  /** How close to the grid's left edge a dragged widget has to be to fill the left half. */
+  const EDGE = 48;
+  /** The layout as it was when a drag began, to go back to if it leaves the left edge. */
+  let before: Tile[] = [];
+  let filling = false;
   /**
    * Saved places for widgets that aren't there right now (a widget.json with a typo, a folder
    * moved for a moment). They are saved back with the rest, so fixing the widget finds its tile
@@ -166,11 +173,33 @@
     event.preventDefault();
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     drag = { id, mode };
+    before = $state.snapshot(tiles);
+    filling = false;
+  }
+
+  /** How many rows reach the bottom of the window from the top of the grid. */
+  function rowsToBottom(): number {
+    const page = grid?.parentElement;
+    if (!grid || !page) return MAX_ROWS;
+    const style = getComputedStyle(grid);
+    const gap = parseFloat(style.rowGap) || 0;
+    const height = parseFloat(style.gridAutoRows) || 80;
+    const above = grid.getBoundingClientRect().top - page.getBoundingClientRect().top;
+    const below = parseFloat(getComputedStyle(page).paddingBottom) || 0;
+    const room = page.clientHeight - above - page.scrollTop - below;
+    return Math.floor((room + gap) / (height + gap));
   }
 
   function track(event: PointerEvent, id: string) {
     if (!grid || drag?.id !== id) return;
     if (drag.mode === "move") {
+      if (event.clientX <= grid.getBoundingClientRect().left + EDGE) {
+        if (!filling) tiles = fillLeft(before, id, rowsToBottom());
+        filling = true;
+        return;
+      }
+      if (filling) tiles = before;
+      filling = false;
       const to = indexUnder(tiles, boxes(), id, event.clientX, event.clientY);
       if (to !== null) tiles = move(tiles, id, to);
       return;
@@ -206,7 +235,9 @@
     event.preventDefault();
     const tile = tiles.find((t) => t.id === id);
     if (!tile) return;
-    if (mode === "move") {
+    if (mode === "move" && event.shiftKey && event.key === "ArrowLeft") {
+      tiles = fillLeft(tiles, id, rowsToBottom());
+    } else if (mode === "move") {
       tiles = move(tiles, id, tiles.indexOf(tile) + (dx || dy));
     } else {
       tiles = resize(tiles, id, tile.cols + dx, tile.rows + dy);
@@ -242,12 +273,6 @@
       The Dashboard is turned off. Turn it on in <a
         href={href({ name: "settings", section: "general" })}>Settings › General › Experimental</a
       >.
-    </p>
-  {/if}
-  {#if editing}
-    <p class="hint">
-      Drag a widget by its grip to move it, and drag its corner to resize it. With the keyboard,
-      focus the grip or the corner and use the arrow keys.
     </p>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
