@@ -36,9 +36,10 @@
   /** Every library, with or without chats, for "Move to" in a chat's menu. */
   let allLibraries = $state<{ id: string; label: string }[]>([]);
 
-  /** The Dashboard, Channels and scheduled tasks switches (Settings › General › Experimental); all start off. */
+  /** The Code, Dashboard, Channels and scheduled tasks switches (Settings › General › Experimental); all start off. */
   let showSchedules = $state(false);
   let showDashboard = $state(false);
+  let showCode = $state(false);
   let showChannels = $state(false);
 
   async function refresh() {
@@ -55,6 +56,7 @@
         showSchedules = r.settings.experimental?.schedules === true;
         showDashboard = r.settings.experimental?.dashboard === true;
         showChannels = r.settings.experimental?.channels === true;
+        showCode = r.settings.experimental?.codeChats === true;
       })
       .catch(() => {});
     try {
@@ -203,6 +205,16 @@
         <Icon name="panels-top-left" />
         Artifacts
       </a>
+      {#if showCode}
+        <a
+          class="nav-item"
+          href={href({ name: "code" })}
+          aria-current={route.name === "code" ? "page" : undefined}
+        >
+          <Icon name="square-terminal" />
+          Code
+        </a>
+      {/if}
       {#if showSchedules}
         <a
           class="nav-item"

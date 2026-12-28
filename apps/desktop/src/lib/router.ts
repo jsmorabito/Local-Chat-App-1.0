@@ -15,6 +15,8 @@ export type Route =
   | { name: "skills"; skill?: string }
   /** Scheduled tasks, run by the app while it is open. */
   | { name: "schedules" }
+  /** Your Claude Code sessions. `session` is a session id. */
+  | { name: "code"; session?: string }
   /** The hub of widgets (it was the Widgets page; #/widgets still opens it). */
   | { name: "dashboard" }
   | { name: "styleguide" }
@@ -47,6 +49,8 @@ export function parseRoute(hash: string): Route {
   if ((parts[0] === "dashboard" || parts[0] === "widgets") && parts.length === 1)
     return { name: "dashboard" };
   if (parts[0] === "schedules" && parts.length === 1) return { name: "schedules" };
+  if (parts[0] === "code" && parts.length <= 2)
+    return parts[1] ? { name: "code", session: parts[1] } : { name: "code" };
   if (parts[0] === "styleguide" && parts.length === 1) return { name: "styleguide" };
   if (parts[0] === "docs" && parts.length <= 3) {
     if (!parts[1]) return { name: "docs" };
@@ -100,6 +104,8 @@ export function href(route: Route): string {
       return "#/home";
     case "schedules":
       return "#/schedules";
+    case "code":
+      return route.session ? `#/code/${encodeURIComponent(route.session)}` : "#/code";
     case "skills":
       return route.skill ? `#/skills/${encodeURIComponent(route.skill)}` : "#/skills";
     case "artifacts":

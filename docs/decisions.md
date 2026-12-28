@@ -1326,3 +1326,22 @@ widget, because it shows and changes the checklist file, which a widget can't re
 the grid only once you add it, as the tile `builtin-tasks`.
 
 Not yet: widgets that read Obsidian notes, and other systems than macOS.
+
+## D37 — Code chats are read where Claude Code keeps them (2026-12-28)
+
+The Code page (experimental) lists and reads Claude Code's session files and hands off to another
+app to continue one. It doesn't copy them into the chat folders, so there is no second copy to fall
+out of date or to sync into Obsidian, and it doesn't reply in them: that would mean running the
+agent, with its permission prompts and tool output, which the Claude app and the terminal already
+do. Managing terminals (as `fly` does) stays out for the same reason.
+
+`code_chats.rs` owns the format, which isn't documented: it reads the records it knows and skips
+the rest, never writes, takes a session id rather than a path, and answers the main window only. The
+list reads the first and last part of each file and keeps the result until the file changes, since
+the files run to gigabytes in all.
+
+The Claude app is opened with `claude://resume?session=<id>`. Tried on 2026-12-28: it opens a
+session the app already has, and imports one started in a terminal once. The terminal gets a
+`.command` script that removes itself, which needs no Automation permission.
+
+Not yet: Codex and other agents, starting a session, search inside sessions and live status.

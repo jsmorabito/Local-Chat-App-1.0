@@ -31,6 +31,7 @@ describe("the Dashboard and Channels switches", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Code" })).toBeNull();
     expect(screen.queryByText("Channels")).toBeNull();
     expect(screen.queryByRole("button", { name: "Add channel" })).toBeNull();
     // Chats stay.
@@ -38,10 +39,11 @@ describe("the Dashboard and Channels switches", () => {
   });
 
   it("shows the Dashboard link and the Channels section when they are on", async () => {
-    setup({ dashboard: true, channels: true, schedules: true });
+    setup({ dashboard: true, channels: true, schedules: true, codeChats: true });
     renderSidebar();
     expect(await screen.findByRole("link", { name: "Dashboard" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Schedules" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Code" })).toBeTruthy();
     expect(screen.getByText("Channels")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add channel" })).toBeTruthy();
   });

@@ -60,6 +60,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: "General",
     words: "experimental beta approval pattern",
   },
+  {
+    label: "Code chats",
+    section: "general",
+    page: "General",
+    words: "experimental claude code sessions terminal",
+  },
   { label: "Dashboard", section: "general", page: "General", words: "experimental widgets hide" },
   {
     label: "Channels",

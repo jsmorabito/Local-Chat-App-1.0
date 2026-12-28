@@ -83,4 +83,11 @@ describe("router", () => {
     );
     expect(href({ name: "skills" })).toBe("#/skills");
   });
+
+  it("parses and builds code routes", () => {
+    expect(parseRoute("#/code")).toEqual({ name: "code" });
+    expect(parseRoute("#/code/abc")).toEqual({ name: "code", session: "abc" });
+    expect(href({ name: "code", session: "abc" })).toBe("#/code/abc");
+    expect(href({ name: "code" })).toBe("#/code");
+  });
 });
