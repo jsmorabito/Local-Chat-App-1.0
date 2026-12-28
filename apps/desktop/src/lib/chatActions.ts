@@ -104,6 +104,23 @@ export async function setArchived(ref: ChatRef, archived: boolean): Promise<void
   await saveChatFile(open, false);
 }
 
+/** Adds a chat to a project, or takes it out. The file stays where it is. */
+export async function setChatProject(
+  ref: ChatRef,
+  project: { id: string; name: string } | null,
+): Promise<void> {
+  const open = await openChatFile(ref);
+  const fields = open.chat.frontmatter.fields;
+  if (project) {
+    fields.projectId = project.id;
+    fields.project = project.name;
+  } else {
+    delete fields.projectId;
+    delete fields.project;
+  }
+  await saveChatFile(open, false);
+}
+
 /** A chat's key changed (it was renamed or moved): what is kept per key follows it. Approvals and
  *  the commands it started in the background would otherwise be left under the old key. */
 export async function chatKeyChanged(from: string, to: string): Promise<void> {

@@ -6,9 +6,31 @@ icon: square-terminal
 summary: Your Claude Code sessions beside your chats, to read, search, start and continue.
 ---
 
-With **Code chats** on, your Claude Code sessions are listed in the sidebar with your other chats, newest first, each with a code icon. It is experimental: turn it on in [Settings › General](#/settings/general), under Experimental.
+With **Code chats** on, your Claude Code sessions are listed in the sidebar in their own **Code chats** section, grouped by folder with the latest first, each with a code icon. It is experimental: turn it on in [Settings › General](#/settings/general), under Experimental.
 
-The latest 30 are listed; **Show more code chats** adds more. A dot shows a session that is working, and an orange one a session that is waiting for you.
+The latest 10 are listed; **Show more code chats** adds more. A dot shows a session that is working, and an orange one a session that is waiting for you.
+
+## Pin them and add them to projects
+
+Use a code chat's **⋯** menu to **Pin** it or **Add to project**. Your own chats have **Add to
+project** in the same menu. A project's page lists its recent chats and code chats.
+
+To put a whole folder in a project, point at the folder's name under **Code chats** and use its
+**⋯** menu, or use **Code chat folders** on the project's page. Its code chats, new ones and those
+in folders inside it too, then belong to that project. Your home folder is the exception: linking
+it covers only chats run right in it. **Remove from project** on one chat takes
+just that chat out.
+
+Code chats you haven't pinned or added to a project are grouped by the folder they ran in, above
+your other chats.
+Interfacer keeps your pins and projects in its own settings folder, and never writes to Claude
+Code's files.
+
+## Group and sort
+
+The funnel beside **Chats** in the sidebar groups the list by project, date or not at all, sorts
+it by last update or name, and filters it by last activity or by kind of chat. Pinned chats stay
+at the top, however long ago you used them. Your choices are remembered on this computer.
 
 ## Search
 

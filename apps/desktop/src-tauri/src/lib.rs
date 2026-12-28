@@ -2520,6 +2520,35 @@ fn code_chats_root(window: &tauri::Window) -> Result<PathBuf, String> {
     code_chats::projects_dir().ok_or_else(|| "Couldn't find your home folder.".into())
 }
 
+/// Where the pins and projects you give code chats are kept.
+fn code_chat_marks_file(window: &tauri::Window) -> Result<PathBuf, String> {
+    code_chats_root(window)?;
+    let dir = window.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("code-chats.json"))
+}
+
+#[tauri::command]
+async fn code_chats_marks(
+    window: tauri::Window,
+) -> Result<std::collections::HashMap<String, code_chats::Mark>, String> {
+    let file = code_chat_marks_file(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::marks(&file))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn code_chats_mark(
+    window: tauri::Window,
+    id: String,
+    mark: code_chats::Mark,
+) -> Result<(), String> {
+    let file = code_chat_marks_file(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::set_mark(&file, &id, mark))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Your Claude Code sessions, newest first (see code_chats.rs).
 #[tauri::command]
 async fn code_chats_list(window: tauri::Window) -> Result<Vec<code_chats::Summary>, String> {
@@ -3723,6 +3752,8 @@ pub fn run() {
             claude_plan_sign_in,
             claude_plan_limits,
             code_chats_list,
+            code_chats_marks,
+            code_chats_mark,
             code_chats_read,
             code_chats_open,
             code_chats_search,

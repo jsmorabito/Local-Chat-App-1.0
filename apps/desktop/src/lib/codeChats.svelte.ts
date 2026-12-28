@@ -1,7 +1,10 @@
 // The code chats the sidebar and the Code page share: the list of Claude Code sessions, and which
 // ones are running. Both are read again while something on screen is using them.
 import {
+  codeChatMarks,
   codeChatStatuses,
+  markCodeChat,
+  type CodeChatMark,
   listCodeChats,
   type CodeChatStatus,
   type CodeChatSummary,
@@ -14,18 +17,35 @@ const LIST_EVERY = 5;
 export const codeChats = $state<{
   sessions: CodeChatSummary[];
   status: Record<string, CodeChatStatus>;
+  /** Pins and projects, by session id. */
+  marks: Record<string, CodeChatMark>;
   listed: boolean;
   error: string | null;
-}>({ sessions: [], status: {}, listed: false, error: null });
+}>({ sessions: [], status: {}, marks: {}, listed: false, error: null });
 
 export async function loadCodeChats(): Promise<void> {
   try {
     codeChats.sessions = await listCodeChats();
+    codeChats.marks = await codeChatMarks();
     codeChats.error = null;
   } catch (e) {
     codeChats.error = String(e);
   } finally {
     codeChats.listed = true;
+  }
+}
+
+/** Pins a code chat or adds it to a project. Shown at once, and undone if it can't be saved. */
+export async function setCodeChatMark(id: string, change: Partial<CodeChatMark>): Promise<void> {
+  const before = codeChats.marks;
+  const mark: CodeChatMark = { pinned: false, ...before[id], ...change };
+  if (mark.project === "") delete mark.project;
+  codeChats.marks = { ...before, [id]: mark };
+  try {
+    await markCodeChat(id, mark);
+  } catch (e) {
+    codeChats.marks = before;
+    throw e;
   }
 }
 
@@ -70,6 +90,7 @@ export function watchCodeChats(): () => void {
 export function resetCodeChats(): void {
   codeChats.sessions = [];
   codeChats.status = {};
+  codeChats.marks = {};
   codeChats.listed = false;
   codeChats.error = null;
 }

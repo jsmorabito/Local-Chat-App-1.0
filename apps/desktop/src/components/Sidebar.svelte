@@ -2,7 +2,10 @@
   import Icon from "./Icon.svelte";
   import HelpMenu from "./HelpMenu.svelte";
   import CodeChatRow from "./CodeChatRow.svelte";
-  import { codeChats, watchCodeChats } from "../lib/codeChats.svelte";
+  import MenuList, { type MenuEntry } from "./ui/MenuList.svelte";
+  import { DEFAULT_VIEW, VIEW_CHOICES, loadView, saveView } from "../lib/sidebarView";
+  import { codeChats, setCodeChatMark, watchCodeChats } from "../lib/codeChats.svelte";
+  import { projectMenu } from "../lib/projectMenu";
   import {
     CHATS_CHANGED,
     EXPERIMENTS_CHANGED,
@@ -11,11 +14,18 @@
     getSettings,
     listChats,
     onChatFileChanged,
+    type CodeChatSummary,
   } from "../lib/backend";
   import { sidebarItems, type LibraryProblem, type SidebarItem } from "../lib/chatList";
-  import { loadProjects, type LoadedProject } from "../lib/projects";
+  import { ensureProjectId, loadProjects, type LoadedProject } from "../lib/projects";
   import { href, type Route } from "../lib/router";
-  import { groupByProject, projectOptions as toProjectOptions } from "../lib/sidebarGroups";
+  import {
+    groupByProject,
+    projectOptions as toProjectOptions,
+    sidebarRows,
+    FOLDER_MARK,
+    type SidebarRow,
+  } from "../lib/sidebarGroups";
   import { splitChats } from "../lib/chatActions";
   import { MAIN_TAG, TOPIC_TAG } from "../lib/quickThread";
   import { createChatFile, keyOf } from "../lib/chats";
@@ -44,9 +54,9 @@
   let showCode = $state(false);
   let showChannels = $state(false);
 
-  // Code chats sit in the chat list, mixed with your own by when they were last used. There can
-  // be hundreds, so only the latest show until you ask for more.
-  const CODE_PAGE = 30;
+  // Code chats sit in the chat list with your own. There can be hundreds, so only the latest
+  // show until you ask for more.
+  const CODE_PAGE = 10;
   let codeShown = $state(CODE_PAGE);
   $effect(() => {
     if (showCode) return watchCodeChats();
@@ -127,17 +137,95 @@
   );
   const projectOptions = $derived(toProjectOptions(projects, items));
   const sections = $derived(splitChats(items));
-  const grouped = $derived(groupByProject(sections.rest, projects));
-  const mixed = $derived(
-    [
-      ...grouped.rest.map((chat) => ({ key: chat.key, at: chat.updated, chat, code: null })),
-      ...(showCode ? codeChats.sessions.slice(0, codeShown) : []).map((code) => ({
-        key: `code:${code.id}`,
-        at: Date.parse(code.updated ?? "") || 0,
-        chat: null,
-        code,
-      })),
-    ].sort((a, b) => b.at - a.at),
+  // Group, sort and filter the chat list.
+  let view = $state(loadView());
+  let viewOpen = $state(false);
+  let viewButton: HTMLButtonElement | undefined = $state(undefined);
+  let viewAt = $state({ x: 0, y: 0 });
+  function openView() {
+    const box = viewButton!.getBoundingClientRect();
+    // Under the button, moved up if the choices wouldn't fit below it.
+    viewAt = {
+      x: Math.max(8, box.right - 192),
+      y: Math.max(8, Math.min(box.bottom + 4, window.innerHeight - 360)),
+    };
+    viewOpen = !viewOpen;
+  }
+  function choose(change: Partial<typeof view>) {
+    view = { ...view, ...change };
+    saveView(view);
+  }
+  const VIEW_LABELS = {
+    group: "Group by",
+    sort: "Sort by",
+    since: "Last activity",
+    show: "Show",
+  } as const;
+  const viewItems = $derived<MenuEntry[]>([
+    ...(Object.keys(VIEW_LABELS) as (keyof typeof VIEW_LABELS)[])
+      // Without code chats there is only one kind to show.
+      .filter((key) => key !== "show" || showCode)
+      .map((key): MenuEntry => {
+        const current = VIEW_CHOICES[key].find(([value]) => value === view[key])?.[1];
+        return {
+          type: "submenu",
+          label: `${VIEW_LABELS[key]}: ${current}`,
+          menuLabel: VIEW_LABELS[key],
+          items: VIEW_CHOICES[key].map(([value, label]) => ({
+            label,
+            checked: view[key] === value,
+            onselect: () => choose({ [key]: value }),
+          })),
+        };
+      }),
+    { type: "separator" },
+    {
+      label: "Reset to defaults",
+      disabled: Object.entries(DEFAULT_VIEW).every(([k, v]) => view[k as keyof typeof view] === v),
+      onselect: () => choose(DEFAULT_VIEW),
+    },
+  ]);
+  // A folder's menu, which links all its code chats to a project.
+  let folderMenu = $state<{ path: string; name: string; x: number; y: number } | null>(null);
+  function openFolderMenu(event: MouseEvent, path: string, name: string) {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    folderMenu = {
+      path,
+      name,
+      x: Math.max(8, box.right - 192),
+      y: Math.max(8, Math.min(box.bottom + 4, window.innerHeight - 320)),
+    };
+  }
+  async function linkFolder(path: string, to: LoadedProject) {
+    try {
+      await setCodeChatMark(FOLDER_MARK + path, { project: await ensureProjectId(to) });
+      await refresh();
+    } catch (e) {
+      error = `Couldn't add the folder to ${to.name}: ${String(e)}`;
+    }
+  }
+
+  const rows = $derived(
+    sidebarRows(
+      sections.pinned,
+      sections.rest,
+      showCode ? codeChats.sessions : [],
+      codeChats.marks,
+      projects,
+      codeShown,
+      // Without code chats there is nothing to choose between, so an old "code only" is ignored.
+      showCode ? view : { ...view, show: "all" },
+    ),
+  );
+  // Only when your choices are what hid them.
+  const filtered = $derived(view.since !== "all" || (showCode && view.show !== "all"));
+  const nothingShown = $derived(
+    filtered &&
+      !rows.pinned.length &&
+      !rows.projects.length &&
+      !rows.folders.length &&
+      !rows.dates.length &&
+      !rows.rest.length,
   );
   const channelGroups = $derived(groupByProject(sections.channels, projects));
   let showArchived = $state(false);
@@ -291,6 +379,7 @@
           active={activeKey === item.key}
           activity={activityTick >= 0 && activeKey !== item.key ? activityOf(item.key) : null}
           libraries={allLibraries}
+          {projects}
           onChanged={changed}
           onError={(message) => (error = message)}
         />
@@ -352,87 +441,186 @@
           {/if}
         </details>
       {/if}
-      <details class="group" open>
-        <summary><span class="group-name">Chats</span></summary>
-        {#if sections.pinned.length > 0}
-          <details class="group" open>
-            <summary><span class="group-name">Pinned</span></summary>
-            <ul aria-label="Pinned chats">
-              {#each sections.pinned as item (item.key)}
-                {@render chatItem(item)}
-              {/each}
-            </ul>
-          </details>
+      <div class="chats-group">
+        <button
+          type="button"
+          class="view-button"
+          aria-label="Group and sort chats"
+          title="Group and sort chats"
+          aria-haspopup="menu"
+          aria-expanded={viewOpen}
+          bind:this={viewButton}
+          onclick={openView}
+        >
+          <Icon name="funnel" />
+        </button>
+        {#if viewOpen}
+          <MenuList
+            label="Group and sort chats"
+            at={viewAt}
+            items={viewItems}
+            ignore={viewButton}
+            onclose={() => (viewOpen = false)}
+          />
         {/if}
-        {#each grouped.groups as g (g.key)}
-          <details class="group" open>
-            <summary>
-              <span class="group-name">{g.project.name}</span>
-              <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
-            </summary>
-            <ul aria-label={`Chats in ${g.project.name}`}>
-              {#each g.items as item (item.key)}
-                {@render chatItem(item)}
-              {/each}
-            </ul>
-          </details>
-        {/each}
-        {#if grouped.groups.length > 0 && grouped.rest.length > 0}
-          <p class="group-name rest">Other chats</p>
-        {/if}
-        <ul aria-label="Chat list">
-          {#each mixed as row (row.key)}
+        <details class="group" open>
+          <summary><span class="group-name">Chats</span></summary>
+          {#snippet anyRow(row: SidebarRow)}
             {#if row.chat}
               {@render chatItem(row.chat)}
             {:else}
-              <CodeChatRow
-                session={row.code}
-                status={codeChats.status[row.code.id]}
-                active={activeCode === row.code.id}
-              />
+              {@render codeItem(row.code)}
             {/if}
+          {/snippet}
+          {#snippet codeItem(code: CodeChatSummary)}
+            <CodeChatRow
+              session={code}
+              status={codeChats.status[code.id]}
+              active={activeCode === code.id}
+              {projects}
+              onChanged={() => void refresh()}
+              onError={(message) => (error = message)}
+            />
+          {/snippet}
+          {#snippet moreCode()}
+            {#if rows.hidden > 0}
+              <button
+                type="button"
+                class="archived-toggle"
+                onclick={() => (codeShown += CODE_PAGE)}
+              >
+                Show more code chats ({rows.hidden})
+              </button>
+            {/if}
+          {/snippet}
+          {#if folderMenu}
+            {@const chosen = folderMenu}
+            <MenuList
+              label={`Actions for the ${chosen.name} folder`}
+              at={chosen}
+              items={projectMenu(projects, undefined, (to) => void linkFolder(chosen.path, to))}
+              onclose={() => (folderMenu = null)}
+            />
+          {/if}
+          {#if rows.pinned.length > 0}
+            <details class="group" open>
+              <summary><span class="group-name">Pinned</span></summary>
+              <ul aria-label="Pinned chats">
+                {#each rows.pinned as row (row.key)}
+                  {@render anyRow(row)}
+                {/each}
+              </ul>
+            </details>
+          {/if}
+          {#each rows.projects as g (g.key)}
+            <details class="group" open>
+              <summary>
+                <span class="group-name">{g.project.name}</span>
+                <a class="group-link" href={href({ name: "projects", project: g.key })}>Project</a>
+              </summary>
+              <ul aria-label={`Chats in ${g.project.name}`}>
+                {#each g.rows as row (row.key)}
+                  {@render anyRow(row)}
+                {/each}
+              </ul>
+              {#if g.more > 0}
+                <a class="more-link" href={href({ name: "projects", project: g.key })}>
+                  {g.more} more on the project page
+                </a>
+              {/if}
+            </details>
           {/each}
-        </ul>
-        {#if showCode && codeChats.sessions.length > codeShown}
-          <button type="button" class="archived-toggle" onclick={() => (codeShown += CODE_PAGE)}>
-            Show more code chats ({codeChats.sessions.length - codeShown})
-          </button>
-        {/if}
-        {#if sections.archived.length > 0}
-          <button
-            type="button"
-            class="archived-toggle"
-            aria-expanded={showArchived}
-            onclick={() => (showArchived = !showArchived)}
-          >
-            {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
-          </button>
-          {#if showArchived}
-            <ul aria-label="Archived chats">
-              {#each sections.archived as item (item.key)}
-                {@render chatItem(item)}
+          <!-- Above your other chats: below them, a long list would hide these. -->
+          {#if rows.folders.length > 0}
+            <details class="group" open>
+              <summary><span class="group-name">Code chats</span></summary>
+              {#each rows.folders as folder (folder.key)}
+                <div class="code-folder">
+                  <button
+                    type="button"
+                    class="view-button folder-button"
+                    aria-label={`Actions for the ${folder.name} folder`}
+                    title="Add this folder to a project"
+                    aria-haspopup="menu"
+                    onclick={(e) => openFolderMenu(e, folder.key, folder.name)}
+                  >
+                    <Icon name="ellipsis" />
+                  </button>
+                  <details class="group" open>
+                    <summary title={folder.key}>
+                      <span class="group-name">{folder.name}</span>
+                    </summary>
+                    <ul aria-label={`Code chats in ${folder.name}`}>
+                      {#each folder.rows as row (row.key)}
+                        {@render anyRow(row)}
+                      {/each}
+                    </ul>
+                  </details>
+                </div>
               {/each}
-            </ul>
+              {@render moreCode()}
+            </details>
           {/if}
-        {/if}
-        {#if sections.helpers.length > 0}
-          <button
-            type="button"
-            class="archived-toggle"
-            aria-expanded={showHelpers}
-            onclick={() => (showHelpers = !showHelpers)}
-          >
-            {showHelpers ? "Hide" : "Show"} helper chats ({sections.helpers.length})
-          </button>
-          {#if showHelpers}
-            <ul aria-label="Helper chats">
-              {#each sections.helpers as item (item.key)}
-                {@render chatItem(item)}
-              {/each}
-            </ul>
+          {#each rows.dates as g (g.name)}
+            <details class="group" open>
+              <summary><span class="group-name">{g.name}</span></summary>
+              <ul aria-label={g.name}>
+                {#each g.rows as row (row.key)}
+                  {@render anyRow(row)}
+                {/each}
+              </ul>
+            </details>
+          {/each}
+          {#if (rows.projects.length > 0 || rows.folders.length > 0) && rows.rest.length > 0}
+            <p class="group-name rest">Other chats</p>
           {/if}
-        {/if}
-      </details>
+          <ul aria-label="Chat list">
+            {#each rows.rest as row (row.key)}
+              {@render anyRow(row)}
+            {/each}
+          </ul>
+          {#if rows.folders.length === 0}
+            {@render moreCode()}
+          {/if}
+          {#if nothingShown && items.length + codeChats.sessions.length > 0}
+            <p class="empty">No chats match what you've chosen to show.</p>
+          {/if}
+          {#if sections.archived.length > 0}
+            <button
+              type="button"
+              class="archived-toggle"
+              aria-expanded={showArchived}
+              onclick={() => (showArchived = !showArchived)}
+            >
+              {showArchived ? "Hide" : "Show"} archived ({sections.archived.length})
+            </button>
+            {#if showArchived}
+              <ul aria-label="Archived chats">
+                {#each sections.archived as item (item.key)}
+                  {@render chatItem(item)}
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+          {#if sections.helpers.length > 0}
+            <button
+              type="button"
+              class="archived-toggle"
+              aria-expanded={showHelpers}
+              onclick={() => (showHelpers = !showHelpers)}
+            >
+              {showHelpers ? "Hide" : "Show"} helper chats ({sections.helpers.length})
+            </button>
+            {#if showHelpers}
+              <ul aria-label="Helper chats">
+                {#each sections.helpers as item (item.key)}
+                  {@render chatItem(item)}
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+        </details>
+      </div>
     </div>
   </div>
 
@@ -502,6 +690,48 @@
     margin: var(--space-0);
     font-size: var(--font-size-sm);
     color: var(--color-text-faint);
+  }
+  .chats-group {
+    position: relative;
+  }
+  /* Beside the Chats heading rather than in it, so pressing it doesn't fold the list. */
+  .view-button {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    display: grid;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .view-button:hover,
+  .view-button:focus-visible,
+  .view-button[aria-expanded="true"] {
+    color: var(--color-text);
+    background: var(--color-surface);
+  }
+  .code-folder {
+    position: relative;
+  }
+  .folder-button {
+    opacity: 0;
+  }
+  .code-folder:hover .folder-button,
+  .folder-button:focus-visible {
+    opacity: 1;
+  }
+  .more-link {
+    display: block;
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+    text-decoration: none;
   }
   .group summary {
     display: flex;

@@ -2683,3 +2683,18 @@ export async function codeChatStatuses(): Promise<Record<string, CodeChatStatus>
 export async function newCodeChat(folder: string, target: CodeChatTarget): Promise<void> {
   if (inTauri()) await invoke("code_chats_new", { folder, target });
 }
+
+/** What you've chosen for a code chat: kept by Interfacer, not in Claude Code's files. */
+export interface CodeChatMark {
+  pinned: boolean;
+  /** The id of the project you added it to. */
+  project?: string;
+}
+
+export async function codeChatMarks(): Promise<Record<string, CodeChatMark>> {
+  return inTauri() ? invoke("code_chats_marks") : {};
+}
+
+export async function markCodeChat(id: string, mark: CodeChatMark): Promise<void> {
+  if (inTauri()) await invoke("code_chats_mark", { id, mark });
+}

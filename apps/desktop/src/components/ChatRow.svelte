@@ -12,16 +12,21 @@
     renameChat,
     setArchived,
     setChannel,
+    setChatProject,
     setPinned,
     trashChat,
   } from "../lib/chatActions";
   import { keyOf } from "../lib/chats";
   import { openInFloating } from "../lib/backend";
   import MenuList, { type MenuEntry } from "./ui/MenuList.svelte";
+  import { projectMenu } from "../lib/projectMenu";
+  import { ensureProjectId, type LoadedProject } from "../lib/projects";
+  import { projectOf } from "../lib/sidebarGroups";
+  import { projectFolderOf } from "@local-chat/chat-format";
 
   /** What happened to a chat, so the sidebar can refresh and follow it if it is the open one. */
   export interface ChatChange {
-    kind: "pinned" | "archived" | "channel" | "renamed" | "moved" | "deleted";
+    kind: "pinned" | "archived" | "channel" | "renamed" | "moved" | "deleted" | "project";
     /** The chat's key before. */
     from: string;
     /** Its key after, when that changed (a rename or move). */
@@ -39,6 +44,8 @@
     activity?: ChatActivity;
     /** Libraries a chat can be moved to (every library, with its label). */
     libraries: { id: string; label: string }[];
+    /** Projects the chat can be added to. */
+    projects?: LoadedProject[];
     onChanged: (change: ChatChange) => void;
     onError: (message: string) => void;
   }
@@ -49,6 +56,7 @@
     active,
     activity = null,
     libraries,
+    projects = [],
     onChanged,
     onError,
   }: Props = $props();
@@ -68,6 +76,20 @@
   const main = $derived(isMain(item));
   const targets = $derived(libraries.filter((l) => l.id !== item.libraryId));
   const ref = $derived({ libraryId: item.libraryId, path: item.path });
+
+  const project = $derived(projectOf(item, projects));
+  // A chat kept in the project's own folder belongs to it wherever its frontmatter points.
+  const inItsFolder = $derived(
+    !!project &&
+      project.libraryId === item.libraryId &&
+      projectFolderOf(item.path)?.folder === project.folder,
+  );
+
+  const toProject = (to: LoadedProject | null) =>
+    run(async () => {
+      await setChatProject(ref, to && { id: await ensureProjectId(to), name: to.name });
+      return { kind: "project", from: item.key };
+    });
 
   function openMenu(event: MouseEvent) {
     const button = event.currentTarget as HTMLElement;
@@ -182,6 +204,17 @@
       ? [
           { label: "Rename", hint: "R", onselect: startRename },
           { label: archived ? "Unarchive" : "Archive", hint: "A", onselect: toggleArchive },
+        ]
+      : []),
+    ...(!main
+      ? [
+          { type: "separator" as const },
+          ...projectMenu(
+            projects,
+            project,
+            toProject,
+            inItsFolder ? undefined : () => toProject(null),
+          ),
         ]
       : []),
     ...(targets.length > 0
