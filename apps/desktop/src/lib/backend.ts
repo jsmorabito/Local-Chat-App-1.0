@@ -1912,6 +1912,8 @@ export interface ReportListing {
   /** The folder it is in below the reports folder; null for one directly in it. */
   group: string | null;
   modifiedMs: number | null;
+  /** Its `project:`, tags and linked notes, to tell which project it is about. */
+  names?: string[];
 }
 
 /** The reports folder's notes, newest first. `libraryLabel` is null when no agent folder is chosen. */

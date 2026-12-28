@@ -1,10 +1,12 @@
 <script lang="ts">
   import Modal from "../components/Modal.svelte";
+  import ProjectArtifacts from "../components/ProjectArtifacts.svelte";
   import ProjectIssues from "../components/ProjectIssues.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
   import Notice from "../components/ui/Notice.svelte";
+  import Spinner from "../components/ui/Spinner.svelte";
   import SegmentedControl from "../components/ui/SegmentedControl.svelte";
   import Select from "../components/ui/Select.svelte";
   import TextField from "../components/ui/TextField.svelte";
@@ -44,6 +46,7 @@
     type TaskProjects,
     type TaskTeams,
   } from "../lib/taskApp";
+  import { isLinear } from "../lib/taskList";
   import {
     loadIssueSources,
     repoName,
@@ -78,15 +81,22 @@
   let task = $state<TaskProjects>({ connection: null, connections: [], projects: [] });
   let teams = $state<TaskTeams>({ teams: [] });
   let sources = $state<IssueSources>({ github: [], linear: [] });
+  // Until these have answered, a link can't be called missing.
+  let answered = $state({ sources: false, teams: false, task: false });
   async function reload() {
-    void loadIssueSources().then((s) => (sources = s));
+    void loadIssueSources().then((s) => {
+      sources = s;
+      answered.sources = true;
+    });
     void loadTaskTeams()
       .then((t) => (teams = t))
-      .catch(() => (teams = { teams: [] }));
+      .catch(() => (teams = { teams: [] }))
+      .finally(() => (answered.teams = true));
     // The task app is slower and optional: show the vault's projects first, then add its.
     void loadTaskProjects()
       .then((t) => (task = t))
-      .catch(() => (task = { connection: null, connections: [], projects: [] }));
+      .catch(() => (task = { connection: null, connections: [], projects: [] }))
+      .finally(() => (answered.task = true));
     try {
       const [list, s, chatList] = await Promise.all([
         loadProjects(),
@@ -271,6 +281,7 @@
     { id: "overview", label: "Overview" },
     { id: "chats", label: "Chats" },
     { id: "issues", label: "Issues" },
+    { id: "artifacts", label: "Artifacts" },
   ] as const;
   let tab = $state<(typeof TABS)[number]["id"]>("overview");
   function tabKey(e: KeyboardEvent) {
@@ -483,11 +494,23 @@
       links.push({ kind: "workspace", id: workspace, connection: workspace });
     return links;
   });
+  /** Whether something this project links to hasn't been looked up yet. */
+  const looking = $derived(
+    !!(open?.taskAppTeam && !answered.teams) ||
+      !!(open?.taskAppProject && !answered.task) ||
+      !!((open?.githubRepo || open?.linearWorkspace) && !answered.sources),
+  );
   /** Links that can't be read right now, and why. */
   const missing = $derived.by((): string[] => {
     const out: string[] = [];
-    if (open?.taskAppTeam && !linkedTeam) out.push("The linked team wasn't found.");
-    if (open?.taskAppProject && !linkedTask) out.push("The linked project wasn't found.");
+    if (open?.taskAppTeam && !linkedTeam)
+      out.push(
+        teams.error ? "The linked team couldn't be checked." : "The linked team wasn't found.",
+      );
+    if (open?.taskAppProject && !linkedTask)
+      out.push(
+        task.error ? "The linked project couldn't be checked." : "The linked project wasn't found.",
+      );
     if (open?.githubRepo && !sources.github[0])
       out.push(`Connect GitHub to see issues from ${open.githubRepo}.`);
     if (open?.linearWorkspace && !sources.linear.includes(open.linearWorkspace))
@@ -495,16 +518,26 @@
     return out;
   });
 
-  // The repository box starts from what the project has.
-  let repoText = $derived(open?.githubRepo ?? "");
+  // The repository box starts from what the project has. It is reset only when that, or the
+  // project, changes, so saving something else keeps what you were typing.
+  const openedKey = $derived(open ? keyOf(open) : "");
+  const savedRepo = $derived(open?.githubRepo ?? "");
+  let repoText = $derived.by(() => {
+    void openedKey;
+    return savedRepo;
+  });
+  let repoError = $derived.by((): string | null => {
+    void openedKey;
+    return null;
+  });
   function saveRepo(e: SubmitEvent) {
     e.preventDefault();
     const repo = repoText.trim() ? repoName(repoText) : "";
     if (repo === null) {
-      error = "Write the repository as owner/name, or paste its GitHub address.";
+      repoError = "Write the repository as owner/name, or paste its GitHub address.";
       return;
     }
-    error = null;
+    repoError = null;
     repoText = repo;
     void save({ githubRepo: repo || undefined });
   }
@@ -689,7 +722,11 @@
     {#if open}
       <section class="detail" aria-label={`Project ${open.name}`}>
         {#if notice}<Notice tone="warning">{notice}</Notice>{/if}
-        {#if tab === "chats"}
+        {#if tab === "artifacts"}
+          {#key keyOf(open)}
+            <ProjectArtifacts project={open} />
+          {/key}
+        {:else if tab === "chats"}
           <div class="card">
             <div class="card-head">
               <h2>Recent chats</h2>
@@ -722,19 +759,23 @@
             {/if}
           </div>
         {:else if tab === "issues"}
-          {#each missing as line (line)}
-            <p class="hint">{line}</p>
-          {/each}
-          {#if issueLinks.length > 0}
-            <ProjectIssues links={issueLinks} />
-          {:else if missing.length === 0}
-            <p class="hint">
-              Link a team, project, GitHub repository or Linear workspace on the Overview tab to see
-              its issues here. Connect their apps in <a
-                href={href({ name: "settings", section: "integrations" })}
-                >Settings › Integrations</a
-              >.
-            </p>
+          {#if looking}
+            <Spinner />
+          {:else}
+            {#each missing as line (line)}
+              <p class="hint">{line}</p>
+            {/each}
+            {#if issueLinks.length > 0}
+              <ProjectIssues links={issueLinks} />
+            {:else if missing.length === 0}
+              <p class="hint">
+                Link a team, project, GitHub repository or Linear workspace on the Overview tab to
+                see its issues here. Connect their apps in <a
+                  href={href({ name: "settings", section: "integrations" })}
+                  >Settings › Integrations</a
+                >.
+              </p>
+            {/if}
           {/if}
           {#if teams.error}<Notice tone="warning">Couldn't read teams from {teams.error}</Notice
             >{/if}
@@ -780,7 +821,12 @@
                   options={[
                     { value: "", label: "Not linked" },
                     ...(open.taskAppTeam && !linkedTeam
-                      ? [{ value: open.taskAppTeam, label: "A team that wasn't found" }]
+                      ? [
+                          {
+                            value: open.taskAppTeam,
+                            label: answered.teams ? "A team that wasn't found" : "Loading…",
+                          },
+                        ]
                       : []),
                     ...teams.teams.map((t) => ({
                       value: t.id,
@@ -793,7 +839,11 @@
                   onchange={(v) => void save({ taskAppTeam: v || undefined })}
                 />
               </label>
-              <p class="hint">Its open issues show on the Issues tab, with its sub-teams'.</p>
+              <p class="hint">
+                Its open issues show on the Issues tab{linkedTeam && isLinear(linkedTeam.connection)
+                  ? "."
+                  : ", with its sub-teams'."}
+              </p>
               {#if linkedTask}
                 <p class="facts">
                   {@render dot(linkedTask.status)}{statusLabel(linkedTask.status)}
@@ -801,7 +851,7 @@
                   {#if linkedTask.progress !== undefined}· {linkedTask.progress}%{/if}
                 </p>
                 {#if linkedTask.goal}<p class="hint">{linkedTask.goal}</p>{/if}
-              {:else if open.taskAppProject}
+              {:else if open.taskAppProject && answered.task}
                 <p class="hint">The linked project wasn't found in {task.connection}.</p>
               {/if}
               <label>
@@ -812,7 +862,12 @@
                   options={[
                     { value: "", label: "Not linked" },
                     ...(open.taskAppProject && !linkedTask
-                      ? [{ value: open.taskAppProject, label: "A project that wasn't found" }]
+                      ? [
+                          {
+                            value: open.taskAppProject,
+                            label: answered.task ? "A project that wasn't found" : "Loading…",
+                          },
+                        ]
                       : []),
                     ...linkChoices.map((t) => ({
                       value: t.id,
@@ -846,6 +901,7 @@
                 Save repository
               </Button>
             </form>
+            {#if repoError}<Notice tone="danger">{repoError}</Notice>{/if}
             {#if sources.linear.length > 0 || open.linearWorkspace}
               <label>
                 <span>Linear workspace</span>
@@ -858,7 +914,9 @@
                       ? [
                           {
                             value: open.linearWorkspace,
-                            label: `${open.linearWorkspace} (not connected)`,
+                            label: answered.sources
+                              ? `${open.linearWorkspace} (not connected)`
+                              : open.linearWorkspace,
                           },
                         ]
                       : []),

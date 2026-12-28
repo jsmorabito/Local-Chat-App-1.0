@@ -51,7 +51,13 @@ export async function loadIssueSources(): Promise<IssueSources> {
   return { github: offering("search_issues"), linear: offering("list_issues").filter(isLinear) };
 }
 
-async function github(link: IssueLink): Promise<Issue[]> {
+/** What one link gave, and whether there were more than were read. */
+interface Read {
+  issues: Issue[];
+  more: boolean;
+}
+
+async function github(link: IssueLink): Promise<Read> {
   // Only a plain name goes into the search, so a hand-edited note can't widen it.
   const repo = repoName(link.id);
   if (!repo) throw new Error(`"${link.id}" isn't a repository name.`);
@@ -59,17 +65,24 @@ async function github(link: IssueLink): Promise<Issue[]> {
     query: `repo:${repo} is:issue is:open`,
     perPage: 100,
   });
-  return tasksIn(result, link.connection).map((t) => ({ ...t, state: "open" }));
+  const issues = tasksIn(result, link.connection).map((t): Issue => ({ ...t, state: "open" }));
+  const total = (result as { total_count?: unknown } | null)?.total_count;
+  return { issues, more: typeof total === "number" ? total > issues.length : issues.length >= 100 };
 }
 
 /** One state at a time, so finished issues can't use up the pages read. */
-async function linear(link: IssueLink): Promise<Issue[]> {
-  const out: Issue[] = [];
-  for (const state of WORKFLOW) out.push(...(await linearState(link, state)));
-  return out;
+async function linear(link: IssueLink): Promise<Read> {
+  const issues: Issue[] = [];
+  let more = false;
+  for (const state of WORKFLOW) {
+    const read = await linearState(link, state);
+    issues.push(...read.issues);
+    more ||= read.more;
+  }
+  return { issues, more };
 }
 
-async function linearState(link: IssueLink, wanted: IssueState): Promise<Issue[]> {
+async function linearState(link: IssueLink, wanted: IssueState): Promise<Read> {
   const out: Issue[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -90,31 +103,42 @@ async function linearState(link: IssueLink, wanted: IssueState): Promise<Issue[]
     cursor = o.hasNextPage === true && typeof o.cursor === "string" ? o.cursor : undefined;
     if (!cursor) break;
   }
-  return out;
+  return { issues: out, more: !!cursor };
 }
 
 /** The Task App is asked one state at a time: its list doesn't say what type a status is. */
-async function taskApp(link: IssueLink): Promise<Issue[]> {
+async function taskApp(link: IssueLink): Promise<Read> {
   const out: Issue[] = [];
+  let more = false;
   for (const state of WORKFLOW) {
     const result = await callTool(link.connection, "list_issues", {
       [link.kind === "team" ? "teamId" : "projectId"]: link.id,
       stateType: state,
       limit: 200,
     });
-    out.push(...tasksIn(result, link.connection).map((t) => ({ ...t, state })));
+    const found = tasksIn(result, link.connection).map((t): Issue => ({ ...t, state }));
+    out.push(...found);
+    // Its list has no next page, so a full one may not be all of them.
+    more ||= found.length >= 200;
   }
-  return out;
+  return { issues: out, more };
 }
 
 export async function loadProjectIssues(
   links: IssueLink[],
-): Promise<{ issues: Issue[]; errors: string[] }> {
+): Promise<{ issues: Issue[]; errors: string[]; cut: string[] }> {
   const errors: string[] = [];
+  /** The connectors whose lists were too long to read in full. */
+  const cut: string[] = [];
   const found = await mapLimit(links, MAX_AT_ONCE, async (link) => {
     try {
-      if (link.kind === "repo") return await github(link);
-      return await (isLinear(link.connection) ? linear(link) : taskApp(link));
+      const read = await (link.kind === "repo"
+        ? github(link)
+        : isLinear(link.connection)
+          ? linear(link)
+          : taskApp(link));
+      if (read.more) cut.push(link.connection);
+      return read.issues;
     } catch (e) {
       errors.push(`${link.connection}: ${e instanceof Error ? e.message : String(e)}`);
       return [];
@@ -122,5 +146,6 @@ export async function loadProjectIssues(
   });
   // An issue in both the team and the project shows once.
   const byKey = new Map(found.flat().map((i) => [i.key, i]));
-  return { issues: [...byKey.values()], errors };
+  // Two links on one connector can fail or be cut the same way: say it once.
+  return { issues: [...byKey.values()], errors: [...new Set(errors)], cut: [...new Set(cut)] };
 }

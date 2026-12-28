@@ -14,6 +14,7 @@
 
   let issues = $state<Issue[]>([]);
   let errors = $state<string[]>([]);
+  let cut = $state<string[]>([]);
   let loading = $state(true);
   let turn = $state(0);
 
@@ -28,6 +29,7 @@
       if (gone) return;
       issues = found.issues;
       errors = found.errors;
+      cut = found.cut;
       loading = false;
     });
     return () => (gone = true);
@@ -51,6 +53,9 @@
   {#each errors as error (error)}
     <Notice tone="warning">Couldn't read issues from {error}</Notice>
   {/each}
+  {#if cut.length > 0}
+    <p class="hint">There are more in {cut.join(" and ")} than are listed here.</p>
+  {/if}
   {#if loading && issues.length === 0}
     <Spinner />
   {:else if groups.length === 0 && errors.length === 0}

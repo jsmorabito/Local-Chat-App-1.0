@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- A project's page has an Artifacts tab: its pages, and the reports that name it.
 - A project's page has Overview, Chats and Issues tabs. Link a Task App (or Linear) team or
   project, a GitHub repository or a Linear workspace on the Overview tab to see its open
   issues.

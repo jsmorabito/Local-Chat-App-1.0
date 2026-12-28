@@ -232,6 +232,25 @@ export interface TaskTeams {
   error?: string;
 }
 
+/** How many pages of a connector's teams are read. */
+const TEAM_PAGES = 5;
+
+/** One connector's teams, following its pages (Linear has them; the Task App answers at once). */
+async function teamsOf(connection: string): Promise<TaskTeam[]> {
+  const list: unknown[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < TEAM_PAGES; page++) {
+    const result = await callTool(connection, "list_teams", cursor ? { cursor } : {});
+    const o = (result ?? {}) as Record<string, unknown>;
+    const found = Array.isArray(result) ? result : (o.teams ?? o.items ?? o.nodes ?? o.data);
+    if (Array.isArray(found)) list.push(...found);
+    cursor = o.hasNextPage === true && typeof o.cursor === "string" ? o.cursor : undefined;
+    if (!cursor) break;
+  }
+  // Named all together, so a sub-team finds a parent that came on another page.
+  return parseTaskTeams(list, connection);
+}
+
 /** The teams of every connected task app that offers `list_teams`. */
 export async function loadTaskTeams(): Promise<TaskTeams> {
   let sources;
@@ -248,7 +267,7 @@ export async function loadTaskTeams(): Promise<TaskTeams> {
   const errors: string[] = [];
   const found = await mapLimit(names, MAX_AT_ONCE, async (connection) => {
     try {
-      return parseTaskTeams(await callTool(connection, "list_teams", {}), connection);
+      return await teamsOf(connection);
     } catch (e) {
       errors.push(`${connection}: ${e instanceof Error ? e.message : String(e)}`);
       return [];

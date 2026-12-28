@@ -20,12 +20,16 @@ describe("the Projects page with a task app", () => {
   let connected: boolean;
   let alsoLinear: boolean;
   let asked: unknown[];
+  let issuesDown: boolean;
+  let holdTeams: Promise<void> | null;
 
   beforeEach(() => {
     location.hash = "";
     connected = true;
     alsoLinear = false;
     asked = [];
+    issuesDown = false;
+    holdTeams = null;
     files = new Map([
       [
         "Projects/Interfacer/Interfacer.md",
@@ -61,6 +65,39 @@ describe("the Projects page with a task app", () => {
           return { chats: [], problems: [] };
         case "list_library_notes":
           return [];
+        case "list_artifacts": {
+          const page = (folder: string, title: string) => ({
+            libraryId: "v",
+            libraryLabel: "Vault",
+            path: `${folder}/Artifacts/${title}.html`,
+            title,
+            project: folder,
+            modifiedMs: 1,
+          });
+          return {
+            artifacts: [page("Projects/Launcher", "Mock-up"), page("Projects/Fielder", "Other")],
+          };
+        }
+        case "list_reports": {
+          const report = (title: string, names: string[], group: string | null = null) => ({
+            libraryId: "v",
+            libraryLabel: "Vault",
+            path: `Reports/${title}.md`,
+            title,
+            names,
+            group,
+            modifiedMs: 1,
+          });
+          return {
+            libraryLabel: "Vault",
+            folder: "Reports",
+            reports: [
+              report("Tagged", ["launcher"]),
+              report("Filed", [], "Launcher"),
+              report("Elsewhere", ["Fielder"]),
+            ],
+          };
+        }
         case "floating_sources":
           return connected
             ? [
@@ -81,6 +118,13 @@ describe("the Projects page with a task app", () => {
               ]
             : [];
         case "floating_tool_call":
+          if (a.tool === "list_issues" && issuesDown)
+            return { status: "error", reason: "Signed out" };
+          if (a.tool === "list_teams" && holdTeams)
+            return holdTeams.then(() => ({
+              status: "ok",
+              result: JSON.stringify([{ id: "i", name: "Interfacer" }]),
+            }));
           if (a.tool === "list_teams")
             return {
               status: "ok",
@@ -92,7 +136,7 @@ describe("the Projects page with a task app", () => {
           if (a.tool === "search_issues") {
             asked.push(a.input);
             const found = [{ number: 7, title: "A repo bug", state: "open" }];
-            return { status: "ok", result: JSON.stringify({ items: found }) };
+            return { status: "ok", result: JSON.stringify({ total_count: 240, items: found }) };
           }
           if (a.tool === "list_issues" && a.connection === "Linear") {
             const input = a.input as { state: string };
@@ -222,7 +266,9 @@ describe("the Projects page with a task app", () => {
     const box = await screen.findByLabelText("GitHub repository");
     await user.type(box, "not a repo");
     await user.click(screen.getByRole("button", { name: "Save repository" }));
-    expect(screen.getByText(/as owner\/name/)).toBeTruthy();
+    // The message sits in the card with the box.
+    const card = box.closest(".card") as HTMLElement;
+    expect(within(card).getByText(/as owner\/name/)).toBeTruthy();
     await user.clear(box);
     await user.type(box, "https://github.com/me/launcher.git");
     await user.click(screen.getByRole("button", { name: "Save repository" }));
@@ -232,10 +278,56 @@ describe("the Projects page with a task app", () => {
     await user.click(screen.getByRole("tab", { name: "Issues" }));
     expect(await screen.findByText("A repo bug")).toBeTruthy();
     expect(screen.getByText("A workspace issue")).toBeTruthy();
+    expect(screen.getByText("There are more in GitHub than are listed here.")).toBeTruthy();
     expect(asked).toContainEqual({ query: "repo:me/launcher is:issue is:open", perPage: 100 });
     // The whole workspace: no team or project is named.
     expect(asked).toContainEqual(expect.objectContaining({ state: "started", limit: 100 }));
     expect(asked).not.toContainEqual(expect.objectContaining({ team: expect.anything() }));
+  });
+
+  it("shows the project's pages and the reports that name it", async () => {
+    render(Projects, { project: "v/Projects/Launcher" });
+    await userEvent.click(await screen.findByRole("tab", { name: "Artifacts" }));
+    const reports = await screen.findByRole("region", { name: "Reports" });
+    expect(within(reports).getByText("Tagged")).toBeTruthy();
+    expect(within(reports).getByText("Filed")).toBeTruthy();
+    expect(screen.getByText("Mock-up")).toBeTruthy();
+    expect(screen.queryByText("Elsewhere")).toBeNull();
+    expect(screen.queryByText("Other")).toBeNull();
+  });
+
+  it("says once that a task app failed for both its links", async () => {
+    issuesDown = true;
+    files.get("Projects/Interfacer/Interfacer.md")!.text = NOTE(
+      "task-app-project: t-1\ntask-app-team: i\n",
+    );
+    render(Projects, { project: "v/Projects/Interfacer" });
+    await userEvent.click(await screen.findByRole("tab", { name: "Issues" }));
+    expect(await screen.findAllByText(/Signed out/)).toHaveLength(1);
+  });
+
+  it("doesn't call a link missing while it is still being looked up", async () => {
+    let release = () => {};
+    holdTeams = new Promise((resolve) => (release = resolve));
+    files.get("Projects/Launcher/Launcher.md")!.text = NOTE("task-app-team: i\n");
+    render(Projects, { project: "v/Projects/Launcher" });
+    await userEvent.click(await screen.findByRole("tab", { name: "Issues" }));
+    expect(screen.queryByText(/linked team/)).toBeNull();
+    release();
+    expect(await screen.findByRole("heading", { name: "Open issues" })).toBeTruthy();
+    expect(screen.queryByText(/linked team/)).toBeNull();
+  });
+
+  it("keeps a half-typed repository name when you save something else", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: "v/Projects/Launcher" });
+    const box = (await screen.findByLabelText("GitHub repository")) as HTMLInputElement;
+    await user.type(box, "me/half");
+    await user.selectOptions(await screen.findByLabelText("Linear workspace"), "Linear");
+    await waitFor(() =>
+      expect(files.get("Projects/Launcher/Launcher.md")!.text).toContain("linear-workspace"),
+    );
+    expect(box.value).toBe("me/half");
   });
 
   it("says to link something before there are issues to show", async () => {
