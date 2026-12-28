@@ -208,7 +208,7 @@ export interface Loaded {
 /** The states a Task App issue is open in (triage waits for its owner to accept it). */
 const OPEN_STATES = ["unstarted", "started", "backlog"];
 /** What Linear is asked to include; without `fields` it leaves out the state type and address. */
-const LINEAR_FIELDS = [
+export const LINEAR_FIELDS = [
   "title",
   "status",
   "statusType",

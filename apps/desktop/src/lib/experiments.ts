@@ -72,7 +72,7 @@ export const EXPERIMENTS: ExperimentSwitch[] = [
     id: "experiment-code-chats",
     title: "Code chats",
     description:
-      "A Code page that lists your Claude Code sessions. You can read one and continue it in the Claude app or a terminal. It reads the files Claude Code keeps and never changes them.",
+      "Lists your Claude Code sessions in the sidebar. You can read one and continue it in the Claude app or a terminal. It reads the files Claude Code keeps and never changes them.",
   },
   {
     key: "channels",

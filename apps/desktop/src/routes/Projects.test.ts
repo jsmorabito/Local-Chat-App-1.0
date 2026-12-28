@@ -233,6 +233,7 @@ describe("the Projects page", () => {
 
   it("lists the project's chats, by id in any library and by folder", async () => {
     render(Projects, { project: KEY });
+    await userEvent.click(await screen.findByRole("tab", { name: "Chats" }));
     const list = await screen.findByRole("list", { name: "Chats in this project" });
     const titles = within(list)
       .getAllByRole("link")
@@ -245,6 +246,7 @@ describe("the Projects page", () => {
   it("starts a new chat in the project's chats folder, joined by id", async () => {
     const user = userEvent.setup();
     render(Projects, { project: KEY });
+    await user.click(await screen.findByRole("tab", { name: "Chats" }));
     await user.click(await screen.findByRole("button", { name: "New chat in this project" }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/chat\//));
     const key = decodeURIComponent(location.hash.replace("#/chat/", ""));
@@ -263,6 +265,7 @@ describe("the Projects page", () => {
     });
     const user = userEvent.setup();
     render(Projects, { project: "v/AI/Projects/garden" });
+    await user.click(await screen.findByRole("tab", { name: "Chats" }));
     await user.click(await screen.findByRole("button", { name: "New chat in this project" }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/chat\//));
     const id = parseProject(files.get("AI/Projects/garden/PROJECT.md")!.text, "garden").project.id;

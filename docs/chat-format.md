@@ -388,6 +388,9 @@ Shared instructions for every chat in this project.
 - **Fields:**
   - `pinned-notes` are the project's **reference files**: paths relative to the library root,
     added as context to every chat in the project.
+  - `task-app-project` and `task-app-team` are the ids of a linked task app project and team,
+    `github-repo` is a repository as `owner/name`, and `linear-workspace` is the name of a Linear
+    connector. The app shows their open issues on the project's page.
   - The body is the **shared instructions**, added before the chat's own system prompt.
 - **Membership:** a chat belongs to a project when its `project-id` matches the project's `id`.
   It also writes `project:` (the display name) so the old plugin shows it. The project file does

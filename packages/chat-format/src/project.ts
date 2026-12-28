@@ -21,6 +21,12 @@ export interface Project {
   created?: string;
   /** The id of the linked Task App (or other task app) project, if any. */
   taskAppProject?: string;
+  /** The id of the linked task app team, whose issues the project page lists. */
+  taskAppTeam?: string;
+  /** The linked GitHub repository, as `owner/name`. */
+  githubRepo?: string;
+  /** The name of the Linear connector whose workspace is linked. */
+  linearWorkspace?: string;
   /** The body: shared instructions, added before each chat's own system prompt. */
   instructions: string;
 }
@@ -105,6 +111,9 @@ export function parseProject(text: string, slug: string): ParsedProject {
   const id = field("id")?.trim();
   const created = field("created");
   const taskAppProject = field("task-app-project")?.trim();
+  const taskAppTeam = field("task-app-team")?.trim();
+  const githubRepo = field("github-repo")?.trim();
+  const linearWorkspace = field("linear-workspace")?.trim();
   return {
     project: {
       name: name || slug,
@@ -113,6 +122,9 @@ export function parseProject(text: string, slug: string): ParsedProject {
       pinnedNotes,
       ...(created !== undefined ? { created } : {}),
       ...(taskAppProject ? { taskAppProject } : {}),
+      ...(taskAppTeam ? { taskAppTeam } : {}),
+      ...(githubRepo ? { githubRepo } : {}),
+      ...(linearWorkspace ? { linearWorkspace } : {}),
       instructions: split.body.trim(),
     },
     warnings,
@@ -158,6 +170,13 @@ export function serializeProject(project: Project, text?: string, slug?: string)
   if (project.taskAppProject)
     set("task-app-project", project.taskAppProject, before.taskAppProject);
   else if (doc.has("task-app-project")) doc.delete("task-app-project");
+  if (project.taskAppTeam) set("task-app-team", project.taskAppTeam, before.taskAppTeam);
+  else if (doc.has("task-app-team")) doc.delete("task-app-team");
+  if (project.githubRepo) set("github-repo", project.githubRepo, before.githubRepo);
+  else if (doc.has("github-repo")) doc.delete("github-repo");
+  if (project.linearWorkspace)
+    set("linear-workspace", project.linearWorkspace, before.linearWorkspace);
+  else if (doc.has("linear-workspace")) doc.delete("linear-workspace");
   // The plugin reads `pinned-notes` as a block list (`  - item`), so write it as one.
   const list = doc.get("pinned-notes", true) as { flow?: boolean } | undefined;
   if (list && typeof list === "object" && project.pinnedNotes.length > 0) list.flow = false;

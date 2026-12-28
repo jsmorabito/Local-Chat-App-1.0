@@ -191,6 +191,72 @@ export async function loadTaskProjects(): Promise<TaskProjects> {
   };
 }
 
+export interface TaskTeam {
+  id: string;
+  /** With its parents' names, as in "Software / Interfacer". */
+  name: string;
+  /** The connector it came from. */
+  connection: string;
+}
+
+/** The teams in a `list_teams` reply, sub-teams named after their parents. */
+export function parseTaskTeams(result: unknown, connection: string): TaskTeam[] {
+  let list: unknown = result;
+  if (list && typeof list === "object" && !Array.isArray(list)) {
+    const o = list as Record<string, unknown>;
+    list = o.teams ?? o.items ?? o.nodes ?? o.data ?? o.result;
+  }
+  if (!Array.isArray(list)) return [];
+  const byId = new Map<string, { name: string; parent: string | undefined }>();
+  for (const v of list) {
+    if (!v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const id = str(o.id);
+    const name = str(o.name) ?? str(o.key);
+    if (id && name) byId.set(id, { name, parent: str(o.parentId) });
+  }
+  return [...byId].map(([id, team]) => {
+    const names = [team.name];
+    const seen = new Set([id]);
+    for (let up = team.parent; up && byId.has(up) && !seen.has(up); up = byId.get(up)!.parent) {
+      seen.add(up);
+      names.unshift(byId.get(up)!.name);
+    }
+    return { id, name: names.join(" / "), connection };
+  });
+}
+
+export interface TaskTeams {
+  teams: TaskTeam[];
+  /** Why a task app's teams couldn't be read. */
+  error?: string;
+}
+
+/** The teams of every connected task app that offers `list_teams`. */
+export async function loadTaskTeams(): Promise<TaskTeams> {
+  let sources;
+  try {
+    sources = await sourcesOf();
+  } catch {
+    return { teams: [] };
+  }
+  const names = [
+    ...new Set(
+      sources.filter((s) => s.tool === "list_teams" && s.available).map((s) => s.connection),
+    ),
+  ];
+  const errors: string[] = [];
+  const found = await mapLimit(names, MAX_AT_ONCE, async (connection) => {
+    try {
+      return parseTaskTeams(await callTool(connection, "list_teams", {}), connection);
+    } catch (e) {
+      errors.push(`${connection}: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+  });
+  return { teams: found.flat(), ...(errors.length > 0 ? { error: errors.join("; ") } : {}) };
+}
+
 /** A vault project's own `status:` line (a note used as a project often has one). */
 export function vaultStatus(text: string): ProjectStatus | undefined {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];

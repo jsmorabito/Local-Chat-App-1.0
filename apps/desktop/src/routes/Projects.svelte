@@ -1,5 +1,6 @@
 <script lang="ts">
   import Modal from "../components/Modal.svelte";
+  import ProjectIssues from "../components/ProjectIssues.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
@@ -35,12 +36,20 @@
   import {
     STATUSES,
     loadTaskProjects,
+    loadTaskTeams,
     showTargetDate,
     vaultStatus,
     type ProjectStatus,
     type TaskProject,
     type TaskProjects,
+    type TaskTeams,
   } from "../lib/taskApp";
+  import {
+    loadIssueSources,
+    repoName,
+    type IssueLink,
+    type IssueSources,
+  } from "../lib/projectIssues";
 
   interface Props {
     /** `<library id>/<project folder>` of the open project. */
@@ -67,7 +76,13 @@
   let chats = $state<SidebarItem[]>([]);
 
   let task = $state<TaskProjects>({ connection: null, connections: [], projects: [] });
+  let teams = $state<TaskTeams>({ teams: [] });
+  let sources = $state<IssueSources>({ github: [], linear: [] });
   async function reload() {
+    void loadIssueSources().then((s) => (sources = s));
+    void loadTaskTeams()
+      .then((t) => (teams = t))
+      .catch(() => (teams = { teams: [] }));
     // The task app is slower and optional: show the vault's projects first, then add its.
     void loadTaskProjects()
       .then((t) => (task = t))
@@ -248,7 +263,24 @@
   $effect(() => {
     void openKey;
     notice = null;
+    tab = "overview";
   });
+
+  // ── Tabs ──────────────────────────────────────────────────────────────────────────────
+  const TABS = [
+    { id: "overview", label: "Overview" },
+    { id: "chats", label: "Chats" },
+    { id: "issues", label: "Issues" },
+  ] as const;
+  let tab = $state<(typeof TABS)[number]["id"]>("overview");
+  function tabKey(e: KeyboardEvent) {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const i = TABS.findIndex((t) => t.id === tab);
+    tab = TABS[(i + step + TABS.length) % TABS.length]!.id;
+    (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`#tab-${tab}`)?.focus();
+  }
   const dirty = $derived(
     !!open &&
       (form.name !== open.name ||
@@ -334,7 +366,7 @@
       }));
     return [...mine, ...code].sort((a, b) => b.at - a.at);
   });
-  const RECENT = 8;
+  const RECENT = 25;
   /** The project whose whole list you asked to see. */
   let allOf = $state<string | undefined>(undefined);
   const day = (at: number) =>
@@ -437,6 +469,49 @@
   }
 
   const linkedTask = $derived(open?.taskAppProject ? taskById.get(open.taskAppProject) : undefined);
+  const linkedTeam = $derived(teams.teams.find((t) => t.id === open?.taskAppTeam));
+  const issueLinks = $derived.by((): IssueLink[] => {
+    const links: IssueLink[] = [];
+    if (linkedTeam)
+      links.push({ kind: "team", id: linkedTeam.id, connection: linkedTeam.connection });
+    if (linkedTask?.connection)
+      links.push({ kind: "project", id: linkedTask.id, connection: linkedTask.connection });
+    if (open?.githubRepo && sources.github[0])
+      links.push({ kind: "repo", id: open.githubRepo, connection: sources.github[0] });
+    const workspace = open?.linearWorkspace;
+    if (workspace && sources.linear.includes(workspace))
+      links.push({ kind: "workspace", id: workspace, connection: workspace });
+    return links;
+  });
+  /** Links that can't be read right now, and why. */
+  const missing = $derived.by((): string[] => {
+    const out: string[] = [];
+    if (open?.taskAppTeam && !linkedTeam) out.push("The linked team wasn't found.");
+    if (open?.taskAppProject && !linkedTask) out.push("The linked project wasn't found.");
+    if (open?.githubRepo && !sources.github[0])
+      out.push(`Connect GitHub to see issues from ${open.githubRepo}.`);
+    if (open?.linearWorkspace && !sources.linear.includes(open.linearWorkspace))
+      out.push(`${open.linearWorkspace} isn't connected.`);
+    return out;
+  });
+
+  // The repository box starts from what the project has.
+  let repoText = $derived(open?.githubRepo ?? "");
+  function saveRepo(e: SubmitEvent) {
+    e.preventDefault();
+    const repo = repoText.trim() ? repoName(repoText) : "";
+    if (repo === null) {
+      error = "Write the repository as owner/name, or paste its GitHub address.";
+      return;
+    }
+    error = null;
+    repoText = repo;
+    void save({ githubRepo: repo || undefined });
+  }
+  /** The task apps' name, for headings and text. */
+  const taskName = $derived(
+    task.connection ?? [...new Set(teams.teams.map((t) => t.connection))].join(", "),
+  );
   const statusLabel = (id: ProjectStatus) => STATUSES.find((x) => x.id === id)!.label;
   const countOf = (r: Row) => (r.vault ? (chatCounts.get(r.key) ?? 0) : undefined);
 
@@ -455,6 +530,20 @@
         <span aria-current="page">{open?.name ?? "Project"}</span>
       </nav>
     </header>
+    {#if open}
+      <div class="tabs" role="tablist" aria-label="Project pages" tabindex="-1" onkeydown={tabKey}>
+        {#each TABS as t (t.id)}
+          <button
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={tab === t.id}
+            tabindex={tab === t.id ? 0 : -1}
+            onclick={() => (tab = t.id)}>{t.label}</button
+          >
+        {/each}
+      </div>
+    {/if}
   {:else}
     <div class="top">
       <h1>Projects</h1>
@@ -599,172 +688,260 @@
 
     {#if open}
       <section class="detail" aria-label={`Project ${open.name}`}>
-        <div class="hero">
-          <h1>{open.name}</h1>
-          {#if open.description}<p class="about">{open.description}</p>{/if}
-          <p class="facts">
-            <Badge>{open.libraryLabel}</Badge>
-            <span>{recent.length === 1 ? "1 chat" : `${recent.length} chats`}</span>
-          </p>
-        </div>
         {#if notice}<Notice tone="warning">{notice}</Notice>{/if}
-        <div class="card">
-          <div class="card-head">
-            <h2>Recent chats</h2>
-            <Button size="sm" disabled={starting} onclick={newChat}>New chat in this project</Button
-            >
-          </div>
-          {#if recent.length > 0}
-            <ul class="chats" aria-label="Chats in this project">
-              {#each allOf === keyOf(open) ? recent : recent.slice(0, RECENT) as c (c.key)}
-                <li>
-                  {#if c.code}<Icon name="code" size="var(--size-icon-sm)" />{/if}
-                  <a href={c.to}>{c.title}</a>
-                  {#if c.where}<span class="where">{c.where}</span>{/if}
-                  <span class="when">{day(c.at)}</span>
-                </li>
-              {/each}
-            </ul>
-            {#if recent.length > RECENT && allOf !== keyOf(open)}
-              <div>
-                <Button size="sm" onclick={() => (allOf = keyOf(open))}>
-                  Show all {recent.length}
-                </Button>
-              </div>
+        {#if tab === "chats"}
+          <div class="card">
+            <div class="card-head">
+              <h2>Recent chats</h2>
+              <Button size="sm" disabled={starting} onclick={newChat}
+                >New chat in this project</Button
+              >
+            </div>
+            {#if recent.length > 0}
+              <ul class="chats" aria-label="Chats in this project">
+                {#each allOf === keyOf(open) ? recent : recent.slice(0, RECENT) as c (c.key)}
+                  <li>
+                    {#if c.code}<Icon name="code" size="var(--size-icon-sm)" />{/if}
+                    <a href={c.to}>{c.title}</a>
+                    {#if c.where}<span class="where">{c.where}</span>{/if}
+                    <span class="when">{day(c.at)}</span>
+                  </li>
+                {/each}
+              </ul>
+              {#if recent.length > RECENT && allOf !== keyOf(open)}
+                <div>
+                  <Button size="sm" onclick={() => (allOf = keyOf(open))}>
+                    Show all {recent.length}
+                  </Button>
+                </div>
+              {/if}
+            {:else}
+              <p class="hint">
+                No chats in this project yet. Add one from its ⋯ menu in the sidebar.
+              </p>
             {/if}
-          {:else}
+          </div>
+        {:else if tab === "issues"}
+          {#each missing as line (line)}
+            <p class="hint">{line}</p>
+          {/each}
+          {#if issueLinks.length > 0}
+            <ProjectIssues links={issueLinks} />
+          {:else if missing.length === 0}
             <p class="hint">
-              No chats in this project yet. Add one from its ⋯ menu in the sidebar.
+              Link a team, project, GitHub repository or Linear workspace on the Overview tab to see
+              its issues here. Connect their apps in <a
+                href={href({ name: "settings", section: "integrations" })}
+                >Settings › Integrations</a
+              >.
             </p>
           {/if}
-        </div>
-
-        <form class="card" onsubmit={saveForm}>
-          <label>
-            <span>Name</span>
-            <TextField bind:value={form.name} maxlength={120} />
-          </label>
-          <label>
-            <span>Description</span>
-            <TextField bind:value={form.description} maxlength={300} />
-          </label>
-          <label>
-            <span>Shared instructions</span>
-            <TextField bind:value={form.instructions} rows={8} />
-          </label>
-          <p class="hint">
-            Sent before each chat's own system prompt, in every chat in this project.
-          </p>
-          <div class="actions">
-            <Button variant="primary" type="submit" disabled={!dirty || saving}>Save</Button>
+          {#if teams.error}<Notice tone="warning">Couldn't read teams from {teams.error}</Notice
+            >{/if}
+        {:else}
+          <div class="hero">
+            <h1>{open.name}</h1>
+            {#if open.description}<p class="about">{open.description}</p>{/if}
+            <p class="facts">
+              <Badge>{open.libraryLabel}</Badge>
+              <span>{recent.length === 1 ? "1 chat" : `${recent.length} chats`}</span>
+            </p>
           </div>
-        </form>
 
-        {#if task.connection}
-          <div class="card">
-            <h2>{linkedTask?.connection ?? task.connection}</h2>
-            {#if linkedTask}
-              <p class="facts">
-                {@render dot(linkedTask.status)}{statusLabel(linkedTask.status)}
-                {#if linkedTask.targetDate}· Target {showTargetDate(linkedTask.targetDate)}{/if}
-                {#if linkedTask.progress !== undefined}· {linkedTask.progress}%{/if}
-              </p>
-              {#if linkedTask.goal}<p class="hint">{linkedTask.goal}</p>{/if}
-            {:else if open.taskAppProject}
-              <p class="hint">The linked project wasn't found in {task.connection}.</p>
-            {/if}
+          <form class="card" onsubmit={saveForm}>
             <label>
-              <span>Linked project</span>
-              <Select
-                value={open.taskAppProject ?? ""}
-                disabled={saving}
-                options={[
-                  { value: "", label: "Not linked" },
-                  ...(open.taskAppProject && !linkedTask
-                    ? [{ value: open.taskAppProject, label: "A project that wasn't found" }]
-                    : []),
-                  ...linkChoices.map((t) => ({
-                    value: t.id,
-                    label:
-                      task.connections.length > 1 && t.connection
-                        ? `${t.name} (${t.connection})`
-                        : t.name,
-                  })),
-                ]}
-                onchange={(v) => void save({ taskAppProject: v || undefined })}
-              />
+              <span>Name</span>
+              <TextField bind:value={form.name} maxlength={120} />
+            </label>
+            <label>
+              <span>Description</span>
+              <TextField bind:value={form.description} maxlength={300} />
+            </label>
+            <label>
+              <span>Shared instructions</span>
+              <TextField bind:value={form.instructions} rows={8} />
             </label>
             <p class="hint">
-              Its status, target date and progress show on the project cards. Nothing is changed in
-              {task.connection}.
+              Sent before each chat's own system prompt, in every chat in this project.
+            </p>
+            <div class="actions">
+              <Button variant="primary" type="submit" disabled={!dirty || saving}>Save</Button>
+            </div>
+          </form>
+
+          {#if taskName}
+            <div class="card">
+              <h2>{linkedTeam?.connection ?? linkedTask?.connection ?? taskName}</h2>
+              <label>
+                <span>Linked team</span>
+                <Select
+                  value={open.taskAppTeam ?? ""}
+                  disabled={saving}
+                  options={[
+                    { value: "", label: "Not linked" },
+                    ...(open.taskAppTeam && !linkedTeam
+                      ? [{ value: open.taskAppTeam, label: "A team that wasn't found" }]
+                      : []),
+                    ...teams.teams.map((t) => ({
+                      value: t.id,
+                      label:
+                        new Set(teams.teams.map((x) => x.connection)).size > 1
+                          ? `${t.name} (${t.connection})`
+                          : t.name,
+                    })),
+                  ]}
+                  onchange={(v) => void save({ taskAppTeam: v || undefined })}
+                />
+              </label>
+              <p class="hint">Its open issues show on the Issues tab, with its sub-teams'.</p>
+              {#if linkedTask}
+                <p class="facts">
+                  {@render dot(linkedTask.status)}{statusLabel(linkedTask.status)}
+                  {#if linkedTask.targetDate}· Target {showTargetDate(linkedTask.targetDate)}{/if}
+                  {#if linkedTask.progress !== undefined}· {linkedTask.progress}%{/if}
+                </p>
+                {#if linkedTask.goal}<p class="hint">{linkedTask.goal}</p>{/if}
+              {:else if open.taskAppProject}
+                <p class="hint">The linked project wasn't found in {task.connection}.</p>
+              {/if}
+              <label>
+                <span>Linked project</span>
+                <Select
+                  value={open.taskAppProject ?? ""}
+                  disabled={saving}
+                  options={[
+                    { value: "", label: "Not linked" },
+                    ...(open.taskAppProject && !linkedTask
+                      ? [{ value: open.taskAppProject, label: "A project that wasn't found" }]
+                      : []),
+                    ...linkChoices.map((t) => ({
+                      value: t.id,
+                      label:
+                        task.connections.length > 1 && t.connection
+                          ? `${t.name} (${t.connection})`
+                          : t.name,
+                    })),
+                  ]}
+                  onchange={(v) => void save({ taskAppProject: v || undefined })}
+                />
+              </label>
+              <p class="hint">
+                Its status, target date and progress show on the project cards, and its issues on
+                the Issues tab. Nothing is changed in {taskName}.
+              </p>
+            </div>
+          {/if}
+
+          <div class="card">
+            <h2>GitHub and Linear</h2>
+            <form class="repo" onsubmit={saveRepo}>
+              <label>
+                <span>GitHub repository</span>
+                <TextField bind:value={repoText} placeholder="owner/name" />
+              </label>
+              <Button
+                type="submit"
+                disabled={saving || repoText.trim() === (open.githubRepo ?? "")}
+              >
+                Save repository
+              </Button>
+            </form>
+            {#if sources.linear.length > 0 || open.linearWorkspace}
+              <label>
+                <span>Linear workspace</span>
+                <Select
+                  value={open.linearWorkspace ?? ""}
+                  disabled={saving}
+                  options={[
+                    { value: "", label: "Not linked" },
+                    ...(open.linearWorkspace && !sources.linear.includes(open.linearWorkspace)
+                      ? [
+                          {
+                            value: open.linearWorkspace,
+                            label: `${open.linearWorkspace} (not connected)`,
+                          },
+                        ]
+                      : []),
+                    ...sources.linear.map((name) => ({ value: name, label: name })),
+                  ]}
+                  onchange={(v) => void save({ linearWorkspace: v || undefined })}
+                />
+              </label>
+            {/if}
+            <p class="hint">
+              Their open issues show on the Issues tab. Nothing is changed in GitHub or Linear. Each
+              Linear workspace is its own connector in <a
+                href={href({ name: "settings", section: "integrations" })}
+                >Settings › Integrations</a
+              >.
             </p>
           </div>
-        {/if}
 
-        {#if showCode}
+          {#if showCode}
+            <div class="card">
+              <h2>Code chat folders</h2>
+              <p class="hint">
+                Code chats run in these folders belong to this project, new ones too.
+              </p>
+              {#if linked.length > 0}
+                <ul class="refs" aria-label="Code chat folders">
+                  {#each linked as path (path)}
+                    <li>
+                      <code>{path}</code>
+                      <Button size="sm" onclick={() => void setFolder(path, false)}>Remove</Button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              <div class="add">
+                <Select
+                  label="Add a code chat folder"
+                  value=""
+                  options={[
+                    { value: "", label: "Add a folder you've worked in…" },
+                    ...linkable.map((f) => ({ value: f, label: folderLabel(f) })),
+                  ]}
+                  onchange={(v) => void setFolder(v, true)}
+                />
+                <Button size="sm" onclick={chooseFolder}>Choose a folder…</Button>
+              </div>
+            </div>
+          {/if}
+
           <div class="card">
-            <h2>Code chat folders</h2>
+            <h2>Reference files</h2>
             <p class="hint">
-              Code chats run in these folders belong to this project, new ones too.
+              Notes from {open.libraryLabel} sent with every message in this project's chats.
             </p>
-            {#if linked.length > 0}
-              <ul class="refs" aria-label="Code chat folders">
-                {#each linked as path (path)}
+            {#if open.pinnedNotes.length > 0}
+              <ul class="refs" aria-label="Reference files">
+                {#each open.pinnedNotes as path (path)}
                   <li>
                     <code>{path}</code>
-                    <Button size="sm" onclick={() => void setFolder(path, false)}>Remove</Button>
+                    <Button size="sm" disabled={saving} onclick={() => removeReference(path)}
+                      >Remove</Button
+                    >
                   </li>
                 {/each}
               </ul>
             {/if}
-            <div class="add">
-              <Select
-                label="Add a code chat folder"
-                value=""
-                options={[
-                  { value: "", label: "Add a folder you've worked in…" },
-                  ...linkable.map((f) => ({ value: f, label: folderLabel(f) })),
-                ]}
-                onchange={(v) => void setFolder(v, true)}
+            <form class="add" onsubmit={addReference}>
+              <TextField
+                bind:value={pick}
+                list="project-notes"
+                placeholder="Notes/Some note.md"
+                aria-label="Note to add"
               />
-              <Button size="sm" onclick={chooseFolder}>Choose a folder…</Button>
-            </div>
+              <datalist id="project-notes">
+                {#each choices as n (n)}
+                  <option value={n}></option>
+                {/each}
+              </datalist>
+              <Button type="submit" disabled={saving || !pick.trim()}>Add</Button>
+            </form>
           </div>
+          <p class="hint where">Stored in {open.libraryLabel}: <code>{open.path}</code></p>
         {/if}
-
-        <div class="card">
-          <h2>Reference files</h2>
-          <p class="hint">
-            Notes from {open.libraryLabel} sent with every message in this project's chats.
-          </p>
-          {#if open.pinnedNotes.length > 0}
-            <ul class="refs" aria-label="Reference files">
-              {#each open.pinnedNotes as path (path)}
-                <li>
-                  <code>{path}</code>
-                  <Button size="sm" disabled={saving} onclick={() => removeReference(path)}
-                    >Remove</Button
-                  >
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <form class="add" onsubmit={addReference}>
-            <TextField
-              bind:value={pick}
-              list="project-notes"
-              placeholder="Notes/Some note.md"
-              aria-label="Note to add"
-            />
-            <datalist id="project-notes">
-              {#each choices as n (n)}
-                <option value={n}></option>
-              {/each}
-            </datalist>
-            <Button type="submit" disabled={saving || !pick.trim()}>Add</Button>
-          </form>
-        </div>
-        <p class="hint where">Stored in {open.libraryLabel}: <code>{open.path}</code></p>
       </section>
     {:else if openKey && loaded}
       <section class="detail">
@@ -923,6 +1100,29 @@
   .crumbs a:focus-visible,
   .crumbs [aria-current="page"] {
     color: var(--color-text);
+  }
+  .tabs {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) var(--space-0);
+  }
+  .tabs button {
+    padding: var(--space-1) var(--space-3);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    background: transparent;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .tabs button:hover {
+    background: var(--color-bg-subtle);
+  }
+  .tabs button[aria-selected="true"] {
+    color: var(--color-text);
+    background: var(--color-bg-subtle);
+    border-color: var(--color-border-strong);
   }
   .hero {
     display: flex;
@@ -1188,6 +1388,15 @@
   code {
     font-family: var(--font-mono);
     font-size: var(--font-size-xs);
+  }
+  .repo {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+  .repo label {
+    flex: 1;
+    min-width: 0;
   }
   .add {
     display: flex;

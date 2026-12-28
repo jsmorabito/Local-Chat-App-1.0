@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- A project's page has Overview, Chats and Issues tabs. Link a Task App (or Linear) team or
+  project, a GitHub repository or a Linear workspace on the Overview tab to see its open
+  issues.
 - Submenus open beside their menu, and the sidebar's group and sort button shows when you
   point at the Chats heading.
 - Link a folder to a project, so all the code chats run in it show under that project.
@@ -12,7 +15,7 @@ Changelog.
 - The funnel beside Chats in the sidebar groups your chats by project or date, sorts them by last
   update or name, and filters them by last activity or kind.
 - Pin code chats, and add code chats or your own chats to a project from their ⋯ menu. A
-  project's page now starts with its recent chats. Other code chats are grouped by folder.
+  project's page lists its chats on a Chats tab. Other code chats are grouped by folder.
 - **Code chats (experimental).** Turn it on in Settings › General › Experimental to see your Claude Code sessions in the sidebar with your other chats. You can search what was said in them, read one with its tool calls folded, see which are working or waiting for you, and continue one or start a new one in the Claude app (macOS) or a terminal. Interfacer only reads the session files.
 
 ## 0.23.0 — 2026-12-28

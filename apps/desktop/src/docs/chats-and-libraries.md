@@ -27,6 +27,12 @@ Editing a message or regenerating a reply makes a **branch**: a separate, comple
 
 A **project** is a folder with a `PROJECT.md`. Its body is shared instructions that go before the chat's own system prompt, and its pinned notes are reference files added to every chat in the project. Projects use the plugin's existing format, so projects made in Obsidian show up here.
 
+A project's page has three tabs:
+
+- **Overview**: its name, description and instructions, what it is linked to, and its reference files.
+- **Chats**: its chats and code chats, latest first.
+- **Issues**: the open issues of what the project is linked to: a task app team or project, a GitHub repository, or a whole Linear workspace (each workspace is its own connector). Set these on the Overview tab. Interfacer only reads them; click one to open it.
+
 ## Deleting and recovering
 
 Deleting a note or chat moves it to the library's `.trash` folder, where you can recover it.
