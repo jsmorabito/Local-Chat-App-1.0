@@ -32,6 +32,13 @@
     });
   }
 
+  // Keys pressed in here don't reach the app, so pass Escape on; it closes Home.
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      window.parent.postMessage({ source: "local-chat-widget", type: "escape" }, "*");
+    }
+  });
+
   window.host = {
     /** Runs a tool you allowed this widget to use; resolves to its text result. */
     callTool(connection, tool, args) {
@@ -43,6 +50,18 @@
      */
     async tools() {
       return JSON.parse(await ask({ type: "tools" }));
+    },
+    /** What this widget saved last, or {} if nothing. */
+    async load() {
+      try {
+        return JSON.parse((await ask({ type: "load" })) || "{}");
+      } catch {
+        return {};
+      }
+    },
+    /** Keeps a small object for next time. */
+    save(value) {
+      return ask({ type: "save", value: JSON.stringify(value) });
     },
   };
 })();

@@ -138,6 +138,8 @@ pub struct Experimental {
     pub dashboard: bool,
     /// The sidebar's Channels section (Everything and your channels).
     pub channels: bool,
+    /// A tap of the Fn / Globe key opens Home, your widgets full screen (macOS).
+    pub home: bool,
 }
 
 /// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken

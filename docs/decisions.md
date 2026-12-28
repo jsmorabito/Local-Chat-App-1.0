@@ -1304,3 +1304,25 @@ folder), so it follows when you choose another agent folder: it is copied there 
 to that folder's `.trash`. If the new folder already has that file, both are left alone. Code that
 reads the agent folder still copes with none (the prompt may not have been answered, and other
 windows don't show it), so both fall back to the first chat folder.
+
+## D36 — A tap of Fn opens Home, your widgets full screen (2026-12-28)
+
+Home is the Dashboard's grid and layout in a window that covers the screen the pointer is on, above
+the menu bar and full screen apps (`home.rs`, page `#/home`). It is the same widgets with the same
+grants (D18), so it adds no new access. It has its own experimental switch and works with the
+Dashboard page off.
+
+The talk key's event tap also watches Fn (`keys::FnTap`): down and up within 400 ms with nothing
+else pressed. The tap only listens, so macOS still does whatever "Press 🌐 key to" says; you set that
+to Do Nothing. When Fn is the talk key, dictation keeps it.
+
+The window is made on each open and closed, not hidden, so widgets load fresh and none run while it
+is closed. It closes when it loses the keyboard, so switching apps never leaves it in the way.
+
+**Removing and adding.** In Edit layout a widget can be removed and added back. Removing marks its
+tile `hidden` in `dashboard.json`, so it keeps its size; its files and grants stay. The **Tasks**
+widget is part of the app (`TasksTile.svelte`, the floating window's `TasksPad`), not a sandboxed
+widget, because it shows and changes the checklist file, which a widget can't reach (D18). It is on
+the grid only once you add it, as the tile `builtin-tasks`.
+
+Not yet: widgets that read Obsidian notes, and other systems than macOS.

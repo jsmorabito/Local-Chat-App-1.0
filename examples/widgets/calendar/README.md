@@ -1,6 +1,9 @@
 # Calendar
 
-A month calendar with an agenda for the day you pick. It shows **events** from calendars and **due
+A calendar with month, week and day views. Month view has an agenda for the day you pick; week and day show
+all-day entries in a row above the hours. **Calendars** lets you
+untick the ones you don’t want to see (from connectors that name them, such as Apple Calendar); the
+choice and the view are kept. It shows **events** from calendars and **due
 dates** from task apps and issue trackers, each source in its own colour, with a chip in the legend
 to switch it off.
 

@@ -22,6 +22,9 @@ interface Api {
   onDay(item: Item, day: Date): boolean;
   sortItems(items: Item[]): Item[];
   monthDays(year: number, month: number): Date[];
+  weekDays(day: Date): Date[];
+  allDayBars(items: Item[], days: Date[]): { item: Item; from: number; to: number; row: number }[];
+  layoutDay(items: Item[], day: Date): { item: Item; top: number; lane: number; lanes: number }[];
   argsFor(source: { connection: string; tool: string }, from: Date, to: Date): unknown;
   optionsFor(source: { tool: string }): { inclusiveEnd: boolean; tasks: boolean };
   nextPage(
@@ -432,5 +435,68 @@ describe("pages of an answer", () => {
       api.nextPage({ connection: "Google Calendar", tool: "list_events" }, "Not connected"),
     ).toBeNull();
     expect(api.nextPage({ connection: "Google Calendar", tool: "list_events" }, null)).toBeNull();
+  });
+});
+
+describe("the week and day views", () => {
+  const at = (title: string, start: string, end: string) => ({
+    title,
+    startDate: start,
+    endDate: end,
+    calendar: "Work",
+  });
+
+  it("starts a week on Sunday, across months", () => {
+    const days = api.weekDays(new Date(2026, 11, 31));
+    expect([days[0]!.getDate(), days[6]!.getMonth()]).toEqual([27, 0]);
+  });
+
+  it("puts entries at the same time side by side, and later ones back at full width", () => {
+    const events = api;
+    const items = events.collect(
+      {
+        records: [
+          at("A", "2026-12-28T09:00:00", "2026-12-28T10:00:00"),
+          at("B", "2026-12-28T09:30:00", "2026-12-28T10:30:00"),
+          at("C", "2026-12-28T13:00:00", "2026-12-28T13:05:00"),
+        ],
+      },
+      "Apple Calendar",
+    );
+    const laid = events.layoutDay(items, new Date(2026, 11, 28));
+    expect(laid.map((e) => [e.item.title, e.top, e.lane, e.lanes])).toEqual([
+      ["A", 540, 0, 2],
+      ["B", 570, 1, 2],
+      ["C", 780, 0, 1],
+    ]);
+    expect((items[0] as unknown as { calendar: string }).calendar).toBe("Work");
+  });
+});
+
+describe("all-day entries in the week view", () => {
+  const allDay = (title: string, startDate: string, endDate: string) => ({
+    title,
+    startDate,
+    endDate,
+    isAllDay: true,
+  });
+
+  it("draws one bar across its days, and stacks the ones that share a day", () => {
+    const items = api.collect(
+      {
+        records: [
+          allDay("Visit", "2026-12-27", "2027-01-02"),
+          allDay("Holiday", "2026-12-31", "2026-12-31"),
+          allDay("Later", "2027-01-02", "2027-01-02"),
+        ],
+      },
+      "Apple Calendar",
+    );
+    const bars = api.allDayBars(items, api.weekDays(new Date(2026, 11, 28)));
+    expect(bars.map((b) => [b.item.title, b.from, b.to, b.row])).toEqual([
+      ["Visit", 0, 5, 0],
+      ["Holiday", 4, 4, 1],
+      ["Later", 6, 6, 0],
+    ]);
   });
 });

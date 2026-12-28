@@ -162,6 +162,8 @@
 
   /* Sizes */
   /* An on/off switch: its track, the round knob, and the gap between knob and track edge. */
+  /* The widest the text of a centred empty state runs, as on an empty Dashboard. */
+  --size-empty-text: 26rem;
   --size-switch-width: 2.25rem;
   --size-switch-height: 1.25rem;
   --size-switch-knob: 1rem;

@@ -3,6 +3,20 @@
 What changed in each version of Local Chat, newest first. The app shows this file under Help ›
 Changelog.
 
+## Unreleased
+
+- Home and the Dashboard have a **Tasks** widget, the same list as in the floating window: your checklist and task apps, where you can add, tick off and reschedule tasks. Add it from Edit layout › Add widget.
+- In Edit layout on Home and the Dashboard, you can remove a widget and add it back with **Add widget**, at the size it had. Add widget also offers the built-in Calendar and Active projects if you don't have them. Removing keeps the widget's files and permissions.
+- **Home on the Fn key (experimental, macOS).** Turn it on in Settings › General › Experimental, then tap Fn (the Globe key) to see your Dashboard widgets full screen over any app. Tap Fn again, press Escape or switch apps to close it. It needs Input Monitoring, and “Press 🌐 key to” set to Do Nothing in System Settings › Keyboard. It does nothing while Fn is your talk key.
+- The calendar widget and the floating window's Calendar now show your Apple Calendar events. They showed none before, and a busy calendar's answer was cut off partway.
+- On a Mac, connectors that run a program, such as Apple Calendar, now start when Interfacer is opened from the Dock or Finder. Node installed with Homebrew wasn't found before.
+- The calendar widget has week and day views, and **Calendars** to choose which calendars it shows. It keeps your choices. If you added the widget before this, copy `examples/widgets/calendar/` over your copy to get them.
+- In Edit layout, drag a widget to the left edge to make it fill the left half of the screen (or press Shift and the left arrow on its grip).
+- Home stays open while you connect a service from it, and waits behind your browser until the sign-in is done. Escape now closes it after you've clicked in a widget too (copy the new `host.js` over widgets you added earlier).
+- Edit layout no longer shows a line of instructions above the widgets, so they stay where they are when you press it.
+- In the calendar widget’s week and day views, all-day events sit above the hours, a multi-day one as a single bar, and the list on the right is gone (Month view keeps it). If you added the widget before this, copy `examples/widgets/calendar/` over your copy.
+- With no widgets yet, the Dashboard and Home now offer to add a calendar and an active projects list for you.
+
 ## 0.22.1 — 2026-12-24
 
 - On Linux, the tray icon is now white when your desktop is dark, so you can see it on a dark panel.

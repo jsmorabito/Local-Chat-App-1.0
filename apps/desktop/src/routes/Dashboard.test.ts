@@ -3,7 +3,7 @@
 // needs real layout, which jsdom doesn't have; the arithmetic is in lib/dashboardLayout.test.ts and
 // the keyboard path through the same functions is tested here.
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/svelte";
+import { cleanup, render, screen, waitFor, within, fireEvent } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -72,6 +72,77 @@ describe("the Dashboard", () => {
       .sort((x, y) => Number(x.style.order) - Number(y.style.order))
       .map((e) => e.dataset.tile);
 
+  it("shows your widgets as Home without the Dashboard switch, and closes on Escape", async () => {
+    mockIPC((cmd) => {
+      calls.push({ cmd, args: {} });
+      if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
+      if (cmd === "get_dashboard_layout") return [];
+      if (cmd === "home_close") return;
+      if (cmd === "list_mcp_servers") return [];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    render(Dashboard, { home: true });
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Close Home" }));
+
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "home_close")).toHaveLength(2));
+  });
+
+  it("offers to add the starter widgets when there are none", async () => {
+    let installed: WidgetInfo[] = [];
+    mockIPC((cmd) => {
+      if (cmd === "list_widgets") return { widgets: structuredClone(installed), problems: [] };
+      if (cmd === "get_dashboard_layout") return [];
+      if (cmd === "add_starter_widgets") {
+        installed = widgets;
+        return;
+      }
+      if (cmd === "list_mcp_servers") return [];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    render(Dashboard, { home: true });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add starter widgets" }));
+
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    expect(screen.queryByText("Add your first widgets")).toBeNull();
+  });
+
+  it("fills the left half while dragged to the left edge, and goes back if dragged away", async () => {
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    await userEvent.click(screen.getByRole("button", { name: "Edit layout" }));
+    const grip = screen.getByRole("button", { name: "Move Projects" });
+    grip.setPointerCapture = () => {};
+    const before = tile("projects").style.getPropertyValue("--cols");
+
+    await fireEvent.pointerDown(grip, { pointerId: 1 });
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 10 });
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("6");
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 600 });
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe(before);
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 10 });
+    await fireEvent.pointerUp(grip, { pointerId: 1 });
+
+    await waitFor(() => expect(saved[0]).toMatchObject({ id: "projects", cols: 6 }));
+  });
+
+  it("fills the left half with Shift and the left arrow", async () => {
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    await userEvent.click(screen.getByRole("button", { name: "Edit layout" }));
+
+    screen.getByRole("button", { name: "Move Projects" }).focus();
+    await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+
+    await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("6");
+    await waitFor(() => expect(saved[0]).toMatchObject({ id: "projects", cols: 6 }));
+  });
+
   it("lays widgets out at the size they ask for, or a default", async () => {
     render(Dashboard);
     await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
@@ -99,11 +170,12 @@ describe("the Dashboard", () => {
     await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
   });
 
-  it("says how to get a widget when there are none, and offers no editing", async () => {
+  it("says how to get a widget when there are none", async () => {
     widgets = [];
     render(Dashboard);
-    expect(await screen.findByText(/No widgets yet/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit layout" })).toBeNull();
+    expect(await screen.findByText("Add your first widgets")).toBeTruthy();
+    // Editing is still there, to add the Tasks widget.
+    expect(screen.getByRole("button", { name: "Edit layout" })).toBeTruthy();
   });
 
   it("shows the grips and corners only while editing the layout", async () => {
@@ -190,5 +262,94 @@ describe("the Dashboard", () => {
     render(Dashboard);
     await waitFor(() => expect(order().length).toBe(2));
     expect(calls.some((c) => c.cmd === "set_dashboard_layout")).toBe(false);
+  });
+
+  it("removes a widget while editing, and adds it back at the size it had", async () => {
+    saved = [{ id: "projects", cols: 4, rows: 3 }];
+    const user = userEvent.setup();
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    expect(screen.queryByRole("button", { name: "Add widget" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+
+    await user.click(screen.getByRole("button", { name: "Remove Projects" }));
+
+    expect(order()).toEqual(["calendar"]);
+    await waitFor(() =>
+      expect(saved.find((t) => t.id === "projects")).toEqual({
+        id: "projects",
+        cols: 4,
+        rows: 3,
+        hidden: true,
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add widget" }));
+    await user.click(screen.getByRole("menuitem", { name: "Projects" }));
+
+    await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    expect(tile("projects").style.getPropertyValue("--cols")).toBe("4");
+    await waitFor(() => expect(saved.some((t) => t.hidden)).toBe(false));
+  });
+
+  it("keeps a removed widget off the grid the next time", async () => {
+    saved = [{ id: "projects", cols: 4, rows: 3, hidden: true }];
+    render(Dashboard);
+    await waitFor(() => expect(order()).toEqual(["calendar"]));
+  });
+
+  it("adds a built-in widget you don't have yet, and only that one", async () => {
+    widgets = [widget("calendar", "Calendar")];
+    let asked: unknown;
+    mockIPC((cmd, args) => {
+      if (cmd === "list_widgets") return { widgets: structuredClone(widgets), problems: [] };
+      if (cmd === "get_dashboard_layout") return [];
+      if (cmd === "set_dashboard_layout") return (args as { tiles: DashboardTile[] }).tiles;
+      if (cmd === "add_starter_widgets") {
+        asked = args;
+        widgets = [...widgets, widget("active-projects", "Active projects")];
+        return;
+      }
+      if (cmd === "list_mcp_servers") return [];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    const user = userEvent.setup();
+    render(Dashboard, { home: true });
+    await waitFor(() => expect(order()).toEqual(["calendar"]));
+    await user.click(screen.getByRole("button", { name: "Edit layout" }));
+
+    await user.click(screen.getByRole("button", { name: "Add widget" }));
+    await user.click(screen.getByRole("menuitem", { name: "Active projects" }));
+
+    await waitFor(() => expect(order()).toEqual(["calendar", "active-projects"]));
+    expect(asked).toEqual({ only: "active-projects" });
+  });
+
+  it("adds the Tasks widget with your checklist, and keeps it there", async () => {
+    mockIPC((cmd, args) => {
+      if (cmd === "list_widgets") return { widgets: [], problems: [] };
+      if (cmd === "get_dashboard_layout") return structuredClone(saved);
+      if (cmd === "set_dashboard_layout") {
+        saved = (args as { tiles: DashboardTile[] }).tiles;
+        return structuredClone(saved);
+      }
+      if (cmd === "get_settings") return { settings: DEFAULT_SETTINGS, warnings: [] };
+      if (cmd === "list_mcp_servers") return [];
+      return null;
+    });
+    const user = userEvent.setup();
+    render(Dashboard, { home: true });
+    await user.click(await screen.findByRole("button", { name: "Edit layout" }));
+
+    await user.click(screen.getByRole("button", { name: "Add widget" }));
+    await user.click(screen.getByRole("menuitem", { name: "Tasks" }));
+
+    await waitFor(() => expect(order()).toEqual(["builtin-tasks"]));
+    expect(screen.getByRole("button", { name: "New task" })).toBeTruthy();
+    await waitFor(() => expect(saved).toEqual([{ id: "builtin-tasks", cols: 4, rows: 6 }]));
+
+    cleanup();
+    render(Dashboard, { home: true });
+    await waitFor(() => expect(order()).toEqual(["builtin-tasks"]));
   });
 });

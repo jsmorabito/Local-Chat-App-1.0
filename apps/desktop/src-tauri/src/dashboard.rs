@@ -24,6 +24,9 @@ pub struct Tile {
     pub id: String,
     pub cols: u32,
     pub rows: u32,
+    /// Removed from the grid. Its size is kept for when you add it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 /// The tiles with sizes in range, a widget only once (its first place), only ids a widget can
@@ -69,6 +72,7 @@ mod tests {
             id: id.into(),
             cols,
             rows,
+            hidden: false,
         }
     }
 
@@ -116,6 +120,17 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
+    }
+
+    #[test]
+    fn a_removed_widget_stays_removed_after_a_reload() {
+        let tmp = tempfile::tempdir().unwrap();
+        let removed = Tile {
+            hidden: true,
+            ..tile("a", 6, 4)
+        };
+        save(tmp.path(), vec![removed.clone()]).unwrap();
+        assert_eq!(load(tmp.path()), vec![removed]);
     }
 
     #[test]

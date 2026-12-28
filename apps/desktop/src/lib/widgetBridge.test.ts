@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { isEscape, MAX_STORED, parseStoreRequest, storeReply } from "./widgetBridge";
 import { describe, expect, it, vi } from "vitest";
 import {
   answer,
@@ -141,5 +142,38 @@ describe("themeScheme", () => {
   it("follows the system's when you haven't chosen", () => {
     expect(themeScheme(root(), true)).toBe("dark");
     expect(themeScheme(root(), false)).toBe("light");
+  });
+});
+
+describe("what a widget keeps", () => {
+  const ask = (type: string, value?: unknown) =>
+    parseStoreRequest({ source: "local-chat-widget", type, id: "c1", value });
+
+  it("is saved under the widget's own name and read back", () => {
+    const kept = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+    };
+    storeReply(ask("save", '{"view":"week"}')!, "calendar", storage);
+    expect(storeReply(ask("load")!, "calendar", storage)).toMatchObject({
+      ok: true,
+      result: '{"view":"week"}',
+    });
+    expect(storeReply(ask("load")!, "other", storage)).toMatchObject({ result: "" });
+  });
+
+  it("refuses anything that isn't short text", () => {
+    expect(ask("save", "x".repeat(MAX_STORED + 1))).toBeNull();
+    expect(ask("save", { view: "week" })).toBeNull();
+    expect(ask("delete")).toBeNull();
+  });
+});
+
+describe("Escape from a widget", () => {
+  it("is only taken from a widget's own message", () => {
+    expect(isEscape({ source: "local-chat-widget", type: "escape" })).toBe(true);
+    expect(isEscape({ source: "other", type: "escape" })).toBe(false);
+    expect(isEscape(null)).toBe(false);
   });
 });

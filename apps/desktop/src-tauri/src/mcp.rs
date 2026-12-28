@@ -27,6 +27,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_TOOL_NAME: usize = 64;
 const MAX_RESULT_BYTES: usize = 256 * 1024;
+/// The same for a widget or the floating window. They parse the answer, so a cut one shows as
+/// nothing at all, and a few weeks of a busy calendar is well past the model's limit.
+const MAX_VIEW_BYTES: usize = 4 * 1024 * 1024;
 const KEPT_ENV: [&str; 4] = ["PATH", "HOME", "LANG", "USER"];
 
 /// The secret-store name holding a server's environment values (a JSON object).
@@ -586,6 +589,12 @@ impl McpManager {
             }
         }
         if let Ok(home) = std::env::var("HOME") {
+            // Before the user's own variables below would win: a PATH you set for this connector
+            // is left as it is.
+            if cfg!(target_os = "macos") && !cfg.env_names.iter().any(|n| n == "PATH") {
+                let current = std::env::var("PATH").unwrap_or_default();
+                cmd.env("PATH", mac_search_path(&current, &home));
+            }
             cmd.current_dir(home);
         }
         let (transport, _stderr) = TokioChildProcess::builder(cmd)
@@ -752,7 +761,13 @@ impl McpManager {
         Ok(entries)
     }
 
-    async fn call(&self, server_id: &str, tool: &str, input: &Value) -> Result<String, String> {
+    async fn call(
+        &self,
+        server_id: &str,
+        tool: &str,
+        input: &Value,
+        max_bytes: usize,
+    ) -> Result<String, String> {
         let service = self
             .connections
             .lock()
@@ -784,8 +799,8 @@ impl McpManager {
                 _ => text.push_str(&serde_json::to_string(block).unwrap_or_default()),
             }
         }
-        if text.len() > MAX_RESULT_BYTES {
-            let mut cut = MAX_RESULT_BYTES;
+        if text.len() > max_bytes {
+            let mut cut = max_bytes;
             while !text.is_char_boundary(cut) {
                 cut -= 1;
             }
@@ -868,7 +883,12 @@ impl Tool for McpTool {
             targets: vec![],
         })
     }
-    fn prepare_async(&self, input: &Value, _ctx: &ToolContext) -> Option<Result<AsyncJob, String>> {
+    fn prepare_async(&self, input: &Value, ctx: &ToolContext) -> Option<Result<AsyncJob, String>> {
+        let max_bytes = if ctx.env.for_view {
+            MAX_VIEW_BYTES
+        } else {
+            MAX_RESULT_BYTES
+        };
         let manager = self.manager.upgrade()?;
         let (server, tool, input) = (
             self.server_id.clone(),
@@ -876,7 +896,7 @@ impl Tool for McpTool {
             input.clone(),
         );
         Some(Ok(Box::pin(async move {
-            manager.call(&server, &tool, &input).await
+            manager.call(&server, &tool, &input, max_bytes).await
         })))
     }
     fn run(&self, _input: &Value, _ctx: &ToolContext) -> Result<String, String> {
@@ -892,9 +912,41 @@ fn wants_sign_in(error: &str) -> bool {
         && (lower.contains("auth") || lower.contains("401") || lower.contains("unauthorized"))
 }
 
+/// Where a connector's program is looked for on a Mac. An app opened from the Dock or Finder gets
+/// only the system's folders, so `npx` or `uvx` from Homebrew and the like weren't found and the
+/// connector didn't start. The usual places are added after what the app already has.
+fn mac_search_path(current: &str, home: &str) -> String {
+    let mut folders: Vec<String> = current
+        .split(':')
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect();
+    for extra in [
+        "/opt/homebrew/bin".to_string(),
+        "/usr/local/bin".to_string(),
+        format!("{home}/.local/bin"),
+    ] {
+        if !folders.contains(&extra) {
+            folders.push(extra);
+        }
+    }
+    folders.join(":")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_app_opened_from_the_dock_still_finds_homebrews_programs() {
+        assert_eq!(
+            mac_search_path("/usr/bin:/bin", "/Users/me"),
+            "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Users/me/.local/bin"
+        );
+        // What is already there keeps its place and isn't listed twice.
+        assert!(mac_search_path("/usr/local/bin:/usr/bin", "/Users/me")
+            .starts_with("/usr/local/bin:/usr/bin:/opt/homebrew/bin:/Users/me"));
+    }
     use crate::gate::{CallRequest, Gate, Outcome, OutcomeStatus};
     use crate::pathguard::PathGuard;
     use std::sync::Mutex as StdMutex;

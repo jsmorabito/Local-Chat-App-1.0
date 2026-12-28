@@ -1,4 +1,4 @@
-// A month calendar fed by whatever connectors widget.json declares: calendars (Google, Apple) give
+// A calendar (month, week or day) fed by whatever connectors widget.json declares: calendars (Google, Apple) give
 // events, and task apps and issue trackers (Task App, Linear) give due dates. Each source has a
 // colour and a chip that switches it on or off. events.js reads what the connectors return.
 const E = window.CalendarEvents;
@@ -24,6 +24,19 @@ const MAX_PILLS = 3;
 const today = () => E.startOfDay(new Date());
 let shown = new Date(today().getFullYear(), today().getMonth(), 1);
 let selected = today();
+/** "month", "week" or "day". */
+let view = "month";
+/** Calendars you unticked, as keys from `calendarKey`. Kept, so they stay off. */
+const hidden = new Set();
+/** How tall an hour is on the week and day grid, in pixels (`--hour` in widget.css). */
+const HOUR = 44;
+const calendarKey = (connection, calendar) => `${connection}\u001f${calendar}`;
+const visible = (it) => !hidden.has(calendarKey(it.source, it.calendar));
+
+function save() {
+  const off = sources.filter((s) => !s.on).map((s) => s.connection);
+  void host.save({ view, hidden: [...hidden], off }).catch(() => {});
+}
 
 /** One per connector tool the manifest declares: { connection, tool, available, tone, on, state }. */
 let sources = [];
@@ -91,7 +104,7 @@ function items() {
   for (const s of sources) {
     if (!s.on) continue;
     for (const it of (cache.get(keyFor(s, from)) || { items: [] }).items) {
-      all.push({ ...it, tone: s.tone });
+      if (visible(it)) all.push({ ...it, tone: s.tone });
     }
   }
   return all;
@@ -115,7 +128,7 @@ function renderLegend() {
     chip.append(el("span", "dot"), el("span", "name", s.connection));
     const got = cache.get(keyFor(s, range().from)) || { items: [], more: false };
     // A "+" says there were more pages than were read.
-    const count = String(got.items.length) + (got.more ? "+" : "");
+    const count = String(got.items.filter(visible).length) + (got.more ? "+" : "");
     if (got.more) chip.title = "There was more than this; only the first pages are shown.";
     const state = !s.available
       ? "not connected"
@@ -131,10 +144,62 @@ function renderLegend() {
       chip.title = `${s.connection} isn't connected. Use the Connect card above the widget.`;
     chip.addEventListener("click", () => {
       s.on = !s.on;
+      save();
       load(false);
       render();
     });
     legend.append(chip);
+  }
+}
+
+/** The calendars to tick: every one seen in an answer, and any you unticked before. */
+function calendars() {
+  const found = new Map();
+  const add = (connection, name) =>
+    name && found.set(calendarKey(connection, name), { connection, name });
+  for (const s of sources) {
+    for (const [key, got] of cache) {
+      if (key.startsWith(`${s.connection}|`)) {
+        for (const it of got.items) add(s.connection, it.calendar);
+      }
+    }
+  }
+  for (const key of hidden) add(...key.split("\u001f"));
+  return [...found].sort(
+    (a, b) => a[1].connection.localeCompare(b[1].connection) || a[1].name.localeCompare(b[1].name),
+  );
+}
+
+function renderPicker() {
+  const box = $("picker");
+  if (box.hidden) return;
+  box.replaceChildren();
+  const all = calendars();
+  if (all.length === 0) {
+    box.append(el("p", "empty", "No calendars to choose from yet."));
+    return;
+  }
+  let connection = "";
+  for (const [key, c] of all) {
+    if (c.connection !== connection) {
+      connection = c.connection;
+      box.append(el("h3", null, connection));
+    }
+    const label = el("label");
+    const tick = el("input");
+    tick.type = "checkbox";
+    tick.checked = !hidden.has(key);
+    tick.addEventListener("change", () => {
+      if (tick.checked) hidden.delete(key);
+      else hidden.add(key);
+      save();
+      render();
+      // The list is drawn again, so the keyboard goes back to the same box.
+      box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    });
+    tick.dataset.key = key;
+    label.append(tick, el("span", null, c.name));
+    box.append(label);
   }
 }
 
@@ -174,12 +239,7 @@ function renderMonth(all) {
     cell.setAttribute("aria-label", d.toDateString());
     cell.append(el("span", "num", String(d.getDate())));
     const here = E.sortItems(all.filter((it) => E.onDay(it, d)));
-    for (const it of here.slice(0, MAX_PILLS)) {
-      const pill = el("span", "pill" + (it.kind === "due" ? " due" : ""), it.title);
-      pill.style.setProperty("--tone", it.tone);
-      pill.title = it.title;
-      cell.append(pill);
-    }
+    for (const it of here.slice(0, MAX_PILLS)) cell.append(pillFor(it));
     if (here.length > MAX_PILLS)
       cell.append(el("span", "more", `+${here.length - MAX_PILLS} more`));
     cell.addEventListener("click", () => {
@@ -195,6 +255,81 @@ function renderMonth(all) {
 }
 
 const timeLabel = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** The week or day as columns of hours, with the all-day entries above them. */
+function renderTimeline(all) {
+  const box = $("timeline");
+  const scrolled = box.querySelector(".hours")?.scrollTop;
+  box.replaceChildren();
+  const days = view === "week" ? E.weekDays(selected) : [selected];
+  box.style.setProperty("--days", String(days.length));
+  const now = today();
+
+  const head = el("div", "columns head");
+  head.append(el("span"));
+  for (const d of days) {
+    const name = el("button", "heading", `${WEEKDAYS[d.getDay()]} ${d.getDate()}`);
+    name.type = "button";
+    if (+d === +now) name.classList.add("today");
+    if (+d === +selected) name.classList.add("selected");
+    name.setAttribute("aria-label", d.toDateString());
+    name.addEventListener("click", () => focus(d));
+    head.append(name);
+  }
+
+  const whole = el("div", "columns whole");
+  const bars = E.allDayBars(all, days);
+  const rows = Math.max(1, ...bars.map((bar) => bar.row + 1));
+  const label = el("span", "label", "All day");
+  label.style.gridArea = `1 / 1 / span ${rows}`;
+  whole.append(label);
+  // The lines between days, behind the bars.
+  days.forEach((_, i) => {
+    const line = el("div", "cell");
+    line.style.gridArea = `1 / ${i + 2} / span ${rows}`;
+    whole.append(line);
+  });
+  for (const bar of bars) {
+    const pill = pillFor(bar.item);
+    pill.style.gridArea = `${bar.row + 1} / ${bar.from + 2} / auto / ${bar.to + 3}`;
+    whole.append(pill);
+  }
+
+  const hours = el("div", "hours");
+  const grid = el("div", "columns grid");
+  const times = el("div", "times");
+  for (let h = 0; h < 24; h++) {
+    times.append(
+      el("span", "time", new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })),
+    );
+  }
+  grid.append(times);
+  for (const d of days) {
+    const column = el("div", "column");
+    for (const e of E.layoutDay(all, d)) {
+      const block = el("div", "block", e.item.title);
+      block.style.setProperty("--tone", e.item.tone);
+      block.style.top = `${(e.top / 60) * HOUR}px`;
+      block.style.height = `${((e.bottom - e.top) / 60) * HOUR}px`;
+      block.style.left = `${(e.lane / e.lanes) * 100}%`;
+      block.style.width = `${100 / e.lanes}%`;
+      block.title = `${timeLabel(e.item.start)} ${e.item.title}`;
+      column.append(block);
+    }
+    grid.append(column);
+  }
+  hours.append(grid);
+  box.append(head, whole, hours);
+  // Stay where you had scrolled to; at first, start the morning at the top.
+  hours.scrollTop = scrolled ?? 7 * HOUR;
+}
+
+function pillFor(it) {
+  const pill = el("span", "pill" + (it.kind === "due" ? " due" : ""), it.title);
+  pill.style.setProperty("--tone", it.tone);
+  pill.title = it.title;
+  return pill;
+}
 
 function renderAgenda(all) {
   $("agenda-title").textContent = selected.toLocaleDateString([], {
@@ -228,39 +363,84 @@ function renderAgenda(all) {
   }
 }
 
-function render() {
-  $("title").textContent = `${MONTHS[shown.getMonth()]} ${shown.getFullYear()}`;
-  const all = items();
-  renderLegend();
-  renderProblems();
-  renderMonth(all);
-  renderAgenda(all);
+function title() {
+  if (view === "month") return `${MONTHS[shown.getMonth()]} ${shown.getFullYear()}`;
+  if (view === "day") {
+    return selected.toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" });
+  }
+  const days = E.weekDays(selected);
+  const short = (d) => d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return `${short(days[0])} – ${short(days[6])}, ${days[6].getFullYear()}`;
 }
 
-function step(months) {
-  shown = new Date(shown.getFullYear(), shown.getMonth() + months, 1);
-  selected = shown;
+function render() {
+  $("title").textContent = title();
+  const all = items();
+  renderLegend();
+  renderPicker();
+  renderProblems();
+  for (const b of document.querySelectorAll("[data-view]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  }
+  $("prev").setAttribute("aria-label", `Previous ${view}`);
+  $("next").setAttribute("aria-label", `Next ${view}`);
+  $("month").hidden = view !== "month";
+  $("timeline").hidden = view === "month";
+  // Week and day show everything on the grid, all-day entries above it, so they have no list.
+  $("agenda").hidden = view !== "month";
+  document.querySelector(".layout").classList.toggle("wide", view !== "month");
+  if (view === "month") {
+    renderMonth(all);
+    renderAgenda(all);
+  } else renderTimeline(all);
+}
+
+/** Picks a day, and reads its month if that isn't the one already shown. */
+function focus(day) {
+  selected = day;
+  shown = new Date(day.getFullYear(), day.getMonth(), 1);
   render();
   load(false);
+}
+
+function step(by) {
+  if (view === "month") focus(new Date(shown.getFullYear(), shown.getMonth() + by, 1));
+  else focus(E.addDays(selected, view === "week" ? 7 * by : by));
 }
 
 $("prev").addEventListener("click", () => step(-1));
 $("next").addEventListener("click", () => step(1));
-$("today").addEventListener("click", () => {
-  shown = new Date(today().getFullYear(), today().getMonth(), 1);
-  selected = today();
-  render();
-  load(false);
+$("today").addEventListener("click", () => focus(today()));
+for (const b of document.querySelectorAll("[data-view]")) {
+  b.addEventListener("click", () => {
+    view = b.dataset.view;
+    save();
+    render();
+  });
+}
+$("pick").addEventListener("click", () => {
+  const box = $("picker");
+  box.hidden = !box.hidden;
+  $("pick").setAttribute("aria-expanded", String(!box.hidden));
+  renderPicker();
 });
 // Refreshing keeps what is shown until the new answers arrive, and keeps it if one fails.
 $("refresh").addEventListener("click", () => load(true));
 
 async function main() {
   const declared = await host.tools();
+  // An older app can't keep choices and doesn't answer; don't wait for it.
+  const kept = await Promise.race([
+    host.load(),
+    new Promise((resolve) => setTimeout(() => resolve({}), 1000)),
+  ]).catch(() => ({}));
+  if (["month", "week", "day"].includes(kept.view)) view = kept.view;
+  for (const key of Array.isArray(kept.hidden) ? kept.hidden : []) hidden.add(String(key));
+  const off = new Set(Array.isArray(kept.off) ? kept.off : []);
   sources = declared.map((t, i) => ({
     ...t,
     tone: toneFor(i),
-    on: true,
+    on: !off.has(t.connection),
     state: "idle",
     error: "",
   }));

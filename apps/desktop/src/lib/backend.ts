@@ -113,6 +113,8 @@ export interface Experimental {
   dashboard: boolean;
   /** The sidebar's Channels section. */
   channels: boolean;
+  /** A tap of the Fn / Globe key opens Home (macOS). */
+  home: boolean;
 }
 
 /** Every switch at its starting value: off. */
@@ -125,6 +127,7 @@ export const NO_EXPERIMENTS: Experimental = {
   alwaysAllowCommands: false,
   dashboard: false,
   channels: false,
+  home: false,
 };
 
 export interface Settings {
@@ -2532,6 +2535,8 @@ export interface DashboardTile {
   id: string;
   cols: number;
   rows: number;
+  /** Removed from the grid with the button in Edit layout. */
+  hidden?: boolean;
 }
 
 /** The Dashboard's saved layout, in order. Empty until the user has changed it. */
@@ -2579,4 +2584,36 @@ export async function requestCalendarAccess(): Promise<CalendarAccess> {
 export async function openCalendarPrivacySettings(): Promise<void> {
   if (!inTauri()) return;
   await invoke("open_calendar_privacy_settings");
+}
+
+/** Whether this page is the Home window. */
+const inHome = () => location.hash === "#/home";
+
+/** Keeps Home open while you sign in somewhere else, or lets it close again. */
+export async function holdHome(hold: boolean): Promise<void> {
+  if (inHome() && inTauri()) await invoke("home_hold", { hold });
+}
+
+/** Closes Home if this page is it (Escape pressed inside a widget). */
+export async function escapeHome(): Promise<void> {
+  if (inHome()) await closeHome();
+}
+
+/** Closes the Home window. */
+export async function closeHome(): Promise<void> {
+  if (inTauri()) await invoke("home_close");
+}
+
+/** The widgets the app can add for you (`STARTERS` in widgets.rs). */
+export const STARTER_WIDGETS = [
+  { id: "calendar", name: "Calendar" },
+  { id: "active-projects", name: "Active projects" },
+];
+
+/**
+ * Adds the example calendar and projects widgets, or only the one named. They still ask before
+ * reading anything.
+ */
+export async function addStarterWidgets(only?: string): Promise<void> {
+  if (inTauri()) await invoke("add_starter_widgets", only ? { only } : {});
 }

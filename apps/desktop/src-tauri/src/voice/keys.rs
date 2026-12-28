@@ -116,6 +116,45 @@ impl Machine {
     }
 }
 
+/// The longest a press of Fn can last and still count as a tap.
+const HOME_TAP_MAX: std::time::Duration = std::time::Duration::from_millis(400);
+/// Shift, Control, Option and Command, in an event's flags.
+const OTHER_MODIFIERS: u64 = 0x001E_0000;
+/// The code some Macs send for the Globe key besides its modifier change. It isn't typing, so it
+/// mustn't turn a press of Fn into a shortcut.
+#[cfg(target_os = "macos")]
+const GLOBE_KEYCODE: i64 = 179;
+
+/// Spots a tap of Fn / Globe on its own, which opens Home: pressed and released quickly with
+/// nothing else pressed. Holding it, or using it in a shortcut like Fn+Delete, does nothing.
+#[derive(Default)]
+pub struct FnTap {
+    pressed: Option<std::time::Instant>,
+}
+
+impl FnTap {
+    /// True when this event completes a tap.
+    pub fn feed(&mut self, event: Raw, now: std::time::Instant) -> bool {
+        let (code, mask) = key_spec(TriggerKey::Fn);
+        match event {
+            Raw::Modifier { keycode, flags } if keycode == code => {
+                if flags & mask != 0 {
+                    self.pressed = (flags & OTHER_MODIFIERS == 0).then_some(now);
+                    false
+                } else {
+                    self.pressed
+                        .take()
+                        .is_some_and(|at| now.duration_since(at) <= HOME_TAP_MAX)
+                }
+            }
+            _ => {
+                self.pressed = None;
+                false
+            }
+        }
+    }
+}
+
 /// Whether the system has allowed watching keys. Asking can show the macOS prompt once.
 #[cfg(target_os = "macos")]
 pub mod permission {
@@ -144,12 +183,13 @@ pub mod permission {
     }
 }
 
-/// Starts watching the trigger key on a background thread. Returns an error when the system
+/// Starts watching the trigger key, and taps of Fn, on a background thread. Returns an error when the system
 /// won't allow it (permission missing); the caller can call again after the user allows it.
 #[cfg(target_os = "macos")]
 pub fn start(
     key: SharedKey,
     on_edge: impl Fn(KeyEdge) + Send + Sync + 'static,
+    on_fn_tap: impl Fn() + Send + Sync + 'static,
 ) -> Result<(), String> {
     use core_foundation::runloop::{kCFRunLoopCommonModes, kCFRunLoopDefaultMode, CFRunLoop};
     use core_graphics::event::{
@@ -164,7 +204,7 @@ pub fn start(
     std::thread::Builder::new()
         .name("voice-keys".into())
         .spawn(move || {
-            let machine = Mutex::new(Machine::default());
+            let machine = Mutex::new((Machine::default(), FnTap::default()));
             let tap = CGEventTap::new(
                 CGEventTapLocation::HID,
                 CGEventTapPlacement::HeadInsertEventTap,
@@ -177,12 +217,22 @@ pub fn start(
                                 .get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE),
                             flags: event.get_flags().bits(),
                         },
-                        CGEventType::KeyDown => Raw::KeyDown,
+                        CGEventType::KeyDown
+                            if event
+                                .get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE)
+                                != GLOBE_KEYCODE =>
+                        {
+                            Raw::KeyDown
+                        }
                         _ => return CallbackResult::Keep,
                     };
                     if let Ok(mut m) = machine.lock() {
-                        if let Some(edge) = m.feed(key.get(), raw) {
+                        let (talk, tap) = &mut *m;
+                        if let Some(edge) = talk.feed(key.get(), raw) {
                             on_edge(edge);
+                        }
+                        if tap.feed(raw, std::time::Instant::now()) {
+                            on_fn_tap();
                         }
                     }
                     CallbackResult::Keep
@@ -229,6 +279,7 @@ pub fn start(
 pub fn start(
     _key: SharedKey,
     on_edge: impl Fn(KeyEdge) + Send + Sync + 'static,
+    _on_fn_tap: impl Fn() + Send + Sync + 'static,
 ) -> Result<(), String> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     // Its own thread from the start: zbus's blocking calls mustn't run inside an async task.
@@ -305,6 +356,7 @@ mod kde {
 pub fn start(
     _key: SharedKey,
     _on_edge: impl Fn(KeyEdge) + Send + Sync + 'static,
+    _on_fn_tap: impl Fn() + Send + Sync + 'static,
 ) -> Result<(), String> {
     Err("Hold-to-talk isn't available on this system yet.".into())
 }
@@ -327,9 +379,13 @@ mod tests {
     #[ignore]
     fn kde_reports_the_shortcut_to_the_app() {
         let (tx, rx) = std::sync::mpsc::channel();
-        start(SharedKey::new(TriggerKey::RightOption), move |edge| {
-            let _ = tx.send(edge);
-        })
+        start(
+            SharedKey::new(TriggerKey::RightOption),
+            move |edge| {
+                let _ = tx.send(edge);
+            },
+            || {},
+        )
         .unwrap();
         let bus = zbus::blocking::Connection::session().unwrap();
         bus.call_method(
@@ -367,6 +423,56 @@ mod tests {
             Some(KeyEdge::Down)
         );
         assert_eq!(press(&mut m, RIGHT_OPTION, 0), Some(KeyEdge::Up));
+    }
+
+    /// Feeds Fn changes and other events to a tap watcher, a number of milliseconds apart.
+    fn tapped(events: &[(Raw, u64)]) -> bool {
+        let mut tap = FnTap::default();
+        let mut now = std::time::Instant::now();
+        events.iter().fold(false, |seen, (event, after)| {
+            now += std::time::Duration::from_millis(*after);
+            tap.feed(*event, now) || seen
+        })
+    }
+
+    fn modifier(keycode: i64, flags: u64) -> Raw {
+        Raw::Modifier { keycode, flags }
+    }
+
+    #[test]
+    fn a_quick_press_of_fn_is_a_tap() {
+        assert!(tapped(&[
+            (modifier(63, 0x80_0000), 0),
+            (modifier(63, 0), 100)
+        ]));
+    }
+
+    #[test]
+    fn holding_fn_is_not_a_tap() {
+        assert!(!tapped(&[
+            (modifier(63, 0x80_0000), 0),
+            (modifier(63, 0), 900)
+        ]));
+    }
+
+    #[test]
+    fn fn_used_in_a_shortcut_is_not_a_tap() {
+        // A key typed while it is down.
+        assert!(!tapped(&[
+            (modifier(63, 0x80_0000), 0),
+            (Raw::KeyDown, 50),
+            (modifier(63, 0), 50)
+        ]));
+        // Command pressed while it is down, or already down before it.
+        assert!(!tapped(&[
+            (modifier(63, 0x80_0000), 0),
+            (modifier(55, 0x90_0000), 50),
+            (modifier(63, 0x10_0000), 50)
+        ]));
+        assert!(!tapped(&[
+            (modifier(63, 0x90_0000), 0),
+            (modifier(63, 0x10_0000), 50)
+        ]));
     }
 
     #[test]

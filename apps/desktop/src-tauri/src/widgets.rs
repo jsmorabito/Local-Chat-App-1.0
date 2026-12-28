@@ -56,6 +56,100 @@ pub fn valid_id(id: &str) -> bool {
         && !id.starts_with('-')
 }
 
+macro_rules! example {
+    ($widget:literal, $file:literal) => {
+        (
+            $file,
+            include_str!(concat!(
+                "../../../../examples/widgets/",
+                $widget,
+                "/",
+                $file
+            )),
+        )
+    };
+}
+
+/// The widgets the app can add for you, from `examples/widgets/`.
+const STARTERS: [(&str, &[(&str, &str)]); 2] = [
+    (
+        "calendar",
+        &[
+            example!("calendar", "widget.json"),
+            example!("calendar", "index.html"),
+            example!("calendar", "widget.js"),
+            example!("calendar", "events.js"),
+            example!("calendar", "host.js"),
+            example!("calendar", "widget.css"),
+        ],
+    ),
+    (
+        "active-projects",
+        &[
+            example!("active-projects", "widget.json"),
+            example!("active-projects", "index.html"),
+            example!("active-projects", "widget.js"),
+            example!("active-projects", "host.js"),
+            example!("active-projects", "widget.css"),
+        ],
+    ),
+];
+
+/// Adds the starter widgets to `dir` (all of them, or `only` the one named), leaving alone any folder already there. They get no access:
+/// each one still waits for you to allow its tools. A second workspace of a service, such as
+/// "Linear (Work)", is only listed if you have a connector by that name (`connectors`).
+pub fn add_starters(dir: &Path, connectors: &[String], only: Option<&str>) -> Result<(), String> {
+    for (id, files) in STARTERS {
+        if only.is_some_and(|name| name != id) {
+            continue;
+        }
+        let folder = dir.join(id);
+        if folder.exists() {
+            continue;
+        }
+        let failed = |e: std::io::Error| format!("Couldn't add {id}: {e}");
+        fs::create_dir_all(&folder).map_err(failed)?;
+        for (name, text) in files {
+            let text = if *name == MANIFEST {
+                let mut manifest: Manifest =
+                    serde_json::from_str(text).map_err(|e| format!("Couldn't add {id}: {e}"))?;
+                manifest.tools.retain(|t| {
+                    !t.connection.contains('(')
+                        || connectors
+                            .iter()
+                            .any(|c| c.eq_ignore_ascii_case(&t.connection))
+                });
+                serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?
+            } else {
+                (*text).to_string()
+            };
+            fs::write(folder.join(name), text).map_err(failed)?;
+        }
+    }
+    Ok(())
+}
+
+/// A connector's answer as a view can read it. Some servers put a line of plain text before their
+/// JSON (Apple Calendar's starts "Read calendar events."), and a view that parses the whole answer
+/// then finds nothing. When the lines after such text are JSON, this is those lines; anything
+/// else is left as it is. Only widgets and the floating window get this, not the model.
+pub fn data_only(text: String) -> String {
+    let is_json = |s: &str| {
+        s.starts_with(['{', '[']) && serde_json::from_str::<serde::de::IgnoredAny>(s).is_ok()
+    };
+    if is_json(text.trim_start()) {
+        return text;
+    }
+    let start = text
+        .match_indices('\n')
+        .map(|(at, _)| at + 1)
+        .find(|&at| is_json(&text[at..]));
+    match start {
+        Some(at) => text[at..].to_string(),
+        None => text,
+    }
+}
+
 pub fn widgets_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("widgets")
 }
@@ -450,6 +544,45 @@ mod tests {
         fs::write(dir.join("runway/.hidden"), "x").unwrap();
         fs::write(tmp.path().join("settings.json"), "SECRET").unwrap();
         (tmp, dir)
+    }
+
+    #[test]
+    fn a_line_of_text_before_the_data_is_dropped() {
+        let data = r#"{"records":[{"title":"Dentist"}]}"#;
+        assert_eq!(data_only(format!("Read calendar events.\n{data}")), data);
+        assert_eq!(data_only(data.to_string()), data);
+        for plain in ["No events.", "Two lines\nof text", "Count:\n3"] {
+            assert_eq!(data_only(plain.to_string()), plain);
+        }
+    }
+
+    #[test]
+    fn starter_widgets_load_and_keep_what_is_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        add_starters(dir, &[], Some("calendar")).unwrap();
+        assert_eq!(load_all(dir).0.len(), 1);
+        fs::remove_dir_all(dir.join("calendar")).unwrap();
+        add_starters(dir, &["linear (fielder)".to_string()], None).unwrap();
+        let (found, problems) = load_all(dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(found.len(), 2);
+        let calendar = load_one(dir, "calendar").unwrap();
+        let named: Vec<_> = calendar
+            .tools
+            .iter()
+            .map(|t| t.connection.as_str())
+            .filter(|c| c.contains('('))
+            .collect();
+        assert_eq!(named, ["Linear (Fielder)"]);
+
+        // Adding again doesn't undo your own changes.
+        fs::write(dir.join("calendar/widget.css"), "mine").unwrap();
+        add_starters(dir, &[], None).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("calendar/widget.css")).unwrap(),
+            "mine"
+        );
     }
 
     #[test]

@@ -13,6 +13,8 @@ export interface Tile {
   cols: number;
   /** Rows tall, MIN_ROWS to MAX_ROWS. */
   rows: number;
+  /** Removed from the grid. Its size is kept for when you add it back. */
+  hidden?: boolean;
 }
 
 export const DEFAULT_SIZE = { cols: 6, rows: 4 };
@@ -40,10 +42,11 @@ export function normalize(
   if (Array.isArray(saved)) {
     for (const t of saved) {
       if (typeof t !== "object" || t === null) continue;
-      const { id, cols, rows } = t as Record<string, unknown>;
+      const { id, cols, rows, hidden } = t as Record<string, unknown>;
       if (typeof id !== "string" || !known.has(id) || seen.has(id)) continue;
       seen.add(id);
-      out.push({ id, ...clampSize(Number(cols), Number(rows)) });
+      const size = clampSize(Number(cols), Number(rows));
+      out.push({ id, ...size, ...(hidden === true ? { hidden } : {}) });
     }
   }
   for (const id of widgetIds) {
@@ -77,6 +80,14 @@ export function resize(tiles: Tile[], id: string, cols: number, rows: number): T
     return { ...t, ...size };
   });
   return changed ? next : tiles;
+}
+
+/**
+ * The tiles with `id` filling the left half: first in the order, six columns wide and `rows` tall.
+ * The grid packs the others beside it.
+ */
+export function fillLeft(tiles: Tile[], id: string, rows: number): Tile[] {
+  return resize(move(tiles, id, 0), id, GRID_COLS / 2, rows);
 }
 
 export interface Box {

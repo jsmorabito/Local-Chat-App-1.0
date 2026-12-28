@@ -9,6 +9,7 @@
     setWidgetPromptHidden,
     widgetToolCall,
     type WidgetInfo,
+    escapeHome,
   } from "../lib/backend";
   import { CONNECTOR_CATALOG, type CatalogEntry } from "../lib/connectorCatalog";
   import { ADD_CUSTOM_ID, integrationForConnection } from "../lib/integrations";
@@ -16,8 +17,11 @@
   import { createScope } from "../lib/scope";
   import {
     answer,
+    isEscape,
     parseRequest,
+    parseStoreRequest,
     parseToolsRequest,
+    storeReply,
     themeScheme,
     themeVars,
     toolsReply,
@@ -131,8 +135,11 @@
         ).then(post);
         return;
       }
+      if (isEscape(event.data)) void escapeHome();
       const asking = parseToolsRequest(event.data);
       if (asking) post(toolsReply(asking, tools));
+      const storing = parseStoreRequest(event.data);
+      if (storing) post(storeReply(storing, id, localStorage));
     };
     window.addEventListener("message", onMessage);
     scope.add(() => window.removeEventListener("message", onMessage));
