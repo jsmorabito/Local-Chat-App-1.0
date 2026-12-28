@@ -379,9 +379,13 @@ mod tests {
     #[ignore]
     fn kde_reports_the_shortcut_to_the_app() {
         let (tx, rx) = std::sync::mpsc::channel();
-        start(SharedKey::new(TriggerKey::RightOption), move |edge| {
-            let _ = tx.send(edge);
-        })
+        start(
+            SharedKey::new(TriggerKey::RightOption),
+            move |edge| {
+                let _ = tx.send(edge);
+            },
+            || {},
+        )
         .unwrap();
         let bus = zbus::blocking::Connection::session().unwrap();
         bus.call_method(
