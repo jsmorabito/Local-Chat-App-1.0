@@ -161,6 +161,7 @@ describe("code chats in the sidebar (mocked IPC)", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: /Add to project/ }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Apollo" }));
     render(Projects, { project: "lib-1/Projects/apollo" });
+    await userEvent.click(await screen.findByRole("tab", { name: "Chats" }));
     const list = await screen.findByRole("list", { name: "Chats in this project" });
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByRole("link", { name: "Projects" }).getAttribute("href")).toBe(

@@ -11,8 +11,8 @@ use crate::settings::Library;
 pub const DEFAULT_FOLDER: &str = "Reports";
 /// How many folders deep under the reports folder to look.
 const MAX_DEPTH: usize = 3;
-/// How much of a note is read to find its title.
-const TITLE_BYTES: usize = 8 * 1024;
+/// How much of a note is read to find its title and what it names.
+const HEAD_BYTES: usize = 64 * 1024;
 /// The most reports listed.
 const MAX_REPORTS: usize = 500;
 
@@ -27,6 +27,9 @@ pub struct ReportListing {
     /// The folder it is in below the reports folder, or none for one directly in it.
     pub group: Option<String>,
     pub modified_ms: Option<u64>,
+    /// What the note says it is about: its `project:`, its tags and the notes it links to. A
+    /// project's page uses these to find its reports.
+    pub names: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -92,6 +95,53 @@ fn title_of(text: &str, file: &str) -> String {
     stem.replace(['-', '_'], " ")
 }
 
+/// The `project:` and `tags:` in a note's frontmatter, and the targets of its `[[links]]`.
+fn names_of(text: &str) -> Vec<String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut names = Vec::new();
+    let mut add = |raw: &str| {
+        let v = raw
+            .trim()
+            .trim_matches(|c| matches!(c, '"' | '\'' | '[' | ']' | '#'));
+        // A link's target, without its folders, heading or other name.
+        let v = v.split(['|', '#']).next().unwrap_or("");
+        let v = v.rsplit('/').next().unwrap_or("").trim();
+        if !v.is_empty() && !names.iter().any(|n| n == v) {
+            names.push(v.to_string());
+        }
+    };
+    let mut lines = text.lines();
+    if lines.next().is_some_and(|l| l.trim_end() == "---") {
+        let mut listing = false;
+        for line in lines.take_while(|l| l.trim_end() != "---") {
+            if let Some(item) = line.trim_start().strip_prefix("- ") {
+                if listing {
+                    add(item);
+                }
+                continue;
+            }
+            let (key, value) = line.split_once(':').unwrap_or((line, ""));
+            listing = matches!(key, "tags" | "project");
+            if listing {
+                value
+                    .trim()
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .split(',')
+                    .for_each(&mut add);
+            }
+        }
+    }
+    for part in text.split("[[").skip(1) {
+        if let Some((target, _)) = part.split_once("]]") {
+            if !target.contains('\n') {
+                add(target);
+            }
+        }
+    }
+    names
+}
+
 fn scan(
     guard: &PathGuard,
     lib: &Library,
@@ -130,11 +180,13 @@ fn scan(
         let Ok(file) = guard.resolve(Some(&lib.id), &path) else {
             continue;
         };
-        let head = guard.read_prefix(&file, TITLE_BYTES).unwrap_or_default();
+        let head = guard.read_prefix(&file, HEAD_BYTES).unwrap_or_default();
+        let head = String::from_utf8_lossy(&head);
         out.push(ReportListing {
             library_id: lib.id.clone(),
             library_label: lib.label.clone(),
-            title: title_of(&String::from_utf8_lossy(&head), &e.name),
+            title: title_of(&head, &e.name),
+            names: names_of(&head),
             path,
             group: group.map(str::to_string),
             modified_ms: guard.modified_ms(&file).ok().flatten(),
@@ -224,6 +276,15 @@ mod tests {
         let none = list(&guard, &libs, Some("v"), "Nowhere");
         assert!(none.reports.is_empty());
         assert_eq!(none.library_label.as_deref(), Some("Agent Vault"));
+    }
+
+    #[test]
+    fn finds_what_a_note_says_it_is_about() {
+        let note = "---\nproject: \"[[Projects/Apollo|the mission]]\"\ntags: [moon, task-app]\n\
+                    status: done\n---\n# T\nSee [[Fielder#Screens]] and [[Apollo]].\n";
+        assert_eq!(names_of(note), ["Apollo", "moon", "task-app", "Fielder"]);
+        assert_eq!(names_of("---\ntags:\n  - a\nother:\n  - b\n---\n"), ["a"]);
+        assert!(names_of("# Nothing here\n").is_empty());
     }
 
     #[test]

@@ -21,6 +21,14 @@ export interface Project {
   created?: string;
   /** The id of the linked Task App (or other task app) project, if any. */
   taskAppProject?: string;
+  /** The id of the linked task app team, whose issues the project page lists. */
+  taskAppTeam?: string;
+  /** The linked GitHub repository, as `owner/name`. */
+  githubRepo?: string;
+  /** The name of the Linear connector whose workspace is linked. */
+  linearWorkspace?: string;
+  /** Links kept with the project, each a Markdown link (`[Title](https://…)`) or a bare address. */
+  resources?: string[];
   /** The body: shared instructions, added before each chat's own system prompt. */
   instructions: string;
 }
@@ -101,10 +109,20 @@ export function parseProject(text: string, slug: string): ParsedProject {
     });
     pinnedNotes = [];
   }
+  const resources = strList(data["resources"]);
+  if (resources === undefined)
+    warnings.push({
+      code: "unexpected-shape",
+      key: "resources",
+      message: `"resources" has an unexpected value; it is kept as written but not used`,
+    });
   const name = field("name")?.trim();
   const id = field("id")?.trim();
   const created = field("created");
   const taskAppProject = field("task-app-project")?.trim();
+  const taskAppTeam = field("task-app-team")?.trim();
+  const githubRepo = field("github-repo")?.trim();
+  const linearWorkspace = field("linear-workspace")?.trim();
   return {
     project: {
       name: name || slug,
@@ -113,6 +131,10 @@ export function parseProject(text: string, slug: string): ParsedProject {
       pinnedNotes,
       ...(created !== undefined ? { created } : {}),
       ...(taskAppProject ? { taskAppProject } : {}),
+      ...(taskAppTeam ? { taskAppTeam } : {}),
+      ...(githubRepo ? { githubRepo } : {}),
+      ...(linearWorkspace ? { linearWorkspace } : {}),
+      ...(resources?.length ? { resources } : {}),
       instructions: split.body.trim(),
     },
     warnings,
@@ -128,6 +150,7 @@ const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ").trim();
 export function serializeProject(project: Project, text?: string, slug?: string): string {
   let doc: Document;
   let before: Partial<Project> = {};
+  let unread = false;
   if (text !== undefined) {
     let split;
     try {
@@ -137,7 +160,11 @@ export function serializeProject(project: Project, text?: string, slug?: string)
     }
     doc = split ? readDoc(split.frontmatter) : parseDocument("");
     // `slug` is the folder name, what a missing `name` reads as; without it the current name is.
-    if (split) before = parseProject(text, slug ?? project.name).project;
+    if (split) {
+      const parsed = parseProject(text, slug ?? project.name);
+      before = parsed.project;
+      unread = parsed.warnings.some((w) => w.key === "resources");
+    }
   } else {
     doc = parseDocument("");
   }
@@ -158,6 +185,21 @@ export function serializeProject(project: Project, text?: string, slug?: string)
   if (project.taskAppProject)
     set("task-app-project", project.taskAppProject, before.taskAppProject);
   else if (doc.has("task-app-project")) doc.delete("task-app-project");
+  if (project.taskAppTeam) set("task-app-team", project.taskAppTeam, before.taskAppTeam);
+  else if (doc.has("task-app-team")) doc.delete("task-app-team");
+  if (project.githubRepo) set("github-repo", project.githubRepo, before.githubRepo);
+  else if (doc.has("github-repo")) doc.delete("github-repo");
+  if (project.linearWorkspace)
+    set("linear-workspace", project.linearWorkspace, before.linearWorkspace);
+  else if (doc.has("linear-workspace")) doc.delete("linear-workspace");
+  // Only written when it changed, and never over a value this code can't read.
+  if (
+    !unread &&
+    JSON.stringify(before.resources ?? []) !== JSON.stringify(project.resources ?? [])
+  ) {
+    if (project.resources?.length) doc.set("resources", [...project.resources]);
+    else doc.delete("resources");
+  }
   // The plugin reads `pinned-notes` as a block list (`  - item`), so write it as one.
   const list = doc.get("pinned-notes", true) as { flow?: boolean } | undefined;
   if (list && typeof list === "object" && project.pinnedNotes.length > 0) list.flow = false;

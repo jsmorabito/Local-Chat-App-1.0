@@ -169,29 +169,70 @@ describe("the Projects page", () => {
     );
   });
 
-  it("edits the name, description and shared instructions", async () => {
+  it("saves the name, description and shared instructions as you leave each", async () => {
     const user = userEvent.setup();
     render(Projects, { project: KEY });
     const detail = await screen.findByRole("region", { name: "Project Apollo research" });
-    const save = within(detail).getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
     const instructions = within(detail).getByLabelText(
       "Shared instructions",
     ) as HTMLTextAreaElement;
     expect(instructions.value).toContain("careful space historian");
     await user.clear(instructions);
     await user.type(instructions, "Be a patient teacher.");
+    // Moving to the next box saves the last one.
     await user.clear(within(detail).getByLabelText("Description"));
-    await user.type(within(detail).getByLabelText("Description"), "Moon landings");
-    await user.click(save);
-    await waitFor(() => expect(project().instructions).toBe("Be a patient teacher."));
-    expect(project()).toMatchObject({
-      name: "Apollo research",
-      description: "Moon landings",
-      id: "8b0f3c52-6d1e-4c8e-9a51-2f7d0c1e9b44",
-      pinnedNotes: ["Notes/Apollo Program.md"],
-    });
-    await waitFor(() => expect(save.disabled).toBe(true));
+    await user.type(within(detail).getByLabelText("Description"), "Moon landings{Enter}");
+    await waitFor(() =>
+      expect(project()).toMatchObject({
+        name: "Apollo research",
+        description: "Moon landings",
+        instructions: "Be a patient teacher.",
+        id: "8b0f3c52-6d1e-4c8e-9a51-2f7d0c1e9b44",
+        pinnedNotes: ["Notes/Apollo Program.md"],
+      }),
+    );
+    expect(screen.queryByText(/changed outside Interfacer/)).toBeNull();
+  });
+
+  it("saves after a pause, so quitting loses little", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const box = (await screen.findByLabelText("Description")) as HTMLTextAreaElement;
+    await user.clear(box);
+    await user.type(box, "Still typing ");
+    await waitFor(() => expect(project().description).toBe("Still typing"), { timeout: 3000 });
+    // The box keeps what you typed, space and all.
+    expect(box.value).toBe("Still typing ");
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("puts a pasted description on one line", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const box = await screen.findByLabelText("Description");
+    await user.clear(box);
+    await user.paste("One\n\nTwo");
+    await user.tab();
+    await waitFor(() => expect(project().description).toBe("One Two"));
+  });
+
+  it("saves what is in a box when you go back to the list", async () => {
+    const user = userEvent.setup();
+    const view = render(Projects, { project: KEY });
+    await user.type(await screen.findByLabelText("Description"), " soon");
+    await view.rerender({ project: undefined });
+    await waitFor(() => expect(project().description).toContain("soon"));
+  });
+
+  it("won't leave a project without a name", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    await user.clear(name);
+    await user.tab();
+    expect(name.value).toBe("Apollo research");
+    expect(await screen.findByText("A project needs a name.")).toBeTruthy();
+    expect(project().name).toBe("Apollo research");
   });
 
   it("reloads and says so when the file changed outside the app", async () => {
@@ -199,8 +240,7 @@ describe("the Projects page", () => {
     render(Projects, { project: KEY });
     const detail = await screen.findByRole("region", { name: "Project Apollo research" });
     conflictNext = true;
-    await user.type(within(detail).getByLabelText("Description"), "!");
-    await user.click(within(detail).getByRole("button", { name: "Save" }));
+    await user.type(within(detail).getByLabelText("Description"), "!{Enter}");
     expect(await screen.findByText(/changed outside Interfacer/)).toBeTruthy();
     expect(project().instructions).toContain("edited in Obsidian");
     await waitFor(() =>
@@ -233,6 +273,7 @@ describe("the Projects page", () => {
 
   it("lists the project's chats, by id in any library and by folder", async () => {
     render(Projects, { project: KEY });
+    await userEvent.click(await screen.findByRole("tab", { name: "Chats" }));
     const list = await screen.findByRole("list", { name: "Chats in this project" });
     const titles = within(list)
       .getAllByRole("link")
@@ -245,6 +286,7 @@ describe("the Projects page", () => {
   it("starts a new chat in the project's chats folder, joined by id", async () => {
     const user = userEvent.setup();
     render(Projects, { project: KEY });
+    await user.click(await screen.findByRole("tab", { name: "Chats" }));
     await user.click(await screen.findByRole("button", { name: "New chat in this project" }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/chat\//));
     const key = decodeURIComponent(location.hash.replace("#/chat/", ""));
@@ -263,12 +305,29 @@ describe("the Projects page", () => {
     });
     const user = userEvent.setup();
     render(Projects, { project: "v/AI/Projects/garden" });
+    await user.click(await screen.findByRole("tab", { name: "Chats" }));
     await user.click(await screen.findByRole("button", { name: "New chat in this project" }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/chat\//));
     const id = parseProject(files.get("AI/Projects/garden/PROJECT.md")!.text, "garden").project.id;
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     const key = decodeURIComponent(location.hash.replace("#/chat/", ""));
     expect(parseChat(chatFiles.get(key)!).chat.frontmatter.fields.projectId).toBe(id);
+  });
+
+  it("adds a link to the project and takes it off again", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const section = await screen.findByRole("region", { name: "Resources" });
+    await user.click(within(section).getByRole("button", { name: "Add link" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("URL"), "design.penpot.app/#/files");
+    await user.type(within(dialog).getByLabelText("Title (optional)"), "Screens");
+    await user.click(within(dialog).getByRole("button", { name: "Add link" }));
+    await within(section).findByRole("button", { name: "Screens" });
+    expect(files.get(PATH)!.text).toContain("[Screens](https://design.penpot.app/#/files)");
+    await user.click(within(section).getByRole("button", { name: "Actions for Screens" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+    await waitFor(() => expect(files.get(PATH)!.text).not.toContain("resources"));
   });
 
   it("says when a project isn't found", async () => {

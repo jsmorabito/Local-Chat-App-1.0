@@ -13,7 +13,7 @@ The latest 10 are listed; **Show more code chats** adds more. A dot shows a sess
 ## Pin them and add them to projects
 
 Use a code chat's **⋯** menu to **Pin** it or **Add to project**. Your own chats have **Add to
-project** in the same menu. A project's page lists its recent chats and code chats.
+project** in the same menu. A project's page lists its chats and code chats on its Chats tab.
 
 To put a whole folder in a project, point at the folder's name under **Code chats** and use its
 **⋯** menu, or use **Code chat folders** on the project's page. Its code chats, new ones and those
