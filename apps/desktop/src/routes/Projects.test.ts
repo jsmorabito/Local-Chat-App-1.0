@@ -194,6 +194,36 @@ describe("the Projects page", () => {
     expect(screen.queryByText(/changed outside Interfacer/)).toBeNull();
   });
 
+  it("saves after a pause, so quitting loses little", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const box = (await screen.findByLabelText("Description")) as HTMLTextAreaElement;
+    await user.clear(box);
+    await user.type(box, "Still typing ");
+    await waitFor(() => expect(project().description).toBe("Still typing"), { timeout: 3000 });
+    // The box keeps what you typed, space and all.
+    expect(box.value).toBe("Still typing ");
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("puts a pasted description on one line", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    const box = await screen.findByLabelText("Description");
+    await user.clear(box);
+    await user.paste("One\n\nTwo");
+    await user.tab();
+    await waitFor(() => expect(project().description).toBe("One Two"));
+  });
+
+  it("saves what is in a box when you go back to the list", async () => {
+    const user = userEvent.setup();
+    const view = render(Projects, { project: KEY });
+    await user.type(await screen.findByLabelText("Description"), " soon");
+    await view.rerender({ project: undefined });
+    await waitFor(() => expect(project().description).toContain("soon"));
+  });
+
   it("won't leave a project without a name", async () => {
     const user = userEvent.setup();
     render(Projects, { project: KEY });

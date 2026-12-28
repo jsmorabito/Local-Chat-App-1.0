@@ -11,31 +11,33 @@
 
   let {
     resources,
-    saving = false,
+    unreadable = false,
     onchange,
   }: {
     /** As the project's note has them. */
     resources: string[];
-    saving?: boolean;
-    onchange: (resources: string[]) => void;
+    /** The note's list is written in a way that can't be read, so it isn't touched. */
+    unreadable?: boolean;
+    /** A change to the list, applied to it as it is when it is saved. */
+    onchange: (change: (resources: string[]) => string[]) => void;
   } = $props();
 
   // A line that isn't a web link stays in the note, unlisted.
   const links = $derived(
     resources.flatMap((line, at) => {
       const link = parseResource(line);
-      return link ? [{ ...link, at }] : [];
+      return link ? [{ ...link, line, at }] : [];
     }),
   );
 
-  /** The dialog: the line being changed, or -1 for a new one; null when shut. */
-  let editing = $state<number | null>(null);
+  /** The dialog: the line being changed, or "" for a new one; null when shut. */
+  let editing = $state<string | null>(null);
   let url = $state("");
   let title = $state("");
   let error = $state<string | null>(null);
 
-  function show(link?: Resource & { at: number }) {
-    editing = link?.at ?? -1;
+  function show(link?: Resource & { line: string }) {
+    editing = link?.line ?? "";
     url = link?.url ?? "";
     title = link?.title ?? "";
     error = null;
@@ -49,8 +51,10 @@
       return;
     }
     const line = writeResource({ url: address, title });
-    onchange(
-      editing === -1 ? [...resources, line] : resources.map((r, i) => (i === editing ? line : r)),
+    const old = editing;
+    // Found by its text, since the list may have moved. One that has gone is added back.
+    onchange((list) =>
+      old && list.includes(old) ? list.map((r) => (r === old ? line : r)) : [...list, line],
     );
     editing = null;
   }
@@ -61,10 +65,18 @@
 <section class="resources" aria-label="Resources">
   <div class="head">
     <h2>Resources</h2>
-    <Button size="sm" disabled={saving} onclick={() => show()}>
-      <Icon name="plus" size="var(--size-icon-sm)" /> Add link
-    </Button>
+    {#if !unreadable}
+      <Button size="sm" onclick={() => show()}>
+        <Icon name="plus" size="var(--size-icon-sm)" /> Add link
+      </Button>
+    {/if}
   </div>
+  {#if unreadable}
+    <p class="note">
+      The note's <code>resources</code> can't be read. Write each as a line of text, such as
+      <code>- "[Title](https://…)"</code>.
+    </p>
+  {/if}
   {#if links.length > 0}
     <ul>
       {#each links as link (link.at)}
@@ -85,7 +97,7 @@
               {
                 label: "Remove",
                 danger: true,
-                onselect: () => onchange(resources.filter((_, i) => i !== link.at)),
+                onselect: () => onchange((list) => list.filter((r) => r !== link.line)),
               },
             ]}
           />
@@ -97,7 +109,7 @@
 
 {#if editing !== null}
   <Modal
-    title={editing === -1 ? "Add link to project" : "Edit link"}
+    title={editing === "" ? "Add link to project" : "Edit link"}
     onClose={() => (editing = null)}
   >
     <form onsubmit={submit}>
@@ -113,7 +125,7 @@
       <div class="actions">
         <Button onclick={() => (editing = null)}>Cancel</Button>
         <Button variant="primary" type="submit" disabled={!url.trim()}>
-          {editing === -1 ? "Add link" : "Save link"}
+          {editing === "" ? "Add link" : "Save link"}
         </Button>
       </div>
     </form>
@@ -181,6 +193,11 @@
     gap: var(--space-1);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
+  }
+  .note {
+    margin: var(--space-0);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
   }
   .error {
     margin: var(--space-0);

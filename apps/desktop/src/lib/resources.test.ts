@@ -17,6 +17,21 @@ describe("a project's links", () => {
     expect(parseResource("https://www.example.com/a")?.title).toBe("example.com");
   });
 
+  it("takes a server on your own computer, or with a port", () => {
+    expect(webAddress("localhost:9001/#/workspace")).toBe("http://localhost:9001/#/workspace");
+    expect(webAddress("http://localhost:9001/")).toBe("http://localhost:9001/");
+    expect(webAddress("penpot.example.com:9001/x")).toBe("https://penpot.example.com:9001/x");
+    expect(webAddress("http://penpot/")).toBe("http://penpot/");
+  });
+
+  it("never writes over links it can't read", () => {
+    const note = "---\nname: A\nresources:\n  - Penpot: https://a.com\n---\n";
+    const { project } = parseProject(note, "a");
+    const out = serializeProject({ ...project, resources: ["https://b.com"] }, note);
+    expect(out).toContain("Penpot: https://a.com");
+    expect(out).not.toContain("b.com");
+  });
+
   it("leaves a value it can't read in the note", () => {
     const note = "---\nname: A\nresources:\n  a: b\n---\n";
     const { project } = parseProject(note, "a");

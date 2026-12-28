@@ -1,5 +1,5 @@
-// A project's links, such as its design files. Its note keeps each as a Markdown link, so they
-// read and click in Obsidian too.
+// A project's links, such as its design files. Its note keeps each as a Markdown link, which
+// keeps the title with the address. Obsidian's properties show it as text, not as a link.
 
 export interface Resource {
   url: string;
@@ -10,9 +10,16 @@ export interface Resource {
 export function webAddress(text: string): string | null {
   const raw = text.trim();
   if (!raw || /\s/.test(raw)) return null;
+  // `host:9001` is a host and a port, not a scheme.
+  const schemed = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(raw);
+  const local = /^(localhost|127\.0\.0\.1)(?=[:/?#]|$)/i.test(raw);
+  const ported = /^[^/?#]+:\d+(?:[/?#]|$)/.test(raw);
   try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`);
-    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) return null;
+    // A server on this computer rarely has a certificate.
+    const url = new URL(schemed ? raw : `${local ? "http" : "https"}://${raw}`);
+    if (!/^https?:$/.test(url.protocol)) return null;
+    // One word alone is more likely a slip than a host.
+    if (!(url.hostname.includes(".") || local || schemed || ported)) return null;
     // A bracket would end the Markdown link early.
     return url.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
   } catch {

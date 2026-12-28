@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { parseProject } from "@local-chat/chat-format";
   import Modal from "../components/Modal.svelte";
   import ProjectArtifacts from "../components/ProjectArtifacts.svelte";
   import ProjectIssues from "../components/ProjectIssues.svelte";
@@ -264,36 +265,76 @@
   }
 
   // ── Editing ───────────────────────────────────────────────────────────────────────────
-  // Each field saves when you leave it. `shown` is what a box was filled with, so only what you
-  // typed is written, never an older value over a change made in Obsidian.
+  // Each box saves when you leave it, and after a pause in typing so quitting loses little.
+  // `shown` is what a box was filled with or last sent, so only what you typed is written.
   type Field = "name" | "description" | "instructions";
   const FIELDS: Field[] = ["name", "description", "instructions"];
+  const PAUSE_MS = 1000;
   let form = $state({ name: "", description: "", instructions: "" });
   let shown = { name: "", description: "", instructions: "" };
-  // Not reactive: after a clash it is cleared, and the reloaded project then fills the boxes.
+  /** Saves on their way, by box. */
+  const sending = { name: 0, description: 0, instructions: 0 };
+  const pauses: Partial<Record<Field, ReturnType<typeof setTimeout>>> = {};
   let formFor: string | null = null;
+  const typingIn = (field: Field) =>
+    (document.activeElement as HTMLElement | null)?.dataset.field === field;
+  function fill(field: Field, value: string) {
+    form[field] = value;
+    shown[field] = value;
+  }
   $effect(() => {
-    if (!open || formFor === keyOf(open)) return;
     const next = open;
+    const key = openKey;
     untrack(() => {
-      commitAll();
+      // Leaving a project, for another or for the list, keeps what was in its boxes.
+      if (formFor && formFor !== key) commitAll();
+      if (!next) return;
+      const other = formFor !== keyOf(next);
       formFor = keyOf(next);
-      form = { name: next.name, description: next.description, instructions: next.instructions };
-      shown = { ...form };
+      // A reload of the same project leaves alone the boxes you are using.
+      for (const f of FIELDS)
+        if (other || (form[f] === shown[f] && !sending[f] && !typingIn(f))) fill(f, next[f]);
     });
   });
-  function commit(field: Field) {
-    if (!formFor || form[field] === shown[field]) return;
-    const value = field === "instructions" ? form[field] : form[field].trim();
+  /** A name and a description are one line, whatever was pasted. */
+  const clean = (field: Field, text: string) =>
+    field === "instructions" ? text : text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+  function typed(field: Field) {
+    clearTimeout(pauses[field]);
+    pauses[field] = setTimeout(() => commit(field, true), PAUSE_MS);
+  }
+  /** `paused` is a save while you are still in the box, which then stays as you typed it. */
+  function commit(field: Field, paused = false) {
+    clearTimeout(pauses[field]);
+    const key = formFor;
+    if (!key || form[field] === shown[field]) return;
+    const value = clean(field, form[field]);
     if (field === "name" && !value) {
+      if (paused) return;
       form.name = shown.name;
       error = "A project needs a name.";
       return;
     }
+    const before = shown[field];
+    const sent = paused ? form[field] : value;
+    if (!paused) form[field] = value;
+    shown[field] = sent;
+    if (value === clean(field, before)) return;
     error = null;
-    form[field] = value;
-    shown[field] = value;
-    void save({ [field]: value }, formFor);
+    sending[field]++;
+    void save({ [field]: value }, key, {
+      // Not saved, so leaving the box again tries again.
+      failed: () => {
+        if (formFor === key && shown[field] === sent) shown[field] = before;
+      },
+      settled: () => sending[field]--,
+      // What you are still typing stays; anything else shows what the note says now.
+      clashed: (now) => {
+        if (formFor !== key || !now) return;
+        if (typingIn(field)) shown[field] = now[field];
+        else fill(field, now[field]);
+      },
+    });
   }
   function commitAll() {
     for (const field of FIELDS) commit(field);
@@ -329,31 +370,38 @@
     tab = TABS[(i + step + TABS.length) % TABS.length]!.id;
     (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`#tab-${tab}`)?.focus();
   }
-  let pending = $state(0);
-  const saving = $derived(pending > 0);
   let queue = Promise.resolve();
 
-  function save(changes: Partial<LoadedProject>, key = open ? keyOf(open) : null) {
-    pending++;
+  /** A change, or one worked out from the project as it is when its turn comes. */
+  type Change = Partial<LoadedProject> | ((now: LoadedProject) => Partial<LoadedProject>);
+  interface Outcome {
+    failed?: () => void;
+    settled?: () => void;
+    clashed?: (now: LoadedProject | undefined) => void;
+  }
+
+  function save(change: Change, key = open ? keyOf(open) : null, outcome: Outcome = {}) {
+    // A warning stays until you change something else.
+    notice = null;
     queue = queue.then(async () => {
       try {
         const current = projects.find((p) => keyOf(p) === key);
         if (!current) return;
+        const changes = typeof change === "function" ? change(current) : change;
         const r = await saveProject(current, changes);
         if (r.status === "conflict") {
           notice =
             "This project was changed outside Interfacer. It has been reloaded; make your change again.";
-          formFor = null;
-          shown = { ...form };
           await reload();
+          outcome.clashed?.(projects.find((p) => keyOf(p) === key));
           return;
         }
         projects = projects.map((p) => (keyOf(p) === keyOf(r.project) ? r.project : p));
-        notice = null;
       } catch (e) {
         error = `Couldn't save the project: ${String(e)}`;
+        outcome.failed?.();
       } finally {
-        pending--;
+        outcome.settled?.();
       }
     });
     return queue;
@@ -500,7 +548,9 @@
     }
     error = null;
     pick = "";
-    void save({ pinnedNotes: [...open.pinnedNotes, path] });
+    void save((now) => ({
+      pinnedNotes: [...now.pinnedNotes.filter((p) => p !== path), path],
+    }));
   }
 
   const linkedTask = $derived(open?.taskAppProject ? taskById.get(open.taskAppProject) : undefined);
@@ -589,7 +639,7 @@
 
   function removeReference(path: string) {
     if (!open) return;
-    void save({ pinnedNotes: open.pinnedNotes.filter((p) => p !== path) });
+    void save((now) => ({ pinnedNotes: now.pinnedNotes.filter((p) => p !== path) }));
   }
 </script>
 
@@ -825,20 +875,27 @@
                 class="title"
                 aria-label="Name"
                 maxlength="120"
+                data-field="name"
                 bind:value={form.name}
-                onchange={() => commit("name")}
+                oninput={() => typed("name")}
+                onblur={() => commit("name")}
                 onkeydown={finish}
               />
             </h1>
-            <textarea
-              class="about"
-              aria-label="Description"
-              rows="1"
-              maxlength="300"
-              placeholder="Add a description…"
-              bind:value={form.description}
-              onchange={() => commit("description")}
-              onkeydown={finish}></textarea>
+            <!-- A hidden copy of the text sets the height, in every webview. -->
+            <div class="grow" data-value={form.description}>
+              <textarea
+                class="about"
+                aria-label="Description"
+                rows="1"
+                maxlength="300"
+                placeholder="Add a description…"
+                data-field="description"
+                bind:value={form.description}
+                oninput={() => typed("description")}
+                onblur={() => commit("description")}
+                onkeydown={finish}></textarea>
+            </div>
             <p class="facts">
               <Badge>{open.libraryLabel}</Badge>
               <span>{recent.length === 1 ? "1 chat" : `${recent.length} chats`}</span>
@@ -972,11 +1029,14 @@
             >.
           </p>
 
-          <ProjectResources
-            resources={open.resources ?? []}
-            {saving}
-            onchange={(resources) => void save({ resources })}
-          />
+          {#key openedKey}
+            <ProjectResources
+              resources={open.resources ?? []}
+              unreadable={parseProject(open.text, "").warnings.some((w) => w.key === "resources")}
+              onchange={(change) =>
+                void save((now) => ({ resources: change(now.resources ?? []) }))}
+            />
+          {/key}
 
           <div class="card">
             <h2>Reference files</h2>
@@ -988,9 +1048,7 @@
                 {#each open.pinnedNotes as path (path)}
                   <li>
                     <code>{path}</code>
-                    <Button size="sm" disabled={saving} onclick={() => removeReference(path)}
-                      >Remove</Button
-                    >
+                    <Button size="sm" onclick={() => removeReference(path)}>Remove</Button>
                   </li>
                 {/each}
               </ul>
@@ -1007,7 +1065,7 @@
                   <option value={n}></option>
                 {/each}
               </datalist>
-              <Button type="submit" disabled={saving || !pick.trim()}>Add</Button>
+              <Button type="submit" disabled={!pick.trim()}>Add</Button>
             </form>
           </div>
           <div class="card">
@@ -1016,12 +1074,14 @@
               <textarea
                 class="ui-input"
                 rows="8"
+                data-field="instructions"
                 bind:value={form.instructions}
-                onchange={() => commit("instructions")}></textarea>
+                oninput={() => typed("instructions")}
+                onblur={() => commit("instructions")}></textarea>
             </label>
             <p class="hint">
-              Sent before each chat's own system prompt, in every chat in this project. Saved when
-              you click away.
+              Sent before each chat's own system prompt, in every chat in this project. Saved as you
+              go.
             </p>
           </div>
 
@@ -1258,10 +1318,28 @@
     border: var(--border-width) solid transparent;
     border-radius: var(--radius-md);
   }
+  .grow {
+    display: grid;
+    margin-inline: calc(-1 * var(--space-2));
+  }
+  .grow::after {
+    content: attr(data-value) " ";
+    visibility: hidden;
+    white-space: pre-wrap;
+    padding: var(--space-0) var(--space-2);
+    border: var(--border-width) solid transparent;
+  }
+  .grow::after,
   .about {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .about {
+    margin-inline: var(--space-0);
     color: var(--color-text-muted);
     resize: none;
-    field-sizing: content;
+    overflow: hidden;
   }
   .title:hover,
   .about:hover {

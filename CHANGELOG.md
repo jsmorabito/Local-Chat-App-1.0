@@ -7,7 +7,7 @@ Changelog.
 
 - A project's Overview is a page you can edit in place: click its name or description, link
   teams and repositories from a row of chips, and find reference files under Resources. Changes
-  save when you leave each box, with no Save button.
+  save as you go, with no Save button.
 - Keep links with a project, such as its Penpot files, under Resources on its page. Each shows
   its site's icon.
 - A project's page has an Artifacts tab: its pages, and the reports that name it.

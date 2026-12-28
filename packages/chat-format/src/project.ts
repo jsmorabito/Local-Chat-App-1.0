@@ -150,6 +150,7 @@ const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ").trim();
 export function serializeProject(project: Project, text?: string, slug?: string): string {
   let doc: Document;
   let before: Partial<Project> = {};
+  let unread = false;
   if (text !== undefined) {
     let split;
     try {
@@ -159,7 +160,11 @@ export function serializeProject(project: Project, text?: string, slug?: string)
     }
     doc = split ? readDoc(split.frontmatter) : parseDocument("");
     // `slug` is the folder name, what a missing `name` reads as; without it the current name is.
-    if (split) before = parseProject(text, slug ?? project.name).project;
+    if (split) {
+      const parsed = parseProject(text, slug ?? project.name);
+      before = parsed.project;
+      unread = parsed.warnings.some((w) => w.key === "resources");
+    }
   } else {
     doc = parseDocument("");
   }
@@ -187,8 +192,11 @@ export function serializeProject(project: Project, text?: string, slug?: string)
   if (project.linearWorkspace)
     set("linear-workspace", project.linearWorkspace, before.linearWorkspace);
   else if (doc.has("linear-workspace")) doc.delete("linear-workspace");
-  // Only written when it changed, so a value this code can't read isn't deleted.
-  if (JSON.stringify(before.resources ?? []) !== JSON.stringify(project.resources ?? [])) {
+  // Only written when it changed, and never over a value this code can't read.
+  if (
+    !unread &&
+    JSON.stringify(before.resources ?? []) !== JSON.stringify(project.resources ?? [])
+  ) {
     if (project.resources?.length) doc.set("resources", [...project.resources]);
     else doc.delete("resources");
   }
