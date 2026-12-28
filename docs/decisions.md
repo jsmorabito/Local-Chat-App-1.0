@@ -1354,3 +1354,7 @@ opens a session the app already has, and imports one started in a terminal once.
 a `.command` script that removes itself, which needs no Automation permission.
 
 Not yet: Codex and other agents, replying from Interfacer, and saving a session as a chat.
+
+Pins and the project a code chat is in are kept in `code-chats.json` in the app's config folder,
+not in Claude Code's files, which are only ever read. So they don't follow you to another computer
+or show in Obsidian, unlike a chat's own `project-id`.

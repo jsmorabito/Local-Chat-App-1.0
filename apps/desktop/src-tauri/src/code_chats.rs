@@ -897,6 +897,57 @@ pub fn start_new(folder: &str, target: Target) -> Result<(), String> {
     }
 }
 
+/// What you've chosen for a code chat in Interfacer. Claude Code's files aren't written to, so
+/// this is kept in a file of the app's own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct Mark {
+    #[serde(default)]
+    pub pinned: bool,
+    /// The id of the Interfacer project you added it to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// One change at a time, so two can't write over each other.
+static MARKS: Mutex<()> = Mutex::new(());
+
+/// The marks by session id. A file that can't be read is an error, so it isn't written over.
+pub fn marks(file: &Path) -> Result<HashMap<String, Mark>, String> {
+    let failed = |e: String| format!("Couldn't read your code chat pins and projects: {e}");
+    match std::fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| failed(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+        Err(e) => Err(failed(e.to_string())),
+    }
+}
+
+/// A mark is for one session, or for a whole folder (`folder:<absolute path>`), whose sessions
+/// then belong to its project.
+pub fn set_mark(file: &Path, id: &str, mark: Mark) -> Result<(), String> {
+    let folder = id
+        .strip_prefix("folder:")
+        .is_some_and(|path| Path::new(path).is_absolute());
+    if !folder && !valid_id(id) {
+        return Err("That isn't a session id or a folder.".into());
+    }
+    let _one = MARKS.lock().map_err(|e| e.to_string())?;
+    let mut all = marks(file)?;
+    if mark == Mark::default() {
+        all.remove(id);
+    } else {
+        all.insert(id.to_string(), mark);
+    }
+    let failed = |e: std::io::Error| format!("Couldn't save that: {e}");
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(failed)?;
+    }
+    let bytes = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
+    // Written beside it first, so a crash can't leave half a file.
+    let part = file.with_extension("json.part");
+    std::fs::write(&part, bytes).map_err(failed)?;
+    std::fs::rename(&part, file).map_err(failed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1262,6 +1313,29 @@ mod tests {
                 "user: What does <command-name>/loop</command-name> mean?",
             ]
         );
+    }
+
+    #[test]
+    fn keeps_pins_and_projects_and_never_writes_over_a_broken_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("new/code-chats.json");
+        assert!(marks(&file).unwrap().is_empty());
+        let mark = Mark {
+            pinned: true,
+            project: Some("p1".into()),
+        };
+        set_mark(&file, ID, mark.clone()).unwrap();
+        assert_eq!(marks(&file).unwrap()[ID], mark);
+        set_mark(&file, ID, Mark::default()).unwrap();
+        assert!(marks(&file).unwrap().is_empty());
+        assert!(set_mark(&file, "../x", mark.clone()).is_err());
+        assert!(set_mark(&file, "folder:relative", mark.clone()).is_err());
+        set_mark(&file, "folder:/made/up", mark.clone()).unwrap();
+        assert_eq!(marks(&file).unwrap()["folder:/made/up"], mark);
+
+        std::fs::write(&file, "not json").unwrap();
+        assert!(set_mark(&file, ID, mark).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "not json");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet, tick } from "svelte";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import Badge from "./Badge.svelte";
 import Button from "./Button.svelte";
@@ -248,6 +248,38 @@ describe("MenuList", () => {
     await user.click(screen.getByRole("menuitem", { name: "Move to" }));
     await user.click(screen.getByRole("menuitem", { name: "Vault" }));
     expect(calls).toEqual(["vault", "close"]);
+  });
+
+  it("goes into a submenu with the right arrow and back out with left or Escape", async () => {
+    const user = userEvent.setup();
+    const onclose = vi.fn();
+    const choice = (label: string) => ({ label, onselect: () => {} });
+    render(MenuList, {
+      label: "Things",
+      onclose,
+      items: [
+        {
+          type: "submenu",
+          label: "Sort by",
+          value: "Name",
+          items: [choice("Age"), choice("Size")],
+        },
+        choice("Reset"),
+      ],
+    });
+    const line = screen.getByRole("menuitem", { name: /Sort by/ });
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    for (const back of ["{ArrowLeft}", "{Escape}"]) {
+      await user.keyboard("{ArrowRight}");
+      await waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe("Age"));
+      // Up and Down stay among the submenu's own choices.
+      await user.keyboard("{ArrowDown}{ArrowDown}");
+      expect(document.activeElement?.textContent?.trim()).toBe("Age");
+      await user.keyboard(back);
+      expect(document.activeElement).toBe(line);
+      expect(screen.queryByRole("menuitem", { name: "Age" })).toBeNull();
+    }
+    expect(onclose).not.toHaveBeenCalled();
   });
 
   it("closes on Escape without letting the page's own Escape handling run", async () => {

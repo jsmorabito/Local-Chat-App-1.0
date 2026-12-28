@@ -8,6 +8,7 @@ import {
   type Project,
 } from "@local-chat/chat-format";
 import {
+  CHATS_CHANGED,
   createProjectFolder,
   listProjects,
   writeProjectFile,
@@ -101,6 +102,17 @@ export async function saveProject(
     status: "saved",
     project: { ...next, libraryId, libraryLabel, folder, path, text: out, version: result.version },
   };
+}
+
+/** The project's id. One the plugin made gets one now, so chats can point to it. */
+export async function ensureProjectId(project: LoadedProject): Promise<string> {
+  if (project.id) return project.id;
+  const saved = await saveProject(project, {});
+  if (saved.status === "conflict" || !saved.project.id)
+    throw new Error("The project was changed outside Interfacer. Try again.");
+  // The sidebar holds its own copy of the projects, which has no id for this one yet.
+  window.dispatchEvent(new Event(CHATS_CHANGED));
+  return saved.project.id;
 }
 
 /** Create a project in a library's projects folder; returns where it was made. */

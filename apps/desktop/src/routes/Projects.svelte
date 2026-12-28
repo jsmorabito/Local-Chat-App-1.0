@@ -12,6 +12,7 @@
   // plugin's PROJECT.md, so Obsidian sees the same projects.
   import {
     chatLibraries,
+    pickConnectionFolder,
     getSettings,
     listChats,
     listLibraryNotes,
@@ -20,8 +21,17 @@
   import { toItem, type SidebarItem } from "../lib/chatList";
   import { createChatFile } from "../lib/chats";
   import { chatProject } from "../lib/projectContext";
+  import { codeChats, setCodeChatMark, watchCodeChats } from "../lib/codeChats.svelte";
+  import { codeProjectId, FOLDER_MARK, repoOf } from "../lib/sidebarGroups";
+  import Icon from "../components/Icon.svelte";
   import { href } from "../lib/router";
-  import { createProject, loadProjects, saveProject, type LoadedProject } from "../lib/projects";
+  import {
+    createProject,
+    ensureProjectId,
+    loadProjects,
+    saveProject,
+    type LoadedProject,
+  } from "../lib/projects";
   import {
     STATUSES,
     loadTaskProjects,
@@ -43,6 +53,11 @@
   let problems = $state<string[]>([]);
   let libraries = $state<Library[]>([]);
   let loaded = $state(false);
+  // Code chats you added to a project are listed with its chats, when they are turned on.
+  let showCode = $state(false);
+  $effect(() => {
+    if (showCode) return watchCodeChats();
+  });
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
 
@@ -66,6 +81,7 @@
       chats = chatList.chats.map(toItem).filter((c) => !c.unreadable);
       projects = list.projects;
       folders = list.projectsFolders;
+      showCode = s.settings.experimental?.codeChats === true;
       problems = list.problems;
       // Projects live beside chats, in chat folders.
       libraries = chatLibraries(s.settings.libraries);
@@ -179,6 +195,11 @@
       );
       if (p) counts.set(keyOf(p), (counts.get(keyOf(p)) ?? 0) + 1);
     }
+    for (const s of showCode ? codeChats.sessions : []) {
+      const id = codeProjectId(s, codeChats.marks);
+      const p = id ? projects.find((x) => x.id === id) : undefined;
+      if (p) counts.set(keyOf(p), (counts.get(keyOf(p)) ?? 0) + 1);
+    }
     return counts;
   });
 
@@ -290,6 +311,73 @@
           .sort((a, b) => b.updated - a.updated)
       : [],
   );
+  /** The project's chats and code chats, latest first. */
+  const recent = $derived.by(() => {
+    if (!open) return [];
+    const mine = members.map((c) => ({
+      key: c.key,
+      title: c.title,
+      at: c.updated,
+      to: href({ name: "chat", chatId: c.key }),
+      where: c.libraryId !== open.libraryId ? c.libraryLabel : "",
+      code: false,
+    }));
+    const code = (showCode && open.id ? codeChats.sessions : [])
+      .filter((s) => codeProjectId(s, codeChats.marks) === open.id)
+      .map((s) => ({
+        key: `code:${s.id}`,
+        title: s.title,
+        at: Date.parse(s.updated ?? "") || 0,
+        to: href({ name: "code", session: s.id }),
+        where: s.project,
+        code: true,
+      }));
+    return [...mine, ...code].sort((a, b) => b.at - a.at);
+  });
+  const RECENT = 8;
+  /** The project whose whole list you asked to see. */
+  let allOf = $state<string | undefined>(undefined);
+  const day = (at: number) =>
+    at ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+
+  // Folders whose code chats all belong to this project.
+  const linked = $derived(
+    Object.entries(codeChats.marks)
+      .filter(
+        ([key, mark]) => key.startsWith(FOLDER_MARK) && !!open?.id && mark.project === open.id,
+      )
+      .map(([key]) => key.slice(FOLDER_MARK.length))
+      .sort(),
+  );
+  /** Folders you've worked in that this project doesn't have yet, latest first. */
+  const linkable = $derived(
+    [...new Set(codeChats.sessions.map((s) => repoOf(s.folder)).filter(Boolean))].filter(
+      (f) => !linked.includes(f),
+    ),
+  );
+  /** A folder another project has says so: picking it moves it. */
+  function folderLabel(folder: string): string {
+    const id = codeChats.marks[FOLDER_MARK + folder]?.project;
+    const holder = id ? projects.find((p) => p.id === id) : undefined;
+    return holder ? `${folder} (in ${holder.name}; moves here)` : folder;
+  }
+  async function setFolder(folder: string, on: boolean) {
+    if (!open || !folder) return;
+    try {
+      const project = on ? await ensureProjectId(open) : "";
+      await setCodeChatMark(FOLDER_MARK + folder, { project });
+      error = null;
+      // The project may just have been given its id.
+      if (on) await reload();
+    } catch (e) {
+      error = `Couldn't change the project's folders: ${String(e)}`;
+    }
+  }
+  async function chooseFolder() {
+    const picked = await pickConnectionFolder("Choose a folder for this project");
+    if (picked) await setFolder(picked, true);
+  }
+
   let starting = $state(false);
 
   /** A new chat in the project's `chats/` folder, joined by id (a plugin project gets one now). */
@@ -358,143 +446,199 @@
   }
 </script>
 
-<main class="projects">
-  <div class="top">
-    <h1>Projects</h1>
-    {#if libraries.length > 0}
-      <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
-    {/if}
-  </div>
-  <p class="hint">
-    A project shares instructions and reference files with every chat in it. It is a folder under
-    <code>Projects</code> with a <code>PROJECT.md</code> or a home note named after the folder (<code
-      >Apollo/Apollo.md</code
-    >).
-  </p>
+<main class="projects" class:single={!!openKey}>
+  {#if openKey}
+    <header class="crumbs" data-tauri-drag-region="deep">
+      <nav aria-label="Breadcrumb">
+        <a href={href({ name: "projects" })}>Projects</a>
+        <Icon name="chevron-right" size="var(--size-icon-sm)" />
+        <span aria-current="page">{open?.name ?? "Project"}</span>
+      </nav>
+    </header>
+  {:else}
+    <div class="top">
+      <h1>Projects</h1>
+      {#if libraries.length > 0}
+        <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
+      {/if}
+    </div>
+    <p class="hint">
+      A project shares instructions and reference files with every chat in it. It is a folder under
+      <code>Projects</code> with a <code>PROJECT.md</code> or a home note named after the folder (<code
+        >Apollo/Apollo.md</code
+      >).
+    </p>
+  {/if}
   {#if error}<Notice tone="danger">{error}</Notice>{/if}
+  {#if task.error}
+    <Notice tone="warning">Couldn't read projects from {task.connection}: {task.error}</Notice>
+  {/if}
   {#each problems as problem, i (i)}
     <Notice tone="warning">{problem}</Notice>
   {/each}
 
-  <div class="layout" class:split={!!openKey} class:wide={!openKey && view === "board"}>
-    <section aria-label="All projects">
-      {#if !openKey && allRows.length > 0}
-        <div class="toolbar">
-          <div class="pills" role="group" aria-label="Show">
-            <button type="button" class:on={filter === "all"} onclick={() => (filter = "all")}
-              >All projects</button
-            >
-            <button type="button" class:on={filter === "active"} onclick={() => (filter = "active")}
-              >Active</button
-            >
-            {#if hasTaskOnly}
+  <div class="layout" class:wide={!openKey && view === "board"}>
+    {#if !openKey}
+      <section aria-label="All projects">
+        {#if allRows.length > 0}
+          <div class="toolbar">
+            <div class="pills" role="group" aria-label="Show">
+              <button type="button" class:on={filter === "all"} onclick={() => (filter = "all")}
+                >All projects</button
+              >
               <button
                 type="button"
-                class:on={filter === "task-only"}
-                onclick={() => (filter = "task-only")}>Not in your vault</button
+                class:on={filter === "active"}
+                onclick={() => (filter = "active")}>Active</button
               >
-            {/if}
+              {#if hasTaskOnly}
+                <button
+                  type="button"
+                  class:on={filter === "task-only"}
+                  onclick={() => (filter = "task-only")}>Not in your vault</button
+                >
+              {/if}
+            </div>
+            <SegmentedControl
+              label="View"
+              value={view}
+              options={[
+                { value: "list", label: "List" },
+                { value: "board", label: "Board" },
+              ]}
+              onchange={chooseView}
+            />
           </div>
-          <SegmentedControl
-            label="View"
-            value={view}
-            options={[
-              { value: "list", label: "List" },
-              { value: "board", label: "Board" },
-            ]}
-            onchange={chooseView}
-          />
-        </div>
-      {/if}
-      {#if task.error}
-        <Notice tone="warning">Couldn't read projects from {task.connection}: {task.error}</Notice>
-      {:else if loaded && !task.connection && allRows.length > 0 && !openKey}
-        <p class="hint">
-          Connect the Task App in <a href={href({ name: "settings", section: "integrations" })}
-            >Settings › Integrations</a
-          > to see its projects, status and dates here.
-        </p>
-      {/if}
-      {#if loaded && allRows.length === 0}
-        <EmptyState title="No projects yet">
-          {#if libraries.length === 0}
-            Add a chat folder in <a href={href({ name: "settings", section: "libraries" })}
-              >Settings › Libraries</a
-            > first.
-          {:else}
-            A project keeps instructions and reference notes for a set of chats.
-          {/if}
-          {#snippet action()}
-            {#if libraries.length > 0}
-              <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
+        {/if}
+        {#if !task.error && loaded && !task.connection && allRows.length > 0}
+          <p class="hint">
+            Connect the Task App in <a href={href({ name: "settings", section: "integrations" })}
+              >Settings › Integrations</a
+            > to see its projects, status and dates here.
+          </p>
+        {/if}
+        {#if loaded && allRows.length === 0}
+          <EmptyState title="No projects yet">
+            {#if libraries.length === 0}
+              Add a chat folder in <a href={href({ name: "settings", section: "libraries" })}
+                >Settings › Libraries</a
+              > first.
+            {:else}
+              A project keeps instructions and reference notes for a set of chats.
             {/if}
-          {/snippet}
-        </EmptyState>
-      {:else if openKey}
-        <ul class="cards">
-          {#each allRows.filter((r) => r.vault) as r (r.key)}
-            <li>
-              <a
-                class="project-card"
-                href={href({ name: "projects", project: r.key })}
-                aria-current={r.key === openKey ? "page" : undefined}
-              >
-                <span class="name">{@render dot(r.status)}{r.name}</span>
-                <span class="meta">
-                  <Badge>{r.vault!.libraryLabel}</Badge>
-                </span>
-              </a>
-            </li>
-          {/each}
-        </ul>
-      {:else if rows.length === 0}
-        <p class="hint">Nothing matches.</p>
-      {:else if view === "list"}
-        {#each groups.filter((g) => g.rows.length > 0) as g (g.id)}
-          <section class="group" aria-label={g.label}>
-            <h2 class="group-head">{@render dot(g.id)}{g.label} <span>{g.rows.length}</span></h2>
-            <ul class="lines">
-              {#each g.rows as r (r.key)}
-                <li>
-                  {#if r.vault}
-                    <a class="line" href={href({ name: "projects", project: r.key })}>
-                      {@render lineBody(r)}
-                    </a>
-                  {:else}
-                    <div class="line" title="Not in your vault yet">
-                      {@render lineBody(r)}
-                    </div>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/each}
-      {:else}
-        <div class="board">
-          {#each groups as g (g.id)}
-            <section class="column" aria-label={g.label}>
+            {#snippet action()}
+              {#if libraries.length > 0}
+                <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
+              {/if}
+            {/snippet}
+          </EmptyState>
+        {:else if openKey}
+          <ul class="cards">
+            {#each allRows.filter((r) => r.vault) as r (r.key)}
+              <li>
+                <a
+                  class="project-card"
+                  href={href({ name: "projects", project: r.key })}
+                  aria-current={r.key === openKey ? "page" : undefined}
+                >
+                  <span class="name">{@render dot(r.status)}{r.name}</span>
+                  <span class="meta">
+                    <Badge>{r.vault!.libraryLabel}</Badge>
+                  </span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {:else if rows.length === 0}
+          <p class="hint">Nothing matches.</p>
+        {:else if view === "list"}
+          {#each groups.filter((g) => g.rows.length > 0) as g (g.id)}
+            <section class="group" aria-label={g.label}>
               <h2 class="group-head">{@render dot(g.id)}{g.label} <span>{g.rows.length}</span></h2>
-              {#each g.rows as r (r.key)}
-                {#if r.vault}
-                  <a class="project-card" href={href({ name: "projects", project: r.key })}>
-                    {@render cardBody(r)}
-                  </a>
-                {:else}
-                  <div class="project-card" title="Not in your vault yet">
-                    {@render cardBody(r)}
-                  </div>
-                {/if}
-              {/each}
+              <ul class="lines">
+                {#each g.rows as r (r.key)}
+                  <li>
+                    {#if r.vault}
+                      <a class="line" href={href({ name: "projects", project: r.key })}>
+                        {@render lineBody(r)}
+                      </a>
+                    {:else}
+                      <div class="line" title="Not in your vault yet">
+                        {@render lineBody(r)}
+                      </div>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
             </section>
           {/each}
-        </div>
-      {/if}
-    </section>
+        {:else}
+          <div class="board">
+            {#each groups as g (g.id)}
+              <section class="column" aria-label={g.label}>
+                <h2 class="group-head">
+                  {@render dot(g.id)}{g.label} <span>{g.rows.length}</span>
+                </h2>
+                {#each g.rows as r (r.key)}
+                  {#if r.vault}
+                    <a class="project-card" href={href({ name: "projects", project: r.key })}>
+                      {@render cardBody(r)}
+                    </a>
+                  {:else}
+                    <div class="project-card" title="Not in your vault yet">
+                      {@render cardBody(r)}
+                    </div>
+                  {/if}
+                {/each}
+              </section>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
 
     {#if open}
       <section class="detail" aria-label={`Project ${open.name}`}>
+        <div class="hero">
+          <h1>{open.name}</h1>
+          {#if open.description}<p class="about">{open.description}</p>{/if}
+          <p class="facts">
+            <Badge>{open.libraryLabel}</Badge>
+            <span>{recent.length === 1 ? "1 chat" : `${recent.length} chats`}</span>
+          </p>
+        </div>
         {#if notice}<Notice tone="warning">{notice}</Notice>{/if}
+        <div class="card">
+          <div class="card-head">
+            <h2>Recent chats</h2>
+            <Button size="sm" disabled={starting} onclick={newChat}>New chat in this project</Button
+            >
+          </div>
+          {#if recent.length > 0}
+            <ul class="chats" aria-label="Chats in this project">
+              {#each allOf === keyOf(open) ? recent : recent.slice(0, RECENT) as c (c.key)}
+                <li>
+                  {#if c.code}<Icon name="code" size="var(--size-icon-sm)" />{/if}
+                  <a href={c.to}>{c.title}</a>
+                  {#if c.where}<span class="where">{c.where}</span>{/if}
+                  <span class="when">{day(c.at)}</span>
+                </li>
+              {/each}
+            </ul>
+            {#if recent.length > RECENT && allOf !== keyOf(open)}
+              <div>
+                <Button size="sm" onclick={() => (allOf = keyOf(open))}>
+                  Show all {recent.length}
+                </Button>
+              </div>
+            {/if}
+          {:else}
+            <p class="hint">
+              No chats in this project yet. Add one from its ⋯ menu in the sidebar.
+            </p>
+          {/if}
+        </div>
+
         <form class="card" onsubmit={saveForm}>
           <label>
             <span>Name</span>
@@ -557,26 +701,36 @@
           </div>
         {/if}
 
-        <div class="card">
-          <div class="card-head">
-            <h2>Chats</h2>
-            <Button size="sm" disabled={starting} onclick={newChat}>New chat in this project</Button
-            >
+        {#if showCode}
+          <div class="card">
+            <h2>Code chat folders</h2>
+            <p class="hint">
+              Code chats run in these folders belong to this project, new ones too.
+            </p>
+            {#if linked.length > 0}
+              <ul class="refs" aria-label="Code chat folders">
+                {#each linked as path (path)}
+                  <li>
+                    <code>{path}</code>
+                    <Button size="sm" onclick={() => void setFolder(path, false)}>Remove</Button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            <div class="add">
+              <Select
+                label="Add a code chat folder"
+                value=""
+                options={[
+                  { value: "", label: "Add a folder you've worked in…" },
+                  ...linkable.map((f) => ({ value: f, label: folderLabel(f) })),
+                ]}
+                onchange={(v) => void setFolder(v, true)}
+              />
+              <Button size="sm" onclick={chooseFolder}>Choose a folder…</Button>
+            </div>
           </div>
-          {#if members.length > 0}
-            <ul class="chats" aria-label="Chats in this project">
-              {#each members as c (c.key)}
-                <li>
-                  <a href={href({ name: "chat", chatId: c.key })}>{c.title}</a>
-                  {#if c.libraryId !== open.libraryId}<span class="where">{c.libraryLabel}</span
-                    >{/if}
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="hint">No chats in this project yet.</p>
-          {/if}
-        </div>
+        {/if}
 
         <div class="card">
           <h2>Reference files</h2>
@@ -725,12 +879,59 @@
   .layout.wide {
     max-width: none;
   }
-  /* With a project open, the list narrows to a column beside it. */
-  .layout.split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    gap: var(--space-6);
-    align-items: start;
+  /* An open project is a page of its own, under a bar that leads back. */
+  .projects.single {
+    padding: var(--space-0) var(--space-0) var(--space-8);
+  }
+  .single .layout {
+    width: 100%;
+    box-sizing: border-box;
+    margin-inline: auto;
+    margin-top: var(--space-8);
+    padding-inline: var(--space-8);
+  }
+  .single > :global(.ui-notice) {
+    margin: var(--space-4) var(--space-8) var(--space-0);
+  }
+  /* The same height and start as a chat's header, so the window buttons clear it. */
+  .crumbs {
+    position: sticky;
+    top: var(--space-0);
+    z-index: var(--z-raised);
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: max(var(--size-titlebar), 2.5rem);
+    padding: var(--space-0) var(--space-4);
+    padding-left: var(--chat-header-start, var(--space-4));
+    background: var(--color-bg);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+  .crumbs nav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+  }
+  .crumbs a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .crumbs a:hover,
+  .crumbs a:focus-visible,
+  .crumbs [aria-current="page"] {
+    color: var(--color-text);
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .about {
+    margin: var(--space-0);
+    color: var(--color-text-muted);
   }
   .toolbar {
     display: flex;
@@ -838,6 +1039,7 @@
   .facts {
     display: flex;
     align-items: center;
+    gap: var(--space-2);
     margin: var(--space-0);
     font-size: var(--font-size-sm);
   }
@@ -862,10 +1064,6 @@
     list-style: none;
     margin: var(--space-0);
     padding: var(--space-0);
-  }
-  .split .cards {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
   }
   .project-card {
     display: flex;
@@ -905,9 +1103,6 @@
     font-size: var(--font-size-sm);
   }
   /* The list beside an open project stays short: names only. */
-  .split .desc {
-    display: none;
-  }
   .meta {
     display: flex;
     align-items: center;
@@ -970,6 +1165,16 @@
     display: grid;
     gap: var(--space-2);
   }
+  .chats li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .when {
+    margin-inline-start: auto;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-faint);
+  }
   .chats a {
     color: var(--color-accent);
     text-decoration: none;
@@ -988,7 +1193,13 @@
     display: flex;
     gap: var(--space-2);
   }
+  /* A long option or path must not stretch the row past its card. */
   .add :global(.ui-input) {
     flex: 1;
+    min-width: 0;
+  }
+  .refs code {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>
