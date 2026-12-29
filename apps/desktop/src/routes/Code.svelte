@@ -212,7 +212,7 @@
       {#if open}
         <header>
           <div class="about">
-            <h2>{open.title}</h2>
+            <h2 class="text-title">{open.title}</h2>
             <p class="meta">
               <span title={open.folder}>{open.project}</span>
               {#if open.branch}· {open.branch}{/if}
@@ -261,7 +261,7 @@
         <p class="notice" role="alert">{readError}</p>
       {:else if !session}
         <div class="new">
-          <h1>New code chat</h1>
+          <h1 class="text-large-title">New code chat</h1>
           <p class="meta">
             Pick a folder, then start Claude Code there. To read an earlier session, pick it in the
             sidebar.
@@ -319,8 +319,6 @@
   }
   h1 {
     margin: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   .folders {
     margin: var(--space-0);
@@ -348,8 +346,6 @@
   }
   h2 {
     margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
     overflow-wrap: anywhere;
   }
   .meta {

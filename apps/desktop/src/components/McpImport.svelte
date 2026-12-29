@@ -47,7 +47,7 @@
 </script>
 
 <section class="import" aria-label="Servers from other apps">
-  <h2>Servers from other apps</h2>
+  <h2 class="text-title">Servers from other apps</h2>
   <p class="hint">
     Found in the MCP settings of Claude Desktop, Claude Code, Cursor, Windsurf and VS Code. Each one
     starts a program or connects to a URL with your account's access, so pick only the ones you
@@ -119,8 +119,6 @@
   }
   h2 {
     margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   .hint,
   .meta {

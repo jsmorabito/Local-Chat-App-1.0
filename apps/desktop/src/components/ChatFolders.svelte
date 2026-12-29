@@ -60,7 +60,7 @@
                 onchange={(e) => toggle(lib.id, e.currentTarget.checked)}
               />
               <span>{lib.label}</span>
-              <span class="kind">{lib.role === "vault" ? "Vault" : "Chat folder"}</span>
+              <span class="kind text-meta">{lib.role === "vault" ? "Vault" : "Chat folder"}</span>
             </label>
           </li>
         {/each}
@@ -111,7 +111,6 @@
   }
   .kind {
     margin-left: auto;
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .actions {

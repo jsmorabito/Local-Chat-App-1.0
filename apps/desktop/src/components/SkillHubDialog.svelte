@@ -116,7 +116,7 @@
     {/if}
     {#if results}
       <section aria-label="What was installed">
-        <h3>Installed</h3>
+        <h3 class="text-title">Installed</h3>
         <ul class="list">
           {#each results as r (r.id)}
             <li>
@@ -129,7 +129,9 @@
     {/if}
     {#if found}
       <section aria-label="Skills found">
-        <h3>{found.skills.length === 1 ? "1 skill" : `${found.skills.length} skills`}</h3>
+        <h3 class="text-title">
+          {found.skills.length === 1 ? "1 skill" : `${found.skills.length} skills`}
+        </h3>
         <p class="muted">
           From {found.repository} at commit {found.commit.slice(0, 7)}. A skill is instructions the
           assistant will follow, so read it first. Installing copies files; it doesn't run anything,
@@ -171,19 +173,21 @@
                   <label for={`hub-${s.path}`}><strong>{s.name}</strong></label>
                   {#if s.description}<span class="muted">{s.description}</span>{/if}
                   {#if s.exists}
-                    <span class="note">Skipped: a skill with this name is already there.</span>
+                    <span class="note text-meta"
+                      >Skipped: a skill with this name is already there.</span
+                    >
                   {:else}
-                    <span class="note"
+                    <span class="note text-meta"
                       >Copies {s.files} {s.files === 1 ? "file" : "files"}, {size(s.bytes)}.</span
                     >
                   {/if}
                   {#if s.scripts}
-                    <span class="note warn"
+                    <span class="note warn text-meta"
                       >Includes scripts. Copying doesn't run them, and running one asks first.</span
                     >
                   {/if}
                   {#if s.skipped.length > 0}
-                    <span class="note">Left out: {s.skipped.join(", ")}</span>
+                    <span class="note text-meta">Left out: {s.skipped.join(", ")}</span>
                   {/if}
                   <Button size="sm" aria-expanded={!!open[s.path]} onclick={() => toggle(s.path)}
                     >{open[s.path] ? "Hide SKILL.md" : "Show SKILL.md"}</Button
@@ -195,7 +199,7 @@
                     {:else if typeof t === "string"}
                       <pre aria-label={`SKILL.md of ${s.name}`}>{t}</pre>
                     {:else}
-                      <span class="note warn">{t.error}</span>
+                      <span class="note warn text-meta">{t.error}</span>
                     {/if}
                   {/if}
                 </div>
@@ -228,7 +232,6 @@
   }
   h3 {
     margin: var(--space-0) var(--space-0) var(--space-1);
-    font-size: var(--font-size-md);
   }
   p {
     margin: var(--space-0);
@@ -277,7 +280,6 @@
     min-width: var(--space-0);
   }
   .note {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .note.warn {

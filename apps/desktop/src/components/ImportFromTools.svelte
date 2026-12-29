@@ -93,7 +93,7 @@
     {/if}
     {#if results}
       <section aria-label="What was imported">
-        <h3>Imported</h3>
+        <h3 class="text-title">Imported</h3>
         <ul class="list">
           {#each results as r (r.id)}
             <li>
@@ -106,7 +106,7 @@
     {/if}
     {#if scan && scan.skills.length > 0}
       <section aria-label="Skills">
-        <h3>Skills</h3>
+        <h3 class="text-title">Skills</h3>
         <p class="muted">
           Picked skills are copied into your agent folder's Skills folder. One that is already there
           is never replaced. Copying doesn't run anything.
@@ -126,17 +126,21 @@
                   <span class="muted">{s.tool} · {s.path}</span>
                   {#if s.description}<span class="muted">{s.description}</span>{/if}
                   {#if s.exists}
-                    <span class="note">Skipped: a skill with this name is already there.</span>
+                    <span class="note text-meta"
+                      >Skipped: a skill with this name is already there.</span
+                    >
                   {:else}
-                    <span class="note">Copies {s.files} {s.files === 1 ? "file" : "files"}.</span>
+                    <span class="note text-meta"
+                      >Copies {s.files} {s.files === 1 ? "file" : "files"}.</span
+                    >
                   {/if}
                   {#if s.scripts}
-                    <span class="note warn"
+                    <span class="note warn text-meta"
                       >Includes scripts. Copying doesn't run them, and running one asks first.</span
                     >
                   {/if}
                   {#if s.skipped.length > 0}
-                    <span class="note">Left out: {s.skipped.join(", ")}</span>
+                    <span class="note text-meta">Left out: {s.skipped.join(", ")}</span>
                   {/if}
                 </span>
               </label>
@@ -154,7 +158,7 @@
     {/if}
     {#if scan && scan.memory.length > 0}
       <section aria-label="Memory">
-        <h3>Memory</h3>
+        <h3 class="text-title">Memory</h3>
         <p class="muted">
           Memory has a size limit and every change to it asks you, so a file is never copied over
           it. Merging puts a request in a new chat's message box that quotes the file. Read it, send
@@ -184,7 +188,6 @@
   }
   h3 {
     margin: var(--space-0) var(--space-0) var(--space-1);
-    font-size: var(--font-size-md);
   }
   p {
     margin: var(--space-0);
@@ -218,7 +221,6 @@
     min-width: var(--space-0);
   }
   .note {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .note.warn {

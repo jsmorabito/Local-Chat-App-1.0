@@ -111,7 +111,7 @@
         <button disabled={busy} onclick={() => run(chooseLibraryFolder)}>Choose another…</button>
         <button class="link" disabled={busy} onclick={later}>Not now</button>
       </div>
-      <p class="hint">You can add or change folders later in Settings › Libraries.</p>
+      <p class="hint text-meta">You can add or change folders later in Settings › Libraries.</p>
     </div>
   </Modal>
 {:else if step === "agent"}
@@ -134,7 +134,7 @@
           Choose a folder…
         </button>
       </div>
-      <p class="hint">You can change it later in Settings › Libraries.</p>
+      <p class="hint text-meta">You can change it later in Settings › Libraries.</p>
     </div>
   </Modal>
 {/if}
@@ -157,7 +157,6 @@
     color: var(--color-danger);
   }
   .hint {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .actions {

@@ -34,29 +34,29 @@
     {#if plain !== undefined}
       <span class="plain">{plain}</span>
       {#if retried}
-        <span class="status">failed, then retried</span>
+        <span class="status text-meta">failed, then retried</span>
       {:else if status !== "ok" && status !== "pending"}
-        <span class="status">{label[status] ?? status}</span>
+        <span class="status text-meta">{label[status] ?? status}</span>
       {/if}
     {:else}
       <span class="name">{part.name}</span>
-      <span class="status">{label[status] ?? status}</span>
+      <span class="status text-meta">{label[status] ?? status}</span>
     {/if}
-    {#if part.meta.server}<span class="server">{part.meta.server}</span>{/if}
+    {#if part.meta.server}<span class="server text-meta">{part.meta.server}</span>{/if}
     {#if review}
-      <span class="review {review.decision}" title={review.reason}
+      <span class="review {review.decision} text-meta" title={review.reason}
         >Auto reviewer: {verdict[review.decision] ?? review.decision}</span
       >
     {/if}
     {#if part.meta.flagged}
-      <span class="flag" title={part.meta.flagged}
+      <span class="flag text-meta" title={part.meta.flagged}
         >{part.meta.withheld ? "withheld" : "flagged"}</span
       >
     {/if}
   </summary>
   <div class="body">
-    {#if plain !== undefined}<p class="heading">Tool: <code>{part.name}</code></p>{/if}
-    <p class="heading">Input</p>
+    {#if plain !== undefined}<p class="heading text-eyebrow">Tool: <code>{part.name}</code></p>{/if}
+    <p class="heading text-eyebrow">Input</p>
     <pre><code>{input}</code></pre>
     {#if review}
       <p class="reason" aria-label="Reviewer's reason">
@@ -74,7 +74,7 @@
       </p>
     {/if}
     {#if part.result !== undefined}
-      <p class="heading">Result{part.meta.truncated ? " (cut to 64 KB)" : ""}</p>
+      <p class="heading text-eyebrow">Result{part.meta.truncated ? " (cut to 64 KB)" : ""}</p>
       <pre><code>{part.result}</code></pre>
     {/if}
   </div>
@@ -122,7 +122,6 @@
   .server,
   .review,
   .flag {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .tool.error .status,
@@ -142,7 +141,6 @@
   }
   .heading {
     margin: var(--space-2) var(--space-0) var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .reason {

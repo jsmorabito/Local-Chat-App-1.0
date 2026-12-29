@@ -192,10 +192,10 @@
 </script>
 
 {#if !isNew && !existing}
-  <h1>Provider</h1>
+  <h1 class="text-large-title">Provider</h1>
   <p class="hint">There is no provider with that id. It may have been removed.</p>
 {:else}
-  <h1>{isNew ? "New provider" : label || existing?.label}</h1>
+  <h1 class="text-large-title">{isNew ? "New provider" : label || existing?.label}</h1>
 
   {#if error}
     <Notice tone="danger">{error}</Notice>
@@ -372,8 +372,6 @@
 <style>
   h1 {
     margin-top: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   form {
     display: flex;

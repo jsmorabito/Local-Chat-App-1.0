@@ -102,11 +102,11 @@
         {@const found = group.found && matching(group.found)}
         {#if !found || found.length > 0 || group.failed}
           <section>
-            <h3>{group.label}</h3>
+            <h3 class="text-eyebrow">{group.label}</h3>
             {#if !found}
-              <p>Loading…</p>
+              <p class="text-meta">Loading…</p>
             {:else if group.failed}
-              <p>Couldn't read your {group.label.toLowerCase()}.</p>
+              <p class="text-meta">Couldn't read your {group.label.toLowerCase()}.</p>
             {:else}
               <ul>
                 {#each words ? found : found.slice(0, SHOWN) as pin (pinKey(pin))}
@@ -115,13 +115,13 @@
                     <button type="button" aria-pressed={on} onclick={() => onToggle(pin)}>
                       <Icon name={PIN_ICONS[pin.kind]} />
                       <span class="title">{pin.title}</span>
-                      <span class="detail">{on ? "Pinned" : (pin.detail ?? "")}</span>
+                      <span class="detail text-meta">{on ? "Pinned" : (pin.detail ?? "")}</span>
                     </button>
                   </li>
                 {/each}
               </ul>
               {#if !words && found.length > SHOWN}
-                <p>Search to see the other {found.length - SHOWN}.</p>
+                <p class="text-meta">Search to see the other {found.length - SHOWN}.</p>
               {/if}
             {/if}
           </section>
@@ -174,13 +174,10 @@
   }
   h3 {
     margin: var(--space-0) var(--space-0) var(--space-1);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-muted);
   }
   p {
     margin: var(--space-1) var(--space-2);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   ul {
@@ -222,7 +219,6 @@
   }
   .detail {
     min-width: var(--space-0);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
 </style>

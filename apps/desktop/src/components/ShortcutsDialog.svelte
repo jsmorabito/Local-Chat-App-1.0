@@ -8,7 +8,7 @@
 <Modal title="Keyboard shortcuts" {onClose}>
   {#each groups as group (group.title)}
     <section>
-      <h3>{group.title}</h3>
+      <h3 class="text-eyebrow">{group.title}</h3>
       <dl>
         {#each group.shortcuts as s (s.what)}
           <div class="row">
@@ -29,8 +29,6 @@
   }
   h3 {
     margin: var(--space-0) var(--space-0) var(--space-2);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-faint);
   }
   dl {

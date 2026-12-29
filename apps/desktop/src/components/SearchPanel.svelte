@@ -208,7 +208,7 @@
       {#if error}
         <p class="error" role="alert">{error}</p>
       {/if}
-      <p class="count">
+      <p class="count text-meta">
         {#if searching && hits.length === 0}
           Searching…
         {:else if total === 0}
@@ -230,12 +230,12 @@
               title={hit.path}
             >
               <span class="title">{hit.title || hit.path}</span>
-              <span class="meta">
+              <span class="meta text-meta">
                 <span>{labelOf(hit.libraryId)}</span>
                 {#if hit.updatedMs}<span>{formatDay(hit.updatedMs)}</span>{/if}
               </span>
               {#if hit.snippet}
-                <span class="snippet">
+                <span class="snippet text-meta">
                   {#each highlight(hit.snippet, form.text) as piece, i (i)}
                     {#if piece.match}<mark>{piece.text}</mark>{:else}{piece.text}{/if}
                   {/each}
@@ -246,7 +246,7 @@
         {/each}
       </ul>
       {#if words}
-        <p class="count">
+        <p class="count text-meta">
           {#if codeResults.length === 0}
             {reading ? "Searching code chats…" : "No code chats match."}
           {:else}
@@ -324,7 +324,6 @@
     align-items: center;
     justify-content: space-between;
     margin: var(--space-0) var(--space-0) var(--space-2);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .clear {
@@ -362,13 +361,11 @@
   .meta {
     display: flex;
     gap: var(--space-2);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .snippet {
     display: block;
     margin-top: var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   mark {

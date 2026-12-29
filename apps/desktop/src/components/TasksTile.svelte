@@ -38,7 +38,7 @@
         </Menu>
       </span>
     {:else}
-      <span class="name">{title}</span>
+      <span class="name text-label">{title}</span>
     {/if}
     <button type="button" class="new" aria-label="New task" onclick={() => addRequest++}>
       <Icon name="plus" />
@@ -75,9 +75,11 @@
   .name,
   .switcher :global(.trigger) {
     gap: var(--space-1);
+    color: var(--color-text);
+  }
+  .switcher :global(.trigger) {
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    color: var(--color-text);
   }
   .new {
     display: inline-flex;

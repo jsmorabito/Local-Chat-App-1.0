@@ -103,7 +103,7 @@
 </script>
 
 {#snippet version()}
-  <p class="version">Interfacer {pkg.version}</p>
+  <p class="version text-meta">Interfacer {pkg.version}</p>
 {/snippet}
 
 <svelte:window {onkeydown} />
@@ -213,7 +213,6 @@
   .version {
     margin: var(--space-1) var(--space-0) var(--space-0);
     padding: var(--space-2) var(--space-3) var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
     border-top: var(--border-width) solid var(--color-border);
   }

@@ -82,7 +82,7 @@
   }
 </script>
 
-<h1>Usage</h1>
+<h1 class="text-large-title">Usage</h1>
 <PlanLimitsCard />
 
 <p class="lede">
@@ -192,8 +192,6 @@
 <style>
   h1 {
     margin-top: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   .lede,
   .note,

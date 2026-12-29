@@ -197,7 +197,7 @@
 
 <section class="widget" class:fill aria-label={widget.name}>
   <header>
-    <h2>{widget.name}</h2>
+    <h2 class="text-title">{widget.name}</h2>
     <div class="header-actions">
       {#if hidden.length > 0 && usable}
         <button
@@ -302,8 +302,6 @@
   }
   h2 {
     margin: 0;
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   /* On the Dashboard the tile sets the size: the page takes what's left under the title. */
   .widget.fill {

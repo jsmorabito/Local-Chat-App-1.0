@@ -343,7 +343,7 @@
 
 <main class="dashboard" class:home>
   <header>
-    <h1>{home ? today : "Dashboard"}</h1>
+    <h1 class="text-large-title">{home ? today : "Dashboard"}</h1>
     <div class="actions">
       {#if editing}
         <span class="add-widget">
@@ -516,7 +516,6 @@
   }
   h1 {
     margin: var(--space-0);
-    font-size: var(--font-size-xl);
   }
   header button {
     padding: var(--space-1) var(--space-3);

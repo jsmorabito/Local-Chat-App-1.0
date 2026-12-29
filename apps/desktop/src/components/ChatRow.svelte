@@ -279,7 +279,7 @@
         />
       {/if}
       <!-- No library tag: every chat is on this computer for now (until there are cloud chats). -->
-      {#if item.branchCount > 1}<span class="meta"
+      {#if item.branchCount > 1}<span class="meta text-meta"
           ><span class="branches">{item.branchCount} branches</span></span
         >{/if}
     </a>
@@ -374,7 +374,6 @@
   .meta {
     display: flex;
     gap: var(--space-2);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .more {

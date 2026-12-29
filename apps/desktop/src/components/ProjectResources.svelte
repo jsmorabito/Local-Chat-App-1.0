@@ -64,7 +64,7 @@
 
 <section class="resources" aria-label="Resources">
   <div class="head">
-    <h2>Resources</h2>
+    <h2 class="text-title">Resources</h2>
     {#if !unreadable}
       <Button size="sm" onclick={() => show()}>
         <Icon name="plus" size="var(--size-icon-sm)" /> Add link
@@ -113,11 +113,11 @@
     onClose={() => (editing = null)}
   >
     <form onsubmit={submit}>
-      <label use:focus>
+      <label class="text-label" use:focus>
         <span>URL</span>
         <TextField bind:value={url} placeholder="https://…" />
       </label>
-      <label>
+      <label class="text-label">
         <span>Title (optional)</span>
         <TextField bind:value={title} maxlength={120} />
       </label>
@@ -146,8 +146,6 @@
   }
   h2 {
     margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   ul {
     list-style: none;
@@ -191,8 +189,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
   }
   .note {
     margin: var(--space-0);

@@ -167,7 +167,7 @@
 
 <form class="detail" onsubmit={(e) => e.preventDefault()}>
   <button type="button" class="back" onclick={() => void leave()}>‹ Tasks</button>
-  <p class="meta">
+  <p class="meta text-meta">
     <IntegrationIcon small icon={view.icon} site={view.site} />
     {view.meta}
   </p>
@@ -213,7 +213,7 @@
   {/if}
   {#if view.links}
     <div class="links">
-      <h3>Links</h3>
+      <h3 class="text-eyebrow">Links</h3>
       <ul>
         {#each links as url (url)}
           {@const info = describeLink(url)}
@@ -221,7 +221,7 @@
             <button type="button" class="link" title={url} onclick={() => void openLink(url)}>
               <IntegrationIcon small icon="plug" site={url} />
               <span class="label">{info.label}</span>
-              {#if info.app}<span class="app">{info.app}</span>{/if}
+              {#if info.app}<span class="app text-meta">{info.app}</span>{/if}
             </button>
             <button
               type="button"
@@ -314,7 +314,6 @@
     align-items: center;
     gap: var(--space-2);
     margin: var(--space-0);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .title {
@@ -365,8 +364,6 @@
   }
   .links h3 {
     margin: var(--space-0);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-muted);
   }
   .links ul {
@@ -400,7 +397,6 @@
     text-decoration: underline;
   }
   .link .app {
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .link-input,

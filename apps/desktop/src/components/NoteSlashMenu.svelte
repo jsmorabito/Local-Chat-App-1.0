@@ -49,7 +49,7 @@
       <div class="rule" role="presentation"></div>
     {/if}
     {#if i === 0 || commands[i - 1]?.group !== c.group}
-      <div class="group" role="presentation">{c.group}</div>
+      <div class="group text-eyebrow" role="presentation">{c.group}</div>
     {/if}
     <div
       role="option"
@@ -89,7 +89,6 @@
   }
   .group {
     padding: var(--space-2) var(--space-2) var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .rule {

@@ -227,11 +227,11 @@
 {#snippet issue(task: Task)}
   {#if task.url}
     <button type="button" class="line" onclick={() => void openLink(task.url)}>
-      <span class="id">{task.identifier}</span><span class="title">{task.title}</span>
+      <span class="id text-meta">{task.identifier}</span><span class="title">{task.title}</span>
     </button>
   {:else}
     <span class="line">
-      <span class="id">{task.identifier}</span><span class="title">{task.title}</span>
+      <span class="id text-meta">{task.identifier}</span><span class="title">{task.title}</span>
     </span>
   {/if}
 {/snippet}
@@ -253,7 +253,7 @@
         </Menu>
       </span>
     {:else}
-      <span class="name">{open?.name ?? "Project"}</span>
+      <span class="name text-label">{open?.name ?? "Project"}</span>
     {/if}
     {#if open}
       <a class="open" href={href({ name: "projects", project: keyOf(open) })}>Open</a>
@@ -296,7 +296,7 @@
       {#if linked}
         {#each errors as line (line)}<p class="error">{line}</p>{/each}
         <div>
-          <h3>
+          <h3 class="text-eyebrow">
             Next task{#if issues.length > 0}<span>{issues.length} open</span>{/if}
           </h3>
           {#if next}
@@ -307,7 +307,7 @@
         </div>
         {#if done.length > 0}
           <div>
-            <h3>Recently completed</h3>
+            <h3 class="text-eyebrow">Recently completed</h3>
             {#each done as task (task.key)}{@render issue(task)}{/each}
           </div>
         {/if}
@@ -316,7 +316,7 @@
       {/if}
 
       <div>
-        <h3>Recent chats</h3>
+        <h3 class="text-eyebrow">Recent chats</h3>
         {#each recent as chat (chat.key)}
           <a class="line" href={href({ name: "chat", chatId: chat.key })}>
             <span class="title">{chat.title}</span>
@@ -351,9 +351,11 @@
   .name,
   .switcher :global(.trigger) {
     gap: var(--space-1);
+    color: var(--color-text);
+  }
+  .switcher :global(.trigger) {
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-    color: var(--color-text);
   }
   .open {
     font-size: var(--font-size-xs);
@@ -418,8 +420,6 @@
     justify-content: space-between;
     gap: var(--space-2);
     margin: var(--space-0) var(--space-0) var(--space-1);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-muted);
   }
   .line {
@@ -446,7 +446,6 @@
   }
   .id {
     flex: none;
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .title {

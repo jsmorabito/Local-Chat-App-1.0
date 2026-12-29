@@ -166,7 +166,7 @@
 </script>
 
 <section class="needs-tile" aria-label="Needs you">
-  <div class="bar"><span class="name">Needs you</span></div>
+  <div class="bar"><span class="name text-label">Needs you</span></div>
   <div class="scroll">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if code && codeChats.error}
@@ -178,7 +178,7 @@
           <a class="row" href={href({ name: "chat", chatId: item.chatKey })}>
             <span class="words">
               <span class="title">{titleOf(item.chatKey)}</span>
-              <span class="why">
+              <span class="why text-meta">
                 {item.kind === "approval" ? "Waiting for your approval" : "Held a result for you"}:
                 {item.tool}
               </span>
@@ -197,7 +197,7 @@
           >
             <span class="words">
               <span class="title">{session.title}</span>
-              <span class="why">Code chat waiting for you</span>
+              <span class="why text-meta">Code chat waiting for you</span>
             </span>
             <ActivityDot state="waiting" />
           </a>
@@ -209,7 +209,7 @@
           <a class="row" href={href({ name: "chat", chatId: key })}>
             <span class="words">
               <span class="title">{titleOf(key)}</span>
-              <span class="why">Working</span>
+              <span class="why text-meta">Working</span>
             </span>
             <ActivityDot state="running" />
           </a>
@@ -225,7 +225,7 @@
           >
             <span class="words">
               <span class="title">{session.title}</span>
-              <span class="why">Code chat working</span>
+              <span class="why text-meta">Code chat working</span>
             </span>
             <ActivityDot state="running" />
           </a>
@@ -242,7 +242,7 @@
           >
             <span class="words">
               <span class="title">{titleOf(item.chatKey)}</span>
-              <span class="why">Reply finished</span>
+              <span class="why text-meta">Reply finished</span>
             </span>
             <ActivityDot state="finished" />
           </a>
@@ -265,7 +265,7 @@
           >
             <span class="words">
               <span class="title">{session.title}</span>
-              <span class="why">Code chat finished</span>
+              <span class="why text-meta">Code chat finished</span>
             </span>
             <ActivityDot state="finished" />
           </a>
@@ -288,7 +288,7 @@
           >
             <span class="words">
               <span class="title">{run.name}</span>
-              <span class="why" class:failed={run.failed}>
+              <span class="why text-meta" class:failed={run.failed}>
                 {run.failed ? "Scheduled run failed" : "Scheduled run finished"}
               </span>
             </span>
@@ -327,8 +327,6 @@
     padding: var(--space-2) var(--space-3);
   }
   .name {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text);
   }
   .scroll {
@@ -377,7 +375,6 @@
     font-size: var(--font-size-sm);
   }
   .why {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .why.failed,

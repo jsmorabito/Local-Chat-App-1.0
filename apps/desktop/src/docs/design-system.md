@@ -15,6 +15,41 @@ Every raw value for colour, spacing, size, radius, shadow, font and motion lives
 - **Names start with a group**: `--color-`, `--size-`, `--space-`, `--radius-`, `--font-`, `--z-` and so on. `tokens.test.ts` fails on anything else.
 - **Every `--color-` and `--shadow-` token has a light value and two dark ones.** One dark set applies when the system is dark, the other when you set the theme to dark in Settings.
 
+## Type
+
+### Sizes
+
+There are eight sizes. Use a token, `--font-size-…`, and don't add a size without a new job for it.
+
+| Token     | Size | Use it for                                                    |
+| --------- | ---- | ------------------------------------------------------------- |
+| `xs`      | 12px | Facts, hints and small group headings. Nothing is smaller.    |
+| `sm`      | 14px | Controls, lists, navigation and most of the interface.        |
+| `chat`    | 15px | Reading chat messages and notes.                              |
+| `md`      | 16px | The page default and section headings.                        |
+| `lg`      | 18px | Dialog titles and second-level headings in replies and notes. |
+| `xl`      | 22px | Page titles.                                                  |
+| `2xl`     | 28px | Headings in long pages: these docs and the style guide.       |
+| `display` | 36px | The new chat greeting and the docs title.                     |
+
+Weights are regular (400), medium (500), semibold (600) and bold (700, for bold text). Line heights are tight (1.25) for headings, normal (1.5) for most text, chat (1.6) for messages and relaxed (1.7) for documentation.
+
+### Text styles
+
+A text style names a job. It sets size, weight and line height, and lives in `styles/type.css`. Colour and spacing stay with the component.
+
+| Class              | Size, weight, line height | Use it for                                                       |
+| ------------------ | ------------------------- | ---------------------------------------------------------------- |
+| `text-meta`        | 12, regular, 1.5          | Facts about something: times, ids, counts, hints.                |
+| `text-eyebrow`     | 12, medium, 1.5           | The heading of a small group. Written as typed, not in capitals. |
+| `text-label`       | 14, medium, 1.5           | The name of one item or field.                                   |
+| `text-title`       | 16, semibold, 1.25        | The heading of a section.                                        |
+| `text-large-title` | 22, semibold, 1.25        | The name of the page.                                            |
+
+- **Use a style when the text does that job**, on any element: `<h2 class="text-title">`.
+- **Don't set size, weight or line height on the same element.** A component's own rule beats the shared class without any warning.
+- **Buttons, badges, fields and navigation set their own type.** So do chat replies, notes and these pages, where the text is written, not laid out.
+
 ## Themes
 
 Light and dark follow the system unless **Settings › General** sets one; the choice is written to `<html data-theme="light|dark">`. Check both for any visual change. The theme button in the docs header changes the same setting.

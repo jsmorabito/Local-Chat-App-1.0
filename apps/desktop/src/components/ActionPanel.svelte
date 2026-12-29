@@ -107,7 +107,7 @@
   <ul bind:this={list} role="listbox" aria-label="Actions">
     {#each shown as action, n (action.id)}
       {#if action.section && action.section !== shown[n - 1]?.section}
-        <li class="section" role="presentation">{action.section}</li>
+        <li class="section text-eyebrow" role="presentation">{action.section}</li>
       {/if}
       <li role="presentation">
         <button
@@ -213,7 +213,6 @@
   }
   .section {
     padding: var(--space-2) var(--space-3) var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .none {

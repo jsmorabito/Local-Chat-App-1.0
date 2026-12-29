@@ -529,7 +529,7 @@
       <VoiceGlyph kind={dictating.text === null ? "transcribing" : "listening"} {levels} />
     </div>
   {/if}
-  <p class="count" aria-live="off">{count} {count === 1 ? "character" : "characters"}</p>
+  <p class="count text-meta" aria-live="off">{count} {count === 1 ? "character" : "characters"}</p>
 </div>
 
 <style>
@@ -859,7 +859,6 @@
     bottom: var(--space-2);
     left: var(--space-0);
     margin: var(--space-0);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
     text-align: center;
     pointer-events: none;

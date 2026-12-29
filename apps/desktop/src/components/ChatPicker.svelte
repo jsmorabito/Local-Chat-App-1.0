@@ -67,7 +67,7 @@
     spellcheck="false"
   />
   <ul bind:this={list} role="listbox" aria-label="Chats">
-    <li class="heading" role="presentation">Chats</li>
+    <li class="heading text-eyebrow" role="presentation">Chats</li>
     <li role="presentation">
       <button
         type="button"
@@ -79,7 +79,7 @@
         onclick={() => pick(0)}
       >
         <span class="t">New chat</span>
-        <span class="sub">
+        <span class="sub text-meta">
           {#if current === undefined}<span class="dot" aria-hidden="true"></span>Current ·{/if}
           Start from a blank message
         </span>
@@ -97,7 +97,7 @@
           onclick={() => pick(n + 1)}
         >
           <span class="t">{item.title}</span>
-          <span class="sub">
+          <span class="sub text-meta">
             {#if item.key === current}<span class="dot" aria-hidden="true"></span>Current ·{/if}
             {new Date(item.updated).toLocaleDateString()}
           </span>
@@ -150,7 +150,6 @@
   }
   .heading {
     padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   button {
@@ -181,7 +180,6 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .dot {

@@ -175,7 +175,7 @@
   {#if openReport}
     <div class="top">
       <a class="back" href={href({ name: "artifacts" })}>← Artifacts</a>
-      <h1>{openReport.title}</h1>
+      <h1 class="text-large-title">{openReport.title}</h1>
       <Badge tone="neutral">Report</Badge>
       <span class="spacer"></span>
       <Button size="sm" onclick={() => openReport && copyPath(openReport)}>Copy path</Button>
@@ -193,7 +193,7 @@
   {:else if open}
     <div class="top">
       <a class="back" href={href({ name: "artifacts" })}>← Artifacts</a>
-      <h1>{open.title}</h1>
+      <h1 class="text-large-title">{open.title}</h1>
       <Badge tone={open.project ? "accent" : "neutral"}>{open.project ?? "General"}</Badge>
       <span class="spacer"></span>
       <Button size="sm" onclick={() => copyPath(open)}>Copy path</Button>
@@ -211,7 +211,7 @@
     {/key}
   {:else}
     <div class="top">
-      <h1>Artifacts</h1>
+      <h1 class="text-large-title">Artifacts</h1>
       <span class="spacer"></span>
       <Button size="sm" onclick={load}>Refresh</Button>
     </div>
@@ -269,7 +269,7 @@
       </ul>
     {/if}
     {#if loaded && reportsVisible}
-      <h2>Reports</h2>
+      <h2 class="text-title">Reports</h2>
       {#if reportList.libraryLabel === null}
         <p class="hint">
           Choose an agent folder in Settings › Libraries, and the notes the assistant saves in its
@@ -332,13 +332,9 @@
   }
   h1 {
     margin: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   h2 {
     margin: var(--space-8) var(--space-0) var(--space-1);
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-semibold);
   }
   .reports {
     display: flex;

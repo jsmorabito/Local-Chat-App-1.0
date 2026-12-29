@@ -1,6 +1,7 @@
 import { mount } from "svelte";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/type.css";
 import App from "./App.svelte";
 import { onWindowBlur } from "./lib/backend";
 import { watchScrolling } from "./lib/scrollbars";

@@ -50,19 +50,19 @@
   {:else}
     <dl class="totals">
       <div>
-        <dt>System prompt</dt>
+        <dt class="text-eyebrow">System prompt</dt>
         <dd>{kb(breakdown.systemChars)} characters</dd>
       </div>
       <div>
-        <dt>Tools</dt>
+        <dt class="text-eyebrow">Tools</dt>
         <dd>{breakdown.tools.length} · {kb(breakdown.toolChars)} characters</dd>
       </div>
       <div>
-        <dt>Messages</dt>
+        <dt class="text-eyebrow">Messages</dt>
         <dd>{breakdown.messageCount} · {kb(breakdown.messageChars)} characters</dd>
       </div>
       <div>
-        <dt>About</dt>
+        <dt class="text-eyebrow">About</dt>
         <dd>{approxTokens(breakdown.totalChars).toLocaleString()} tokens</dd>
       </div>
     </dl>
@@ -158,7 +158,6 @@
     border-radius: var(--radius-sm);
   }
   dt {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   dd {

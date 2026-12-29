@@ -23,7 +23,7 @@
 <section class="group" role="group" aria-labelledby={title ? id : undefined}>
   {#if title}
     <div class="head">
-      <h2 {id}>{title}</h2>
+      <h2 class="text-title" {id}>{title}</h2>
       {#if add}
         <button
           type="button"
@@ -83,8 +83,6 @@
   }
   h2 {
     margin: var(--space-0) var(--space-0) var(--space-1);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   .summary {
     margin: var(--space-0) var(--space-0) var(--space-2);
