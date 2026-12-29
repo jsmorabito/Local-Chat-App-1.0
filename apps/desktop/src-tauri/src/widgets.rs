@@ -150,6 +150,41 @@ pub fn data_only(text: String) -> String {
     }
 }
 
+/// The calendars you chose not to show in views (the `calendarsHidden` setting), by name.
+pub fn hidden_calendars(settings: &crate::settings::Settings) -> Vec<String> {
+    settings
+        .extra
+        .get("calendarsHidden")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Events with those of a hidden calendar left out, for what views read. Apple Calendar answers
+/// with `{ "records": [{ "calendar": "Work", ... }] }`; anything else is left as it is.
+pub fn without_calendars(tool: &str, text: String, hidden: &[String]) -> String {
+    if tool != "calendar_events" || hidden.is_empty() {
+        return text;
+    }
+    let Ok(mut answer) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return text;
+    };
+    let Some(records) = answer.get_mut("records").and_then(|r| r.as_array_mut()) else {
+        return text;
+    };
+    records.retain(|event| {
+        event
+            .get("calendar")
+            .and_then(|c| c.as_str())
+            .is_none_or(|name| !hidden.iter().any(|h| h == name))
+    });
+    answer.to_string()
+}
+
 pub fn widgets_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("widgets")
 }
@@ -520,6 +555,27 @@ impl Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_calendars_events_are_left_out() {
+        let answer = r#"{"records":[{"title":"A","calendar":"Work"},{"title":"B","calendar":"Home"},{"title":"C"}]}"#;
+        let hidden = vec!["Work".to_string()];
+        let shown = without_calendars("calendar_events", answer.into(), &hidden);
+        assert!(!shown.contains("\"A\""), "{shown}");
+        assert!(
+            shown.contains("\"B\"") && shown.contains("\"C\""),
+            "{shown}"
+        );
+        // Other tools, and answers in another shape, are untouched.
+        assert_eq!(
+            without_calendars("list_events", answer.into(), &hidden),
+            answer
+        );
+        assert_eq!(
+            without_calendars("calendar_events", "no".into(), &hidden),
+            "no"
+        );
+    }
 
     fn tool(connection: &str, name: &str) -> ToolRef {
         ToolRef {

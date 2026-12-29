@@ -200,6 +200,8 @@ export interface Settings {
   taskAddTo?: string;
   /** Sources hidden in the floating window's Tasks: a connection's name, or "local" for the checklist. */
   taskSourcesHidden?: string[];
+  /** Calendars whose events views leave out, by name. */
+  calendarsHidden?: string[];
   /** Repositories and teams hidden in Tasks, each as "<connection>::<repository or team>". */
   taskScopesHidden?: string[];
   /** Whether the Tasks checklist is kept in step with Task App's. */
@@ -1512,6 +1514,12 @@ export async function saveTaskView(choices: {
 }): Promise<void> {
   if (!inTauri()) return;
   return invoke("save_task_view", choices);
+}
+
+/** Which calendars Home and the floating window leave out, by name. */
+export async function saveHiddenCalendars(hidden: string[]): Promise<void> {
+  if (!inTauri()) return;
+  return invoke("save_hidden_calendars", { hidden });
 }
 
 /** "Don't suggest this" on a Connect card: the assistant stops offering this catalog service. */

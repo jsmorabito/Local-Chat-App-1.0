@@ -627,10 +627,16 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
     Ok(())
 }
 
-/// The Tasks view's own choices (where new tasks go, and what is hidden). They are kept among the
-/// keys this version doesn't type, and change only through `save_task_view`, so a window holding
-/// an older copy of the settings can't put them back.
-pub const TASK_VIEW_KEYS: [&str; 3] = ["taskAddTo", "taskSourcesHidden", "taskScopesHidden"];
+/// What views let you choose: where new tasks go, and which sources, teams and calendars are
+/// hidden. These are kept among the keys this version doesn't type, and change only through
+/// `save_task_view` and `save_hidden_calendars`, so a window holding an older copy of the settings
+/// can't put them back.
+pub const VIEW_KEYS: [&str; 4] = [
+    "taskAddTo",
+    "taskSourcesHidden",
+    "taskScopesHidden",
+    "calendarsHidden",
+];
 
 /// Apply a settings update from the webview. Libraries are approved folders, so they can only
 /// change through the library commands (native folder picker), never through a plain update.
@@ -657,8 +663,8 @@ pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     // The browser for web search is an app the app starts: only its own command changes it.
     incoming.web.browser = stored.web.browser.clone();
     incoming.obsidian.saved_folders = stored.obsidian.saved_folders.clone();
-    // The Tasks view's choices change only through their own command.
-    for key in TASK_VIEW_KEYS {
+    // The views' choices change only through their own commands.
+    for key in VIEW_KEYS {
         match stored.extra.get(key) {
             Some(value) => {
                 incoming.extra.insert(key.to_string(), value.clone());
@@ -739,6 +745,17 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_update_cannot_change_the_hidden_calendars() {
+        let mut stored = Settings::default();
+        stored
+            .extra
+            .insert("calendarsHidden".into(), serde_json::json!(["Work"]));
+        // An older copy, from a window opened before the choice.
+        let merged = merge_ui_update(&stored, Settings::default());
+        assert_eq!(merged.extra["calendarsHidden"], serde_json::json!(["Work"]));
+    }
     use serde_json::json;
 
     fn store() -> (tempfile::TempDir, SettingsStore) {
