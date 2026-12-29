@@ -13,6 +13,7 @@ import {
   type CodeChatSummary,
   type CodeChatTarget,
 } from "./backend";
+import { isSeen, markSeen, RECENT } from "./needsYou";
 import { href } from "./router";
 
 /** How often the running sessions are checked, and how often the list is read again. */
@@ -30,6 +31,8 @@ export const codeChats = $state<{
   error: string | null;
   /** The app a click on a code chat opens it in; unset is Interfacer. */
   openIn: CodeChatTarget | undefined;
+  /** Counts finished sessions seen or dismissed, which are kept outside Svelte's state. */
+  seen: number;
 }>({
   sessions: [],
   status: {},
@@ -38,6 +41,7 @@ export const codeChats = $state<{
   listed: false,
   error: null,
   openIn: undefined,
+  seen: 0,
 });
 
 export async function loadCodeChats(): Promise<void> {
@@ -57,11 +61,30 @@ export async function loadCodeChats(): Promise<void> {
   }
 }
 
+/** When a session finished, while that is still news: recent, and not opened or dismissed. */
+export function finishedAt(id: string): number | undefined {
+  const at = codeChats.finished[id];
+  if (at === undefined || codeChats.status[id] !== "idle" || Date.now() - at >= RECENT) return;
+  return codeChats.seen >= 0 && !isSeen(`code:${id}`, String(at)) ? at : undefined;
+}
+
+/** You've opened or dismissed this session: it isn't marked as finished until it finishes anew. */
+export function seeCodeChat(id: string): void {
+  const at = finishedAt(id);
+  if (at === undefined) return;
+  markSeen(`code:${id}`, String(at));
+  codeChats.seen++;
+}
+
+// Another window saw or dismissed one.
+if (typeof window !== "undefined") window.addEventListener("storage", () => codeChats.seen++);
+
 /**
  * For a click on a link to a code chat. With another app chosen, opens it there; otherwise the
  * link is followed. If that app can't open it, you get Interfacer's page, which says why.
  */
 export function openChosen(event: MouseEvent, id: string): void {
+  seeCodeChat(id);
   const target = codeChats.openIn;
   // ⌘-click and the like keep what they do for any link.
   if (!target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -93,7 +116,7 @@ async function loadStatus(): Promise<void> {
     codeChats.status = {};
   }
   try {
-    codeChats.finished = await codeChatsFinished();
+    codeChats.finished = (await codeChatsFinished()) ?? {};
   } catch {
     codeChats.finished = {};
   }

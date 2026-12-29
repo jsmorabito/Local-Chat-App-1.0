@@ -14,6 +14,9 @@ const openedListeners = new Set<(key: string) => void>();
 /** This window isn't the one you're using: it is behind Home or another app, or hidden. */
 let away = false;
 
+/** Whether this window is out of your sight. */
+export const isAway = () => away;
+
 const onScreen = () => [...(viewing === undefined ? [] : [viewing]), ...shown.keys()];
 
 function changed() {

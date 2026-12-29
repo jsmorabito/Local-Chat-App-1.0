@@ -1,10 +1,17 @@
 <script lang="ts">
   // A Claude Code session in the sidebar's chat list: a code icon tells it from your own chats,
-  // and a dot says when it is working or waiting for you.
+  // and a dot says when it is working, waiting for you or finished.
+  import ActivityDot from "./ActivityDot.svelte";
   import Icon from "./Icon.svelte";
   import MenuList, { type MenuEntry } from "./ui/MenuList.svelte";
   import type { CodeChatStatus, CodeChatSummary } from "../lib/backend";
-  import { codeChats, openChosen, setCodeChatMark } from "../lib/codeChats.svelte";
+  import {
+    codeChats,
+    finishedAt,
+    openChosen,
+    seeCodeChat,
+    setCodeChatMark,
+  } from "../lib/codeChats.svelte";
   import { projectMenu } from "../lib/projectMenu";
   import { ensureProjectId, type LoadedProject } from "../lib/projects";
   import { href } from "../lib/router";
@@ -64,6 +71,18 @@
           },
         ]
       : []),
+    // For one you have already read somewhere else, such as the Claude app.
+    ...(finishedAt(session.id) !== undefined
+      ? [
+          {
+            label: "Dismiss finished dot",
+            onselect: () => {
+              menuOpen = false;
+              seeCodeChat(session.id);
+            },
+          },
+        ]
+      : []),
     {
       label: mark?.pinned ? "Unpin" : "Pin",
       onselect: () => void change(() => setCodeChatMark(session.id, { pinned: !mark?.pinned })),
@@ -103,9 +122,11 @@
       {/if}
     </span>
     {#if status === "busy"}
-      <span class="dot busy" role="img" aria-label="Working"></span>
+      <ActivityDot state="running" label="Working" />
     {:else if status === "waiting"}
-      <span class="dot waiting" role="img" aria-label="Waiting for you"></span>
+      <ActivityDot state="waiting" label="Waiting for you" />
+    {:else if finishedAt(session.id) !== undefined}
+      <ActivityDot state="finished" label="Finished" />
     {/if}
   </a>
   {#if projects}
@@ -172,24 +193,6 @@
     font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
-  .dot {
-    flex: none;
-    width: var(--space-2);
-    height: var(--space-2);
-    border-radius: var(--radius-full);
-    background: var(--color-accent);
-  }
-  .busy {
-    animation: pulse var(--duration-pulse) ease-in-out infinite;
-  }
-  .waiting {
-    background: var(--color-warning);
-  }
-  @keyframes pulse {
-    50% {
-      opacity: 0.3;
-    }
-  }
   /* The ⋯ button, as on your chats' rows: it shows while you point at the row, and the title
      fades out under it. */
   .more {
@@ -224,14 +227,9 @@
     text-overflow: clip;
     mask-image: var(--size-fade-under-button);
   }
-  li:has(.more):hover .dot,
-  li:has(.more):focus-within .dot,
-  li.open .dot {
+  li:has(.more):hover :global(.activity-dot),
+  li:has(.more):focus-within :global(.activity-dot),
+  li.open :global(.activity-dot) {
     visibility: hidden;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .busy {
-      animation: none;
-    }
   }
 </style>

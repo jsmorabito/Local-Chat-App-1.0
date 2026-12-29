@@ -3,11 +3,18 @@
   // code chats that are working, and what has finished. It only points you there; you answer in
   // the chat itself.
   import { onMount } from "svelte";
+  import ActivityDot from "./ActivityDot.svelte";
   import Icon from "./Icon.svelte";
   import { askWaiting, getSettings, listChats, onWaiting, type WaitingItem } from "../lib/backend";
   import { toItem } from "../lib/chatList";
-  import { codeChats, openChosen, watchCodeChats } from "../lib/codeChats.svelte";
-  import { finishedRuns, isSeen, markSeen, RECENT, type FinishedRun } from "../lib/needsYou";
+  import {
+    codeChats,
+    finishedAt,
+    openChosen,
+    seeCodeChat,
+    watchCodeChats,
+  } from "../lib/codeChats.svelte";
+  import { finishedRuns, isSeen, markSeen, type FinishedRun } from "../lib/needsYou";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
 
@@ -60,11 +67,8 @@
   const done = $derived(
     listed
       .flatMap((s) => {
-        const at = codeChats.finished[s.id];
-        const recent = at !== undefined && Date.now() - at < RECENT;
-        return recent && codeChats.status[s.id] === "idle" && unseen(`code:${s.id}`, at)
-          ? [{ ...s, at }]
-          : [];
+        const at = finishedAt(s.id);
+        return at === undefined ? [] : [{ ...s, at }];
       })
       .sort((a, b) => b.at - a.at),
   );
@@ -172,12 +176,16 @@
       {#each waiting as item, i (i)}
         <li>
           <a class="row" href={href({ name: "chat", chatId: item.chatKey })}>
-            <span class="title">{titleOf(item.chatKey)}</span>
-            <span class="why">
-              {item.kind === "approval" ? "Waiting for your approval" : "Held a result for you"}:
-              {item.tool}
+            <span class="words">
+              <span class="title">{titleOf(item.chatKey)}</span>
+              <span class="why">
+                {item.kind === "approval" ? "Waiting for your approval" : "Held a result for you"}:
+                {item.tool}
+              </span>
             </span>
+            <ActivityDot state="waiting" />
           </a>
+          <span class="no-dismiss"></span>
         </li>
       {/each}
       {#each sessions as session (session.id)}
@@ -187,17 +195,25 @@
             href={href({ name: "code", session: session.id })}
             onclick={(e) => openChosen(e, session.id)}
           >
-            <span class="title">{session.title}</span>
-            <span class="why">Code chat waiting for you</span>
+            <span class="words">
+              <span class="title">{session.title}</span>
+              <span class="why">Code chat waiting for you</span>
+            </span>
+            <ActivityDot state="waiting" />
           </a>
+          <span class="no-dismiss"></span>
         </li>
       {/each}
       {#each working as key (key)}
         <li>
           <a class="row" href={href({ name: "chat", chatId: key })}>
-            <span class="title">{titleOf(key)}</span>
-            <span class="why">Working</span>
+            <span class="words">
+              <span class="title">{titleOf(key)}</span>
+              <span class="why">Working</span>
+            </span>
+            <ActivityDot state="running" />
           </a>
+          <span class="no-dismiss"></span>
         </li>
       {/each}
       {#each busy as session (session.id)}
@@ -207,9 +223,13 @@
             href={href({ name: "code", session: session.id })}
             onclick={(e) => openChosen(e, session.id)}
           >
-            <span class="title">{session.title}</span>
-            <span class="why">Code chat working</span>
+            <span class="words">
+              <span class="title">{session.title}</span>
+              <span class="why">Code chat working</span>
+            </span>
+            <ActivityDot state="running" />
           </a>
+          <span class="no-dismiss"></span>
         </li>
       {/each}
       {#each replied as item (item.chatKey)}
@@ -220,8 +240,11 @@
             href={href({ name: "chat", chatId: item.chatKey })}
             onclick={() => dismissFinished(id, item.at)}
           >
-            <span class="title">{titleOf(item.chatKey)}</span>
-            <span class="why">Reply finished</span>
+            <span class="words">
+              <span class="title">{titleOf(item.chatKey)}</span>
+              <span class="why">Reply finished</span>
+            </span>
+            <ActivityDot state="finished" />
           </a>
           <button
             type="button"
@@ -238,19 +261,19 @@
           <a
             class="row"
             href={href({ name: "code", session: session.id })}
-            onclick={(e) => {
-              openChosen(e, session.id);
-              dismissFinished(`code:${session.id}`, session.at);
-            }}
+            onclick={(e) => openChosen(e, session.id)}
           >
-            <span class="title">{session.title}</span>
-            <span class="why">Code chat finished</span>
+            <span class="words">
+              <span class="title">{session.title}</span>
+              <span class="why">Code chat finished</span>
+            </span>
+            <ActivityDot state="finished" />
           </a>
           <button
             type="button"
             class="dismiss"
             aria-label={`Dismiss ${session.title}`}
-            onclick={() => dismissFinished(`code:${session.id}`, session.at)}
+            onclick={() => seeCodeChat(session.id)}
           >
             <Icon name="x" />
           </button>
@@ -263,10 +286,13 @@
             href={run.chat ? href({ name: "chat", chatId: run.chat }) : href({ name: "schedules" })}
             onclick={() => dismiss(run)}
           >
-            <span class="title">{run.name}</span>
-            <span class="why" class:failed={run.failed}>
-              {run.failed ? "Scheduled run failed" : "Scheduled run finished"}
+            <span class="words">
+              <span class="title">{run.name}</span>
+              <span class="why" class:failed={run.failed}>
+                {run.failed ? "Scheduled run failed" : "Scheduled run finished"}
+              </span>
             </span>
+            {#if !run.failed}<ActivityDot state="finished" />{/if}
           </a>
           <button
             type="button"
@@ -324,7 +350,8 @@
   .row {
     display: flex;
     flex: 1;
-    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
     min-width: var(--space-0);
     padding: var(--space-2);
     color: var(--color-text);
@@ -333,6 +360,12 @@
   }
   .row:hover {
     background: var(--color-bg-subtle);
+  }
+  .words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: var(--space-0);
   }
   .title,
   .why {
@@ -350,6 +383,11 @@
   .why.failed,
   .error {
     color: var(--color-danger);
+  }
+  /* Keeps the dots in one line with those of rows you can dismiss. */
+  .no-dismiss {
+    flex: none;
+    width: var(--size-control);
   }
   .dismiss {
     display: inline-flex;

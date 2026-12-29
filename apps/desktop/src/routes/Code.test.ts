@@ -2,9 +2,9 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, NO_EXPERIMENTS, resetMemoryBackend } from "../lib/backend";
-import { resetCodeChats } from "../lib/codeChats.svelte";
+import { codeChats, finishedAt, resetCodeChats } from "../lib/codeChats.svelte";
 import CodePage from "./Code.svelte";
 
 const APOLLO = "11111111-2222-3333-4444-555555555555";
@@ -35,6 +35,7 @@ describe("code page (mocked IPC)", () => {
   let openFails: string | null;
   let startFails: string | null;
   let statuses: Record<string, string>;
+  let finished: Record<string, number>;
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
   beforeEach(() => {
@@ -42,6 +43,8 @@ describe("code page (mocked IPC)", () => {
     openFails = null;
     startFails = null;
     statuses = {};
+    finished = {};
+    localStorage.clear();
     calls.length = 0;
     mockIPC(
       (cmd, args) => {
@@ -54,6 +57,7 @@ describe("code page (mocked IPC)", () => {
           };
         if (cmd === "code_chats_list") return SESSIONS;
         if (cmd === "code_chats_status") return statuses;
+        if (cmd === "code_chats_finished") return finished;
         if (cmd === "pick_connection_folder") return "/made/up/mercury";
         if (cmd === "code_chats_new") {
           if (startFails) throw startFails;
@@ -130,6 +134,26 @@ describe("code page (mocked IPC)", () => {
     statuses = { [APOLLO]: "waiting" };
     render(CodePage, { session: APOLLO });
     expect(await screen.findByText(/Waiting for you/)).toBeTruthy();
+  });
+
+  it("counts a finished session as seen while you read it", async () => {
+    statuses = { [APOLLO]: "idle" };
+    finished = { [APOLLO]: Date.now() - 1000 };
+    render(CodePage, { session: APOLLO });
+    await waitFor(() => expect(codeChats.finished[APOLLO]).toBeDefined());
+    await waitFor(() => expect(finishedAt(APOLLO)).toBeUndefined());
+  });
+
+  it("waits until you come back to the window to count it as seen", async () => {
+    statuses = { [APOLLO]: "idle" };
+    finished = { [APOLLO]: Date.now() - 1000 };
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    window.dispatchEvent(new Event("blur"));
+    render(CodePage, { session: APOLLO });
+    await waitFor(() => expect(finishedAt(APOLLO)).toBeDefined());
+    window.dispatchEvent(new Event("focus"));
+    expect(finishedAt(APOLLO)).toBeUndefined();
+    vi.restoreAllMocks();
   });
 
   it("shows a session with its tool calls folded, and loads earlier messages", async () => {
