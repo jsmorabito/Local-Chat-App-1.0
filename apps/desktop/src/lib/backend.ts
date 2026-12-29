@@ -2486,14 +2486,16 @@ export async function openRouteInMainWindow(route: string): Promise<void> {
 }
 
 /** The main window should show this page (payload: its hash, like "#/settings/providers"). */
-/** Something in a chat that waits for your answer, in the window running its reply. */
-export interface WaitingItem {
-  chatKey: string;
-  kind: "approval" | "held";
-  tool: string;
-}
+/**
+ * A chat the window running its reply has something to say about: a request that waits for your
+ * answer, a reply being written, or one that finished and you haven't opened.
+ */
+export type WaitingItem =
+  | { chatKey: string; kind: "approval" | "held"; tool: string }
+  | { chatKey: string; kind: "working" }
+  | { chatKey: string; kind: "finished"; at: number };
 
-/** Everything one window has waiting. */
+/** Everything one window says about its chats. */
 export interface WindowWaiting {
   window: string;
   items: WaitingItem[];
@@ -2512,6 +2514,16 @@ export async function onWaitingAsked(handler: () => void): Promise<() => void> {
 export async function tellWaiting(items: WaitingItem[]): Promise<void> {
   if (!inTauri()) return;
   await emit("waiting-here", { window: getCurrentWebviewWindow().label, items });
+}
+
+/** A window tells the others you've seen a chat there. */
+export async function tellChatOpened(key: string): Promise<void> {
+  if (inTauri()) await emit("chat-opened", key);
+}
+
+export async function onChatOpened(handler: (key: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("chat-opened", (e) => handler(e.payload));
 }
 
 export async function onWaiting(handler: (waiting: WindowWaiting) => void): Promise<() => void> {
@@ -2731,6 +2743,11 @@ export async function searchCodeChats(query: string): Promise<CodeChatHit[]> {
 /** What each running session is doing, by id. */
 export async function codeChatStatuses(): Promise<Record<string, CodeChatStatus>> {
   return inTauri() ? invoke("code_chats_status") : {};
+}
+
+/** When each idle session last finished working, by id, in milliseconds. */
+export async function codeChatsFinished(): Promise<Record<string, number>> {
+  return inTauri() ? invoke("code_chats_finished") : {};
 }
 
 export async function newCodeChat(folder: string, target: CodeChatTarget): Promise<void> {

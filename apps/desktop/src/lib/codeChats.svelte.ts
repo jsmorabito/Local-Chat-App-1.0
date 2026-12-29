@@ -2,6 +2,7 @@
 // ones are running. Both are read again while something on screen is using them.
 import {
   codeChatMarks,
+  codeChatsFinished,
   codeChatStatuses,
   markCodeChat,
   type CodeChatMark,
@@ -17,11 +18,13 @@ const LIST_EVERY = 5;
 export const codeChats = $state<{
   sessions: CodeChatSummary[];
   status: Record<string, CodeChatStatus>;
+  /** When each idle session last finished working, by id. */
+  finished: Record<string, number>;
   /** Pins and projects, by session id. */
   marks: Record<string, CodeChatMark>;
   listed: boolean;
   error: string | null;
-}>({ sessions: [], status: {}, marks: {}, listed: false, error: null });
+}>({ sessions: [], status: {}, finished: {}, marks: {}, listed: false, error: null });
 
 export async function loadCodeChats(): Promise<void> {
   try {
@@ -55,6 +58,11 @@ async function loadStatus(): Promise<void> {
   } catch {
     // Without it the list still works; there are just no dots.
     codeChats.status = {};
+  }
+  try {
+    codeChats.finished = await codeChatsFinished();
+  } catch {
+    codeChats.finished = {};
   }
 }
 
@@ -90,6 +98,7 @@ export function watchCodeChats(): () => void {
 export function resetCodeChats(): void {
   codeChats.sessions = [];
   codeChats.status = {};
+  codeChats.finished = {};
   codeChats.marks = {};
   codeChats.listed = false;
   codeChats.error = null;

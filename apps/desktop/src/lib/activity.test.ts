@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activityOf,
   onActivity,
+  onOpened,
+  showing,
   replyEnded,
   replyStarted,
   resetActivity,
@@ -48,5 +51,32 @@ describe("chat activity", () => {
     stop();
     replyEnded("a");
     expect(seen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("seeing a reply", () => {
+  it("leaves no dot for a chat a view in this window shows, and says it was seen", () => {
+    const seen = vi.fn();
+    const stop = onOpened(seen);
+    const hide = showing("a");
+    seen.mockClear();
+    replyStarted("a");
+    replyEnded("a");
+    expect(activityOf("a")).toBeNull();
+    expect(seen).toHaveBeenCalledWith("a");
+    hide();
+    stop();
+  });
+
+  it("keeps the dot for the open chat until you come back to the window", () => {
+    setViewing("a");
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    window.dispatchEvent(new Event("blur"));
+    replyStarted("a");
+    replyEnded("a");
+    expect(activityOf("a")).toBe("unseen");
+    window.dispatchEvent(new Event("focus"));
+    expect(activityOf("a")).toBeNull();
+    vi.restoreAllMocks();
   });
 });

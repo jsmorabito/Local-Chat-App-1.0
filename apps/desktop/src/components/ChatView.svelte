@@ -92,6 +92,7 @@
     type Pick,
   } from "../lib/replyTarget";
   import { href } from "../lib/router";
+  import { showing } from "../lib/activity";
   import { isStreaming, redirectStream, startStream, stopStream, subscribe } from "../lib/streams";
   import { parseChat } from "@local-chat/chat-format";
   import Composer from "./Composer.svelte";
@@ -1606,6 +1607,12 @@
   let editText = $state("");
   let branching = $state(false);
   const openKey = $derived(open ? keyOf(open.ref) : null);
+
+  // A reply you watched here, in whichever window, isn't listed as finished.
+  $effect(() => {
+    const key = openKey;
+    if (key) return untrack(() => showing(key));
+  });
 
   /**
    * The user connected a service from a Connect card in message `index`: once the reply in

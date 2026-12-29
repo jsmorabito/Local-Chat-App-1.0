@@ -2534,6 +2534,19 @@ fn code_chats_root(window: &tauri::Window) -> Result<PathBuf, String> {
     code_chats::projects_dir().ok_or_else(|| "Couldn't find your home folder.".into())
 }
 
+/// Home lists code chats in its Needs you widget, so it may see which there are and what they
+/// are doing. Reading what was said, and every change, stays with the main window.
+fn may_list_code_chats(label: &str) -> bool {
+    label == "main" || label == home::LABEL
+}
+
+fn code_chats_listing_root(window: &tauri::Window) -> Result<PathBuf, String> {
+    if !may_list_code_chats(window.label()) {
+        return Err("Code chats aren't shown in this window.".into());
+    }
+    code_chats::projects_dir().ok_or_else(|| "Couldn't find your home folder.".into())
+}
+
 /// Where the pins and projects you give code chats are kept.
 fn code_chat_marks_file(window: &tauri::Window) -> Result<PathBuf, String> {
     code_chats_root(window)?;
@@ -2545,7 +2558,9 @@ fn code_chat_marks_file(window: &tauri::Window) -> Result<PathBuf, String> {
 async fn code_chats_marks(
     window: tauri::Window,
 ) -> Result<std::collections::HashMap<String, code_chats::Mark>, String> {
-    let file = code_chat_marks_file(&window)?;
+    code_chats_listing_root(&window)?;
+    let dir = window.path().app_config_dir().map_err(|e| e.to_string())?;
+    let file = dir.join("code-chats.json");
     tauri::async_runtime::spawn_blocking(move || code_chats::marks(&file))
         .await
         .map_err(|e| e.to_string())?
@@ -2566,7 +2581,7 @@ async fn code_chats_mark(
 /// Your Claude Code sessions, newest first (see code_chats.rs).
 #[tauri::command]
 async fn code_chats_list(window: tauri::Window) -> Result<Vec<code_chats::Summary>, String> {
-    let root = code_chats_root(&window)?;
+    let root = code_chats_listing_root(&window)?;
     tauri::async_runtime::spawn_blocking(move || code_chats::list(&root))
         .await
         .map_err(|e| e.to_string())
@@ -2610,12 +2625,23 @@ async fn code_chats_search(
         .map_err(|e| e.to_string())
 }
 
+/// When each idle session last finished working.
+#[tauri::command]
+async fn code_chats_finished(
+    window: tauri::Window,
+) -> Result<std::collections::HashMap<String, i64>, String> {
+    let root = code_chats_listing_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::finished(&root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Which sessions are running now, and what each is doing.
 #[tauri::command]
 async fn code_chats_status(
     window: tauri::Window,
 ) -> Result<std::collections::HashMap<String, String>, String> {
-    let root = code_chats_root(&window)?;
+    let root = code_chats_listing_root(&window)?;
     tauri::async_runtime::spawn_blocking(move || code_chats::statuses(&root))
         .await
         .map_err(|e| e.to_string())
@@ -3779,6 +3805,7 @@ pub fn run() {
             code_chats_open,
             code_chats_search,
             code_chats_status,
+            code_chats_finished,
             code_chats_new,
             skill_hub_find,
             skill_hub_text,
@@ -3941,5 +3968,19 @@ mod tests {
             !BYPASS_WARNING.contains("  "),
             "line continuation left double spaces"
         );
+    }
+}
+
+#[cfg(test)]
+mod code_chat_window_tests {
+    use super::may_list_code_chats;
+
+    #[test]
+    fn home_may_list_code_chats_but_the_small_windows_may_not() {
+        assert!(may_list_code_chats("main"));
+        assert!(may_list_code_chats(super::home::LABEL));
+        for label in ["quick", "action", "launcher", "pill"] {
+            assert!(!may_list_code_chats(label));
+        }
     }
 }

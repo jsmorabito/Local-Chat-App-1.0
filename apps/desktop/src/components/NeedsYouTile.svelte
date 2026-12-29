@@ -1,45 +1,100 @@
 <script lang="ts">
-  // The "Needs you" widget on Home and the Dashboard: replies waiting for your approval, held
-  // results, code chats waiting for you and scheduled runs that have finished. It only points you
-  // there; you answer in the chat itself.
+  // The "Needs you" widget on Home and the Dashboard: what waits for your answer, the chats and
+  // code chats that are working, and what has finished. It only points you there; you answer in
+  // the chat itself.
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import { askWaiting, getSettings, listChats, onWaiting, type WaitingItem } from "../lib/backend";
   import { toItem } from "../lib/chatList";
   import { codeChats, watchCodeChats } from "../lib/codeChats.svelte";
-  import { finishedRuns, markSeen, type FinishedRun } from "../lib/needsYou";
+  import { finishedRuns, isSeen, markSeen, RECENT, type FinishedRun } from "../lib/needsYou";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
 
   /** How often finished runs are looked for while the widget is open. */
   const AGAIN_MS = 30_000;
+  /** A window that hasn't answered this long after being asked has gone. */
+  const ANSWER_MS = 2_000;
 
   /** What each window said it has waiting. */
   let windows = $state<Record<string, WaitingItem[]>>({});
   let titles = $state<Record<string, string>>({});
+  /** Every chat there is, once the list has been read. */
+  let known = $state<Set<string> | null>(null);
   let runs = $state<FinishedRun[]>([]);
   let code = $state(false);
   let loaded = $state(false);
   let error = $state<string | null>(null);
 
-  const waiting = $derived(Object.values(windows).flat());
-  const sessions = $derived(
-    code ? codeChats.sessions.filter((s) => codeChats.status[s.id] === "waiting") : [],
+  const chats = $derived(Object.values(windows).flat());
+  const waiting = $derived(
+    chats.flatMap((c) => (c.kind === "approval" || c.kind === "held" ? [c] : [])),
   );
-  const empty = $derived(!waiting.length && !sessions.length && !runs.length);
+  // Two windows can report the same chat, so each is listed once. A reply that asks for your
+  // approval is still being written; it is listed as waiting.
+  const working = $derived(
+    [...new Set(chats.filter((c) => c.kind === "working").map((c) => c.chatKey))].filter(
+      (key) => !waiting.some((w) => w.chatKey === key),
+    ),
+  );
+  /** Counts dismissals, which are kept outside Svelte's state. */
+  let dismissals = $state(0);
+  const unseen = (id: string, at: number) => dismissals >= 0 && !isSeen(id, String(at));
+  const replied = $derived.by(() => {
+    const latest: Record<string, number> = {};
+    for (const c of chats) {
+      if (c.kind === "finished") latest[c.chatKey] = Math.max(c.at, latest[c.chatKey] ?? 0);
+    }
+    return (
+      Object.entries(latest)
+        .map(([chatKey, at]) => ({ chatKey, at }))
+        // A chat that has since been deleted, renamed or moved has nowhere to go.
+        .filter((c) => !known || known.has(c.chatKey))
+        .filter((c) => !working.includes(c.chatKey) && unseen(`chat:${c.chatKey}`, c.at))
+        .sort((a, b) => b.at - a.at)
+    );
+  });
+  const listed = $derived(code ? codeChats.sessions : []);
+  const sessions = $derived(listed.filter((s) => codeChats.status[s.id] === "waiting"));
+  const busy = $derived(listed.filter((s) => codeChats.status[s.id] === "busy"));
+  const done = $derived(
+    listed
+      .flatMap((s) => {
+        const at = codeChats.finished[s.id];
+        const recent = at !== undefined && Date.now() - at < RECENT;
+        return recent && codeChats.status[s.id] === "idle" && unseen(`code:${s.id}`, at)
+          ? [{ ...s, at }]
+          : [];
+      })
+      .sort((a, b) => b.at - a.at),
+  );
+  const empty = $derived(
+    !waiting.length &&
+      !working.length &&
+      !replied.length &&
+      !sessions.length &&
+      !busy.length &&
+      !done.length &&
+      !runs.length,
+  );
 
   /** A chat's name, or its file's name while the list isn't read. */
   const titleOf = (key: string) => titles[key] ?? key.split("/").at(-1)!.replace(/\.md$/i, "");
 
+  async function loadChats() {
+    try {
+      const items = (await listChats()).chats.map(toItem);
+      titles = Object.fromEntries(items.map((c) => [c.key, c.title]));
+      known = new Set(items.map((c) => c.key));
+    } catch {
+      // The rows are then named after their files.
+    }
+  }
+
   async function load() {
     try {
-      const [found, list, saved] = await Promise.all([
-        finishedRuns(),
-        listChats().catch(() => ({ chats: [] })),
-        getSettings(),
-      ]);
+      const [found, saved] = await Promise.all([finishedRuns(), getSettings(), loadChats()]);
       runs = found;
-      titles = Object.fromEntries(list.chats.map(toItem).map((c) => [c.key, c.title]));
       code = saved.settings.experimental?.codeChats === true;
       error = null;
     } catch (e) {
@@ -54,26 +109,52 @@
     if (code) return watchCodeChats();
   });
 
+  function dismissFinished(id: string, at: number) {
+    markSeen(id, String(at));
+    dismissals++;
+  }
+
   function dismiss(run: FinishedRun) {
-    markSeen(run);
+    markSeen(run.slug, run.at);
     runs = runs.filter((r) => r.slug !== run.slug);
   }
 
   onMount(() => {
     const scope = createScope();
-    const listening = onWaiting((w) => (windows = { ...windows, [w.window]: w.items }));
+    /** The windows heard from since they were last asked. */
+    let answered = new Set<string>();
+    let dropping: ReturnType<typeof setTimeout> | undefined;
+    // A window that was closed or reloaded can't take its rows back, so they're dropped here.
+    function ask() {
+      answered = new Set();
+      void askWaiting();
+      clearTimeout(dropping);
+      dropping = setTimeout(() => {
+        windows = Object.fromEntries(Object.entries(windows).filter(([w]) => answered.has(w)));
+      }, ANSWER_MS);
+    }
+    const listening = onWaiting((w) => {
+      answered.add(w.window);
+      windows = { ...windows, [w.window]: w.items };
+      // The message may be about a chat that is new, renamed or gone.
+      if (w.items.some((i) => i.kind === "finished")) void loadChats();
+    });
     scope.keep(listening);
     // Asked once the answers can be heard.
-    void listening.then(askWaiting).catch(() => {});
+    void listening.then(ask).catch(() => {});
     void load();
-    const timer = setInterval(() => void load(), AGAIN_MS);
+    const timer = setInterval(() => {
+      void load();
+      ask();
+    }, AGAIN_MS);
     const onFocus = () => {
       void load();
-      void askWaiting();
+      ask();
     };
     window.addEventListener("focus", onFocus);
     return () => {
       clearInterval(timer);
+      clearTimeout(dropping);
       window.removeEventListener("focus", onFocus);
       scope.dispose();
     };
@@ -84,6 +165,9 @@
   <div class="bar"><span class="name">Needs you</span></div>
   <div class="scroll">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if code && codeChats.error}
+      <p class="error" role="alert">Couldn't check your code chats: {codeChats.error}</p>
+    {/if}
     <ul>
       {#each waiting as item, i (i)}
         <li>
@@ -102,6 +186,63 @@
             <span class="title">{session.title}</span>
             <span class="why">Code chat waiting for you</span>
           </a>
+        </li>
+      {/each}
+      {#each working as key (key)}
+        <li>
+          <a class="row" href={href({ name: "chat", chatId: key })}>
+            <span class="title">{titleOf(key)}</span>
+            <span class="why">Working</span>
+          </a>
+        </li>
+      {/each}
+      {#each busy as session (session.id)}
+        <li>
+          <a class="row" href={href({ name: "code", session: session.id })}>
+            <span class="title">{session.title}</span>
+            <span class="why">Code chat working</span>
+          </a>
+        </li>
+      {/each}
+      {#each replied as item (item.chatKey)}
+        {@const id = `chat:${item.chatKey}`}
+        <li>
+          <a
+            class="row"
+            href={href({ name: "chat", chatId: item.chatKey })}
+            onclick={() => dismissFinished(id, item.at)}
+          >
+            <span class="title">{titleOf(item.chatKey)}</span>
+            <span class="why">Reply finished</span>
+          </a>
+          <button
+            type="button"
+            class="dismiss"
+            aria-label={`Dismiss ${titleOf(item.chatKey)}`}
+            onclick={() => dismissFinished(id, item.at)}
+          >
+            <Icon name="x" />
+          </button>
+        </li>
+      {/each}
+      {#each done as session (session.id)}
+        <li>
+          <a
+            class="row"
+            href={href({ name: "code", session: session.id })}
+            onclick={() => dismissFinished(`code:${session.id}`, session.at)}
+          >
+            <span class="title">{session.title}</span>
+            <span class="why">Code chat finished</span>
+          </a>
+          <button
+            type="button"
+            class="dismiss"
+            aria-label={`Dismiss ${session.title}`}
+            onclick={() => dismissFinished(`code:${session.id}`, session.at)}
+          >
+            <Icon name="x" />
+          </button>
         </li>
       {/each}
       {#each runs as run (run.slug)}
@@ -127,7 +268,9 @@
         </li>
       {/each}
     </ul>
-    {#if loaded && empty && !error}<p class="hint">Nothing needs you.</p>{/if}
+    {#if loaded && empty && !error && !(code && codeChats.error)}<p class="hint">
+        Nothing needs you.
+      </p>{/if}
   </div>
 </section>
 
