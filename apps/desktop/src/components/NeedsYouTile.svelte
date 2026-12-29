@@ -8,7 +8,9 @@
   import { askWaiting, getSettings, listChats, onWaiting, type WaitingItem } from "../lib/backend";
   import { toItem } from "../lib/chatList";
   import {
+    askedAt,
     codeChats,
+    dismissQuestion,
     finishedAt,
     openChosen,
     seeCodeChat,
@@ -64,11 +66,12 @@
   const listed = $derived(code ? codeChats.sessions : []);
   const sessions = $derived(listed.filter((s) => codeChats.status[s.id] === "waiting"));
   const busy = $derived(listed.filter((s) => codeChats.status[s.id] === "busy"));
+  const asked = $derived(listed.filter((s) => askedAt(s.id) !== undefined));
   const done = $derived(
     listed
       .flatMap((s) => {
         const at = finishedAt(s.id);
-        return at === undefined ? [] : [{ ...s, at }];
+        return at === undefined || askedAt(s.id) !== undefined ? [] : [{ ...s, at }];
       })
       .sort((a, b) => b.at - a.at),
   );
@@ -78,6 +81,7 @@
       !replied.length &&
       !sessions.length &&
       !busy.length &&
+      !asked.length &&
       !done.length &&
       !runs.length,
   );
@@ -202,6 +206,29 @@
             <ActivityDot state="waiting" />
           </a>
           <span class="no-dismiss"></span>
+        </li>
+      {/each}
+      {#each asked as session (session.id)}
+        <li>
+          <a
+            class="row"
+            href={href({ name: "code", session: session.id })}
+            onclick={(e) => openChosen(e, session.id)}
+          >
+            <span class="words">
+              <span class="title">{session.title}</span>
+              <span class="why">Code chat asked you a question</span>
+            </span>
+            <ActivityDot state="waiting" />
+          </a>
+          <button
+            type="button"
+            class="dismiss"
+            aria-label={`Dismiss ${session.title}`}
+            onclick={() => dismissQuestion(session.id)}
+          >
+            <Icon name="x" />
+          </button>
         </li>
       {/each}
       {#each working as key (key)}

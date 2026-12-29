@@ -10,6 +10,8 @@
     finishedAt,
     openChosen,
     seeCodeChat,
+    askedAt,
+    dismissQuestion,
     setCodeChatMark,
   } from "../lib/codeChats.svelte";
   import { projectMenu } from "../lib/projectMenu";
@@ -72,7 +74,18 @@
         ]
       : []),
     // For one you have already read somewhere else, such as the Claude app.
-    ...(finishedAt(session.id) !== undefined
+    ...(askedAt(session.id) !== undefined
+      ? [
+          {
+            label: "Dismiss question dot",
+            onselect: () => {
+              menuOpen = false;
+              dismissQuestion(session.id);
+            },
+          },
+        ]
+      : []),
+    ...(askedAt(session.id) === undefined && finishedAt(session.id) !== undefined
       ? [
           {
             label: "Dismiss finished dot",
@@ -125,6 +138,8 @@
       <ActivityDot state="running" label="Working" />
     {:else if status === "waiting"}
       <ActivityDot state="waiting" label="Waiting for you" />
+    {:else if askedAt(session.id) !== undefined}
+      <ActivityDot state="waiting" label="Asked you a question" />
     {:else if finishedAt(session.id) !== undefined}
       <ActivityDot state="finished" label="Finished" />
     {/if}

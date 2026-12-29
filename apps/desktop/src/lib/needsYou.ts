@@ -88,7 +88,8 @@ function seen(): Record<string, string> {
 
 /**
  * You've dealt with something that finished: it isn't listed again until it finishes anew.
- * `id` is a scheduled run's slug, `chat:<key>` or `code:<session id>`.
+ * `id` is a scheduled run's slug, `chat:<key>`, `code:<session id>` or
+ * `ask:<session id>`.
  */
 export function markSeen(id: string, at: string) {
   localStorage.setItem(SEEN, JSON.stringify({ ...seen(), [id]: at }));
