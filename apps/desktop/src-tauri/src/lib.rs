@@ -2535,7 +2535,8 @@ fn code_chats_root(window: &tauri::Window) -> Result<PathBuf, String> {
 }
 
 /// Home lists code chats in its Needs you widget, so it may see which there are and what they
-/// are doing. Reading what was said, and every change, stays with the main window.
+/// are doing, and open one in the app you chose. Reading what was said, and every change, stays
+/// with the main window.
 fn may_list_code_chats(label: &str) -> bool {
     label == "main" || label == home::LABEL
 }
@@ -2607,7 +2608,7 @@ async fn code_chats_open(
     id: String,
     target: code_chats::Target,
 ) -> Result<(), String> {
-    let root = code_chats_root(&window)?;
+    let root = code_chats_listing_root(&window)?;
     tauri::async_runtime::spawn_blocking(move || code_chats::open(&root, &id, target))
         .await
         .map_err(|e| e.to_string())?

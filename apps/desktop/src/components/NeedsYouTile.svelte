@@ -6,7 +6,7 @@
   import Icon from "./Icon.svelte";
   import { askWaiting, getSettings, listChats, onWaiting, type WaitingItem } from "../lib/backend";
   import { toItem } from "../lib/chatList";
-  import { codeChats, watchCodeChats } from "../lib/codeChats.svelte";
+  import { codeChats, openChosen, watchCodeChats } from "../lib/codeChats.svelte";
   import { finishedRuns, isSeen, markSeen, RECENT, type FinishedRun } from "../lib/needsYou";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
@@ -182,7 +182,11 @@
       {/each}
       {#each sessions as session (session.id)}
         <li>
-          <a class="row" href={href({ name: "code", session: session.id })}>
+          <a
+            class="row"
+            href={href({ name: "code", session: session.id })}
+            onclick={(e) => openChosen(e, session.id)}
+          >
             <span class="title">{session.title}</span>
             <span class="why">Code chat waiting for you</span>
           </a>
@@ -198,7 +202,11 @@
       {/each}
       {#each busy as session (session.id)}
         <li>
-          <a class="row" href={href({ name: "code", session: session.id })}>
+          <a
+            class="row"
+            href={href({ name: "code", session: session.id })}
+            onclick={(e) => openChosen(e, session.id)}
+          >
             <span class="title">{session.title}</span>
             <span class="why">Code chat working</span>
           </a>
@@ -230,7 +238,10 @@
           <a
             class="row"
             href={href({ name: "code", session: session.id })}
-            onclick={() => dismissFinished(`code:${session.id}`, session.at)}
+            onclick={(e) => {
+              openChosen(e, session.id);
+              dismissFinished(`code:${session.id}`, session.at);
+            }}
           >
             <span class="title">{session.title}</span>
             <span class="why">Code chat finished</span>

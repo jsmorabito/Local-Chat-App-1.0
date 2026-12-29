@@ -4,12 +4,16 @@ import {
   codeChatMarks,
   codeChatsFinished,
   codeChatStatuses,
+  getSettings,
+  openCodeChat,
   markCodeChat,
   type CodeChatMark,
   listCodeChats,
   type CodeChatStatus,
   type CodeChatSummary,
+  type CodeChatTarget,
 } from "./backend";
+import { href } from "./router";
 
 /** How often the running sessions are checked, and how often the list is read again. */
 export const STATUS_MS = 3000;
@@ -24,7 +28,17 @@ export const codeChats = $state<{
   marks: Record<string, CodeChatMark>;
   listed: boolean;
   error: string | null;
-}>({ sessions: [], status: {}, finished: {}, marks: {}, listed: false, error: null });
+  /** The app a click on a code chat opens it in; unset is Interfacer. */
+  openIn: CodeChatTarget | undefined;
+}>({
+  sessions: [],
+  status: {},
+  finished: {},
+  marks: {},
+  listed: false,
+  error: null,
+  openIn: undefined,
+});
 
 export async function loadCodeChats(): Promise<void> {
   try {
@@ -36,6 +50,25 @@ export async function loadCodeChats(): Promise<void> {
   } finally {
     codeChats.listed = true;
   }
+  try {
+    codeChats.openIn = (await getSettings()).settings.codeChatsOpenIn;
+  } catch {
+    codeChats.openIn = undefined;
+  }
+}
+
+/**
+ * For a click on a link to a code chat. With another app chosen, opens it there; otherwise the
+ * link is followed. If that app can't open it, you get Interfacer's page, which says why.
+ */
+export function openChosen(event: MouseEvent, id: string): void {
+  const target = codeChats.openIn;
+  // ⌘-click and the like keep what they do for any link.
+  if (!target || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  openCodeChat(id, target).catch(() => {
+    location.hash = href({ name: "code", session: id });
+  });
 }
 
 /** Pins a code chat or adds it to a project. Shown at once, and undone if it can't be saved. */
@@ -102,4 +135,5 @@ export function resetCodeChats(): void {
   codeChats.marks = {};
   codeChats.listed = false;
   codeChats.error = null;
+  codeChats.openIn = undefined;
 }

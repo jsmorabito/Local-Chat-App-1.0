@@ -66,6 +66,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: "General",
     words: "experimental claude code sessions terminal",
   },
+  {
+    label: "Open code chats in",
+    section: "general",
+    page: "General",
+    words: "experimental claude app desktop terminal default",
+  },
   { label: "Dashboard", section: "general", page: "General", words: "experimental widgets hide" },
   {
     label: "Channels",

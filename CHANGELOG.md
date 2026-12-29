@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- **Open code chats in** (Settings › General, under Code chats) sends a click on a code chat straight to the Claude app or a terminal. It starts as Interfacer. A chat's ⋯ menu still has **Read in Interfacer**.
 - Code chats now appear in the **Needs you** widget on Home. Before, they only showed on the Dashboard.
 - The **Needs you** widget now also shows the chats and code chats that are working, and the ones that have finished. A finished one stays until you open or dismiss it.
 - The Project widget no longer says you have no projects when they couldn't be loaded.

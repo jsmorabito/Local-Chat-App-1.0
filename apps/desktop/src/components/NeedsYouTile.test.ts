@@ -6,7 +6,7 @@ import { replyEnded, replyStarted, resetActivity } from "../lib/activity";
 import { resetApprovals } from "../lib/approvals";
 import { emit } from "@tauri-apps/api/event";
 import { DEFAULT_SETTINGS } from "../lib/backend";
-import { resetCodeChats } from "../lib/codeChats.svelte";
+import { codeChats, resetCodeChats } from "../lib/codeChats.svelte";
 import { hold, resetHeld } from "../lib/heldResults";
 import { shareWaiting } from "../lib/needsYou";
 import NeedsYouTile from "./NeedsYouTile.svelte";
@@ -15,18 +15,23 @@ const run = new Date().toISOString();
 const finished = Date.now() - 1000;
 let codeStatus = "";
 let names: string[] = [];
+let openIn: string | undefined;
+let opened: unknown[] = [];
 
 beforeEach(() => {
   localStorage.clear();
   codeStatus = "";
   names = ["Plan.md"];
+  openIn = undefined;
+  opened = [];
   mockWindows("main");
   mockIPC(
-    (cmd) => {
+    (cmd, args) => {
       if (cmd === "get_settings") {
         return {
           settings: {
             ...DEFAULT_SETTINGS,
+            codeChatsOpenIn: openIn,
             libraries: [{ id: "lib-1", label: "Agent", path: "/x" }],
             agentLibrary: "lib-1",
             experimental: { ...DEFAULT_SETTINGS.experimental, schedules: true, codeChats: true },
@@ -50,6 +55,7 @@ beforeEach(() => {
       if (cmd === "code_chats_status") return { s1: codeStatus };
       if (cmd === "code_chats_finished") return codeStatus === "idle" ? { s1: finished } : {};
       if (cmd === "code_chats_marks") return {};
+      if (cmd === "code_chats_open") opened.push(args);
       if (cmd === "list_chats") {
         const chats = names.map((path) => ({
           libraryId: "lib-1",
@@ -123,6 +129,17 @@ describe("the Needs you widget", () => {
     render(NeedsYouTile);
     const row = await screen.findByRole("link", { name: /Fix the build/ });
     expect(row.textContent).toContain("Code chat working");
+  });
+
+  it("opens a code chat in the app you chose", async () => {
+    codeStatus = "busy";
+    openIn = "desktop";
+    render(NeedsYouTile);
+    const row = await screen.findByRole("link", { name: /Fix the build/ });
+    await waitFor(() => expect(codeChats.openIn).toBe("desktop"));
+    await fireEvent.click(row);
+    expect(opened).toEqual([{ id: "s1", target: "desktop" }]);
+    expect(location.hash).toBe("");
   });
 
   it("lists a finished code chat until you dismiss it", async () => {

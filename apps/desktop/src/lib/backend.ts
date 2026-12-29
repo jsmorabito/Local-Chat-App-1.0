@@ -208,6 +208,8 @@ export interface Settings {
   taskChecklistSync?: boolean;
   /** The floating window's side chat: "off" (not kept), a chat folder's id, or unset for the first one. */
   sideChatSave?: string;
+  /** Where clicking a code chat opens it; unset reads it on Interfacer's own Code page. */
+  codeChatsOpenIn?: CodeChatTarget | undefined;
   /** The help and settings button wears a glass orb instead of the turning solid. */
   helpOrb?: boolean;
   /** Auto mode's reviewer model (task 7.2); unset until the user picks one. */
