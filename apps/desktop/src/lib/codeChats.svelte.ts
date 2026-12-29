@@ -2,6 +2,7 @@
 // ones are running. Both are read again while something on screen is using them.
 import {
   codeChatMarks,
+  codeChatsAsking,
   codeChatsFinished,
   codeChatStatuses,
   getSettings,
@@ -25,6 +26,8 @@ export const codeChats = $state<{
   status: Record<string, CodeChatStatus>;
   /** When each idle session last finished working, by id. */
   finished: Record<string, number>;
+  /** The finished sessions whose last reply asks you something. */
+  asking: string[];
   /** Pins and projects, by session id. */
   marks: Record<string, CodeChatMark>;
   listed: boolean;
@@ -37,6 +40,7 @@ export const codeChats = $state<{
   sessions: [],
   status: {},
   finished: {},
+  asking: [],
   marks: {},
   listed: false,
   error: null,
@@ -66,6 +70,26 @@ export function finishedAt(id: string): number | undefined {
   const at = codeChats.finished[id];
   if (at === undefined || codeChats.status[id] !== "idle" || Date.now() - at >= RECENT) return;
   return codeChats.seen >= 0 && !isSeen(`code:${id}`, String(at)) ? at : undefined;
+}
+
+/**
+ * When a session asked you something you haven't answered or dismissed. Opening it leaves this
+ * in place, since the question is still waiting.
+ */
+export function askedAt(id: string): number | undefined {
+  const at = codeChats.finished[id];
+  if (at === undefined || !codeChats.asking.includes(id)) return;
+  if (codeChats.status[id] !== "idle" || Date.now() - at >= RECENT) return;
+  return codeChats.seen >= 0 && !isSeen(`ask:${id}`, String(at)) ? at : undefined;
+}
+
+/** You won't answer this session's question, so it stops being listed. */
+export function dismissQuestion(id: string): void {
+  const at = askedAt(id);
+  if (at === undefined) return;
+  seeCodeChat(id);
+  markSeen(`ask:${id}`, String(at));
+  codeChats.seen++;
 }
 
 /** You've opened or dismissed this session: it isn't marked as finished until it finishes anew. */
@@ -120,6 +144,11 @@ async function loadStatus(): Promise<void> {
   } catch {
     codeChats.finished = {};
   }
+  try {
+    codeChats.asking = (await codeChatsAsking()) ?? [];
+  } catch {
+    codeChats.asking = [];
+  }
 }
 
 let users = 0;
@@ -155,6 +184,7 @@ export function resetCodeChats(): void {
   codeChats.sessions = [];
   codeChats.status = {};
   codeChats.finished = {};
+  codeChats.asking = [];
   codeChats.marks = {};
   codeChats.listed = false;
   codeChats.error = null;

@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- A code chat whose last reply ends with a question now has the orange dot, in the sidebar and in **Needs you**, instead of the finished one. It stays until you answer or dismiss it.
 - **Needs you** marks its rows with the sidebar's dots: pulsing while a chat works, still once it has finished, and orange while it waits for you. A finished code chat now has the still dot in the sidebar too, until you open it or dismiss it from its ⋯ menu.
 - **Open code chats in** (Settings › General, under Code chats) sends a click on a code chat straight to the Claude app or a terminal. It starts as Interfacer. A chat's ⋯ menu still has **Read in Interfacer**.
 - Code chats now appear in the **Needs you** widget on Home. Before, they only showed on the Dashboard.
