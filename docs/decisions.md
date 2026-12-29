@@ -1360,3 +1360,20 @@ Not yet: Codex and other agents, replying from Interfacer, and saving a session 
 Pins and the project a code chat is in are kept in `code-chats.json` in the app's config folder,
 not in Claude Code's files, which are only ever read. So they don't follow you to another computer
 or show in Obsidian, unlike a chat's own `project-id`.
+
+## D38 — The Mail widget reads Gmail through Google's connector (2026-12-28)
+
+**Decision:** Home has a built-in Mail widget. It calls one tool, `search_threads`, on a connector
+named Gmail, the same way D20's views call theirs (`floating.rs`). The catalog's Gmail entry asks
+Google only for `gmail.readonly`.
+
+**Why:** Google runs the server, so the app needs no mail code or password handling. Read-only
+access means a message written to mislead the model can't make it send or delete mail.
+
+**Limits:** connecting Gmail also gives chats its read tools. The server lists tools that write too;
+Google refuses them without the access to do it. Email text is shown only as text, and a thread's
+link is opened only if it goes to `mail.google.com`.
+
+**Sign-in:** Google's servers list their tools to anyone and refuse only the calls, so a service that
+needs your own sign-in client counts as signed out until there is a saved sign-in. Tried with a real
+account on 2026-12-28: read-only access was enough.

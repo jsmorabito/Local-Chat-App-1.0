@@ -56,6 +56,22 @@
     "site": "https://calendar.google.com"
   },
   {
+    "id": "gmail",
+    "name": "Gmail",
+    "description": "Your Gmail threads, through Google's own connector. It only reads your mail.",
+    "kind": "url",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "needs": {
+      "type": "oauth-client",
+      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "port": 53682,
+      "helpUrl": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+      "helpLabel": "How to set it up in Google Cloud"
+    },
+    "hint": "You make a Google sign-in client once (it works only for your account), then Connect opens your browser to sign in. It only reads your mail.",
+    "site": "https://mail.google.com"
+  },
+  {
     "id": "apple-calendar",
     "name": "Apple Calendar",
     "description": "Events from the Calendar app on this Mac.",

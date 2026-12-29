@@ -97,6 +97,16 @@ pub fn catalog() -> Vec<Entry> {
     serde_json::from_str(CATALOG_JSON).expect("connectorCatalog.json is valid")
 }
 
+/// Whether `url` is a service you have to sign in to with your own client (Google's). Such a server
+/// lists its tools to anyone and refuses only when one is called, so connecting can't tell.
+pub fn needs_own_client(url: &str) -> bool {
+    let trimmed = |u: &str| u.trim().trim_end_matches('/').to_ascii_lowercase();
+    catalog().iter().any(|e| {
+        e.needs.as_ref().is_some_and(|n| n.kind == "oauth-client")
+            && e.url.as_deref().is_some_and(|u| trimmed(u) == trimmed(url))
+    })
+}
+
 /// Where one catalog service stands for this user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
@@ -465,6 +475,16 @@ mod tests {
             o(json!({ "id": "github", "user_asked": true })).status,
             OutcomeStatus::Ok
         );
+    }
+
+    #[test]
+    fn google_services_need_your_own_client() {
+        assert!(needs_own_client("https://gmailmcp.googleapis.com/mcp/v1"));
+        assert!(needs_own_client(
+            "https://calendarmcp.googleapis.com/mcp/v1/"
+        ));
+        assert!(!needs_own_client("https://mcp.linear.app/mcp"));
+        assert!(!needs_own_client("https://example.com/mcp"));
     }
 
     #[test]

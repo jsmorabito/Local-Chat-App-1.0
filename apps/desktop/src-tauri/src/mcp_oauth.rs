@@ -124,6 +124,13 @@ impl CredentialStore for KeychainStore {
     }
 }
 
+/// Whether a sign-in is saved for this server at this address. It asks no server, so it also
+/// answers while you're offline.
+pub async fn has_saved_sign_in(access: &Arc<dyn SecretAccess>, server_id: &str, url: &str) -> bool {
+    let store = KeychainStore::new(access.clone(), server_id, url);
+    matches!(store.load().await, Ok(Some(c)) if c.token_response.is_some())
+}
+
 /// An auth manager for a server that was signed in before, or `None` when it wasn't.
 pub async fn saved_manager(
     access: &Arc<dyn SecretAccess>,
@@ -256,6 +263,14 @@ pub async fn sign_in(
     // stay saved; without one, the one kept before is used.
     let given = client.clone();
     let client = client.or_else(|| PresetClient::load(&access, server_id));
+    // Google won't register the app by itself, so say what to do rather than try.
+    if client.is_none() && crate::connections::needs_own_client(url) {
+        return Err(
+            "This service needs your own sign-in client first. Paste its client ID and secret \
+             into the Connect card on its page, then press Connect."
+                .to_string(),
+        );
+    }
     let registration = Registration::new(server_id);
     let (listener, port) = bind(client.as_ref().and_then(|c| c.port)).await?;
     let redirect = format!("http://127.0.0.1:{port}/callback");
@@ -481,6 +496,17 @@ mod tests {
         assert!(a.load().await.unwrap().is_none());
     }
 
+    #[tokio::test]
+    async fn a_saved_sign_in_is_seen_without_asking_the_server() {
+        let access: Arc<dyn SecretAccess> = Arc::new(Memory::default());
+        let url = "https://gmailmcp.googleapis.com/mcp/v1";
+        assert!(!has_saved_sign_in(&access, "g", url).await);
+        // `creds` has no token: that isn't a sign-in.
+        let store = KeychainStore::new(access.clone(), "g", url);
+        store.save(creds()).await.unwrap();
+        assert!(!has_saved_sign_in(&access, "g", url).await);
+    }
+
     #[test]
     fn a_client_you_made_is_kept_per_server_and_read_back() {
         let access: Arc<dyn SecretAccess> = Arc::new(Memory::default());
@@ -508,6 +534,16 @@ mod tests {
             access.get(&client_key("m-3")).unwrap(),
             r#"{"clientId":"x"}"#
         );
+    }
+
+    #[tokio::test]
+    async fn google_without_your_client_says_what_to_do() {
+        let access: Arc<dyn SecretAccess> = Arc::new(Memory::default());
+        let url = "https://gmailmcp.googleapis.com/mcp/v1";
+        let error = sign_in(access, "g", url, None, |_| panic!("no page to open"))
+            .await
+            .unwrap_err();
+        assert!(error.contains("client ID and secret"), "{error}");
     }
 
     #[test]

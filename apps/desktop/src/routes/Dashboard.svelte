@@ -12,6 +12,7 @@
   import TasksTile from "../components/TasksTile.svelte";
   import PinnedTile from "../components/PinnedTile.svelte";
   import ProjectTile from "../components/ProjectTile.svelte";
+  import MailTile from "../components/MailTile.svelte";
   import { href } from "../lib/router";
   import {
     addStarterWidgets,
@@ -79,6 +80,7 @@
     { id: "builtin-tasks", name: "Tasks", size: { cols: 4, rows: 6 } },
     { id: "builtin-pinned", name: "Pinned", size: { cols: 8, rows: 4 } },
     { id: "builtin-project", name: "Project", size: { cols: 4, rows: 6 } },
+    { id: "builtin-mail", name: "Mail", size: { cols: 6, rows: 6 } },
   ];
   /** Widgets you removed from the grid, with the size each had. */
   let removed = $state<Tile[]>([]);
@@ -391,6 +393,7 @@
             <div class="built-in" inert={editing}>
               {#if id === "builtin-pinned"}<PinnedTile />
               {:else if id === "builtin-project"}<ProjectTile />
+              {:else if id === "builtin-mail"}<MailTile />
               {:else}<TasksTile />{/if}
             </div>
           {/if}
