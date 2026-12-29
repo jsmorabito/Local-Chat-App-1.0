@@ -5,7 +5,8 @@
   import ToolGroup from "../components/ToolGroup.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
-  import { codeChats, watchCodeChats } from "../lib/codeChats.svelte";
+  import { codeChats, seeCodeChat, watchCodeChats } from "../lib/codeChats.svelte";
+  import { isAway } from "../lib/activity";
   import {
     getSettings,
     newCodeChat,
@@ -153,6 +154,14 @@
   function refresh() {
     if (enabled && session && !loadingEarlier) void load(session);
   }
+  // A session you have open here has been seen.
+  function see() {
+    const id = session;
+    if (id && !isAway()) untrack(() => seeCodeChat(id));
+  }
+  $effect(() => {
+    if (session && codeChats.finished[session]) see();
+  });
   let before: string | undefined;
   $effect(() => {
     const now = session ? codeChats.status[session] : undefined;
@@ -185,7 +194,12 @@
       : "";
 </script>
 
-<svelte:window onfocus={refresh} />
+<svelte:window
+  onfocus={() => {
+    refresh();
+    see();
+  }}
+/>
 
 <main class="code">
   {#if enabled === false}

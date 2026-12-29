@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ActivityDot from "./ActivityDot.svelte";
   import Icon from "./Icon.svelte";
   import type { ChatActivity } from "../lib/activity";
   import { href } from "../lib/router";
@@ -272,12 +273,10 @@
       {/if}
       <span class="title" class:unreadable={item.unreadable}>{label ?? item.title}</span>
       {#if activity}
-        <span
-          class="activity"
-          class:running={activity === "running"}
-          role="img"
-          aria-label={activity === "running" ? "Replying" : "New reply"}
-        ></span>
+        <ActivityDot
+          state={activity === "running" ? "running" : "finished"}
+          label={activity === "running" ? "Replying" : "New reply"}
+        />
       {/if}
       <!-- No library tag: every chat is on this computer for now (until there are cloud chats). -->
       {#if item.branchCount > 1}<span class="meta"
@@ -348,44 +347,20 @@
     color: var(--color-text-faint);
     font-style: italic;
   }
-  .row a:has(.activity) {
+  .row a:has(:global(.activity-dot)) {
     display: flex;
     align-items: center;
     gap: var(--space-2);
   }
-  .row a:has(.activity) .title {
+  .row a:has(:global(.activity-dot)) .title {
     flex: 1;
     min-width: 0;
   }
-  .activity {
-    flex: none;
-    width: var(--size-activity-dot);
-    height: var(--size-activity-dot);
-    background: var(--color-accent);
-    border-radius: var(--radius-full);
-  }
-  .activity.running {
-    animation: activity-pulse var(--duration-pulse) ease-in-out infinite;
-  }
   /* The ⋯ button takes this spot while you point at the row. */
-  .row:hover .activity,
-  .row:focus-within .activity,
-  .row.open .activity {
+  .row:hover :global(.activity-dot),
+  .row:focus-within :global(.activity-dot),
+  .row.open :global(.activity-dot) {
     visibility: hidden;
-  }
-  @keyframes activity-pulse {
-    0%,
-    100% {
-      opacity: 0.3;
-    }
-    50% {
-      opacity: 1;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .activity.running {
-      animation: none;
-    }
   }
   .row.nested a {
     display: flex;
