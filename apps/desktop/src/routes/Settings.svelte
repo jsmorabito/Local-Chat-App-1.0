@@ -46,6 +46,8 @@
   import ApprovalsSettings from "../components/ApprovalsSettings.svelte";
   import OpenAppsSettings from "../components/OpenAppsSettings.svelte";
   import MacActionsSettings from "../components/MacActionsSettings.svelte";
+  import { codeChats } from "../lib/codeChats.svelte";
+  import { isMac } from "../lib/shortcuts";
   import { EXPERIMENTS } from "../lib/experiments";
   import HelperModelSettings from "../components/HelperModelSettings.svelte";
   import SearxngSetup from "../components/SearxngSetup.svelte";
@@ -540,6 +542,19 @@
     }
   }
 
+  async function setCodeChatsOpenIn(value: string) {
+    if (!settings) return;
+    const next = $state.snapshot(settings) as Settings;
+    next.codeChatsOpenIn = value === "desktop" || value === "terminal" ? value : undefined;
+    try {
+      settings = await persist(next);
+      // The sidebar follows at once.
+      codeChats.openIn = next.codeChatsOpenIn;
+    } catch (e) {
+      error = failed(e);
+    }
+  }
+
   async function setHelpOrb(on: boolean) {
     if (!settings) return;
     const next = $state.snapshot(settings) as Settings;
@@ -799,6 +814,24 @@
                 onchange={(e) => setExperiment(item.key, e.currentTarget.checked)}
               />
             </SettingRow>
+            {#if item.key === "codeChats" && settings?.experimental?.codeChats}
+              <SettingRow
+                id="code-chats-open-in"
+                title="Open code chats in"
+                description="Where a code chat goes when you click it, in the sidebar, on Home or in a project."
+              >
+                <select
+                  id="code-chats-open-in"
+                  aria-describedby="code-chats-open-in-description"
+                  value={settings.codeChatsOpenIn ?? ""}
+                  onchange={(e) => setCodeChatsOpenIn(e.currentTarget.value)}
+                >
+                  <option value="">Interfacer</option>
+                  {#if isMac()}<option value="desktop">Claude app</option>{/if}
+                  <option value="terminal">Terminal</option>
+                </select>
+              </SettingRow>
+            {/if}
           {/each}
         </SettingsCard>
         <SettingsCard

@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- **Open code chats in** (Settings › General, under Code chats) sends a click on a code chat straight to the Claude app or a terminal. It starts as Interfacer. A chat's ⋯ menu still has **Read in Interfacer**.
+- Code chats now appear in the **Needs you** widget on Home. Before, they only showed on the Dashboard.
+- The **Needs you** widget now also shows the chats and code chats that are working, and the ones that have finished. A finished one stays until you open or dismiss it.
 - The Project widget no longer says you have no projects when they couldn't be loaded.
 - Home has an Ask box. Type a question or a task as soon as Home opens and press Enter: it is sent in the quick action window, over Home.
 - Under Home's date, a line shows your next event, how many tasks are overdue or due today, and the one to do first. Click the event or task to open it.

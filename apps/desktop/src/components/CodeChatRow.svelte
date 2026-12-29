@@ -4,7 +4,7 @@
   import Icon from "./Icon.svelte";
   import MenuList, { type MenuEntry } from "./ui/MenuList.svelte";
   import type { CodeChatStatus, CodeChatSummary } from "../lib/backend";
-  import { codeChats, setCodeChatMark } from "../lib/codeChats.svelte";
+  import { codeChats, openChosen, setCodeChatMark } from "../lib/codeChats.svelte";
   import { projectMenu } from "../lib/projectMenu";
   import { ensureProjectId, type LoadedProject } from "../lib/projects";
   import { href } from "../lib/router";
@@ -52,6 +52,18 @@
   }
 
   const menuItems = $derived<MenuEntry[]>([
+    // With another app chosen for clicks, this is the way to the page here.
+    ...(codeChats.openIn
+      ? [
+          {
+            label: "Read in Interfacer",
+            onselect: () => {
+              menuOpen = false;
+              location.hash = href({ name: "code", session: session.id });
+            },
+          },
+        ]
+      : []),
     {
       label: mark?.pinned ? "Unpin" : "Pin",
       onselect: () => void change(() => setCodeChatMark(session.id, { pinned: !mark?.pinned })),
@@ -78,6 +90,7 @@
 <li class:open={menuOpen} bind:this={row}>
   <a
     href={href({ name: "code", session: session.id })}
+    onclick={(e) => openChosen(e, session.id)}
     aria-current={active ? "page" : undefined}
     title={`${session.title}\n${session.folder}`}
   >

@@ -703,16 +703,16 @@ fn running(_pid: i32) -> bool {
     false
 }
 
-/// What each running session is doing: `busy`, `waiting` (for you) or `idle`. Claude Code keeps a
-/// small file for each one in `sessions`, beside `projects`.
-pub fn statuses(root: &Path) -> HashMap<String, String> {
+/// The record of each running session. Claude Code keeps a small file for each one in `sessions`,
+/// beside `projects`.
+fn running_records(root: &Path) -> Vec<(String, String, Value)> {
     let Some(folder) = root.parent().map(|p| p.join("sessions")) else {
-        return HashMap::new();
+        return Vec::new();
     };
     let Ok(files) = std::fs::read_dir(folder) else {
-        return HashMap::new();
+        return Vec::new();
     };
-    let mut found = HashMap::new();
+    let mut found = Vec::new();
     for file in files.flatten() {
         // The folder holds keys too; only the `.json` files are read.
         let path = file.path();
@@ -737,14 +737,41 @@ pub fn statuses(root: &Path) -> HashMap<String, String> {
             && matches!(status, "busy" | "waiting" | "idle")
             && i32::try_from(pid).is_ok_and(running)
         {
-            // A session can be running in two places. Say the one that most wants you.
-            let urgency = |s: &str| ["idle", "busy", "waiting"].iter().position(|o| *o == s);
-            let shown = found
-                .entry(id.to_string())
-                .or_insert_with(|| status.to_string());
-            if urgency(status) > urgency(shown) {
-                *shown = status.to_string();
-            }
+            found.push((id.to_string(), status.to_string(), record));
+        }
+    }
+    found
+}
+
+/// What each running session is doing: `busy`, `waiting` (for you) or `idle`.
+pub fn statuses(root: &Path) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    for (id, status, _) in running_records(root) {
+        // A session can be running in two places. Say the one that most wants you.
+        let urgency = |s: &str| ["idle", "busy", "waiting"].iter().position(|o| *o == s);
+        let shown = found.entry(id).or_insert_with(|| status.clone());
+        if urgency(&status) > urgency(shown) {
+            *shown = status;
+        }
+    }
+    found
+}
+
+/// A session that was opened and left alone is idle within this long of starting.
+const OPENING_MS: i64 = 5_000;
+
+/// When each idle session last finished working, in milliseconds. One that has only been opened
+/// hasn't finished anything.
+pub fn finished(root: &Path) -> HashMap<String, i64> {
+    let mut found = HashMap::new();
+    for (id, status, record) in running_records(root) {
+        let time = |key| record.get(key).and_then(Value::as_i64);
+        let (Some(started), Some(changed)) = (time("startedAt"), time("statusUpdatedAt")) else {
+            continue;
+        };
+        if status == "idle" && changed.saturating_sub(started) > OPENING_MS {
+            let latest = found.entry(id).or_insert(changed);
+            *latest = changed.max(*latest);
         }
     }
     found
@@ -1264,6 +1291,26 @@ mod tests {
         // Every word has to be in the same message.
         assert!(search(dir.path(), "countdown loop").is_empty());
         assert!(search(dir.path(), "  ").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_session_that_worked_has_finished() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir(&sessions).unwrap();
+        let other = "00000000-0000-0000-0000-000000000002";
+        let record = |id: &str, status: &str, changed: i64| {
+            serde_json::json!({
+                "sessionId": id, "status": status, "pid": std::process::id(),
+                "startedAt": 1_000, "statusUpdatedAt": changed,
+            })
+            .to_string()
+        };
+        std::fs::write(sessions.join("a.json"), record(ID, "idle", 60_000)).unwrap();
+        std::fs::write(sessions.join("b.json"), record(other, "idle", 1_100)).unwrap();
+        let found = finished(&dir.path().join("projects"));
+        assert_eq!(found, HashMap::from([(ID.to_string(), 60_000)]));
     }
 
     #[cfg(unix)]

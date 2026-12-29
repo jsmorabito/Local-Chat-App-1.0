@@ -28,7 +28,7 @@
   import { createChatFile } from "../lib/chats";
   import { chatProject } from "../lib/projectContext";
   import { issueLinksFor } from "../lib/projectSummary";
-  import { codeChats, setCodeChatMark, watchCodeChats } from "../lib/codeChats.svelte";
+  import { openChosen, codeChats, setCodeChatMark, watchCodeChats } from "../lib/codeChats.svelte";
   import { codeProjectId, FOLDER_MARK, repoOf } from "../lib/sidebarGroups";
   import Icon from "../components/Icon.svelte";
   import { href } from "../lib/router";
@@ -432,6 +432,7 @@
       to: href({ name: "chat", chatId: c.key }),
       where: c.libraryId !== open.libraryId ? c.libraryLabel : "",
       code: false,
+      session: undefined,
     }));
     const code = (showCode && open.id ? codeChats.sessions : [])
       .filter((s) => codeProjectId(s, codeChats.marks) === open.id)
@@ -442,6 +443,7 @@
         to: href({ name: "code", session: s.id }),
         where: s.project,
         code: true,
+        session: s.id,
       }));
     return [...mine, ...code].sort((a, b) => b.at - a.at);
   });
@@ -814,7 +816,9 @@
                 {#each allOf === keyOf(open) ? recent : recent.slice(0, RECENT) as c (c.key)}
                   <li>
                     {#if c.code}<Icon name="code" size="var(--size-icon-sm)" />{/if}
-                    <a href={c.to}>{c.title}</a>
+                    <a href={c.to} onclick={(e) => c.session && openChosen(e, c.session)}
+                      >{c.title}</a
+                    >
                     {#if c.where}<span class="where">{c.where}</span>{/if}
                     <span class="when">{day(c.at)}</span>
                   </li>
