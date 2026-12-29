@@ -32,6 +32,14 @@ interface Api {
     result: unknown,
   ): Record<string, string> | null;
   kindOf(source: { tool: string }): "calendar" | "tasks";
+  createArgs(typed: {
+    title: string;
+    date: string;
+    allDay: boolean;
+    start: string;
+    end: string;
+    calendar: string;
+  }): Record<string, string>;
 }
 
 const code = readFileSync(
@@ -498,5 +506,42 @@ describe("all-day entries in the week view", () => {
       ["Holiday", 4, 4, 1],
       ["Later", 6, 6, 0],
     ]);
+  });
+});
+
+describe("making an event in Apple Calendar", () => {
+  const typed = {
+    title: " Dentist ",
+    date: "2026-12-30",
+    allDay: false,
+    start: "14:00",
+    end: "15:00",
+    calendar: "",
+  };
+
+  it("asks for a timed event in local time, on your default calendar", () => {
+    expect(api.createArgs(typed)).toEqual({
+      action: "create",
+      title: "Dentist",
+      startDate: "2026-12-30 14:00:00",
+      endDate: "2026-12-30 15:00:00",
+    });
+  });
+
+  it("asks for an all-day event with dates alone, on the calendar you chose", () => {
+    expect(api.createArgs({ ...typed, allDay: true, calendar: "Work" })).toEqual({
+      action: "create",
+      title: "Dentist",
+      startDate: "2026-12-30",
+      endDate: "2026-12-30",
+      targetCalendar: "Work",
+    });
+  });
+
+  it("says what to fix instead of asking", () => {
+    expect(() => api.createArgs({ ...typed, title: "  " })).toThrow("title");
+    expect(() => api.createArgs({ ...typed, date: "" })).toThrow("date");
+    expect(() => api.createArgs({ ...typed, start: "" })).toThrow("start and an end");
+    expect(() => api.createArgs({ ...typed, end: "14:00" })).toThrow("after the start");
   });
 });

@@ -373,7 +373,77 @@ function title() {
   return `${short(days[0])} – ${short(days[6])}, ${days[6].getFullYear()}`;
 }
 
+/** Where an event can be made: Apple Calendar's one tool reads and creates. */
+const writer = () => sources.find((s) => s.tool === "calendar_events" && s.available);
+/** An event is being made, so pressing Enter again can't make a second one. */
+let creating = false;
+
+const hour = (h) => `${String(h).padStart(2, "0")}:00`;
+
+function openCreate() {
+  const source = writer();
+  if (!source) return;
+  $("create").hidden = false;
+  $("new").setAttribute("aria-expanded", "true");
+  $("event-error").textContent = "";
+  $("event-title").value = "";
+  $("event-date").value = E.ymd(selected);
+  $("event-allday").checked = false;
+  $("event-times").hidden = false;
+  // The next whole hour, for an hour; late in the evening it stops at the last one that fits.
+  const from = Math.min(new Date().getHours() + 1, 22);
+  $("event-start").value = hour(from);
+  $("event-end").value = hour(from + 1);
+  const list = $("event-calendar");
+  list.replaceChildren(new Option("Default calendar", ""));
+  for (const [, c] of calendars()) {
+    if (c.connection === source.connection) list.append(new Option(c.name, c.name));
+  }
+  $("event-title").focus();
+}
+
+function closeCreate() {
+  $("create").hidden = true;
+  $("new").setAttribute("aria-expanded", "false");
+  $("new").focus();
+}
+
+async function createEvent() {
+  const source = writer();
+  if (!source || creating) return;
+  const date = $("event-date").value;
+  creating = true;
+  $("event-add").disabled = true;
+  $("event-error").textContent = "";
+  try {
+    const args = E.createArgs({
+      title: $("event-title").value,
+      date,
+      allDay: $("event-allday").checked,
+      start: $("event-start").value,
+      end: $("event-end").value,
+      calendar: $("event-calendar").value,
+    });
+    await host.callTool(source.connection, source.tool, args);
+    closeCreate();
+    // Read the calendar again, and go to the day the event is on.
+    for (const key of [...cache.keys()]) {
+      if (key.startsWith(`${source.connection}|`)) cache.delete(key);
+    }
+    source.on = true;
+    save();
+    focus(E.parseDate(date).date);
+  } catch (e) {
+    // The form stays, with what you typed.
+    $("event-error").textContent = e.message;
+  } finally {
+    creating = false;
+    $("event-add").disabled = false;
+  }
+}
+
 function render() {
+  $("new").hidden = !writer();
   $("title").textContent = title();
   const all = items();
   renderLegend();
@@ -408,6 +478,22 @@ function step(by) {
   else focus(E.addDays(selected, view === "week" ? 7 * by : by));
 }
 
+$("new").addEventListener("click", () => ($("create").hidden ? openCreate() : closeCreate()));
+$("event-add").addEventListener("click", createEvent);
+$("event-cancel").addEventListener("click", closeCreate);
+$("event-allday").addEventListener("change", () => {
+  $("event-times").hidden = $("event-allday").checked;
+});
+$("create").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    // Closes the form only: without this, Escape also closes Home.
+    e.preventDefault();
+    closeCreate();
+  } else if (e.key === "Enter" && e.target.tagName === "INPUT") {
+    e.preventDefault();
+    void createEvent();
+  }
+});
 $("prev").addEventListener("click", () => step(-1));
 $("next").addEventListener("click", () => step(1));
 $("today").addEventListener("click", () => focus(today()));

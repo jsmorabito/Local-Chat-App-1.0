@@ -23,6 +23,10 @@ Changelog.
 - Pin code chats, and add code chats or your own chats to a project from their ⋯ menu. A
   project's page lists its chats on a Chats tab. Other code chats are grouped by folder.
 - **Code chats (experimental).** Turn it on in Settings › General › Experimental to see your Claude Code sessions in the sidebar with your other chats. You can search what was said in them, read one with its tool calls folded, see which are working or waiting for you, and continue one or start a new one in the Claude app (macOS) or a terminal. Interfacer only reads the session files.
+- The calendar widget has **New event**, which adds an event to Apple Calendar. If you already have the widget, copy `examples/widgets/calendar/` over your copy.
+- Home and the Dashboard have a **Pinned** widget: cards for the chats, projects, artifacts, tasks and links you want in reach. Add it from Edit layout › Add widget, then press **+** to search for something or paste a link. Right-click a card to open, rename, move or unpin it.
+- Home and the Dashboard have a **Project** widget: pick a project to see its next task, what was recently finished and its latest chats, and start a chat or add a task from there.
+- The floating window and the quick action window now stay on top of Home, and using one no longer closes it.
 
 ## 0.23.0 — 2026-12-28
 

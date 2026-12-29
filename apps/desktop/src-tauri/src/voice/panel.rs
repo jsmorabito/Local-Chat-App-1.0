@@ -151,7 +151,7 @@ pub fn create(app: &AppHandle, kind: Kind) -> Result<Window, String> {
     let window = app
         .get_window(kind.label())
         .ok_or_else(|| format!("Couldn't find the {} window", kind.title()))?;
-    raise_above_everything(&window);
+    raise_panel(&window);
     show_lights(app, kind.label(), false);
     // Only macOS stops sending hover to an inactive window.
     #[cfg(target_os = "macos")]
@@ -312,10 +312,18 @@ pub fn show_lights(app: &AppHandle, label: &str, visible: bool) {
 #[cfg(not(target_os = "macos"))]
 pub fn show_lights(_app: &AppHandle, _label: &str, _visible: bool) {}
 
+/// NSStatusWindowLevel: above ordinary floating windows, the menu bar and the Dock.
+#[cfg(target_os = "macos")]
+const ABOVE_EVERYTHING: isize = 25;
+/// One higher, for the floating and quick action windows: they stay over Home, which covers the
+/// screen at the level above, even after you click in it.
+#[cfg(target_os = "macos")]
+const OVER_HOME: isize = ABOVE_EVERYTHING + 1;
+
 /// Window level and Space behaviour that "always on top" alone doesn't give: above full-screen
 /// apps, on every Space, and not part of window cycling.
 #[cfg(target_os = "macos")]
-pub(crate) fn raise_above_everything(window: &Window) {
+fn raise_to(window: &Window, level: isize) {
     use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
     let Ok(ptr) = window.ns_window() else { return };
     let ptr = ptr as usize;
@@ -323,8 +331,7 @@ pub(crate) fn raise_above_everything(window: &Window) {
         // SAFETY: Tauri hands out the window's own NSWindow, and this runs on the main thread,
         // where AppKit calls belong. The window outlives the closure's use of it.
         let ns = unsafe { &*(ptr as *const NSWindow) };
-        // NSStatusWindowLevel: above ordinary floating windows and the Dock.
-        ns.setLevel(25);
+        ns.setLevel(level);
         ns.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
                 | NSWindowCollectionBehavior::FullScreenAuxiliary
@@ -333,8 +340,21 @@ pub(crate) fn raise_above_everything(window: &Window) {
     });
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn raise_above_everything(window: &Window) {
+    raise_to(window, ABOVE_EVERYTHING);
+}
+
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn raise_above_everything(_window: &Window) {}
+
+#[cfg(target_os = "macos")]
+fn raise_panel(window: &Window) {
+    raise_to(window, OVER_HOME);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn raise_panel(_window: &Window) {}
 
 /// Where the user last dragged the panel (physical pixels), kept across launches.
 fn position_file(app: &AppHandle) -> Option<PathBuf> {
@@ -816,7 +836,7 @@ pub fn show(app: &AppHandle, kind: Kind) -> Result<(), String> {
     if !window.is_visible().unwrap_or(false) {
         place(&window, app, kind);
     }
-    raise_above_everything(&window);
+    raise_panel(&window);
     window.show().map_err(|e| e.to_string())?;
     blur_behind(&window);
     window.set_focus().map_err(|e| e.to_string())
@@ -854,7 +874,11 @@ pub fn hide(app: &AppHandle, kind: Kind) {
     // And the height you gave it.
     save_sizes(app);
     if let Some(window) = app.get_window(kind.label()) {
+        let had_keyboard = window.is_focused().unwrap_or(false);
         let _ = window.hide();
+        if had_keyboard {
+            crate::home::take_back_focus(app);
+        }
     }
 }
 
@@ -919,7 +943,7 @@ pub fn show_inactive(app: &AppHandle, kind: Kind) -> Result<(), String> {
     if !window.is_visible().unwrap_or(false) {
         place(&window, app, kind);
     }
-    raise_above_everything(&window);
+    raise_panel(&window);
     window.show().map_err(|e| e.to_string())?;
     blur_behind(&window);
     Ok(())

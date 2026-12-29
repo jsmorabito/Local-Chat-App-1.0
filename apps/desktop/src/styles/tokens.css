@@ -217,6 +217,8 @@
   );
   /* How tall a widget's frame is on the Widgets page. */
   --size-widget-height: 24rem;
+  /* The narrowest a card in the Pinned widget gets before the row has one fewer. */
+  --size-pin-card: 10rem;
   --size-icon: 16px;
   /* The stop icon: a filled square, drawn small inside a round button so it reads as a stop mark. */
   --size-icon-stop: 0.6rem;

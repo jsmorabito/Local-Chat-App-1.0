@@ -266,6 +266,56 @@ button:hover {
 [hidden] {
   display: none !important;
 }
+.create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.create input,
+.create select {
+  font: inherit;
+  color: var(--color-text);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 0.15rem 0.4rem;
+}
+#event-title {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.create label,
+.times-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.create button.primary {
+  color: #fff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.create button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.create-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #c62828;
+  overflow-wrap: anywhere;
+}
+.create-error:empty {
+  display: none;
+}
+#new[aria-expanded="true"] {
+  background: var(--color-accent-subtle);
+  border-color: var(--color-accent);
+}
 .picker {
   display: flex;
   flex-wrap: wrap;
