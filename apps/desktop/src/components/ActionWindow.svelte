@@ -8,6 +8,7 @@
     continueInFloating,
     getSettings,
     onVoiceLevel,
+    onQuickAsk,
     onQuickClose,
     onVoicePartial,
     onVoiceState,
@@ -57,7 +58,13 @@
     fn: "fn",
   };
 
-  async function deliver(text: string) {
+  /** `fromHome`: from Home's Ask box, where pressing Enter already meant "send". */
+  async function deliver(text: string, fromHome = false) {
+    // The model closed the window and its reply is still finishing: this is a new action.
+    if (closing) {
+      closing = false;
+      reset();
+    }
     partial = null;
     started = true;
     let send = true;
@@ -71,9 +78,12 @@
     } catch {
       // Settings can't be read: send, as that is the default.
     }
+    if (fromHome) send = true;
     // Speaking again while an action's chat is open is a reply in that same chat.
     if (chatKey && view) {
       const current = view;
+      // A typed question waits its turn behind a reply, so it isn't left unsent in the box.
+      if (fromHome && current.sendAfterReply(text)) return;
       if (!send || busy) {
         current.draftText(text);
         current.focusComposer();
@@ -199,6 +209,7 @@
     const keep = scope.keep;
     keep(onVoiceState(onVoice));
     keep(onVoiceTranscript((text) => void deliver(text)));
+    keep(onQuickAsk((text) => void deliver(text, true)));
     keep(
       onQuickClose((label) => {
         if (label === "action") closeFromModel();

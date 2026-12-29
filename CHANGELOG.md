@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- Home has an Ask box. Type a question or a task as soon as Home opens and press Enter: it is sent in the quick action window, over Home.
 - Under Home's date, a line shows your next event, how many tasks are overdue or due today, and the one to do first. Click the event or task to open it.
 - With Apple Calendar, **Choose calendars** on Home picks the calendars that Home and the floating window show. Chats can still read them all.
 - Home and the Dashboard have a **Needs you** widget: replies waiting for your approval, results held for you to check, code chats waiting for you, and scheduled runs from the last day. Click one to open it. Add it from Edit layout › Add widget.

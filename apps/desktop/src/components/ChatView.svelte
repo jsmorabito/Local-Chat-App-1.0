@@ -320,6 +320,11 @@
     return composer?.takeText() ?? "";
   }
 
+  /** Holds a message until the reply being written ends. False when no reply is running. */
+  export function sendAfterReply(text: string): boolean {
+    return queueMessage(text, false);
+  }
+
   /** Put dictated text in the message box, ready to edit and send. */
   export function draftText(text: string) {
     composer?.draftText(text);

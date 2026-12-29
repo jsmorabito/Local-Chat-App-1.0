@@ -3806,6 +3806,7 @@ pub fn run() {
             voice::quick_show,
             voice::quick_hide,
             voice::continue_in_floating,
+            voice::quick_ask,
             voice::open_in_floating,
             voice::quick_set_height,
             voice::quick_set_expanded,

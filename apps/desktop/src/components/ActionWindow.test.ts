@@ -61,6 +61,29 @@ describe("quick action window", () => {
     vi.unstubAllGlobals();
   });
 
+  it("sends a question typed on Home, even with auto-send off", async () => {
+    setup(false);
+    render(ActionWindow);
+    await fs.listening("quick-ask");
+    await emit("quick-ask", "What is due today?");
+    expect(await screen.findByText("What is due today?", { selector: "p" })).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
+  });
+
+  it("adds a typed follow-up to the open chat", async () => {
+    setup(true);
+    render(ActionWindow);
+    await fs.listening("quick-ask");
+    await emit("quick-ask", "Create a task");
+    await screen.findByText("Create a task", { selector: "p" });
+    // The first reply has ended (this provider only fails) before the next question.
+    await screen.findByText(/Couldn't reach/);
+    await emit("quick-ask", "Put it under Growth");
+    expect(await screen.findByText("Put it under Growth", { selector: "p" })).toBeTruthy();
+    // Both are in the one chat.
+    expect(screen.getByText("Create a task", { selector: "p" })).toBeTruthy();
+  });
+
   it("shows what the microphone is doing", async () => {
     setup(true);
     render(ActionWindow);
@@ -289,5 +312,28 @@ describe("quick action window", () => {
     await screen.findByRole("textbox", { name: "Message", hidden: true });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(hidden).toBe(1));
+  });
+
+  it("holds a typed question until the reply being written ends", async () => {
+    let finish = () => {};
+    fs = fakeFs(undefined, {
+      settings: { providers: [PROVIDER] as never },
+      // The reply runs until the test ends it.
+      extra: (cmd) =>
+        cmd === "provider_request"
+          ? new Promise((_, reject) => (finish = () => reject(new Error("over"))))
+          : null,
+    });
+    render(ActionWindow);
+    await fs.listening("quick-ask");
+    await emit("quick-ask", "Create a task");
+    await screen.findByRole("button", { name: /stop/i });
+    await emit("quick-ask", "What is due today?");
+    expect(await screen.findByText("What is due today?")).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
+
+    // Ending the action stops the reply, so nothing is left running.
+    await userEvent.keyboard("{Escape}");
+    finish();
   });
 });
