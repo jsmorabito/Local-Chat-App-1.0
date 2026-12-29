@@ -18,8 +18,12 @@ if (isQuickWindow) {
   }
 }
 
+// Home has the same kind of glass on macOS, over the whole screen.
+const isHome = location.hash === "#/home";
+if (isHome && /Mac/.test(navigator.platform)) document.documentElement.classList.add("home-window");
+
 // The macOS window uses an overlay title bar (tauri.conf.json), so leave room for the traffic lights.
-if (!isQuickWindow && /Mac/.test(navigator.platform))
+if (!isQuickWindow && !isHome && /Mac/.test(navigator.platform))
   document.documentElement.classList.add("titlebar-overlay");
 
 // Linux has no overlay title bar, so the floating windows have none and the page rounds its own

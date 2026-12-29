@@ -16,6 +16,15 @@ body {
   line-height: var(--line-height-normal);
 }
 
+/* macOS blurs what is behind Home, so the page only tints it. */
+:root.home-window,
+:root.home-window body {
+  background: transparent;
+}
+:root.home-window body {
+  background: var(--color-home-glass);
+}
+
 /* Linux floating windows have no native frame, so the page clips itself to a rounded card. */
 :root.linux-frame body {
   overflow: hidden;

@@ -3,6 +3,8 @@
 //! load fresh and none run while it is closed. The page inside it is `#/home`.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(target_os = "macos")]
+use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// The Home window's label.
@@ -58,7 +60,7 @@ pub fn toggle(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     *holds() = 0;
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#/home".into()))
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#/home".into()))
         .title("Home")
         .decorations(false)
         .resizable(false)
@@ -67,7 +69,17 @@ pub fn toggle(app: &AppHandle) -> Result<(), String> {
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
-        .visible(false)
+        .visible(false);
+    // Frosted glass behind the page, so your apps and desktop show through, blurred. It stays
+    // frosted while a floating window over it has the keyboard.
+    #[cfg(target_os = "macos")]
+    let builder = builder.transparent(true).shadow(false).effects(
+        EffectsBuilder::new()
+            .effect(Effect::FullScreenUI)
+            .state(EffectState::Active)
+            .build(),
+    );
+    let window = builder
         .build()
         .map_err(|e| format!("Couldn't open Home: {e}"))?;
     // Over the menu bar and full screen apps too.
