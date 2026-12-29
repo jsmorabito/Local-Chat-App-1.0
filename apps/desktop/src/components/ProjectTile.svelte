@@ -6,6 +6,7 @@
   import Menu from "./ui/Menu.svelte";
   import { getSettings, listChats, openLink, saveSettings } from "../lib/backend";
   import { toItem, type SidebarItem } from "../lib/chatList";
+  import { keepShown, lastShown } from "../lib/homeCache";
   import { createChatFile } from "../lib/chats";
   import {
     loadIssueSources,
@@ -52,6 +53,33 @@
     !!(open?.taskAppTeam || open?.taskAppProject || open?.githubRepo || open?.linearWorkspace),
   );
 
+  /** What Home keeps of this widget between openings. */
+  interface Kept {
+    projects: LoadedProject[];
+    chosen: string;
+    chats: SidebarItem[];
+    links: IssueLink[];
+    issues: Issue[];
+    done: Task[];
+  }
+  const last = lastShown<Kept>("project");
+  function restore(kept: Kept) {
+    ({ projects, chosen, chats, links, issues, done } = kept);
+    loaded = true;
+  }
+  if (last) restore(last);
+  function keep() {
+    keepShown("project", {
+      projects,
+      chosen,
+      // Only the ones drawn, so a long chat list isn't stored.
+      chats: recent,
+      links,
+      issues,
+      done,
+    } satisfies Record<keyof Kept, unknown>);
+  }
+
   /** A load that finishes after a newer one started is dropped. */
   let turn = 0;
 
@@ -85,6 +113,7 @@
       issues = [];
       done = [];
       errors = [];
+      keep();
       return;
     }
     asking = true;
@@ -103,13 +132,16 @@
       links = found;
       const read = await loadProjectIssues(found);
       if (id !== turn) return;
-      issues = read.issues;
+      // With an app not answering, what was there stays beside the reason.
+      if (read.errors.length === 0 || issues.length === 0) issues = read.issues;
       errors =
         found.length > 0
           ? read.errors
           : ["The linked task app can't be read. Check it's connected."];
       const finished = await loadDone(found, SHOWN);
-      if (id === turn) done = finished;
+      if (id !== turn) return;
+      done = finished;
+      if (read.errors.length === 0) keep();
     } finally {
       if (id === turn) asking = false;
     }

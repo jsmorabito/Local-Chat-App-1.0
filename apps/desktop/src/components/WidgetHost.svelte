@@ -13,11 +13,13 @@
   } from "../lib/backend";
   import { CONNECTOR_CATALOG, type CatalogEntry } from "../lib/connectorCatalog";
   import { ADD_CUSTOM_ID, integrationForConnection } from "../lib/integrations";
+  import { keepShown, lastShown } from "../lib/homeCache";
   import { href } from "../lib/router";
   import { createScope } from "../lib/scope";
   import {
     answer,
     isEscape,
+    parseCachedRequest,
     parseRequest,
     parseStoreRequest,
     parseToolsRequest,
@@ -123,6 +125,13 @@
     const tools = widget.tools;
     const scope = createScope();
 
+    /** The tools the page asked for last answers from: only their answers are kept. */
+    const keeping = new Set<string>();
+    const toolOf = (c: { connection: string; tool: string }) =>
+      JSON.stringify([c.connection, c.tool]);
+    const answerOf = (c: { connection: string; tool: string; args?: unknown }) =>
+      `widget:${id}:${JSON.stringify([c.connection, c.tool, c.args ?? {}])}`;
+
     const post = (message: unknown) => el.contentWindow?.postMessage(message, "*");
     // Only this widget's own frame is listened to, and which widget it is comes from here, never
     // from the message.
@@ -132,7 +141,29 @@
       if (request) {
         void answer(request, (connection, tool, args) =>
           widgetToolCall(id, connection, tool, args),
-        ).then(post);
+        ).then((reply) => {
+          if (reply.type === "result" && reply.ok && keeping.has(toolOf(request))) {
+            keepShown(answerOf(request), reply.result);
+          }
+          post(reply);
+        });
+        return;
+      }
+      const wanted = parseCachedRequest(event.data);
+      if (wanted) {
+        // Access you took back covers what was answered before, too.
+        const granted = tools.some(
+          (t) => t.granted && t.connection === wanted.connection && t.tool === wanted.tool,
+        );
+        if (granted) keeping.add(toolOf(wanted));
+        const last = granted ? lastShown<string>(answerOf(wanted)) : null;
+        post({
+          source: "local-chat-host",
+          type: "result",
+          id: wanted.id,
+          ok: true,
+          result: last ?? "",
+        });
         return;
       }
       if (isEscape(event.data)) void escapeHome();

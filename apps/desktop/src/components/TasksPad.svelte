@@ -39,6 +39,7 @@
     type Item,
   } from "../lib/checklist";
   import { syncChecklist } from "../lib/checklistSync";
+  import { keepShown, lastShown } from "../lib/homeCache";
   import { integration, integrationForConnection, siteOf } from "../lib/integrations";
   import {
     addTask,
@@ -308,6 +309,22 @@
   /** The task apps that can be connected here, shown as cards while there is nothing to show. */
   const apps = ["linear", "github", "task-app"].flatMap((id) => integration(id) ?? []);
 
+  /** What Home keeps of this list between openings. */
+  interface Kept {
+    tools: WidgetTool[];
+    tasks: Task[];
+    completed: Task[];
+    checklist: Item[];
+    hidden: string[];
+    hiddenScopes: string[];
+    addTo: string;
+  }
+  const last = lastShown<Kept>("tasks");
+  function restore(kept: Kept) {
+    ({ tools, tasks, completed, checklist, hidden, hiddenScopes, addTo } = kept);
+  }
+  if (last) restore(last);
+
   async function load() {
     const id = ++loadId;
     loading = true;
@@ -346,6 +363,18 @@
       const recent = asked ? await loadCompleted(visible) : [];
       if (id !== loadId) return;
       completed = recent;
+      // A list missing an app that didn't answer isn't worth showing next time.
+      if (loaded.errors.length === 0) {
+        keepShown("tasks", {
+          tools,
+          tasks: loaded.tasks,
+          completed: recent,
+          checklist,
+          hidden,
+          hiddenScopes,
+          addTo,
+        } satisfies Record<keyof Kept, unknown>);
+      }
     } catch (e) {
       if (id === loadId) problem = `Couldn't load your tasks: ${String(e)}`;
     } finally {

@@ -13,6 +13,7 @@
   import PinnedTile from "../components/PinnedTile.svelte";
   import ProjectTile from "../components/ProjectTile.svelte";
   import MailTile from "../components/MailTile.svelte";
+  import { forgetOld } from "../lib/homeCache";
   import { href } from "../lib/router";
   import {
     addStarterWidgets,
@@ -152,6 +153,7 @@
     }
   }
   $effect(() => {
+    forgetOld();
     void load();
   });
 

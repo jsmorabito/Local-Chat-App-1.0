@@ -45,6 +45,17 @@
       return ask({ type: "call", connection, tool, args: args || {} });
     },
     /**
+     * What `callTool` answered for the same arguments last time, or null. Show it while you call
+     * again. Only Home keeps answers.
+     */
+    cached(connection, tool, args) {
+      // An older app doesn't answer; don't wait for it.
+      return Promise.race([
+        ask({ type: "cached", connection, tool, args: args || {} }).then((r) => r || null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 500)),
+      ]);
+    },
+    /**
      * The connector tools this widget's widget.json declares, as [{ connection, tool, available }].
      * `available` is false while that connector isn't connected.
      */

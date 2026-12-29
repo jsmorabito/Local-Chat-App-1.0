@@ -52,36 +52,41 @@ async function load(source) {
     note.textContent = `Not connected, or its ${source.tool} tool is turned off.`;
     return;
   }
+  const last = host.cached && (await host.cached(source.connection, source.tool, {}));
+  if (last) show(last, note, list);
   try {
-    const result = await host.callTool(source.connection, source.tool, {});
-    let projects = null;
-    try {
-      projects = findProjects(JSON.parse(result));
-    } catch {
-      // Not JSON: shown as text below.
-    }
-    if (!projects) {
-      note.textContent = result;
-      return;
-    }
-    const shown = projects
-      .map(describe)
-      .filter((p) => !/done|complete|cancel|archiv/i.test(p.state));
-    note.textContent = shown.length ? "" : "No active projects.";
-    for (const p of shown) {
-      const li = document.createElement("li");
-      const name = document.createElement("span");
-      name.textContent = p.name;
-      li.append(name);
-      if (p.state) {
-        const state = document.createElement("small");
-        state.textContent = p.state;
-        li.append(state);
-      }
-      list.append(li);
-    }
+    show(await host.callTool(source.connection, source.tool, {}), note, list);
   } catch (e) {
     note.textContent = e.message;
+  }
+}
+
+/** Draws one answer, in place of what was there. */
+function show(result, note, list) {
+  list.replaceChildren();
+  let projects = null;
+  try {
+    projects = findProjects(JSON.parse(result));
+  } catch {
+    // Not JSON: shown as text below.
+  }
+  if (!projects) {
+    note.textContent = result;
+    return;
+  }
+  const shown = projects.map(describe).filter((p) => !/done|complete|cancel|archiv/i.test(p.state));
+  note.textContent = shown.length ? "" : "No active projects.";
+  for (const p of shown) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = p.name;
+    li.append(name);
+    if (p.state) {
+      const state = document.createElement("small");
+      state.textContent = p.state;
+      li.append(state);
+    }
+    list.append(li);
   }
 }
 

@@ -8,6 +8,7 @@
   import MenuList, { type MenuEntry, type MenuItem } from "./ui/MenuList.svelte";
   import { openLink } from "../lib/backend";
   import { checklistKey } from "../lib/checklist";
+  import { keepShown, lastShown } from "../lib/homeCache";
   import { PIN_ICONS } from "../lib/pinIcons";
   import { loadPins, moved, pinKey, toggled, updatePins, type Pin } from "../lib/pins";
   import { artifactPins, chatPins, projectPins } from "../lib/pinSources";
@@ -23,6 +24,13 @@
   let menu = $state<{ key: string; x: number; y: number; card: HTMLElement } | null>(null);
   /** The card being renamed. */
   let renaming = $state<{ key: string; name: string; own: string } | null>(null);
+
+  const last = lastShown<{ pins: Pin[]; current: Pin[] }>("pinned");
+  function restore(kept: NonNullable<typeof last>) {
+    ({ pins, current } = kept);
+    loaded = true;
+  }
+  if (last) restore(last);
 
   async function load() {
     try {
@@ -44,6 +52,11 @@
       ].map((read) => read.catch(() => [])),
     );
     current = found.flat();
+    // Only what is pinned, not every chat and artifact there is to match against.
+    const matched = current.filter((c) =>
+      pins.some((p) => p.kind === c.kind && (p.ref === c.ref || (!!p.id && p.id === c.id))),
+    );
+    keepShown("pinned", { pins, current: matched });
   }
 
   onMount(() => {
