@@ -484,6 +484,20 @@
     box-sizing: border-box;
     height: 100vh;
   }
+  /* Widgets can arrive a moment after the window has faded in, so they fade in too. */
+  .dashboard.home .tile {
+    animation: arrive var(--duration-normal) ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dashboard.home .tile {
+      animation: none;
+    }
+  }
   h1 {
     margin: var(--space-0);
     font-size: var(--font-size-xl);
