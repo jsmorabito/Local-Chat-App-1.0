@@ -49,6 +49,14 @@ export function watchApprovals(
   return () => listeners.delete(l);
 }
 
+/** Follow every request waiting, whichever chat it is in. */
+export function watchAllApprovals(listener: (requests: ApprovalRequest[]) => void): () => void {
+  void ensureListening();
+  listeners.add(listener);
+  listener([...pending.values()]);
+  return () => listeners.delete(listener);
+}
+
 /** Follow which chats have a request waiting; the listener is called right away. */
 export function watchApprovalChats(listener: (chatKeys: Set<string>) => void): () => void {
   void ensureListening();

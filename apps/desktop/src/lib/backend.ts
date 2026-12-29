@@ -2,7 +2,7 @@
 // small in-memory stand-in keeps the UI usable; it never stores API keys anywhere.
 import type { Part } from "@local-chat/chat-format";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { ChatList } from "./chatList";
 import type { Theme } from "./theme";
@@ -2468,6 +2468,39 @@ export async function openRouteInMainWindow(route: string): Promise<void> {
 }
 
 /** The main window should show this page (payload: its hash, like "#/settings/providers"). */
+/** Something in a chat that waits for your answer, in the window running its reply. */
+export interface WaitingItem {
+  chatKey: string;
+  kind: "approval" | "held";
+  tool: string;
+}
+
+/** Everything one window has waiting. */
+export interface WindowWaiting {
+  window: string;
+  items: WaitingItem[];
+}
+
+/** Home asks every window what it has waiting: it opens after the requests were made. */
+export async function askWaiting(): Promise<void> {
+  if (inTauri()) await emit("waiting-asked");
+}
+
+export async function onWaitingAsked(handler: () => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen("waiting-asked", () => handler());
+}
+
+export async function tellWaiting(items: WaitingItem[]): Promise<void> {
+  if (!inTauri()) return;
+  await emit("waiting-here", { window: getCurrentWebviewWindow().label, items });
+}
+
+export async function onWaiting(handler: (waiting: WindowWaiting) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<WindowWaiting>("waiting-here", (e) => handler(e.payload));
+}
+
 export async function onOpenRoute(handler: (route: string) => void): Promise<() => void> {
   if (!inTauri()) return () => {};
   return listen<string>("open-route", (e) => handler(e.payload));
