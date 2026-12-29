@@ -13,6 +13,14 @@ export interface WidgetRequest {
   args?: unknown;
 }
 
+/**
+ * A widget asking for what a call answered last time, to draw it while the call is made again.
+ * Only Home keeps answers (lib/homeCache.ts).
+ */
+export interface CachedRequest extends Omit<WidgetRequest, "type"> {
+  type: "cached";
+}
+
 /** A widget asking which connectors and tools its manifest declares (it can't read the file). */
 export interface ToolsRequest {
   source: "local-chat-widget";
@@ -60,6 +68,14 @@ export function parseRequest(data: unknown): WidgetRequest | null {
     tool: d.tool,
     args: d.args,
   };
+}
+
+/** A request for a call's last answer, or null. */
+export function parseCachedRequest(data: unknown): CachedRequest | null {
+  if (typeof data !== "object" || data === null) return null;
+  if ((data as Record<string, unknown>).type !== "cached") return null;
+  const call = parseRequest({ ...data, type: "call" });
+  return call ? { ...call, type: "cached" } : null;
 }
 
 /** The "which tools do I have" request in a message from a widget, or null. */

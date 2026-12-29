@@ -19,6 +19,8 @@
   --color-surface-raised: #ffffff;
   --color-overlay: rgb(15 15 25 / 0.45);
   --color-panel-glass: rgb(246 246 248 / 0.7);
+  /* The tint over the blurred screen behind Home: light enough to see your apps through. */
+  --color-home-glass: rgb(246 246 248 / 0.35);
   /* Frosted glass for small controls over the floating window: a light fill, a bright top edge. */
   /* Glass: controls use --color-glass (fill), --color-glass-outline (border) and
      --color-glass-hover (hovered or selected fill); menus use --color-glass-menu. The blur
@@ -396,6 +398,7 @@
     --color-surface-raised: #272732;
     --color-overlay: rgb(0 0 0 / 0.6);
     --color-panel-glass: rgb(28 28 36 / 0.7);
+    --color-home-glass: rgb(18 18 24 / 0.35);
     --color-glass: rgb(255 255 255 / 0.1);
     --color-glass-edge: rgb(255 255 255 / 0.16);
     --color-glass-menu: rgb(34 34 44 / 0.55);
@@ -469,6 +472,7 @@
   --color-surface-raised: #272732;
   --color-overlay: rgb(0 0 0 / 0.6);
   --color-panel-glass: rgb(28 28 36 / 0.7);
+  --color-home-glass: rgb(18 18 24 / 0.35);
   --color-glass: rgb(255 255 255 / 0.1);
   --color-glass-edge: rgb(255 255 255 / 0.16);
   --color-glass-menu: rgb(34 34 44 / 0.55);

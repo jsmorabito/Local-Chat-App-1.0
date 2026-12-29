@@ -9,6 +9,7 @@
   import { listMcpServers, openLink, openRouteInMainWindow } from "../lib/backend";
   import { callTool, mapLimit, MAX_AT_ONCE, sourcesOf } from "../lib/connectorData";
   import { cardState } from "../lib/connect";
+  import { keepShown, lastShown } from "../lib/homeCache";
   import { INBOX_URL, mailDate, parseThreads, threadIds, type MailThread } from "../lib/mail";
 
   const SHOWN = 20;
@@ -16,8 +17,12 @@
   const AGAIN_MS = 3000;
   const AGAIN_TIMES = 10;
 
+  type Listed = MailThread & { key: string };
+  /** What Home last showed under a filter. */
+  const last = (filter: string) => lastShown<Listed[]>(`mail:${filter}`) ?? [];
+
   let show = $state("all");
-  let threads = $state<(MailThread & { key: string })[]>([]);
+  let threads = $state<Listed[]>(last("all"));
   /** Where Gmail stands when there is nothing to read from. */
   let where = $state<"ready" | "none" | "signed-out" | "connecting" | "down">("ready");
   let loading = $state(true);
@@ -86,11 +91,22 @@
       // A refused call takes its tools away, so ask what is left to say.
       const next = sources.length && !failed.length ? "ready" : await standing();
       if (mine !== reading) return;
+      // While Gmail is still connecting, what was here last time is better than a wait.
+      if (next === "connecting" && threads.length && failed.length === 0 && waited < AGAIN_TIMES) {
+        waited++;
+        again = setTimeout(load, AGAIN_MS);
+        return;
+      }
       // One account that answered keeps its mail on show, whatever another needs.
       const answered = sources.length > failed.length;
       where = answered || (sources.length && next !== "signed-out") ? "ready" : next;
       threads = found.flat().sort((a, b) => b.at - a.at);
       error = failed.length ? failed.join(" ") : null;
+      if (where === "ready" && !error) keepShown(`mail:${show}`, threads);
+      // With no Gmail to read, old mail mustn't come back next time.
+      if (where === "none" || where === "signed-out") {
+        for (const filter of ["all", "unread"]) keepShown(`mail:${filter}`, []);
+      }
       if (where === "connecting" && waited++ < AGAIN_TIMES) again = setTimeout(load, AGAIN_MS);
     } catch (e) {
       if (mine !== reading) return;
@@ -101,7 +117,7 @@
   }
 
   function pick() {
-    threads = [];
+    threads = last(show);
     void load();
   }
 

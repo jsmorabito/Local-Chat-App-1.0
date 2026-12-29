@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it } from "vitest";
 import { fakeFs } from "../test-support/fake-fs";
 import ProjectTile from "./ProjectTile.svelte";
@@ -22,6 +22,44 @@ const listing = (slug: string, name: string) => ({
 });
 
 describe("the Project widget", () => {
+  it("shows on Home what it showed last, before anything answers", async () => {
+    location.hash = "#/home";
+    try {
+      const options = {
+        projects: { projects: [listing("apollo", "Apollo")], projectsFolders: [], problems: [] },
+        extra: (cmd: string, args: Record<string, unknown>) => {
+          if (cmd === "floating_sources") {
+            return ["list_teams", "list_issues"].map((tool) => ({
+              connection: "Task App",
+              tool,
+              available: true,
+            }));
+          }
+          if (cmd !== "floating_tool_call") return null;
+          const list =
+            args.tool === "list_teams"
+              ? [{ id: "t1", name: "Core" }]
+              : [{ id: "i1", identifier: "TSK-1", title: "Ship it" }];
+          return { status: "ok", result: JSON.stringify(list) };
+        },
+      };
+      fakeFs(undefined, options);
+      render(ProjectTile);
+      await screen.findByText("Ship it");
+      await waitFor(() => expect(localStorage.getItem("home-cache:project")).toContain("Ship it"));
+      cleanup();
+      clearMocks();
+
+      // Nothing answers this time.
+      mockIPC(() => new Promise(() => {}));
+      render(ProjectTile);
+      expect(screen.getByText("Ship it")).toBeTruthy();
+    } finally {
+      location.hash = "";
+      localStorage.clear();
+    }
+  });
+
   it("shows the next task and recent chats, and adds a task to the linked team", async () => {
     const calls: { tool: string; args: Record<string, unknown> }[] = [];
     const tools = ["list_teams", "list_issues"].map((tool) => ({

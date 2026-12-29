@@ -160,6 +160,36 @@ describe("a widget on the Widgets page", () => {
     expect(calls.filter((c) => c.cmd === "widget_tool_call")).toEqual([]);
   });
 
+  it("gives Home back what a call answered last time", async () => {
+    localStorage.clear();
+    location.hash = "#/home";
+    try {
+      const answers: unknown[] = [];
+      const open = () => {
+        const view = render(WidgetHost, { widget: widget(true), onChange: () => {} });
+        const source = document.querySelector("iframe")!.contentWindow!;
+        vi.spyOn(source, "postMessage").mockImplementation((m: unknown) => void answers.push(m));
+        const send = (data: object) =>
+          window.dispatchEvent(new MessageEvent("message", { data, source }));
+        return { view, send };
+      };
+      const first = open();
+      first.send({ ...request, type: "cached", id: "k1" });
+      first.send(request);
+      await waitFor(() => expect(answers).toHaveLength(2));
+      expect(answers[0]).toMatchObject({ id: "k1", result: "" });
+      first.view.unmount();
+
+      open().send({ ...request, type: "cached", id: "k2" });
+      expect(answers[2]).toMatchObject({ id: "k2", result: '["Website"]' });
+      // Asking for what was kept makes no call of its own.
+      expect(calls.filter((c) => c.cmd === "widget_tool_call")).toHaveLength(1);
+    } finally {
+      location.hash = "";
+      localStorage.clear();
+    }
+  });
+
   it("stops listening when removed", async () => {
     const { unmount } = render(WidgetHost, { widget: widget(true), onChange: () => {} });
     const source = document.querySelector("iframe")!.contentWindow;

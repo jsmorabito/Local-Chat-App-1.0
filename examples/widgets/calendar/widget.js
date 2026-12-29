@@ -55,15 +55,13 @@ function range() {
 const MAX_PAGES = 4;
 
 /** Every page of a source's answer, up to a few; `more` says it was cut short. */
-async function fetchAll(s, from, to) {
+async function fetchAll(s, from, to, ask = host.callTool) {
   const items = [];
   const seen = new Set();
   let extra = {};
   for (let page = 0; page < MAX_PAGES; page++) {
-    const result = await host.callTool(s.connection, s.tool, {
-      ...E.argsFor(s, from, to),
-      ...extra,
-    });
+    const result = await ask(s.connection, s.tool, { ...E.argsFor(s, from, to), ...extra });
+    if (result === null) throw new Error("Nothing kept");
     for (const it of E.collect(result, s.connection, E.optionsFor(s))) {
       if (!seen.has(it.id)) {
         seen.add(it.id);
@@ -82,6 +80,14 @@ async function loadSource(s, from, to, force) {
   if (!s.on || !s.available || (!force && cache.has(key))) return;
   s.state = "loading";
   render();
+  // What was here last time, while the source is asked again.
+  if (!cache.has(key) && host.cached) {
+    const last = await fetchAll(s, from, to, host.cached).catch(() => null);
+    if (last && !cache.has(key)) {
+      cache.set(key, last);
+      render();
+    }
+  }
   try {
     cache.set(key, await fetchAll(s, from, to));
     s.state = "ok";
