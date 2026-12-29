@@ -38,6 +38,30 @@ describe("MailTile", () => {
     expect(asked.args.input).toMatchObject({ query: "in:inbox is:unread" });
   });
 
+  it("shows on Home the mail it showed last, before Gmail answers", async () => {
+    localStorage.clear();
+    location.hash = "#/home";
+    try {
+      mockIPC((cmd) => {
+        if (cmd === "floating_sources") return [{ connection: "Gmail", tool: "search_threads" }];
+        const thread = { id: "t1", messages: [{ subject: "Hello" }] };
+        return { status: "ok", result: JSON.stringify({ threads: [thread] }) };
+      });
+      render(MailTile);
+      await screen.findByRole("button", { name: /Hello/ });
+      cleanup();
+      clearMocks();
+
+      // Nothing answers this time.
+      mockIPC(() => new Promise(() => {}));
+      render(MailTile);
+      expect(screen.getByRole("button", { name: /Hello/ })).toBeTruthy();
+    } finally {
+      location.hash = "";
+      localStorage.clear();
+    }
+  });
+
   it("offers to connect Gmail when it isn't", async () => {
     mockIPC((cmd) => (cmd === "floating_sources" ? [] : null));
     render(MailTile);
