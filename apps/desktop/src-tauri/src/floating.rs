@@ -1,6 +1,7 @@
 //! The connector tools the floating window's Tasks and Calendar views use, with nothing
 //! to set up. Only the tools below can be asked for. Calendar tools (`list_events`, `list-events`,
-//! `calendar_events`) are specific enough to take from any connector. The issue tools have names
+//! `calendar_events`) are specific enough to take from any connector, and so is the read of which
+//! calendars there are (`calendar_calendars`). The issue tools have names
 //! other servers share (GitHub has `update_issue`), so they are used only on a connector that is a
 //! task app by name: Task App or Linear. GitHub is allowed one read, `search_issues`, to list the
 //! issues assigned to you; it gets no write. The checklist tools, for syncing the checklist, are
@@ -16,6 +17,8 @@ use std::collections::HashSet;
 use crate::settings::McpServerConfig;
 
 const CALENDAR: &[&str] = &["list_events", "list-events", "calendar_events"];
+/// A read of which calendars there are, so you can choose the ones the views show.
+const CALENDAR_LISTS: &[&str] = &["calendar_calendars"];
 const ISSUES: &[&str] = &[
     "list_issues",
     "create_issue",
@@ -48,6 +51,7 @@ pub const LIMIT_ID: &str = "floating-window";
 pub fn all_tools() -> impl Iterator<Item = &'static str> {
     CALENDAR
         .iter()
+        .chain(CALENDAR_LISTS.iter())
         .chain(ISSUES.iter())
         .chain(GITHUB.iter())
         .chain(CHECKLIST.iter())
@@ -85,6 +89,7 @@ pub fn is_gmail(name: &str) -> bool {
 /// Whether the views may call `tool` on the connector called `connection`.
 pub fn supports(connection: &str, tool: &str) -> bool {
     CALENDAR.contains(&tool)
+        || CALENDAR_LISTS.contains(&tool)
         || (ISSUES.contains(&tool) && is_task_app(connection))
         || (GITHUB.contains(&tool) && is_github(connection))
         || (CHECKLIST.contains(&tool) && is_task_app_itself(connection))
@@ -165,6 +170,7 @@ mod tests {
         // Calendar tools are specific enough to take from any connector.
         assert!(supports("Google Calendar", "list_events"));
         assert!(supports("Apple Calendar", "calendar_events"));
+        assert!(supports("Apple Calendar", "calendar_calendars"));
         assert!(!supports("Task App", "delete_issue"));
         assert!(!supports("Task App", ""));
     }

@@ -58,6 +58,11 @@ export function keepShown(name: string, value: unknown) {
   }
 }
 
+/** Removes everything kept, for when a choice changes what may be shown. */
+export function forgetShown() {
+  clear(() => true);
+}
+
 /** Removes what is too old to be shown. */
 export function forgetOld() {
   clear((text) => {

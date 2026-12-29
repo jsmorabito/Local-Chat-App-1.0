@@ -85,6 +85,13 @@ describe("the Dashboard", () => {
     await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
     expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
 
+    // With a dialog open, Escape is the dialog's.
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    await userEvent.keyboard("{Escape}");
+    expect(calls.map((c) => c.cmd)).not.toContain("home_close");
+    dialog.remove();
+
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Close Home" }));
 

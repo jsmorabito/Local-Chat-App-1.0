@@ -2291,6 +2291,20 @@ fn save_task_view(
     store.save(&settings)
 }
 
+/// Which calendars Home and the floating window leave out. Plain settings updates leave it alone.
+#[tauri::command]
+fn save_hidden_calendars(
+    state: tauri::State<'_, AppState>,
+    hidden: Vec<String>,
+) -> Result<(), String> {
+    let store = lock(&state.settings)?;
+    let mut settings = store.load().map_err(|e| e.to_string())?.settings;
+    settings
+        .extra
+        .insert("calendarsHidden".into(), serde_json::json!(hidden));
+    store.save(&settings)
+}
+
 /// The folder a Connect card asks for (the Task App's), picked in the native dialog.
 #[tauri::command]
 async fn pick_connection_folder(
@@ -3193,12 +3207,12 @@ async fn widget_tool_call(
     let call = widgets::ToolRef { connection, tool };
     widgets::may_call(&manifest, &grants, &call)?;
     let state = app.state::<AppState>();
-    let servers = lock(&state.settings)?
+    let settings = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
-        .settings
-        .mcp_servers;
-    let name = widgets::qualified_for(&servers, &call).ok_or_else(|| {
+        .settings;
+    let hidden = widgets::hidden_calendars(&settings);
+    let name = widgets::qualified_for(&settings.mcp_servers, &call).ok_or_else(|| {
         format!(
             "There is no connector named \"{}\". Add it in Settings › Integrations.",
             call.connection
@@ -3214,7 +3228,9 @@ async fn widget_tool_call(
         .gate
         .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
         .await;
-    outcome.result = outcome.result.map(widgets::data_only);
+    outcome.result = outcome
+        .result
+        .map(|text| widgets::without_calendars(&call.tool, widgets::data_only(text), &hidden));
     Ok(outcome)
 }
 
@@ -3261,12 +3277,12 @@ async fn floating_tool_call(
     input: serde_json::Value,
 ) -> Result<gate::Outcome, String> {
     let state = app.state::<AppState>();
-    let servers = lock(&state.settings)?
+    let settings = lock(&state.settings)?
         .load()
         .map_err(|e| e.to_string())?
-        .settings
-        .mcp_servers;
-    let name = floating::resolve(&servers, &connection, &tool)?;
+        .settings;
+    let hidden = widgets::hidden_calendars(&settings);
+    let name = floating::resolve(&settings.mcp_servers, &connection, &tool)?;
     // Held until the call is over.
     let _slot = widgets::LIMITER.start(floating::LIMIT_ID, std::time::Instant::now())?;
     let id = format!(
@@ -3277,7 +3293,9 @@ async fn floating_tool_call(
         .gate
         .call_granted(&state.guard, &gate::ToolEnv::default(), &id, &name, &input)
         .await;
-    outcome.result = outcome.result.map(widgets::data_only);
+    outcome.result = outcome
+        .result
+        .map(|text| widgets::without_calendars(&tool, widgets::data_only(text), &hidden));
     Ok(outcome)
 }
 
@@ -3738,6 +3756,7 @@ pub fn run() {
             open_calendar_privacy_settings,
             stop_connection_suggestion,
             save_task_view,
+            save_hidden_calendars,
             device_sign_in_start,
             device_sign_in_finish,
             device_sign_in_cancel,

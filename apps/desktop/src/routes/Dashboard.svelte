@@ -10,6 +10,7 @@
   import type { MenuEntry } from "../components/ui/MenuList.svelte";
   import WidgetHost from "../components/WidgetHost.svelte";
   import TasksTile from "../components/TasksTile.svelte";
+  import TodayStrip from "../components/TodayStrip.svelte";
   import PinnedTile from "../components/PinnedTile.svelte";
   import ProjectTile from "../components/ProjectTile.svelte";
   import MailTile from "../components/MailTile.svelte";
@@ -52,6 +53,8 @@
   });
 
   function escape(event: KeyboardEvent) {
+    // A dialog on Home takes Escape for itself. This listens first, so it has to look.
+    if (document.querySelector('[role="dialog"]')) return;
     if (home && event.key === "Escape" && !event.defaultPrevented) void closeHome();
   }
 
@@ -62,6 +65,7 @@
   /** Turned off in Settings › General › Experimental. */
   let off = $state(false);
   let error = $state<string | null>(null);
+  let calendarChoice = $state(0);
   let editing = $state(false);
   /** The tile being dragged or resized by the pointer, and which. */
   let drag = $state<{ id: string; mode: "move" | "resize" } | null>(null);
@@ -363,6 +367,8 @@
     </div>
   </header>
 
+  {#if home}<TodayStrip onCalendarsChanged={() => calendarChoice++} />{/if}
+
   {#if off}
     <p class="hint">
       The Dashboard is turned off. Turn it on in <a
@@ -375,64 +381,67 @@
     <p class="problem" role="status">{problem}</p>
   {/each}
 
+  <!-- Changing which calendars are shown reads every widget again. -->
   <div class="grid" bind:this={grid} class:editing>
-    {#each domOrder as id (id)}
-      {@const tile = tileById.get(id)}
-      {@const widget = byId.get(id)}
-      {@const name = nameOf(id)}
-      {#if tile && name}
-        <div
-          class="tile"
-          class:editing
-          class:dragging={drag?.id === tile.id}
-          data-tile={tile.id}
-          style:--cols={tile.cols}
-          style:--rows={tile.rows}
-          style:order={place.get(tile.id)}
-        >
-          {#if widget}
-            <WidgetHost {widget} fill onChange={() => void refresh()} />
-          {:else}
-            <!-- Nothing inside can be used while you arrange the grid. -->
-            <div class="built-in" inert={editing}>
-              {#if id === "builtin-pinned"}<PinnedTile />
-              {:else if id === "builtin-project"}<ProjectTile />
-              {:else if id === "builtin-mail"}<MailTile />
-              {:else if id === "builtin-needs"}<NeedsYouTile />
-              {:else}<TasksTile />{/if}
-            </div>
-          {/if}
-          {#if editing}
-            <button
-              type="button"
-              class="remove"
-              aria-label={`Remove ${name}`}
-              onclick={() => remove(tile.id)}><Icon name="x" /></button
-            >
-            <button
-              type="button"
-              class="grip"
-              aria-label={`Move ${name}`}
-              onpointerdown={(e) => begin(e, tile.id, "move")}
-              onpointermove={(e) => track(e, tile.id)}
-              onpointerup={finish}
-              onpointercancel={finish}
-              onkeydown={(e) => key(e, tile.id, "move")}>⠿</button
-            >
-            <button
-              type="button"
-              class="corner"
-              aria-label={`Resize ${name}`}
-              onpointerdown={(e) => begin(e, tile.id, "resize")}
-              onpointermove={(e) => track(e, tile.id)}
-              onpointerup={finish}
-              onpointercancel={finish}
-              onkeydown={(e) => key(e, tile.id, "resize")}>◢</button
-            >
-          {/if}
-        </div>
-      {/if}
-    {/each}
+    {#key calendarChoice}
+      {#each domOrder as id (id)}
+        {@const tile = tileById.get(id)}
+        {@const widget = byId.get(id)}
+        {@const name = nameOf(id)}
+        {#if tile && name}
+          <div
+            class="tile"
+            class:editing
+            class:dragging={drag?.id === tile.id}
+            data-tile={tile.id}
+            style:--cols={tile.cols}
+            style:--rows={tile.rows}
+            style:order={place.get(tile.id)}
+          >
+            {#if widget}
+              <WidgetHost {widget} fill onChange={() => void refresh()} />
+            {:else}
+              <!-- Nothing inside can be used while you arrange the grid. -->
+              <div class="built-in" inert={editing}>
+                {#if id === "builtin-pinned"}<PinnedTile />
+                {:else if id === "builtin-project"}<ProjectTile />
+                {:else if id === "builtin-mail"}<MailTile />
+                {:else if id === "builtin-needs"}<NeedsYouTile />
+                {:else}<TasksTile />{/if}
+              </div>
+            {/if}
+            {#if editing}
+              <button
+                type="button"
+                class="remove"
+                aria-label={`Remove ${name}`}
+                onclick={() => remove(tile.id)}><Icon name="x" /></button
+              >
+              <button
+                type="button"
+                class="grip"
+                aria-label={`Move ${name}`}
+                onpointerdown={(e) => begin(e, tile.id, "move")}
+                onpointermove={(e) => track(e, tile.id)}
+                onpointerup={finish}
+                onpointercancel={finish}
+                onkeydown={(e) => key(e, tile.id, "move")}>⠿</button
+              >
+              <button
+                type="button"
+                class="corner"
+                aria-label={`Resize ${name}`}
+                onpointerdown={(e) => begin(e, tile.id, "resize")}
+                onpointermove={(e) => track(e, tile.id)}
+                onpointerup={finish}
+                onpointercancel={finish}
+                onkeydown={(e) => key(e, tile.id, "resize")}>◢</button
+              >
+            {/if}
+          </div>
+        {/if}
+      {/each}
+    {/key}
   </div>
 
   {#if loaded && !off && removed.length > 0 && tiles.length === 0}

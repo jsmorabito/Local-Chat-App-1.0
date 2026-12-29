@@ -13,15 +13,38 @@ const TOO_FAST = /too fast/i;
 const RETRIES = 4;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * How many calls this window has running at once. The app allows four for all its own views
+ * together, so everything on Home takes turns here instead of being refused.
+ */
+const SLOTS = 3;
+let running = 0;
+const queue: (() => void)[] = [];
+
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (running < SLOTS) running++;
+  // The one that finishes hands its place on.
+  else await new Promise<void>((resolve) => queue.push(resolve));
+  try {
+    return await work();
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 /** Runs one tool. A refusal or failure throws with the reason; asking too fast waits and asks again. */
 export async function callTool(connection: string, tool: string, args: unknown): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
     // The call limit refuses by rejecting, not with an outcome: treat both the same.
-    const outcome = await floatingToolCall(connection, tool, args).catch((e: unknown) => ({
-      status: "error" as const,
-      reason: e instanceof Error ? e.message : String(e),
-      result: undefined,
-    }));
+    const outcome = await inTurn(() => floatingToolCall(connection, tool, args)).catch(
+      (e: unknown) => ({
+        status: "error" as const,
+        reason: e instanceof Error ? e.message : String(e),
+        result: undefined,
+      }),
+    );
     if (outcome.status === "ok") {
       const text = outcome.result ?? "";
       try {
