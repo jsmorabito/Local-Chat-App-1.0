@@ -96,7 +96,11 @@
       const kept = saved.settings.homeProject;
       chosen = typeof kept === "string" ? kept : "";
       chats = found.chats.map(toItem).filter((c) => !c.unreadable);
-      problem = null;
+      // With none readable, say why instead of that you have none.
+      problem =
+        list.projects.length === 0 && list.problems.length > 0
+          ? `Couldn't load your projects: ${list.problems[0]}`
+          : null;
     } catch (e) {
       problem = `Couldn't load your projects: ${String(e)}`;
       return;
@@ -258,7 +262,7 @@
 
   <div class="body">
     {#if problem}<p class="error" role="alert">{problem}</p>{/if}
-    {#if loaded && !open}
+    {#if loaded && !open && !problem}
       <p class="hint">
         You have no projects yet. <a href={href({ name: "projects" })}>Make one</a>.
       </p>

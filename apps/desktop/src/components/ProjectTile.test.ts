@@ -103,4 +103,23 @@ describe("the Project widget", () => {
       }),
     );
   });
+
+  it("says it couldn't load your projects, not that you have none", async () => {
+    mockIPC((cmd) => {
+      if (cmd === "list_projects") throw new Error("disk is away");
+      return null;
+    });
+    render(ProjectTile);
+    expect((await screen.findByRole("alert")).textContent).toContain("disk is away");
+    expect(screen.queryByText(/no projects yet/)).toBeNull();
+  });
+
+  it("says why when no project can be read", async () => {
+    fakeFs(undefined, {
+      projects: { projects: [], projectsFolders: [], problems: [{ message: "no access" }] },
+    });
+    render(ProjectTile);
+    expect((await screen.findByRole("alert")).textContent).toContain("no access");
+    expect(screen.queryByText(/no projects yet/)).toBeNull();
+  });
 });

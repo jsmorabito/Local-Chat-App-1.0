@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- The Project widget no longer says you have no projects when they couldn't be loaded.
 - Home has an Ask box. Type a question or a task as soon as Home opens and press Enter: it is sent in the quick action window, over Home.
 - Under Home's date, a line shows your next event, how many tasks are overdue or due today, and the one to do first. Click the event or task to open it.
 - With Apple Calendar, **Choose calendars** on Home picks the calendars that Home and the floating window show. Chats can still read them all.
