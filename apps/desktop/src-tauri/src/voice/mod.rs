@@ -1512,6 +1512,14 @@ pub fn continue_in_floating(app: AppHandle, chat_key: String) -> Result<(), Stri
     open_in_floating(app, chat_key)
 }
 
+/// A question typed into Home's Ask box: the quick action window opens over Home and sends it.
+#[tauri::command]
+pub fn quick_ask(app: AppHandle, text: String) -> Result<(), String> {
+    panel::show(&app, panel::Kind::Action)?;
+    app.emit_to(panel::ACTION_LABEL, "quick-ask", text)
+        .map_err(|e| e.to_string())
+}
+
 /// Shows a chat in the floating chat (from the sidebar's menu). Leaves the quick action window
 /// alone, since it may be waiting on an approval.
 #[tauri::command]

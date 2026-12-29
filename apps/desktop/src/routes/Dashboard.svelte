@@ -9,6 +9,7 @@
   import Menu from "../components/ui/Menu.svelte";
   import type { MenuEntry } from "../components/ui/MenuList.svelte";
   import WidgetHost from "../components/WidgetHost.svelte";
+  import AskBox from "../components/AskBox.svelte";
   import TasksTile from "../components/TasksTile.svelte";
   import TodayStrip from "../components/TodayStrip.svelte";
   import PinnedTile from "../components/PinnedTile.svelte";
@@ -367,7 +368,10 @@
     </div>
   </header>
 
-  {#if home}<TodayStrip onCalendarsChanged={() => calendarChoice++} />{/if}
+  {#if home}
+    <AskBox />
+    <TodayStrip onCalendarsChanged={() => calendarChoice++} />
+  {/if}
 
   {#if off}
     <p class="hint">

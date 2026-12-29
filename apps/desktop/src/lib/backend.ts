@@ -2466,6 +2466,16 @@ export async function quickSetExpanded(expanded: boolean): Promise<void> {
   if (inTauri()) await invoke("quick_set_expanded", { expanded });
 }
 
+/** Sends a typed question to the quick action window, which opens and asks it. */
+export async function quickAsk(text: string): Promise<void> {
+  if (inTauri()) await invoke("quick_ask", { text });
+}
+
+export async function onQuickAsk(handler: (text: string) => void): Promise<() => void> {
+  if (!inTauri()) return () => {};
+  return listen<string>("quick-ask", (e) => handler(e.payload));
+}
+
 export async function openInMainWindow(chatKey: string | null): Promise<void> {
   if (inTauri()) await invoke("open_in_main_window", { chatKey });
 }
