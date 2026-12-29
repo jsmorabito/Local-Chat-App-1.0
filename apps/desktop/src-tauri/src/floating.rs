@@ -4,7 +4,8 @@
 //! other servers share (GitHub has `update_issue`), so they are used only on a connector that is a
 //! task app by name: Task App or Linear. GitHub is allowed one read, `search_issues`, to list the
 //! issues assigned to you; it gets no write. The checklist tools, for syncing the checklist, are
-//! used only on a connector named Task App. The reads show your own issues, events and
+//! used only on a connector named Task App. Gmail is allowed one read, `search_threads`, on a
+//! connector named Gmail, for the Mail widget on Home. The reads show your own issues, events, mail and
 //! checklist; the writes (`create_issue`, `update_issue`, `save_issue`, `add_checklist_item`,
 //! `set_checklist_item_done`, `update_checklist_item`, `delete_checklist_item`) run without a prompt, only when you act in a view (or, for the
 //! checklist, have turned on syncing). The gate's hard limits still apply to every call. See D20
@@ -37,6 +38,9 @@ const CHECKLIST: &[&str] = &[
 /// The one tool taken from a connector named GitHub: a search for the issues assigned to you.
 const GITHUB: &[&str] = &["search_issues"];
 
+/// The one tool taken from a connector named Gmail: a search, for the Mail widget on Home.
+const MAIL: &[&str] = &["search_threads"];
+
 /// The calls the views may make in one second, kept apart from any widget's.
 pub const LIMIT_ID: &str = "floating-window";
 
@@ -47,6 +51,7 @@ pub fn all_tools() -> impl Iterator<Item = &'static str> {
         .chain(ISSUES.iter())
         .chain(GITHUB.iter())
         .chain(CHECKLIST.iter())
+        .chain(MAIL.iter())
         .copied()
 }
 
@@ -71,12 +76,19 @@ pub fn is_github(name: &str) -> bool {
     name.to_ascii_lowercase().contains("github")
 }
 
+/// Whether a connector is Gmail, going by its name.
+pub fn is_gmail(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    !n.contains("github") && n.contains("gmail")
+}
+
 /// Whether the views may call `tool` on the connector called `connection`.
 pub fn supports(connection: &str, tool: &str) -> bool {
     CALENDAR.contains(&tool)
         || (ISSUES.contains(&tool) && is_task_app(connection))
         || (GITHUB.contains(&tool) && is_github(connection))
         || (CHECKLIST.contains(&tool) && is_task_app_itself(connection))
+        || (MAIL.contains(&tool) && is_gmail(connection))
 }
 
 /// The connector tools on offer: each enabled connector's usable tools, as (name, tool) pairs.
@@ -204,6 +216,22 @@ mod tests {
         assert!(resolve(&servers, "Task App", "delete_issue").is_err());
         assert!(resolve(&servers, "Linear", "list_issues").is_err());
         assert!(resolve(&servers, "Nope", "list_issues").is_err());
+    }
+
+    #[test]
+    fn mail_is_one_read_on_gmail_only() {
+        assert!(supports("Gmail", "search_threads"));
+        assert!(supports("Gmail (Work)", "search_threads"));
+        assert!(!supports("Slack", "search_threads"));
+        for tool in [
+            "get_thread",
+            "send_message",
+            "reply",
+            "trash_thread",
+            "create_draft",
+        ] {
+            assert!(!supports("Gmail", tool), "{tool}");
+        }
     }
 
     #[test]

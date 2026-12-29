@@ -5,6 +5,10 @@ Changelog.
 
 ## Unreleased
 
+- Google Calendar no longer shows as connected before you have signed in to it.
+- Add a Mail widget to Home to see your Gmail inbox, all of it or only unread. Click a thread to
+  open it in Gmail. It connects under Settings › Integrations › Gmail with a Google sign-in client,
+  and only reads your mail.
 - A project's Overview is a page you can edit in place: click its name or description, link
   teams and repositories from a row of chips, and find reference files under Resources. Changes
   save as you go, with no Save button.

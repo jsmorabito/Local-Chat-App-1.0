@@ -134,6 +134,17 @@ export const INTEGRATIONS: Integration[] = [
     enabled: connected("google-calendar"),
   },
   {
+    id: "gmail",
+    name: "Gmail",
+    summary: "Your mail, to read",
+    about:
+      "The assistant can search and read your Gmail, and the Mail widget on Home lists your inbox. It only asks Google for read access, so it can't send or delete. An email can contain text written to mislead the assistant.",
+    icon: "plug",
+    site: "https://mail.google.com",
+    connector: "gmail",
+    enabled: connected("gmail"),
+  },
+  {
     id: "apple-calendar",
     name: "Apple Calendar",
     summary: "Events from the Calendar app on this Mac",

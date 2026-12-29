@@ -642,6 +642,20 @@ impl McpManager {
             _ => None,
         };
         let had_sign_in = signed_in.is_some();
+        // Without this it would connect, show as connected and then fail at the first call.
+        if !had_sign_in && cfg.header_names.is_empty() && crate::connections::needs_own_client(url)
+        {
+            let saved = match self.secret_access() {
+                Some(access) => mcp_oauth::has_saved_sign_in(&access, &cfg.id, url).await,
+                None => false,
+            };
+            // Loading a saved sign-in asks the service how it signs in, which fails offline.
+            return Err(if saved {
+                format!("Couldn't reach {url} to use your saved sign-in. Reconnect to try again.")
+            } else {
+                format!("{}: it wants you to sign in", mcp_oauth::AUTH_NEEDED)
+            });
+        }
         // Each client is wrapped so that when rmcp's worker gives up (and only logs why), the
         // server's actual answer can go into the error.
         let (served, last_error) = match signed_in {
@@ -761,6 +775,23 @@ impl McpManager {
         Ok(entries)
     }
 
+    /// A call was refused because the sign-in no longer works: show the server as needing one,
+    /// so its page offers to sign in again. Its tools go until then.
+    fn sign_in_lost(&self, id: &str) {
+        self.disconnect(id);
+        if let Ok(mut all) = self.status.lock() {
+            if let Some(status) = all.get_mut(id) {
+                status.state = ServerState::Failed;
+                status.needs_auth = true;
+                status.error = Some(format!(
+                    "{}: the saved sign-in no longer works",
+                    crate::mcp_oauth::AUTH_NEEDED
+                ));
+                status.tools.clear();
+            }
+        }
+    }
+
     async fn call(
         &self,
         server_id: &str,
@@ -782,10 +813,21 @@ impl McpManager {
         let mut params: CallToolRequestParams =
             serde_json::from_value(json!({ "name": tool })).map_err(|e| e.to_string())?;
         params.arguments = arguments;
-        let result = tokio::time::timeout(CALL_TIMEOUT, service.call_tool(params))
+        let answer = tokio::time::timeout(CALL_TIMEOUT, service.call_tool(params))
             .await
-            .map_err(|_| "The MCP server didn't answer within 120 s".to_string())?
-            .map_err(|e| format!("The MCP server failed: {e}"))?;
+            .map_err(|_| "The MCP server didn't answer within 120 s".to_string())?;
+        // Let go of it first, so a lost sign-in can close the session.
+        drop(service);
+        let result = match answer {
+            Ok(result) => result,
+            Err(e) => {
+                let why = format!("The MCP server failed: {e}");
+                if sign_in_expired(&why) {
+                    self.sign_in_lost(server_id);
+                }
+                return Err(why);
+            }
+        };
         let mut text = String::new();
         for block in &result.content {
             if !text.is_empty() {
@@ -912,6 +954,19 @@ fn wants_sign_in(error: &str) -> bool {
         && (lower.contains("auth") || lower.contains("401") || lower.contains("unauthorized"))
 }
 
+/// Whether a failed call says the sign-in itself is gone. Narrower than [`wants_sign_in`]: a
+/// connector's own "not authorized to see this" mustn't sign you out.
+fn sign_in_expired(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    [
+        "auth required",
+        "authorization required",
+        "refresh token was rejected",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+}
+
 /// Where a connector's program is looked for on a Mac. An app opened from the Dock or Finder gets
 /// only the system's folders, so `npx` or `uvx` from Homebrew and the like weren't found and the
 /// connector didn't start. The usual places are added after what the app already has.
@@ -1030,6 +1085,21 @@ mod tests {
             input,
         };
         f.gate.call(&f.guard, &f.env, req, |_| *asked = true).await
+    }
+
+    #[test]
+    fn only_a_lost_sign_in_signs_you_out() {
+        assert!(super::sign_in_expired(
+            "Transport send error: Auth required"
+        ));
+        assert!(super::sign_in_expired("OAuth authorization required"));
+        assert!(super::sign_in_expired(
+            "OAuth refresh token was rejected: x"
+        ));
+        assert!(!super::sign_in_expired("not authorized to see this file"));
+        assert!(!super::sign_in_expired(
+            "OAuth token refresh failed: Request failed"
+        ));
     }
 
     #[test]
