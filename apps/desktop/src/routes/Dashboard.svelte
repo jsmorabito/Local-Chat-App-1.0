@@ -10,6 +10,8 @@
   import type { MenuEntry } from "../components/ui/MenuList.svelte";
   import WidgetHost from "../components/WidgetHost.svelte";
   import TasksTile from "../components/TasksTile.svelte";
+  import PinnedTile from "../components/PinnedTile.svelte";
+  import ProjectTile from "../components/ProjectTile.svelte";
   import { href } from "../lib/router";
   import {
     addStarterWidgets,
@@ -73,7 +75,11 @@
    */
   let unseen: Tile[] = [];
   /** Widgets that are part of the app. They are on the grid only once you add them. */
-  const BUILT_IN = [{ id: "builtin-tasks", name: "Tasks", size: { cols: 4, rows: 6 } }];
+  const BUILT_IN = [
+    { id: "builtin-tasks", name: "Tasks", size: { cols: 4, rows: 6 } },
+    { id: "builtin-pinned", name: "Pinned", size: { cols: 8, rows: 4 } },
+    { id: "builtin-project", name: "Project", size: { cols: 4, rows: 6 } },
+  ];
   /** Widgets you removed from the grid, with the size each had. */
   let removed = $state<Tile[]>([]);
 
@@ -382,7 +388,11 @@
             <WidgetHost {widget} fill onChange={() => void refresh()} />
           {:else}
             <!-- Nothing inside can be used while you arrange the grid. -->
-            <div class="built-in" inert={editing}><TasksTile /></div>
+            <div class="built-in" inert={editing}>
+              {#if id === "builtin-pinned"}<PinnedTile />
+              {:else if id === "builtin-project"}<ProjectTile />
+              {:else}<TasksTile />{/if}
+            </div>
           {/if}
           {#if editing}
             <button

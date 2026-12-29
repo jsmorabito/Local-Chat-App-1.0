@@ -3414,6 +3414,8 @@ pub fn run() {
                     api.prevent_close();
                     voice::panel::hide(window.app_handle(), kind);
                 }
+                // Home stays open under this window; leaving both closes it.
+                tauri::WindowEvent::Focused(false) => home::close_if_left(window.app_handle()),
                 // Dragged by the user: remember where.
                 tauri::WindowEvent::Moved(pos) if kind == voice::panel::Kind::Chat => {
                     voice::panel::on_moved(window.app_handle(), pos.x, pos.y);

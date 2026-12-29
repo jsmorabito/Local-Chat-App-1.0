@@ -73,16 +73,53 @@ pub fn toggle(app: &AppHandle) -> Result<(), String> {
     // Over the menu bar and full screen apps too.
     crate::voice::panel::raise_above_everything(&window.as_ref().window());
     cover_screen(&window);
-    // It goes away when you switch to something else, so it never stays in the way.
+    // It goes away when you switch to something else, so it never stays in the way. The floating
+    // window and the quick action window sit on top of it, so using one isn't leaving.
     let handle = app.clone();
     let opened = std::time::Instant::now();
     window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Focused(false)) && opened.elapsed() >= GRACE && !held() {
-            close(&handle);
+        if matches!(event, WindowEvent::Focused(false)) && opened.elapsed() >= GRACE {
+            close_if_left(&handle);
         }
     });
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
+}
+
+/// How long the keyboard gets to land somewhere before Home decides you've left. One window loses
+/// it a moment before the next one has it.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Closes Home, if it is open, once the keyboard is neither in it nor in a window floating over it.
+/// Called when Home or one of those windows loses the keyboard.
+pub fn close_if_left(app: &AppHandle) {
+    if app.get_webview_window(LABEL).is_none() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SETTLE).await;
+        let focused = |label: &str| {
+            app.get_window(label)
+                .is_some_and(|w| w.is_focused().unwrap_or(false))
+        };
+        let here = [
+            LABEL,
+            crate::voice::panel::LABEL,
+            crate::voice::panel::ACTION_LABEL,
+        ];
+        if !held() && !here.into_iter().any(focused) {
+            close(&app);
+        }
+    });
+}
+
+/// Gives Home the keyboard back when a window over it is closed, so closing that one doesn't
+/// close Home too.
+pub fn take_back_focus(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.set_focus();
+    }
 }
 
 pub fn close(app: &AppHandle) {

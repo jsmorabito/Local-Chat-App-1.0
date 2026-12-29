@@ -300,7 +300,30 @@
       : "tasks";
   }
 
+  /**
+   * The arguments that make an event with Apple Calendar, from what was typed: `date` is
+   * YYYY-MM-DD, `start` and `end` are HH:MM (not used for an all-day event), and `calendar` is a
+   * calendar's name, or empty for your default one. Throws with what to fix.
+   */
+  function createArgs({ title, date, allDay, start, end, calendar }) {
+    if (!title.trim()) throw new Error("Give the event a title.");
+    if (!date) throw new Error("Choose a date.");
+    if (!allDay) {
+      if (!start || !end) throw new Error("Choose a start and an end time.");
+      if (end <= start) throw new Error("The end needs to be after the start.");
+    }
+    return {
+      action: "create",
+      title: title.trim(),
+      // A date with no time makes an all-day event.
+      startDate: allDay ? date : `${date} ${start}:00`,
+      endDate: allDay ? date : `${date} ${end}:00`,
+      ...(calendar ? { targetCalendar: calendar } : {}),
+    };
+  }
+
   root.CalendarEvents = {
+    createArgs,
     parseDate,
     toItem,
     collect,

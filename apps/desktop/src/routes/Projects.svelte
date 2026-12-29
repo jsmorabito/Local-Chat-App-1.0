@@ -27,6 +27,7 @@
   import { toItem, type SidebarItem } from "../lib/chatList";
   import { createChatFile } from "../lib/chats";
   import { chatProject } from "../lib/projectContext";
+  import { issueLinksFor } from "../lib/projectSummary";
   import { codeChats, setCodeChatMark, watchCodeChats } from "../lib/codeChats.svelte";
   import { codeProjectId, FOLDER_MARK, repoOf } from "../lib/sidebarGroups";
   import Icon from "../components/Icon.svelte";
@@ -50,12 +51,7 @@
     type TaskTeams,
   } from "../lib/taskApp";
   import { isLinear } from "../lib/taskList";
-  import {
-    loadIssueSources,
-    repoName,
-    type IssueLink,
-    type IssueSources,
-  } from "../lib/projectIssues";
+  import { loadIssueSources, repoName, type IssueSources } from "../lib/projectIssues";
 
   interface Props {
     /** `<library id>/<project folder>` of the open project. */
@@ -555,19 +551,9 @@
 
   const linkedTask = $derived(open?.taskAppProject ? taskById.get(open.taskAppProject) : undefined);
   const linkedTeam = $derived(teams.teams.find((t) => t.id === open?.taskAppTeam));
-  const issueLinks = $derived.by((): IssueLink[] => {
-    const links: IssueLink[] = [];
-    if (linkedTeam)
-      links.push({ kind: "team", id: linkedTeam.id, connection: linkedTeam.connection });
-    if (linkedTask?.connection)
-      links.push({ kind: "project", id: linkedTask.id, connection: linkedTask.connection });
-    if (open?.githubRepo && sources.github[0])
-      links.push({ kind: "repo", id: open.githubRepo, connection: sources.github[0] });
-    const workspace = open?.linearWorkspace;
-    if (workspace && sources.linear.includes(workspace))
-      links.push({ kind: "workspace", id: workspace, connection: workspace });
-    return links;
-  });
+  const issueLinks = $derived(
+    open ? issueLinksFor(open, { teams: teams.teams, projects: task.projects, sources }) : [],
+  );
   /** Whether something this project links to hasn't been looked up yet. */
   const looking = $derived(
     !!(open?.taskAppTeam && !answered.teams) ||

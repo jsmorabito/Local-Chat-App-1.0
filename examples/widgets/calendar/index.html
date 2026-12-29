@@ -19,6 +19,9 @@
         <button type="button" data-view="week">Week</button>
         <button type="button" data-view="day">Day</button>
       </div>
+      <button id="new" type="button" hidden aria-expanded="false" aria-controls="create">
+        New event
+      </button>
       <button id="pick" type="button" aria-expanded="false" aria-controls="picker">
         Calendars
       </button>
@@ -27,6 +30,21 @@
     <div id="legend" class="legend" aria-label="Sources"></div>
     <div id="picker" class="picker" hidden></div>
     <div id="problems" class="problems" role="status"></div>
+    <!-- Not a <form>: the sandbox the app runs widgets in blocks submitting one. -->
+    <div id="create" class="create" role="group" aria-label="New event" hidden>
+      <input id="event-title" type="text" placeholder="Event title" aria-label="Title" />
+      <input id="event-date" type="date" aria-label="Date" />
+      <label><input id="event-allday" type="checkbox" /> All day</label>
+      <span id="event-times" class="times-row">
+        <input id="event-start" type="time" aria-label="Start time" />
+        <span aria-hidden="true">–</span>
+        <input id="event-end" type="time" aria-label="End time" />
+      </span>
+      <select id="event-calendar" aria-label="Calendar"></select>
+      <button id="event-add" type="button" class="primary">Add event</button>
+      <button id="event-cancel" type="button">Cancel</button>
+      <p id="event-error" class="create-error" role="alert"></p>
+    </div>
     <div class="layout">
       <section id="month" class="month" aria-label="Month"></section>
       <section id="timeline" class="timeline" aria-label="Hours" hidden></section>
