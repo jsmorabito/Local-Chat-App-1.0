@@ -1053,8 +1053,8 @@
               >
                 <IntegrationIcon icon={app.icon} site={siteOf(app, servers)} />
                 <span class="what">
-                  <span class="name">Connect {app.name}</span>
-                  <span class="summary">{app.summary}</span>
+                  <span class="name text-label">Connect {app.name}</span>
+                  <span class="summary text-meta">{app.summary}</span>
                 </span>
               </button>
             {/each}
@@ -1067,9 +1067,9 @@
           class:target={drag?.active && group.name !== "Overdue"}
           class:over={drag?.active && drag.over === group.name && drag.from !== group.name}
         >
-          <h3 class:overdue={group.name === "Overdue"}>{group.name}</h3>
+          <h3 class="text-eyebrow" class:overdue={group.name === "Overdue"}>{group.name}</h3>
           {#if group.tasks.length === 0}
-            <p class="drop-hint">Drop here</p>
+            <p class="drop-hint text-meta">Drop here</p>
           {/if}
           <ul>
             {#each group.tasks as row (row.key)}
@@ -1104,11 +1104,12 @@
                     {task.title}
                   </button>
                   {#if task.priority > 0 && task.priority < 3}
-                    <span class="priority">{priorityName(task.priority)}</span>
+                    <span class="priority text-meta">{priorityName(task.priority)}</span>
                   {/if}
-                  <span class="id">{task.identifier}</span>
+                  <span class="id text-meta">{task.identifier}</span>
                   {#if group.name !== "Today" && task.due}
-                    <span class="due" class:overdue={group.name === "Overdue"}>{dueText(task)}</span
+                    <span class="due text-meta" class:overdue={group.name === "Overdue"}
+                      >{dueText(task)}</span
                     >
                   {/if}
                   {@render more(`Actions for ${task.identifier}`, forTask(task))}
@@ -1142,7 +1143,8 @@
                     </button>
                   {/each}
                   {#if group.name !== "Today" && item.due}
-                    <span class="due" class:overdue={group.name === "Overdue"}>{dueText(item)}</span
+                    <span class="due text-meta" class:overdue={group.name === "Overdue"}
+                      >{dueText(item)}</span
                     >
                   {/if}
                   {@render more(`Actions for ${item.text}`, forItem(item))}
@@ -1191,7 +1193,7 @@
       {/if}
       {#if shownCompleted.length > 0 || done.length > 0}
         <section>
-          <h3>
+          <h3 class="text-eyebrow">
             Recently completed
             {#if done.length > 0}
               <button type="button" class="clear" onclick={clearDone}>Clear</button>
@@ -1216,7 +1218,7 @@
                 >
                   {task.title}
                 </button>
-                <span class="id">{task.identifier}</span>
+                <span class="id text-meta">{task.identifier}</span>
               </li>
             {/each}
             {#each done as item (item.line)}
@@ -1417,10 +1419,7 @@
   }
   h3 {
     margin: var(--space-3) var(--space-3) var(--space-1);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-muted);
-    text-transform: uppercase;
   }
   h3.overdue {
     color: var(--color-danger);
@@ -1468,7 +1467,6 @@
   .drop-hint {
     margin: var(--space-0);
     padding: var(--space-2) var(--space-3);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .ghost {
@@ -1560,7 +1558,6 @@
   .due,
   .priority {
     flex: none;
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .priority {
@@ -1744,12 +1741,7 @@
     flex-direction: column;
     min-width: var(--space-0);
   }
-  .app .name {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-  }
   .app .summary {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .error p {

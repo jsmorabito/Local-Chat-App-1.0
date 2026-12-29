@@ -637,7 +637,7 @@
           <li>
             <a
               href={href({ name: "settings", section: r.section, item: r.item })}
-              onclick={() => (query = "")}>{r.label}<span class="where">{r.page}</span></a
+              onclick={() => (query = "")}>{r.label}<span class="where text-meta">{r.page}</span></a
             >
           </li>
         {:else}
@@ -683,7 +683,7 @@
         {#if saved}<span class="saved">Saved</span>{/if}
       </div>
       {#if section === "general"}
-        <h1>General</h1>
+        <h1 class="text-large-title">General</h1>
         <SettingsCard>
           <SettingRow
             id="theme"
@@ -901,7 +901,7 @@
           >
         </p>
       {:else if section === "libraries"}
-        <h1>Libraries</h1>
+        <h1 class="text-large-title">Libraries</h1>
         <p class="hint">
           Folders on this Mac that Interfacer can read and write in, and nowhere else. Chat folders
           hold your chats. Vaults are folders of notes for the assistant to work in. They don't show
@@ -1017,7 +1017,7 @@
           <ProviderPage {settings} providerId={item} onChange={(next) => (settings = next)} />
         {/if}
       {:else if section === "providers"}
-        <h1>Models</h1>
+        <h1 class="text-large-title">Models</h1>
         {#if storage}
           <p class="hint">
             API keys are stored in {storageLabel[storage.backend]}. They never leave the app's Rust
@@ -1057,7 +1057,7 @@
           <SkillsSettings {settings} creating={item === "new"} onSaved={flashSaved} />
         {/if}
       {:else if section === "widgets"}
-        <h1>Widgets</h1>
+        <h1 class="text-large-title">Widgets</h1>
         <WidgetsSettings
           onConnect={(connection) => {
             // To the page of the connector it needs, or the list of them when it isn't one we know.
@@ -1083,7 +1083,7 @@
               large
             />
             <div>
-              <h1>{current.name}</h1>
+              <h1 class="text-large-title">{current.name}</h1>
               <p class="hint">{current.about}</p>
             </div>
           </header>
@@ -1254,7 +1254,7 @@
             </SettingsCard>
           {/if}
         {:else}
-          <h1>Integrations</h1>
+          <h1 class="text-large-title">Integrations</h1>
           {#if item && serversRead}
             <Notice tone="warning">There is no integration called “{item}”.</Notice>
           {/if}
@@ -1265,7 +1265,7 @@
           <IntegrationsIndex {settings} />
         {/if}
       {:else if section === "permissions"}
-        <h1>Permissions</h1>
+        <h1 class="text-large-title">Permissions</h1>
         <p class="hint">
           New chats start in the mode below (<strong>Manual</strong> unless you change it): the app
           asks before every write, delete, shell command or MCP tool call. You can still switch any
@@ -1394,7 +1394,7 @@
           {/if}
         </SettingsCard>
       {:else}
-        <h1>Not found</h1>
+        <h1 class="text-large-title">Not found</h1>
         <p class="hint">There is no settings section called “{section}”.</p>
       {/if}
       {#if ask}
@@ -1476,7 +1476,6 @@
   }
   .where {
     display: block;
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .none {
@@ -1498,12 +1497,13 @@
   /* Stays in view while you scroll, so a failed change is never off-screen. */
   .sticky {
     position: sticky;
-    top: var(--size-titlebar);
+    /* Counted from inside the page's top padding, which already clears the title bar. */
+    top: var(--space-0);
     z-index: var(--z-raised);
   }
   .status {
     position: sticky;
-    top: var(--size-titlebar);
+    top: var(--space-0);
     z-index: var(--z-raised);
     height: var(--space-0);
   }
@@ -1606,10 +1606,10 @@
   .integration .hint {
     margin: var(--space-0);
   }
-  h1 {
+  /* Some pages are their own components, so their titles need reaching from here. */
+  h1,
+  .page :global(h1) {
     margin-top: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   .hint {
     color: var(--color-text-muted);

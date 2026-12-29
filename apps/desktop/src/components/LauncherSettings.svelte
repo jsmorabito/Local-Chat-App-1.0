@@ -8,7 +8,7 @@
   import WebSearchSettings from "./WebSearchSettings.svelte";
 </script>
 
-<h1>Launcher</h1>
+<h1 class="text-large-title">Launcher</h1>
 <p class="lede">
   A small search window you can open from any app. Type to find an app or search the web, then press
   Enter.

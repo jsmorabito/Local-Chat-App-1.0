@@ -307,7 +307,7 @@
   h2 {
     margin: var(--space-0) var(--space-0) var(--space-2);
     font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-normal);
+    font-weight: var(--font-weight-regular);
     color: var(--color-text-muted);
   }
   .home ul {

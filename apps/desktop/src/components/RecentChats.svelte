@@ -57,7 +57,7 @@
 
 {#if rows.length > 0}
   <nav class="recent" aria-label="Recent chats">
-    <h2>Recent</h2>
+    <h2 class="text-eyebrow">Recent</h2>
     <ul>
       {#each rows as { item, waiting } (item.key)}
         <li>
@@ -85,8 +85,6 @@
   h2 {
     margin: var(--space-0) var(--space-0) var(--space-1);
     padding: var(--space-0) var(--space-3);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-faint);
   }
   ul {

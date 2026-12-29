@@ -656,7 +656,7 @@
     {/if}
   {:else}
     <div class="top">
-      <h1>Projects</h1>
+      <h1 class="text-large-title">Projects</h1>
       {#if libraries.length > 0}
         <Button variant="primary" onclick={() => (adding = true)}>New project</Button>
       {/if}
@@ -806,7 +806,7 @@
         {:else if tab === "chats"}
           <div class="card">
             <div class="card-head">
-              <h2>Recent chats</h2>
+              <h2 class="text-title">Recent chats</h2>
               <Button size="sm" disabled={starting} onclick={newChat}
                 >New chat in this project</Button
               >
@@ -819,8 +819,8 @@
                     <a href={c.to} onclick={(e) => c.session && openChosen(e, c.session)}
                       >{c.title}</a
                     >
-                    {#if c.where}<span class="where">{c.where}</span>{/if}
-                    <span class="when">{day(c.at)}</span>
+                    {#if c.where}<span class="where text-meta">{c.where}</span>{/if}
+                    <span class="when text-meta">{day(c.at)}</span>
                   </li>
                 {/each}
               </ul>
@@ -860,7 +860,7 @@
             >{/if}
         {:else}
           <div class="hero">
-            <h1 aria-label={open.name}>
+            <h1 class="text-large-title" aria-label={open.name}>
               <input
                 class="title"
                 aria-label="Name"
@@ -1029,7 +1029,7 @@
           {/key}
 
           <div class="card">
-            <h2>Reference files</h2>
+            <h2 class="text-title">Reference files</h2>
             <p class="hint">
               Notes from {open.libraryLabel} sent with every message in this project's chats.
             </p>
@@ -1059,7 +1059,7 @@
             </form>
           </div>
           <div class="card">
-            <label>
+            <label class="text-label">
               <span>Shared instructions</span>
               <textarea
                 class="ui-input"
@@ -1077,7 +1077,7 @@
 
           {#if showCode}
             <div class="card">
-              <h2>Code chat folders</h2>
+              <h2 class="text-title">Code chat folders</h2>
               <p class="hint">
                 Code chats run in these folders belong to this project, new ones too.
               </p>
@@ -1106,7 +1106,9 @@
             </div>
           {/if}
 
-          <p class="hint where">Stored in {open.libraryLabel}: <code>{open.path}</code></p>
+          <p class="where text-meta">
+            Stored in {open.libraryLabel}: <code>{open.path}</code>
+          </p>
         {/if}
       </section>
     {:else if openKey && loaded}
@@ -1126,12 +1128,13 @@
   <span class="name">{r.name}</span>
   {#if r.description}<span class="desc">{r.description}</span>{/if}
   <span class="spacer"></span>
-  {#if r.vault}<span class="fact">{r.vault.libraryLabel}</span>{:else}<Badge>Task App only</Badge
+  {#if r.vault}<span class="fact text-meta">{r.vault.libraryLabel}</span>{:else}<Badge
+      >Task App only</Badge
     >{/if}
-  {#if r.targetDate}<span class="fact">{showTargetDate(r.targetDate)}</span>{/if}
-  {#if r.progress !== undefined}<span class="fact">{r.progress}%</span>{/if}
+  {#if r.targetDate}<span class="fact text-meta">{showTargetDate(r.targetDate)}</span>{/if}
+  {#if r.progress !== undefined}<span class="fact text-meta">{r.progress}%</span>{/if}
   {#if countOf(r) !== undefined}
-    <span class="fact">{countOf(r) === 1 ? "1 chat" : `${countOf(r)} chats`}</span>
+    <span class="fact text-meta">{countOf(r) === 1 ? "1 chat" : `${countOf(r)} chats`}</span>
   {/if}
 {/snippet}
 
@@ -1140,10 +1143,10 @@
   {#if r.description}<span class="desc">{r.description}</span>{/if}
   <span class="meta">
     {#if r.vault}<Badge>{r.vault.libraryLabel}</Badge>{:else}<Badge>Task App only</Badge>{/if}
-    {#if r.targetDate}<span class="fact">{showTargetDate(r.targetDate)}</span>{/if}
-    {#if r.progress !== undefined}<span class="fact">{r.progress}%</span>{/if}
+    {#if r.targetDate}<span class="fact text-meta">{showTargetDate(r.targetDate)}</span>{/if}
+    {#if r.progress !== undefined}<span class="fact text-meta">{r.progress}%</span>{/if}
     {#if countOf(r) !== undefined}
-      <span class="fact">{countOf(r) === 1 ? "1 chat" : `${countOf(r)} chats`}</span>
+      <span class="fact text-meta">{countOf(r) === 1 ? "1 chat" : `${countOf(r)} chats`}</span>
     {/if}
   </span>
 {/snippet}
@@ -1158,16 +1161,16 @@
           > first.
         </p>
       {:else}
-        <label>
+        <label class="text-label">
           <span>Name</span>
           <TextField bind:value={newName} maxlength={120} required />
         </label>
-        <label>
+        <label class="text-label">
           <span>Description</span>
           <TextField bind:value={newDescription} maxlength={300} />
         </label>
         {#if libraries.length > 1}
-          <label>
+          <label class="text-label">
             <span>Library</span>
             <Select
               bind:value={newLibrary}
@@ -1201,13 +1204,9 @@
   }
   h1 {
     margin: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   h2 {
     margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   .hint {
     max-width: var(--size-content-max);
@@ -1438,6 +1437,7 @@
     background: var(--color-bg-subtle);
     border-radius: var(--radius-md);
     font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
   }
   .group-head span:last-child {
     margin-left: var(--space-2);
@@ -1475,7 +1475,6 @@
   }
   .fact {
     flex: none;
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .facts {
@@ -1558,7 +1557,6 @@
   }
   .count,
   .where {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .detail {
@@ -1591,8 +1589,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
   }
   .actions {
     display: flex;
@@ -1614,7 +1610,6 @@
   }
   .when {
     margin-inline-start: auto;
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .chats a {

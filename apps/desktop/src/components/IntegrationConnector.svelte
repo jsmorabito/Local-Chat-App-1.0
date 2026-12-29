@@ -125,7 +125,7 @@
 {#each alternatives as alt (alt.id)}
   {#if wantsCard(alt)}
     <section class="more" aria-label={`Another way to connect: ${alt.name}`}>
-      <h2>Another way to connect</h2>
+      <h2 class="text-eyebrow">Another way to connect</h2>
       <ConnectCard
         offer={{ entry: alt, reason: null }}
         dismissible={false}
@@ -146,8 +146,6 @@
   }
   .more h2 {
     margin: var(--space-0);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text-muted);
   }
   .more label {

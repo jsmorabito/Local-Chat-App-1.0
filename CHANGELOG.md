@@ -5,6 +5,8 @@ Changelog.
 
 ## Unreleased
 
+- In Settings, an error message at the top of a page no longer covers the page title.
+- Page titles and headings are more even. The Voice, Launcher, Floating window and Skills settings pages had much larger titles than other pages, and the two smallest headings in a chat reply were smaller than the text under them. Most small group headings now look the same, and the Tasks panel no longer writes them in capitals.
 - A code chat whose last reply ends with a question now has the orange dot, in the sidebar and in **Needs you**, instead of the finished one. It stays until you answer or dismiss it.
 - **Needs you** marks its rows with the sidebar's dots: pulsing while a chat works, still once it has finished, and orange while it waits for you. A finished code chat now has the still dot in the sidebar too, until you open it or dismiss it from its ⋯ menu.
 - **Open code chats in** (Settings › General, under Code chats) sends a click on a code chat straight to the Claude app or a terminal. It starts as Interfacer. A chat's ⋯ menu still has **Read in Interfacer**.

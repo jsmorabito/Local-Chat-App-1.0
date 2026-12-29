@@ -87,7 +87,7 @@
 
 {#if creating}
   <a class="back" href={href({ name: "settings", section: "skills" })}>‹ Skills</a>
-  <h1>New skill</h1>
+  <h1 class="text-large-title">New skill</h1>
   {#if error}<Notice tone="danger">{error}</Notice>{/if}
   {#if settings.libraries.length === 0}
     <p class="lede">Add a library first (Settings › Libraries). A skill is saved in one.</p>
@@ -151,7 +151,7 @@
     </form>
   {/if}
 {:else}
-  <h1>Skills</h1>
+  <h1 class="text-large-title">Skills</h1>
   <p class="lede">
     Reusable instructions the assistant reads when a task calls for them. They are plain files in
     your libraries, so you can edit them anywhere.

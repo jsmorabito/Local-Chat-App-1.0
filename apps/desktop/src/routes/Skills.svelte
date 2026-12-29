@@ -110,7 +110,7 @@
 </script>
 
 <main class="skills">
-  <h1>Skills</h1>
+  <h1 class="text-large-title">Skills</h1>
   <p class="hint">
     A skill is a folder with a <code>SKILL.md</code> that tells a model how to do one kind of task.
     Interfacer lists the ones in a library's <code>Skills</code> folder (also
@@ -136,8 +136,8 @@
               aria-current={keyOf(e) === openKey ? "page" : undefined}
             >
               <span class="name">{e.name}</span>
-              <span class="where">{e.library.label}</span>
-              {#if e.description}<span class="desc">{e.description}</span>{/if}
+              <span class="where text-meta">{e.library.label}</span>
+              {#if e.description}<span class="desc text-meta">{e.description}</span>{/if}
             </a>
           </li>
         {/each}
@@ -146,7 +146,7 @@
 
     <section aria-label="Skill" class="detail">
       {#if open}
-        <h2>{open.name}</h2>
+        <h2 class="text-title">{open.name}</h2>
         <p class="hint">{open.library.label} · {open.folder}</p>
         {#if open.folder.startsWith("Skills/")}
           <SkillSource
@@ -200,13 +200,9 @@
   }
   h1 {
     margin-top: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   h2 {
     margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   .hint {
     color: var(--color-text-muted);
@@ -240,12 +236,10 @@
     background: var(--color-accent-subtle);
   }
   .where {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .desc {
     grid-column: 1 / -1;
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
     display: -webkit-box;
     -webkit-line-clamp: 2;

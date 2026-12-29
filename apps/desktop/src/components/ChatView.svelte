@@ -2077,7 +2077,7 @@
           <!-- At the bottom, by the message box, like a first message in the channel. -->
           <div class="channel-intro">
             {#if channelIntro}
-              {#if introTime}<p class="intro-time">{introTime}</p>{/if}
+              {#if introTime}<p class="intro-time text-meta">{introTime}</p>{/if}
               <p class="intro-bubble">
                 {#if everything}
                   Hi, welcome! This is Everything, our main thread. Use me as your everyday
@@ -2106,7 +2106,7 @@
             {#if card}
               <section class="suggestion" aria-label="Suggestion">
                 <Icon name="lightbulb" class="bulb" />
-                <h2>{card.title}</h2>
+                <h2 class="text-label">{card.title}</h2>
                 <p>{card.detail}</p>
                 <div class="card-actions">
                   <button type="button" class="hide" onclick={hideCard}>Hide</button>
@@ -2120,7 +2120,7 @@
         {:else if chatId}
           <div class="empty">
             <div class="cube-wrap"><SpinningSolid /></div>
-            <h1>{title}</h1>
+            <h1 class="text-large-title">{title}</h1>
             <p>Messages appear here.</p>
           </div>
         {:else}
@@ -2229,7 +2229,7 @@
                 }}
               >
                 <textarea aria-label="Edit message" bind:value={editText} rows="3"></textarea>
-                <p class="hint">
+                <p class="hint text-meta">
                   Sending the edit starts a new branch; this version stays as it is.
                 </p>
                 <div class="edit-actions">
@@ -2259,7 +2259,7 @@
               {@const who = replyLabel(message.meta, message.modelLabel, providers)}
               {@const hidden = hiddenFor(message.meta?.id)}
               {#if who}
-                <p class="model">{who}</p>
+                <p class="model text-meta">{who}</p>
               {/if}
               {#if hidden}
                 <p
@@ -2849,7 +2849,6 @@
   }
   .intro-time {
     margin: var(--space-0) var(--space-0) var(--space-3);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
     text-align: center;
   }
@@ -2875,8 +2874,6 @@
   }
   .suggestion h2 {
     margin: var(--space-3) var(--space-0) var(--space-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
   }
   .suggestion p {
     margin: var(--space-0);
@@ -2922,8 +2919,6 @@
     margin-bottom: var(--space-6);
   }
   .empty h1 {
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
     color: var(--color-text);
   }
   .empty.greeting {
@@ -2937,6 +2932,7 @@
     font-family: var(--font-serif);
     font-size: var(--font-size-display);
     font-weight: var(--font-weight-regular);
+    line-height: var(--line-height-tight);
   }
   .turn {
     margin-bottom: var(--space-4);
@@ -3116,7 +3112,6 @@
   }
   .edit .hint {
     margin: var(--space-0);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .edit-actions {
@@ -3130,7 +3125,6 @@
   }
   .message .model {
     margin: var(--space-2) var(--space-0) var(--space-0);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .bypass-banner {

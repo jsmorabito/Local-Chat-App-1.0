@@ -47,7 +47,7 @@
 
 <div class="issues">
   <div class="head">
-    <h2>Open issues</h2>
+    <h2 class="text-title">Open issues</h2>
     <Button size="sm" disabled={loading} onclick={() => turn++}>Refresh</Button>
   </div>
   {#each errors as error (error)}
@@ -99,10 +99,9 @@
   h2,
   h3 {
     margin: var(--space-0);
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
   }
   h3 {
+    font-weight: var(--font-weight-semibold);
     padding: var(--space-2) var(--space-3);
     background: var(--color-bg-subtle);
     border-radius: var(--radius-md);

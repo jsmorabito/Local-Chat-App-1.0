@@ -114,19 +114,19 @@
     >
       {#if r.kind === "floating"}
         <span class="t">{FLOATING}</span>
-        <span class="sub">
+        <span class="sub text-meta">
           {#if current === null}<span class="dot" aria-hidden="true"></span>Current ·{/if}
           Your scratch note
         </span>
       {:else if r.kind === "note"}
         <span class="t">{name(r.note.path)}</span>
-        <span class="sub">
+        <span class="sub text-meta">
           {#if isCurrent(r.note)}<span class="dot" aria-hidden="true"></span>Current ·{/if}
           {r.note.vault}{folder(r.note.path) ? ` · ${folder(r.note.path)}` : ""}
         </span>
       {:else}
         <span class="t">Create “{newName}”</span>
-        <span class="sub">{where(r.vault)}</span>
+        <span class="sub text-meta">{where(r.vault)}</span>
       {/if}
     </button>
   </li>
@@ -146,11 +146,11 @@
   />
   <ul bind:this={list} role="listbox" aria-label="Notes">
     {#if showFloating || found.length > 0}
-      <li class="heading" role="presentation">Notes</li>
+      <li class="heading text-eyebrow" role="presentation">Notes</li>
     {/if}
     {#each rows as r, n (r.key)}
       {#if r.kind === "create" && !(rows[n - 1]?.kind === "create")}
-        <li class="heading" role="presentation">Create</li>
+        <li class="heading text-eyebrow" role="presentation">Create</li>
       {/if}
       {@render row(r, n)}
     {/each}
@@ -210,7 +210,6 @@
   }
   .heading {
     padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   button {
@@ -241,7 +240,6 @@
     display: flex;
     align-items: center;
     gap: var(--space-1);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .dot {

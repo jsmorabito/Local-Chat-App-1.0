@@ -403,7 +403,7 @@
             {#if armed === row.key}
               <span class="confirm">Press Enter again to confirm</span>
             {:else if row.hint}
-              <span class="hint">{row.hint}</span>
+              <span class="hint text-meta">{row.hint}</span>
             {/if}
           </button>
         </li>
@@ -472,7 +472,6 @@
   }
   .hint {
     flex: none;
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .confirm {

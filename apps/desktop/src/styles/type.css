@@ -1,0 +1,42 @@
+/*
+ * Shared text styles, named by the job the text does. A style sets size, weight and line height
+ * only: colour, margins and layout stay with the component.
+ *
+ * A component's own rules beat these, so don't set font-size, font-weight or line-height on an
+ * element that has one of these classes. See Design system › Type in the built-in docs.
+ */
+
+/* Facts about something: times, ids, counts, hints. */
+.text-meta {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-normal);
+}
+
+/* Heads a small group of things. */
+.text-eyebrow {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-normal);
+}
+
+/* Names one item or field. */
+.text-label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-normal);
+}
+
+/* Heads a section of a page. */
+.text-title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}
+
+/* Names the page. */
+.text-large-title {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}

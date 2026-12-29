@@ -656,7 +656,9 @@
             {#if picture && picture !== "failed"}
               <img src={picture} alt="" draggable="false" />
             {:else}
-              <span class="missing">{picture === "failed" ? "Image missing" : "Loading…"}</span>
+              <span class="missing text-meta"
+                >{picture === "failed" ? "Image missing" : "Loading…"}</span
+              >
             {/if}
           {:else if node.type === "text"}
             {#if editing === node.id}
@@ -672,7 +674,7 @@
               <p class="text">{node.text}</p>
             {/if}
           {:else}
-            <span class="missing">{node.type}</span>
+            <span class="missing text-meta">{node.type}</span>
           {/if}
           {#if selected === node.id && editing !== node.id}
             <span class="handle" role="presentation" onpointerdown={(e) => onHandleDown(e, node)}
@@ -807,7 +809,6 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   /* The corner you drag to resize. */

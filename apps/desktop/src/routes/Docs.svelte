@@ -157,8 +157,8 @@
               onclick={() => (query = "")}
             >
               <span class="hit-title">{hit.page.title}</span>
-              {#if hit.heading}<span class="hit-where">{hit.heading.text}</span>{/if}
-              <span class="hit-snippet">{hit.snippet}</span>
+              {#if hit.heading}<span class="hit-where text-meta">{hit.heading.text}</span>{/if}
+              <span class="hit-snippet text-meta">{hit.snippet}</span>
             </a>
           </li>
         {:else}
@@ -299,8 +299,8 @@
     <a class="card" href={docHref(p.slug)}>
       <span class="card-art"><Icon name={p.icon} size="var(--size-icon-md)" /></span>
       <span class="card-text">
-        <span class="card-title">{p.title}</span>
-        <span class="card-summary">{p.summary}</span>
+        <span class="card-title text-label">{p.title}</span>
+        <span class="card-summary text-meta">{p.summary}</span>
       </span>
     </a>
   </li>
@@ -397,7 +397,6 @@
   }
   .hit-where,
   .hit-snippet {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .hit-where {
@@ -615,12 +614,7 @@
     gap: var(--space-1);
     padding: var(--space-3) var(--space-4) var(--space-4);
   }
-  .card-title {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-  }
   .card-summary {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
 </style>

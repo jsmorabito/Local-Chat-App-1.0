@@ -255,9 +255,9 @@
     style:left="{card.x}px"
     style:top="{card.y}px"
   >
-    <p class="card-meta">{card.chat.libraryLabel}</p>
+    <p class="card-meta text-meta">{card.chat.libraryLabel}</p>
     <p class="card-title">{card.chat.title}</p>
-    <p class="card-foot">
+    <p class="card-foot text-meta">
       {#if card.chat.updated}<span>Updated {when(card.chat.updated)}</span>{/if}
       <span>{inQuickWindow() ? "Click to open in the main window" : "Click to open"}</span>
     </p>
@@ -324,7 +324,6 @@
     margin: var(--space-0);
   }
   .card-meta {
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .card-title {
@@ -340,7 +339,6 @@
     gap: var(--space-2);
     margin-top: var(--space-2) !important;
     padding-top: var(--space-2);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
     border-top: var(--border-width) solid var(--color-border);
   }
@@ -367,7 +365,9 @@
   .markdown :global(h1),
   .markdown :global(h2),
   .markdown :global(h3),
-  .markdown :global(h4) {
+  .markdown :global(h4),
+  .markdown :global(h5),
+  .markdown :global(h6) {
     margin: var(--space-4) var(--space-0) var(--space-2);
     font-weight: var(--font-weight-semibold);
     line-height: var(--line-height-tight);
@@ -381,6 +381,11 @@
   .markdown :global(h3),
   .markdown :global(h4) {
     font-size: var(--font-size-md);
+  }
+  /* The smallest headings stay the size of the text around them: weight marks them. */
+  .markdown :global(h5),
+  .markdown :global(h6) {
+    font-size: inherit;
   }
   .markdown :global(a) {
     color: var(--color-accent);

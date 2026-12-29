@@ -214,13 +214,13 @@
 
 {#snippet card(pin: Pin)}
   <Icon name={PIN_ICONS[pin.kind]} />
-  <span class="title">{pin.label ?? pin.title}</span>
+  <span class="title text-label">{pin.label ?? pin.title}</span>
   {#if pin.detail}<span class="detail">{pin.detail}</span>{/if}
 {/snippet}
 
 <section class="pinned-tile" aria-label="Pinned">
   <div class="bar">
-    <span class="name">Pinned</span>
+    <span class="name text-label">Pinned</span>
     <button
       type="button"
       class="icon-button"
@@ -328,8 +328,6 @@
     padding: var(--space-2) var(--space-3);
   }
   .name {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text);
   }
   .icon-button {
@@ -388,8 +386,6 @@
   .title {
     display: -webkit-box;
     overflow: hidden;
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text);
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;

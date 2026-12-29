@@ -264,7 +264,7 @@
     {#if entry.type === "separator"}
       <hr />
     {:else if entry.type === "heading"}
-      <p class="heading">{entry.label}</p>
+      <p class="heading text-eyebrow">{entry.label}</p>
     {:else if entry.type === "custom"}
       {@render entry.content()}
     {:else if entry.type === "submenu"}
@@ -429,7 +429,6 @@
   .heading {
     margin: var(--space-0);
     padding: var(--space-1) var(--space-3);
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .sub {

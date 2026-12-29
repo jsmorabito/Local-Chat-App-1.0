@@ -232,10 +232,10 @@
     {/each}
   </div>
   <div class="agenda">
-    <h3>{dayLabel(day, now)}</h3>
+    <h3 class="text-label">{dayLabel(day, now)}</h3>
     {#if notice}<p class="error" role="alert">{notice}</p>{/if}
     {#if next}
-      <p class="next">
+      <p class="next text-meta">
         Next: <strong>{next.title}</strong> at {next.start.toLocaleTimeString(undefined, {
           hour: "numeric",
           minute: "2-digit",
@@ -259,7 +259,7 @@
     <ul>
       {#each shown as item (item.id)}
         <li class:due={item.kind === "due"} class:now={isNow(item)}>
-          <span class="when">{item.kind === "due" ? "Due" : timeText(item)}</span>
+          <span class="when text-meta">{item.kind === "due" ? "Due" : timeText(item)}</span>
           <button
             type="button"
             class="what"
@@ -270,14 +270,14 @@
           >
             {item.title}
           </button>
-          {#if item.detail}<span class="detail">{item.detail}</span>{/if}
+          {#if item.detail}<span class="detail text-meta">{item.detail}</span>{/if}
         </li>
       {/each}
     </ul>
     {#if blocked.length > 0}
       <div class="blocked" role="alert">
-        <p class="blocked-title">{blocked.join(" and ")} can't be read yet</p>
-        <p class="blocked-text">
+        <p class="blocked-title text-label">{blocked.join(" and ")} can't be read yet</p>
+        <p class="blocked-text text-meta">
           {canAsk
             ? "macOS hasn't asked you yet. Allow Interfacer to read your calendar to see your events here."
             : "Interfacer needs your OK in System Settings › Privacy & Security › Calendars. Turn it on, then come back; this reloads by itself."}
@@ -345,13 +345,10 @@
   }
   h3 {
     margin: var(--space-2) var(--space-0) var(--space-1);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text);
   }
   .next {
     margin: var(--space-0) var(--space-0) var(--space-2);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   ul {
@@ -376,7 +373,6 @@
   .when {
     flex: none;
     min-width: var(--space-12);
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .what {
@@ -401,7 +397,6 @@
   }
   .detail {
     flex: none;
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   .empty {
@@ -436,12 +431,9 @@
     margin: var(--space-0);
   }
   .blocked-title {
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
     color: var(--color-text);
   }
   .blocked-text {
-    font-size: var(--font-size-xs);
     color: var(--color-text-muted);
   }
   .blocked .connect {

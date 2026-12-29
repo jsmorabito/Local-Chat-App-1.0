@@ -158,7 +158,7 @@
 </script>
 
 <main class="schedules">
-  <h1>Schedules</h1>
+  <h1 class="text-large-title">Schedules</h1>
   <p class="hint">
     A schedule is a prompt that runs by itself, on a timetable, while Interfacer is open. Each run
     is a chat in your chat folder. A run has no one to approve anything: in <strong>Plan</strong>
@@ -292,8 +292,6 @@
   }
   h1 {
     margin-top: var(--space-0);
-    font-size: var(--font-size-xl);
-    font-weight: var(--font-weight-semibold);
   }
   .hint {
     color: var(--color-text-muted);

@@ -8,7 +8,7 @@
   import ShortcutSetting from "./ShortcutSetting.svelte";
 </script>
 
-<h1>Floating window</h1>
+<h1 class="text-large-title">Floating window</h1>
 <p class="lede">
   A small window that floats above your other apps, with your chats, notes, tasks and calendar.
   Press ⌘K in it to search its actions, or to find an app.

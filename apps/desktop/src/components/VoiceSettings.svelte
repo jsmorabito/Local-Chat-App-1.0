@@ -235,7 +235,7 @@
   );
 </script>
 
-<h1>Voice</h1>
+<h1 class="text-large-title">Voice</h1>
 <p class="lede">
   {#if status?.command}
     Hold your dictation shortcut, speak, and let go.

@@ -130,8 +130,8 @@
     <span class="words">
       <span class="title">{session.title}</span>
       {#if snippet !== undefined}
-        <span class="meta">{session.project}</span>
-        {#if snippet}<span class="meta">{snippet}</span>{/if}
+        <span class="meta text-meta">{session.project}</span>
+        {#if snippet}<span class="meta text-meta">{snippet}</span>{/if}
       {/if}
     </span>
     {#if status === "busy"}
@@ -205,7 +205,6 @@
     white-space: nowrap;
   }
   .meta {
-    font-size: var(--font-size-xs);
     color: var(--color-text-faint);
   }
   /* The ⋯ button, as on your chats' rows: it shows while you point at the row, and the title
