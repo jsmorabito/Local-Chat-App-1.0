@@ -61,6 +61,13 @@ export function watchHeld(chatKey: string, listener: Listener): () => void {
   return () => listeners.delete(l);
 }
 
+/** Follow every held result waiting, whichever chat it is in. */
+export function watchAllHeld(listener: Listener): () => void {
+  listeners.add(listener);
+  listener([...waiting.values()].map((w) => w.item));
+  return () => listeners.delete(listener);
+}
+
 /** Follow which chats have a held result waiting; the listener is called right away. */
 export function watchHeldChats(listener: (chatKeys: Set<string>) => void): () => void {
   const l: Listener = (all) => listener(new Set(all.map((h) => h.chatKey)));

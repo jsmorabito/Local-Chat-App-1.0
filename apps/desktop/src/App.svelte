@@ -43,6 +43,7 @@
   import Docs from "./routes/Docs.svelte";
   import { startScheduler } from "./lib/scheduleRunner";
   import StyleGuide from "./StyleGuide.svelte";
+  import { shareWaiting } from "./lib/needsYou";
 
   // Paint with the last-known theme, then apply the one in the settings file.
   applyTheme(loadTheme());
@@ -116,6 +117,12 @@
 
   // Changing chatKey remounts the chat view, giving "New chat" a clean slate.
   let chatKey = $state(0);
+
+  // Home's "Needs you" widget asks what each window has waiting for you.
+  $effect(() => {
+    if (firstPage === "home") return;
+    return shareWaiting();
+  });
 
   // Scheduled tasks run from the main window only, while the app is open.
   $effect(() => {

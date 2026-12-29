@@ -13,6 +13,7 @@
   import PinnedTile from "../components/PinnedTile.svelte";
   import ProjectTile from "../components/ProjectTile.svelte";
   import MailTile from "../components/MailTile.svelte";
+  import NeedsYouTile from "../components/NeedsYouTile.svelte";
   import { forgetOld } from "../lib/homeCache";
   import { href } from "../lib/router";
   import {
@@ -78,6 +79,7 @@
   let unseen: Tile[] = [];
   /** Widgets that are part of the app. They are on the grid only once you add them. */
   const BUILT_IN = [
+    { id: "builtin-needs", name: "Needs you", size: { cols: 4, rows: 6 } },
     { id: "builtin-tasks", name: "Tasks", size: { cols: 4, rows: 6 } },
     { id: "builtin-pinned", name: "Pinned", size: { cols: 8, rows: 4 } },
     { id: "builtin-project", name: "Project", size: { cols: 4, rows: 6 } },
@@ -396,6 +398,7 @@
               {#if id === "builtin-pinned"}<PinnedTile />
               {:else if id === "builtin-project"}<ProjectTile />
               {:else if id === "builtin-mail"}<MailTile />
+              {:else if id === "builtin-needs"}<NeedsYouTile />
               {:else}<TasksTile />{/if}
             </div>
           {/if}

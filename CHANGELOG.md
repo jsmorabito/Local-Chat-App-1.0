@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- Home and the Dashboard have a **Needs you** widget: replies waiting for your approval, results held for you to check, code chats waiting for you, and scheduled runs from the last day. Click one to open it. Add it from Edit layout › Add widget.
 - Google Calendar no longer shows as connected before you have signed in to it.
 - Add a Mail widget to Home to see your Gmail inbox, all of it or only unread. Click a thread to
   open it in Gmail. It connects under Settings › Integrations › Gmail with a Google sign-in client,
