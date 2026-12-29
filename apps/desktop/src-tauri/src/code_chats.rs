@@ -777,6 +777,55 @@ pub fn finished(root: &Path) -> HashMap<String, i64> {
     found
 }
 
+/// Whether a session's last reply ends with a question for you.
+fn ends_with_question(path: &Path) -> std::io::Result<bool> {
+    let mut file = File::open(path)?;
+    let from = file.metadata()?.len().saturating_sub(TAIL_BYTES);
+    file.seek(SeekFrom::Start(from))?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail)?;
+    for line in tail.split(|b| *b == b'\n').rev() {
+        let Ok(r) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        if flag(&r, "isSidechain") {
+            continue;
+        }
+        // You've said something since, so nothing is left unanswered.
+        if text_of(&r, "type") == Some("user") && prompt_of(&r).is_some() {
+            return Ok(false);
+        }
+        if text_of(&r, "type") != Some("assistant") {
+            continue;
+        }
+        let said = r
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .rev()
+            .filter_map(|b| text_of(b, "text"))
+            .find(|t| !t.trim().is_empty());
+        if let Some(text) = said {
+            // The question may be in bold or quotes.
+            let end = text.trim_end_matches(|c: char| c.is_whitespace() || "*_`\"')”’".contains(c));
+            return Ok(end.ends_with(['?', '？']));
+        }
+    }
+    Ok(false)
+}
+
+/// The finished sessions whose last reply asks you something.
+pub fn asking(root: &Path) -> Vec<String> {
+    let idle = finished(root);
+    session_files(root)
+        .into_iter()
+        .filter_map(|(id, path)| {
+            (idle.contains_key(&id) && ends_with_question(&path).unwrap_or(false)).then_some(id)
+        })
+        .collect()
+}
+
 /// Where to continue a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1311,6 +1360,25 @@ mod tests {
         std::fs::write(sessions.join("b.json"), record(other, "idle", 1_100)).unwrap();
         let found = finished(&dir.path().join("projects"));
         assert_eq!(found, HashMap::from([(ID.to_string(), 60_000)]));
+    }
+
+    #[test]
+    fn a_reply_that_ends_with_a_question_asks_until_you_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let said = |text: &str| reply("a", "u", json!([{ "type": "text", "text": text }]));
+        let asked =
+            |records: &[Value]| ends_with_question(&write(dir.path(), ID, records)).unwrap();
+        let you = user("u", "", json!("Go"));
+        assert!(asked(&[you.clone(), said("Done.\n\n**Shall I go on?**")]));
+        // A tool call after the question doesn't answer it.
+        let tool = reply(
+            "b",
+            "a",
+            json!([{ "type": "tool_use", "id": "t", "name": "x" }]),
+        );
+        assert!(asked(&[said("Go on?"), tool]));
+        assert!(!asked(&[you.clone(), said("Why? Because.")]));
+        assert!(!asked(&[said("Go on?"), user("v", "a", json!("Yes"))]));
     }
 
     #[cfg(unix)]

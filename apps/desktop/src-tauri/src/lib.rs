@@ -2637,6 +2637,15 @@ async fn code_chats_finished(
         .map_err(|e| e.to_string())
 }
 
+/// The finished sessions whose last reply asks you something.
+#[tauri::command]
+async fn code_chats_asking(window: tauri::Window) -> Result<Vec<String>, String> {
+    let root = code_chats_listing_root(&window)?;
+    tauri::async_runtime::spawn_blocking(move || code_chats::asking(&root))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Which sessions are running now, and what each is doing.
 #[tauri::command]
 async fn code_chats_status(
@@ -3807,6 +3816,7 @@ pub fn run() {
             code_chats_search,
             code_chats_status,
             code_chats_finished,
+            code_chats_asking,
             code_chats_new,
             skill_hub_find,
             skill_hub_text,

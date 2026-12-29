@@ -2752,6 +2752,11 @@ export async function codeChatsFinished(): Promise<Record<string, number>> {
   return inTauri() ? invoke("code_chats_finished") : {};
 }
 
+/** The finished sessions whose last reply asks you something, by id. */
+export async function codeChatsAsking(): Promise<string[]> {
+  return inTauri() ? invoke("code_chats_asking") : [];
+}
+
 export async function newCodeChat(folder: string, target: CodeChatTarget): Promise<void> {
   if (inTauri()) await invoke("code_chats_new", { folder, target });
 }

@@ -14,6 +14,7 @@ import NeedsYouTile from "./NeedsYouTile.svelte";
 const run = new Date().toISOString();
 const finished = Date.now() - 1000;
 let codeStatus = "";
+let asking: string[] = [];
 let names: string[] = [];
 let openIn: string | undefined;
 let opened: unknown[] = [];
@@ -21,6 +22,7 @@ let opened: unknown[] = [];
 beforeEach(() => {
   localStorage.clear();
   codeStatus = "";
+  asking = [];
   names = ["Plan.md"];
   openIn = undefined;
   opened = [];
@@ -54,6 +56,7 @@ beforeEach(() => {
       }
       if (cmd === "code_chats_status") return { s1: codeStatus };
       if (cmd === "code_chats_finished") return codeStatus === "idle" ? { s1: finished } : {};
+      if (cmd === "code_chats_asking") return asking;
       if (cmd === "code_chats_marks") return {};
       if (cmd === "code_chats_open") opened.push(args);
       if (cmd === "list_chats") {
@@ -140,6 +143,16 @@ describe("the Needs you widget", () => {
     await fireEvent.click(row);
     expect(opened).toEqual([{ id: "s1", target: "desktop" }]);
     expect(location.hash).toBe("");
+  });
+
+  it("lists a code chat that asked you something until you dismiss it", async () => {
+    codeStatus = "idle";
+    asking = ["s1"];
+    render(NeedsYouTile);
+    await screen.findByRole("link", { name: /Fix the build Code chat asked you a question/ });
+    expect(screen.queryByText("Code chat finished")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss Fix the build" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Fix the build/ })).toBeNull());
   });
 
   it("lists a finished code chat until you dismiss it", async () => {
