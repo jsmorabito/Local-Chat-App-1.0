@@ -21,6 +21,9 @@ describe("the Projects page", () => {
   let files: Map<string, { text: string; version: number }>;
   let created: Record<string, unknown>[];
   let conflictNext: boolean;
+  let opened: Record<string, unknown>[];
+  let openError: string | null;
+  let savedWhenOpened: string;
   let chatFiles: Map<string, string>;
   const fm = (t: string) => /^---\n([\s\S]*?\n)---/.exec(t)![1];
 
@@ -29,6 +32,9 @@ describe("the Projects page", () => {
     files = new Map([[PATH, { text: fixture, version: 1 }]]);
     created = [];
     conflictNext = false;
+    opened = [];
+    openError = null;
+    savedWhenOpened = "";
     chatFiles = new Map([
       ["v/AI/Projects/apollo-research/chats/mission-list.md", v0Member],
       ["v/AI/Projects/apollo-research/chats/summarise-apollo-notes.md", v1Member],
@@ -116,6 +122,11 @@ describe("the Projects page", () => {
           f.version++;
           return { status: "written", version: String(f.version), modifiedMs: 2 };
         }
+        case "open_project_file":
+          if (openError) throw openError;
+          opened.push(a);
+          savedWhenOpened = files.get(a.path as string)!.text;
+          return null;
         case "create_project": {
           created.push(a);
           const folder = `${a.projectsFolder as string}/${a.slug as string}`;
@@ -141,6 +152,30 @@ describe("the Projects page", () => {
     expect(link.textContent).toContain("Dev Vault");
     expect(link.getAttribute("href")).toBe(`#/projects/${encodeURIComponent(KEY)}`);
     expect(parseRoute(link.getAttribute("href")!)).toEqual({ name: "projects", project: KEY });
+  });
+
+  it("opens a project's file, once what you typed is saved", async () => {
+    const user = userEvent.setup();
+    render(Projects, { project: KEY });
+    await user.type(await screen.findByLabelText("Description"), " soon");
+    await user.click(screen.getByRole("button", { name: "Open file" }));
+    await waitFor(() => expect(opened).toEqual([{ library: "v", path: PATH }]));
+    expect(savedWhenOpened).toContain("soon");
+    openError = "Couldn't open the file";
+    await user.click(screen.getByRole("button", { name: "Open file" }));
+    // Beside the button, not at the top of the page, which is out of sight from there.
+    const failure = await screen.findByText(/Couldn't open the project's file/);
+    const row = screen.getByRole("button", { name: "Open file" }).closest(".stored")!;
+    expect(row.nextElementSibling).toBe(failure);
+  });
+
+  it("opens the file of a project in any library", async () => {
+    const user = userEvent.setup();
+    const path = "Projects/garden/PROJECT.md";
+    files.set(path, { text: "---\nname: Garden\n---\n", version: 1 });
+    render(Projects, { project: "own/Projects/garden" });
+    await user.click(await screen.findByRole("button", { name: "Open file" }));
+    await waitFor(() => expect(opened).toEqual([{ library: "own", path }]));
   });
 
   it("creates a project in the chosen library's projects folder and opens it", async () => {

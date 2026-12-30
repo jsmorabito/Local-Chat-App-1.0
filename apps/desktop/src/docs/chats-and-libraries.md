@@ -34,6 +34,8 @@ A project's page has four tabs:
 - **Issues**: the open issues of what the project is linked to: a task app team or project, a GitHub repository, or a whole Linear workspace (each workspace is its own connector). Set these on the Overview tab. Interfacer only reads them; click one to open it.
 - **Artifacts**: the pages in the project's `Artifacts` folder, and the reports about it. A report is about a project when it has `project:` with its name, a tag or a `[[link]]` with its name, or sits in a folder of that name in your reports folder.
 
+**Open file** at the bottom of the Overview tab opens the project's Markdown file. If the project is in an Obsidian vault, it opens in Obsidian; otherwise it opens in the app your computer uses for Markdown files. A vault that is above the chat folder is found only with Settings › Integrations › Obsidian on.
+
 ## Deleting and recovering
 
 Deleting a note or chat moves it to the library's `.trash` folder, where you can recover it.

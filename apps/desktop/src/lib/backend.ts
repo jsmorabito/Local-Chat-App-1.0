@@ -2008,6 +2008,13 @@ export async function writeProjectFile(
   return invoke("write_project", { library, path, text, expected: expected ?? null });
 }
 
+/** Open a project's own file: in Obsidian when it is in a vault, else in the system's app for
+ *  Markdown files. Rust picks, and refuses any other file. */
+export async function openProjectFile(library: string, path: string): Promise<void> {
+  if (!inTauri()) throw new Error("Files can only be opened from the desktop app");
+  await invoke("open_project_file", { library, path });
+}
+
 export async function createProjectFolder(
   library: string,
   projectsFolder: string,

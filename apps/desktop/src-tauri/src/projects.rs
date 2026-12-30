@@ -228,6 +228,73 @@ pub fn read_project(guard: &PathGuard, library: &str, path: &str) -> Result<Chat
     chats::read_chat(guard, library, path)
 }
 
+/// Where a project's own file is on disk, for opening it in another app. Any other file is
+/// refused, and so is one that is gone.
+pub fn project_file(guard: &PathGuard, library: &str, path: &str) -> Result<PathBuf, String> {
+    check_project_path(path)?;
+    let file = guard.resolve(Some(library), path).map_err(err)?;
+    let root = guard
+        .roots()
+        .find(|r| r.id == file.root_id)
+        .ok_or("That library isn't available")?;
+    let full = root.canonical.join(&file.relative);
+    if !full.is_file() {
+        return Err("That project's file is gone. It may have been moved or deleted.".into());
+    }
+    Ok(full)
+}
+
+/// The link that opens a project's own file in Obsidian, or none when no vault is found for it.
+///
+/// `listed` are the vaults on Obsidian's own list, which is read only with the Obsidian setting
+/// on. Without it, this looks only inside the library, for a `.obsidian` folder from the
+/// project's folder up to the library's: it never looks above the library or inside `.obsidian`.
+pub fn obsidian_link(
+    guard: &PathGuard,
+    listed: &[PathBuf],
+    library: &str,
+    path: &str,
+) -> Result<Option<String>, String> {
+    let file = project_file(guard, library, path)?;
+    let root = guard
+        .roots()
+        .find(|r| r.id == library)
+        .ok_or("That library isn't available")?;
+    let in_library = || {
+        file.ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(&root.canonical))
+            .any(|dir| dir.join(".obsidian").is_dir())
+            .then(|| file.clone())
+    };
+    let Some(full) = path_in_listed_vault(listed, &file).or_else(in_library) else {
+        return Ok(None);
+    };
+    let full = full.to_str().ok_or("That path can't be put in a link")?;
+    Ok(Some(format!(
+        "obsidian://open?path={}",
+        crate::attachments::encode_segment(full)
+    )))
+}
+
+/// The file's path as Obsidian knows it. Obsidian may list a vault under a symlink while `file`
+/// has the real path, so folders are compared by their real path and the answer starts with the
+/// listed one. In nested vaults the innermost wins. Obsidian doesn't show hidden folders.
+fn path_in_listed_vault(listed: &[PathBuf], file: &Path) -> Option<PathBuf> {
+    listed
+        .iter()
+        .filter_map(|vault| {
+            let real = std::fs::canonicalize(vault).ok()?;
+            let inside = file.strip_prefix(&real).ok()?;
+            let hidden = inside
+                .components()
+                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+            (!hidden).then(|| (real.components().count(), vault.join(inside)))
+        })
+        .max_by_key(|(depth, _)| *depth)
+        .map(|(_, path)| path)
+}
+
 /// Save a `PROJECT.md`, atomically and only if it still has the `expected` version.
 pub fn write_project(
     guard: &PathGuard,
@@ -552,6 +619,94 @@ mod tests {
         let c = create_project(&f.guard, &v, "AI/Projects", "apollo-research", text).unwrap();
         assert_eq!(c.folder, "AI/Projects/apollo-research-2");
         assert_eq!(list_projects(&f.settings, &f.guard).projects.len(), 4);
+    }
+
+    #[test]
+    fn finds_only_a_projects_own_file_to_open() {
+        let f = fx();
+        let v = lib(&f, "Dev Vault");
+        let own = lib(&f, "App");
+        // In a vault or not makes no difference.
+        create_project(&f.guard, &own, "Projects", "garden", "x").unwrap();
+        for (library, root, path) in [
+            (&v, &f.vault, "AI/Projects/apollo-research/PROJECT.md"),
+            (&own, &f.own, "Projects/garden/PROJECT.md"),
+        ] {
+            assert_eq!(
+                project_file(&f.guard, library, path).unwrap(),
+                fs::canonicalize(root.join(path)).unwrap()
+            );
+        }
+        fs::create_dir_all(f.vault.join("AI/Projects/odd/PROJECT.md")).unwrap();
+        for bad in [
+            "AI/Projects/gone/PROJECT.md",
+            "AI/Projects/odd/PROJECT.md",
+            "Notes/Apollo Program.md",
+            "AI/Projects/../Projects/apollo-research/PROJECT.md",
+            ".obsidian/Projects/x/PROJECT.md",
+        ] {
+            assert!(project_file(&f.guard, &v, bad).is_err(), "{bad}");
+        }
+    }
+
+    fn linked_path(link: Option<String>) -> PathBuf {
+        let link = link.unwrap();
+        let encoded = link.strip_prefix("obsidian://open?path=").unwrap();
+        // Encoded, so a name can't add to the link.
+        assert!(!encoded.contains([' ', '&', '+', '?', '#']), "{link}");
+        crate::widgets::percent_decode(encoded).unwrap().into()
+    }
+
+    #[test]
+    fn finds_a_vault_only_inside_the_library_unless_obsidian_lists_it() {
+        let f = fx();
+        let v = lib(&f, "Dev Vault");
+        let own = lib(&f, "App");
+        let dir = f.vault.join("AI/Projects/A & B");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("A & B.md"), "x").unwrap();
+        let path = "AI/Projects/A & B/A & B.md";
+        assert_eq!(
+            linked_path(obsidian_link(&f.guard, &[], &v, path).unwrap()),
+            fs::canonicalize(dir.join("A & B.md")).unwrap()
+        );
+        assert!(obsidian_link(&f.guard, &[], &v, "Notes/Apollo Program.md").is_err());
+
+        // A vault above the library is outside what you approved, so it isn't looked for.
+        create_project(&f.guard, &own, "Projects", "garden", "x").unwrap();
+        let garden = "Projects/garden/PROJECT.md";
+        let outer = f.own.parent().unwrap().to_path_buf();
+        fs::create_dir_all(outer.join(".obsidian")).unwrap();
+        assert_eq!(obsidian_link(&f.guard, &[], &own, garden).unwrap(), None);
+        let listed = [outer.clone()];
+        assert_eq!(
+            linked_path(obsidian_link(&f.guard, &listed, &own, garden).unwrap()),
+            f.own.join(garden)
+        );
+
+        // Of two listed vaults around a file, the inner one; none through a hidden folder.
+        let real = fs::canonicalize(&outer).unwrap();
+        let inner = [outer.clone(), f.vault.clone()];
+        assert_eq!(
+            path_in_listed_vault(&inner, &real.join("Vault").join(path)),
+            Some(f.vault.join(path))
+        );
+        assert_eq!(
+            path_in_listed_vault(&listed, &real.join(".chats").join(garden)),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_a_listed_vault_by_the_path_obsidian_has() {
+        let f = fx();
+        let v = lib(&f, "Dev Vault");
+        let listed = f.vault.parent().unwrap().join("Notes link");
+        std::os::unix::fs::symlink(&f.vault, &listed).unwrap();
+        let path = "AI/Projects/apollo-research/PROJECT.md";
+        let link = obsidian_link(&f.guard, std::slice::from_ref(&listed), &v, path).unwrap();
+        assert_eq!(linked_path(link), listed.join(path));
     }
 
     #[test]

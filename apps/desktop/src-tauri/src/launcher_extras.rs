@@ -298,7 +298,8 @@ pub fn open_note(roots: &[PathBuf], path: &str) -> Result<(), String> {
     open_path(&real)
 }
 
-fn open_path(path: &Path) -> Result<(), String> {
+/// Opens a file with the app your system uses for it. The caller checks the path first.
+pub fn open_path(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let mut command = {
         let mut command = std::process::Command::new("gio");
