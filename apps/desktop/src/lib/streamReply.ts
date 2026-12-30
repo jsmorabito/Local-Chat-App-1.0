@@ -52,6 +52,8 @@ export interface ReplyTarget {
 
 /** Most times a reply cut off by the length limit is asked to carry on, and empty ones retried. */
 const MAX_CONTINUES = 3;
+// How often a silent reply checks for a new message, in milliseconds.
+export const REDIRECT_CHECK_MS = 150;
 const MAX_EMPTY_RETRIES = 2;
 const CONTINUE_NOTE =
   "Your last message was cut off by the length limit. Continue exactly where you stopped, without repeating anything.";
@@ -380,7 +382,7 @@ export async function streamReply(
   const poll = options.shouldYield
     ? setInterval(() => {
         if (wantsYield()) wrap.abort();
-      }, 150)
+      }, REDIRECT_CHECK_MS)
     : undefined;
   // Room for messages inside one reply: the same budget, less what tools loaded since the start
   // add to every request.
