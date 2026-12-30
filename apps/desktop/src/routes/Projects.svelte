@@ -22,6 +22,7 @@
     getSettings,
     listChats,
     listLibraryNotes,
+    openProjectFile,
     type Library,
   } from "../lib/backend";
   import { toItem, type SidebarItem } from "../lib/chatList";
@@ -625,6 +626,23 @@
   const statusLabel = (id: ProjectStatus) => STATUSES.find((x) => x.id === id)!.label;
   const countOf = (r: Row) => (r.vault ? (chatCounts.get(r.key) ?? 0) : undefined);
 
+  // Shown beside its button: the page's own errors are at the top, out of sight from there.
+  let openError = $state<string | null>(null);
+  $effect(() => {
+    void openKey;
+    openError = null;
+  });
+  async function openFile(p: LoadedProject) {
+    openError = null;
+    try {
+      // What you just typed is saved first, so the other app doesn't open an older version.
+      await queue;
+      await openProjectFile(p.libraryId, p.path);
+    } catch (e) {
+      if (openKey === keyOf(p)) openError = `Couldn't open the project's file: ${String(e)}`;
+    }
+  }
+
   function removeReference(path: string) {
     if (!open) return;
     void save((now) => ({ pinnedNotes: now.pinnedNotes.filter((p) => p !== path) }));
@@ -1106,9 +1124,13 @@
             </div>
           {/if}
 
-          <p class="where text-meta">
-            Stored in {open.libraryLabel}: <code>{open.path}</code>
-          </p>
+          <div class="stored">
+            <p class="where text-meta">
+              Stored in {open.libraryLabel}: <code>{open.path}</code>
+            </p>
+            <Button size="sm" onclick={() => open && void openFile(open)}>Open file</Button>
+          </div>
+          {#if openError}<Notice tone="danger">{openError}</Notice>{/if}
         {/if}
       </section>
     {:else if openKey && loaded}
@@ -1625,6 +1647,16 @@
   code {
     font-family: var(--font-mono);
     font-size: var(--font-size-xs);
+  }
+  .stored {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .stored p {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .add {
     display: flex;

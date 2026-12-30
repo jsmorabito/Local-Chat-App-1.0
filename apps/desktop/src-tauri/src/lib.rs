@@ -441,6 +441,45 @@ fn write_project(
     )
 }
 
+/// The link that opens a project's file in Obsidian, if a vault is found for it. Obsidian's own
+/// list of vaults is used only with the Obsidian setting on (`obsidian_detect`).
+fn project_obsidian_link(
+    state: &tauri::State<'_, AppState>,
+    library: &str,
+    path: &str,
+) -> Result<Option<String>, String> {
+    let settings = lock(&state.settings)?
+        .load()
+        .map_err(|e| e.to_string())?
+        .settings
+        .obsidian;
+    let listed: Vec<PathBuf> = obsidian_detect(&settings)
+        .into_iter()
+        .map(|v| v.path.into())
+        .collect();
+    projects::obsidian_link(&*lock(&state.guard)?, &listed, library, path)
+}
+
+/// Opens a project's own file: in Obsidian when a vault is found for it, else (or when Obsidian
+/// can't be started) with the app your system uses for Markdown files. `open_link` refuses
+/// `obsidian://` links because message text can't be trusted; here the link is made from a
+/// checked project path instead.
+#[tauri::command(async)]
+fn open_project_file(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    library: String,
+    path: String,
+) -> Result<(), String> {
+    if let Some(link) = project_obsidian_link(&state, &library, &path)? {
+        if links::open(&app, &link).is_ok() {
+            return Ok(());
+        }
+    }
+    let file = projects::project_file(&*lock(&state.guard)?, &library, &path)?;
+    launcher_extras::open_path(&file)
+}
+
 /// Notes in a library, for picking a project's reference files (task 8.2b). Dot folders are
 /// skipped (so never `.obsidian`), and the list is capped.
 #[tauri::command]
@@ -3791,6 +3830,7 @@ pub fn run() {
             list_projects,
             read_project,
             write_project,
+            open_project_file,
             create_project,
             read_reference_file,
             list_skills,

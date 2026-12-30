@@ -5,6 +5,7 @@ Changelog.
 
 ## Unreleased
 
+- **Open file** at the bottom of a project's Overview tab opens its Markdown file: in Obsidian if the project is in a vault, otherwise in the app your computer uses for Markdown files.
 - Home and the Dashboard have pages, and never scroll. The widgets on a page share the window and stretch over any empty space, so you see all of them at once. Change page with the dots at the bottom, Page Up and Page Down, or a sideways swipe. In Edit layout, press + for a new page, and drag a widget onto a dot to move it there. If your widgets don't all fit on one page, the rest are now on the next ones.
 - **Coding chats (experimental).** Turn them on in Settings › General › Experimental, then use **New coding chat** and pick a folder. The model you choose can read, search and change the files there and run commands, asking you as the chat's permission mode says. The folder's `CLAUDE.md` or `AGENTS.md` is sent with each message. Reading a file that usually holds keys, such as `.env`, asks first.
 - A chat's folder limit now holds when you edit its file by hand and leave a space before the colon (`folders :`). Before, the chat could use all your folders.

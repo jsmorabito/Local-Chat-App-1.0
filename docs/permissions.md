@@ -176,6 +176,10 @@ vaults you tick there, taken from Obsidian's own list; the page can't name a fol
 is a guarded folder, so the hard limits above apply (never `.obsidian`, nothing outside the vault). It
 isn't a chat folder, so the assistant's tools don't reach it. Details in D23.
 
+**Open file** on a project's page opens the project's file in Obsidian when it is in a vault, and in your system's app for Markdown files otherwise. With this setting off, Interfacer
+doesn't read Obsidian's list of vaults: it only checks whether a `.obsidian` folder exists in the project's own chat folder, never above it, and reads nothing in it. With the setting on it uses the list too. Only a
+project's own file can be opened this way, and only when you click.
+
 ## Opening apps from the launcher
 
 The launcher window (its own shortcut, Alt+Space by default) and the ⌘K panel in the floating window list the apps in `/Applications`, `/System/Applications` and
