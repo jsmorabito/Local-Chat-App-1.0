@@ -173,20 +173,29 @@ pub fn chat_frontmatter(prefix: &[u8]) -> Option<String> {
     is_chat.then(|| fm.to_string())
 }
 
+/// What follows `key:` when a frontmatter line is that key. It is found however YAML and the window
+/// allow it to be written: plain or quoted, with or without spaces before the colon. Missing one
+/// would lift the limit the key sets.
+fn after_key<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let rest = if line.starts_with('"') {
+        // A double-quoted key may hold escapes, so it is decoded as the window does.
+        let mut words = serde_json::Deserializer::from_str(line).into_iter::<String>();
+        let name = words.next()?.ok()?;
+        (name == key).then(|| &line[words.byte_offset()..])?
+    } else if let Some(quoted) = line.strip_prefix('\'') {
+        quoted.strip_prefix(key)?.strip_prefix('\'')?
+    } else {
+        line.strip_prefix(key)?
+    };
+    rest.trim_start().strip_prefix(':')
+}
+
 /// A chat's `folders` list (chat-format.md §2.6): the library ids its tools may use, or None when
 /// the chat doesn't limit them. A `folders` key that can't be read limits the chat to nothing,
 /// so a mistake never widens what it can reach.
 pub fn chat_folders(frontmatter: &str) -> Option<Vec<String>> {
     let mut lines = frontmatter.lines();
-    // The key as the app writes it, or quoted, as YAML allows.
-    let rest = lines
-        .by_ref()
-        .find_map(|l| {
-            ["folders:", "\"folders\":", "'folders':"]
-                .iter()
-                .find_map(|key| l.strip_prefix(key))
-        })?
-        .trim();
+    let rest = lines.by_ref().find_map(|l| after_key(l, "folders"))?.trim();
     let unquote = |s: &str| -> Option<String> {
         let s = s.trim();
         if s.starts_with('"') {
@@ -224,6 +233,42 @@ pub fn chat_folders(frontmatter: &str) -> Option<Vec<String>> {
         }
     }
     Some(out)
+}
+
+/// A chat's `code-folder` (chat-format.md §2.8): None for an ordinary chat. A key that can't be
+/// read is a coding chat with no folder, so a mistake never gives it your other folders.
+pub fn chat_code_folder(frontmatter: &str) -> Option<String> {
+    let rest = frontmatter
+        .lines()
+        .find_map(|l| after_key(l, "code-folder"))?;
+    let rest = rest.trim();
+    Some(if rest.starts_with('"') {
+        serde_json::from_str(rest).unwrap_or_default()
+    } else {
+        rest.trim_matches('\'').to_string()
+    })
+}
+
+/// A chat file that couldn't be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unreadable;
+
+/// The `code-folder` of the chat at `chat_key`, read from its file through the guard.
+/// `Err` when the file can't be read, which says nothing about what kind of chat it is.
+pub fn chat_code_folder_of(
+    guard: &PathGuard,
+    chat_key: &str,
+) -> Result<Option<String>, Unreadable> {
+    let (library, path) = chat_key.split_once('/').ok_or(Unreadable)?;
+    let file = guard.resolve(Some(library), path).map_err(|_| Unreadable)?;
+    let prefix = guard
+        .read_prefix(&file, FRONTMATTER_BYTES)
+        .map_err(|_| Unreadable)?;
+    match chat_frontmatter(&prefix) {
+        Some(frontmatter) => Ok(chat_code_folder(&frontmatter)),
+        None if prefix.len() >= FRONTMATTER_BYTES && opens_frontmatter(&prefix) => Err(Unreadable),
+        None => Ok(None),
+    }
 }
 
 /// The `folders` list of the chat at `chat_key` ("<library id>/<path>"), read from its file
@@ -633,6 +678,42 @@ mod tests {
             chat_folders("'folders':\n  - v1\n"),
             Some(vec!["v1".to_string()])
         );
+    }
+
+    #[test]
+    fn finds_the_folder_keys_however_they_are_written() {
+        for key in [
+            "code-folder:",
+            "code-folder :",
+            "code-folder\t :",
+            "\"code-folder\":",
+            "\"code-folder\" :",
+            "\"code\\u002dfolder\":",
+            "'code-folder' :",
+        ] {
+            let text = format!("type: Chat\n{key} \"code-1\"\n");
+            assert_eq!(chat_code_folder(&text), Some("code-1".into()), "{key}");
+            let text = text.replace("\"code-1\"", "[1");
+            assert!(chat_code_folder(&text).is_some(), "{key}");
+        }
+        assert_eq!(
+            chat_folders("folders : [\"v1\"]\n"),
+            Some(vec!["v1".to_string()])
+        );
+        assert_eq!(
+            chat_folders("folders :\n  - v1\n"),
+            Some(vec!["v1".to_string()])
+        );
+        // Other keys, and text inside a value, are neither.
+        for text in [
+            "code-folders: \"a\"\n",
+            "code-folder-x: \"a\"\n",
+            "\"code-folder-x\": \"a\"\n",
+            "summary: |-\n  code-folder: \"a\"\n",
+        ] {
+            assert_eq!(chat_code_folder(text), None, "{text}");
+            assert_eq!(chat_folders(text), None, "{text}");
+        }
     }
 
     #[test]

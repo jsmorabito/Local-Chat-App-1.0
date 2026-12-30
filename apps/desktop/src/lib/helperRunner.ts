@@ -2,6 +2,7 @@
 // starts it with the task text only (plus the same standing instructions), and returns the final
 // answer. Its tool calls go through the gate in an unattended mode that is never wider than the
 // parent's (`helperMode`), and it has no `delegate` of its own, so helpers don't nest.
+import { codeContext, codingSelection } from "./codeAgent";
 import { agentContext } from "./agentFolder";
 import { shareApprovals, type ProviderConfig, type Settings } from "./backend";
 import type { ToolHost } from "./tools";
@@ -51,8 +52,9 @@ export function helperNote(mode: ReturnType<typeof helperMode>, tools = true): s
   ].join(" ");
 }
 
-function helperTools(host: ToolHost, config: ProviderConfig): ToolHost {
-  const chosen = config.allowedTools ? restrictTools(host, config.allowedTools) : host;
+function helperTools(host: ToolHost, config: ProviderConfig, codeFolder?: string): ToolHost {
+  const allowed = codingSelection(config.allowedTools, codeFolder);
+  const chosen = allowed ? restrictTools(host, allowed) : host;
   return config.lazyTools ? onDemandTools(chosen, new Set()) : chosen;
 }
 
@@ -81,8 +83,14 @@ export function helperRunnerFor(
     // The folders this chat's tools may use are read from its file, and the helper gets the same
     // limit: the helper is a new chat file, which would otherwise be limited to nothing.
     let folders: string[] | undefined;
+    // A coding chat's helper works in the same code folder.
+    let codeFolder: string | undefined;
     try {
-      folders = (await openChatFile(ctx.parent)).chat.frontmatter.fields.folders;
+      const { fields, unknown } = (await openChatFile(ctx.parent)).chat.frontmatter;
+      // The key is there but can't be read: the parent has no folders, so nor may its helper.
+      if (unknown.some((e) => e.key === "code-folder"))
+        throw new Error("its code-folder can't be read");
+      ({ folders, codeFolder } = fields);
     } catch (e) {
       return {
         ok: false,
@@ -98,6 +106,7 @@ export function helperRunnerFor(
       permissionMode: mode === "unattended:plan" ? "plan" : "accept-edits",
       tags: [SUBAGENT_TAG],
       ...(folders ? { folders } : {}),
+      ...(codeFolder !== undefined ? { codeFolder } : {}),
     });
     const key = keyOf(open.ref);
     // It can't ask, so it takes what the parent chat approved for internet tools.
@@ -112,7 +121,8 @@ export function helperRunnerFor(
     signal?.addEventListener("abort", stop, { once: true });
     const timer = setTimeout(stop, HELPER_TIMEOUT_MS);
     try {
-      const agent = await agentContext(s);
+      const agent =
+        codeFolder !== undefined ? await codeContext(codeFolder) : await agentContext(s);
       // Stopped while it was being set up: stopStream has nothing to stop yet.
       if (signal?.aborted) {
         return { ok: false, text: "The helper was stopped before it started.", chat: key };
@@ -140,7 +150,7 @@ export function helperRunnerFor(
             ? {
                 // Like the parent, a provider set to send only some tools, or to load them on
                 // demand, does so for the helper too.
-                tools: helperTools(gateHost(key, mode), config),
+                tools: helperTools(gateHost(key, mode), config, codeFolder),
               }
             : {}),
         },

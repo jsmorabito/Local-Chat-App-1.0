@@ -10,6 +10,7 @@
   import RecentChats from "./RecentChats.svelte";
   import { greeting } from "../lib/greeting";
   import {
+    chooseCodeFolder,
     chatsChanged,
     getSettings,
     listArtifacts,
@@ -76,6 +77,13 @@
   import { helperProvider, pickHelperModel } from "../lib/helperModel";
   import { helperRunnerFor } from "../lib/helperRunner";
   import { subagentTools } from "../lib/subagent";
+  import CodeFolderChip from "./CodeFolderChip.svelte";
+  import {
+    CODE_MAX_TOOL_STEPS,
+    INTERFACER_AGENT,
+    codeContext,
+    codingSelection,
+  } from "../lib/codeAgent";
   import { holdsConnectorTools, restrictTools, toolsEnabled } from "../lib/toolPolicy";
   import { onDemandTools } from "../lib/toolCatalog";
   import { agentContext, agentLibrary } from "../lib/agentFolder";
@@ -918,10 +926,16 @@
   /** Everything placed before the chat's own system prompt: instructions, project, memory. */
   async function fullContextFor(o: OpenChat): Promise<{ text: string; notices: string[] }> {
     const project = await projectContextFor(o);
-    // The agent folder's instructions come first, then the project's.
-    const agent = settings
-      ? await agentContext(settings, undefined, undefined, { persona: true })
-      : { text: "", notices: [] };
+    // A coding chat gets its folder's instructions in place of the agent folder's, which name
+    // tools it doesn't have.
+    const folderId = o.chat.frontmatter.fields.codeFolder;
+    const agent =
+      folderId !== undefined
+        ? await codeContext(folderId)
+        : // The agent folder's instructions come first, then the project's.
+          settings
+          ? await agentContext(settings, undefined, undefined, { persona: true })
+          : { text: "", notices: [] };
     const base = {
       text: [agent.text, project.text].filter(Boolean).join("\n\n"),
       notices: [...agent.notices, ...project.notices],
@@ -935,7 +949,7 @@
     return withHelpers(
       withSelection(
         gateHost(keyOf(o.ref), mode, reviewerFor(keyOf(o.ref))),
-        config.allowedTools,
+        codingSelection(config.allowedTools, o.chat.frontmatter.fields.codeFolder),
         config.lazyTools,
         keyOf(o.ref),
       ),
@@ -998,6 +1012,11 @@
       );
       return;
     }
+    const agent = o.chat.frontmatter.fields.codeAgent;
+    if (agent && agent !== INTERFACER_AGENT) {
+      setNotice(`This chat uses the “${agent}” agent, which this version doesn't have.`);
+      return;
+    }
     let provider;
     try {
       provider = createProvider(
@@ -1026,6 +1045,9 @@
         onRedacted: (counts, replyId) => rememberHidden(replyId, counts),
         onFallback: () => fellBack(keyOf(o.ref)),
         projectContext: () => fullContextFor(o),
+        ...(o.chat.frontmatter.fields.codeFolder !== undefined
+          ? { maxToolSteps: CODE_MAX_TOOL_STEPS }
+          : {}),
         ...(toolsEnabled(config, model)
           ? {
               tools: toolHostFor(o, config, model),
@@ -1116,10 +1138,9 @@
           : { text: "", notices: [] };
       }
       const context = await projectContext(project);
-      return {
-        ...context,
-        text: [context.text, artifactNote(project)].filter(Boolean).join(SECTION_BREAK),
-      };
+      // A coding chat can't make artifacts, so it isn't told how to.
+      const note = fields.codeFolder === undefined ? artifactNote(project) : "";
+      return { ...context, text: [context.text, note].filter(Boolean).join(SECTION_BREAK) };
     } catch (e) {
       return { text: "", notices: [`The project couldn't be read: ${String(e)}`] };
     }
@@ -1895,6 +1916,20 @@
     }
   }
 
+  /** The chat's code folder is unknown on this computer, or gone: pick it again. */
+  async function chooseFolderAgain() {
+    if (!open) return;
+    try {
+      const picked = await chooseCodeFolder();
+      if (!picked || !open) return;
+      const next = $state.snapshot(open) as OpenChat;
+      next.chat.frontmatter.fields.codeFolder = picked.id;
+      open = await saveChatFile(next);
+    } catch (e) {
+      error = `Couldn't change the folder: ${String(e)}`;
+    }
+  }
+
   async function moveTo(libraryId: string) {
     if (!open || !libraryId) return;
     try {
@@ -1965,6 +2000,13 @@
           onchange={(e) => rename(e.currentTarget.value)}
           onkeydown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
+        {#if open.chat.frontmatter.fields.codeFolder !== undefined}
+          <CodeFolderChip
+            id={open.chat.frontmatter.fields.codeFolder}
+            disabled={readOnly || streaming}
+            onchoose={chooseFolderAgain}
+          />
+        {/if}
         {#if !readOnly && !streaming}
           <div class="menu-wrap">
             <button

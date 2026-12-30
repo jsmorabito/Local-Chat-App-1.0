@@ -32,7 +32,7 @@ describe("the Dashboard", () => {
 
   beforeEach(() => {
     widgets = [
-      widget("calendar", "Calendar", { cols: 12, rows: 8 }),
+      widget("calendar", "Calendar", { cols: 12, rows: 3 }),
       widget("projects", "Projects"),
     ];
     saved = [];
@@ -66,11 +66,19 @@ describe("the Dashboard", () => {
   });
 
   const tile = (id: string) => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
-  /** The widgets as they sit on the grid: by CSS order, since the elements keep their place. */
+  const cell = (e: HTMLElement, name: string) => Number(e.style.getPropertyValue(name));
+  /** The widgets as they are read: by page, then row, then column. */
   const order = () =>
     Array.from(document.querySelectorAll<HTMLElement>("[data-tile]"))
-      .sort((x, y) => Number(x.style.order) - Number(y.style.order))
+      .sort(
+        (x, y) =>
+          Number(x.dataset.page) - Number(y.dataset.page) ||
+          cell(x, "--row") - cell(y, "--row") ||
+          cell(x, "--col") - cell(y, "--col"),
+      )
       .map((e) => e.dataset.tile);
+  /** The widgets on the page being shown. */
+  const shown = () => order().filter((id) => !tile(id!).inert);
 
   it("shows your widgets as Home without the Dashboard switch, and closes on Escape", async () => {
     mockIPC((cmd) => {
@@ -153,8 +161,9 @@ describe("the Dashboard", () => {
   it("lays widgets out at the size they ask for, or a default", async () => {
     render(Dashboard);
     await waitFor(() => expect(order()).toEqual(["calendar", "projects"]));
+    await userEvent.click(screen.getByRole("button", { name: "Edit layout" }));
     expect(tile("calendar").style.getPropertyValue("--cols")).toBe("12");
-    expect(tile("calendar").style.getPropertyValue("--rows")).toBe("8");
+    expect(tile("calendar").style.getPropertyValue("--rows")).toBe("3");
     expect(tile("projects").style.getPropertyValue("--cols")).toBe("6");
     expect(tile("projects").style.getPropertyValue("--rows")).toBe("4");
   });
@@ -166,6 +175,7 @@ describe("the Dashboard", () => {
     ];
     render(Dashboard);
     await waitFor(() => expect(order()).toEqual(["projects", "calendar"]));
+    await userEvent.click(screen.getByRole("button", { name: "Edit layout" }));
     expect(tile("projects").style.getPropertyValue("--cols")).toBe("4");
     // A widget that isn't there any more takes no place.
     expect(tile("gone")).toBeNull();
@@ -246,7 +256,7 @@ describe("the Dashboard", () => {
     saved = [
       { id: "broken", cols: 8, rows: 6 },
       { id: "projects", cols: 4, rows: 3 },
-      { id: "calendar", cols: 12, rows: 8 },
+      { id: "calendar", cols: 12, rows: 3 },
     ];
     const user = userEvent.setup();
     render(Dashboard);
@@ -353,10 +363,163 @@ describe("the Dashboard", () => {
 
     await waitFor(() => expect(order()).toEqual(["builtin-tasks"]));
     expect(screen.getByRole("button", { name: "New task" })).toBeTruthy();
-    await waitFor(() => expect(saved).toEqual([{ id: "builtin-tasks", cols: 4, rows: 6 }]));
+    await waitFor(() =>
+      expect(saved).toEqual([{ id: "builtin-tasks", cols: 4, rows: 6, page: 0 }]),
+    );
 
     cleanup();
     render(Dashboard, { home: true });
     await waitFor(() => expect(order()).toEqual(["builtin-tasks"]));
+  });
+
+  describe("pages", () => {
+    const start = async (tiles: DashboardTile[], first: string[]) => {
+      saved = tiles;
+      widgets = tiles.map((t) => widget(t.id, t.id.toUpperCase()));
+      render(Dashboard);
+      await waitFor(() => expect(shown()).toEqual(first));
+    };
+    const dot = (name: string) => screen.getByRole("button", { name });
+    const half = (id: string, page?: number): DashboardTile => ({
+      id,
+      cols: 12,
+      rows: 4,
+      ...(page === undefined ? {} : { page }),
+    });
+
+    it("stretches widgets over the empty space, but not while arranging", async () => {
+      await start([{ id: "a", cols: 4, rows: 3 }], ["a"]);
+      expect([cell(tile("a"), "--cols"), cell(tile("a"), "--rows")]).toEqual([12, 8]);
+      expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
+      await userEvent.click(dot("Edit layout"));
+      expect([cell(tile("a"), "--cols"), cell(tile("a"), "--rows")]).toEqual([4, 3]);
+    });
+
+    it("puts what doesn't fit from an older layout on more pages, and turns them", async () => {
+      await start([half("a"), half("b"), half("c")], ["a", "b"]);
+      await userEvent.click(dot("Page 2"));
+      expect(shown()).toEqual(["c"]);
+      expect(dot("Page 2").getAttribute("aria-current")).toBe("page");
+      await userEvent.keyboard("{PageUp}");
+      expect(shown()).toEqual(["a", "b"]);
+      await userEvent.keyboard("{PageDown}{PageDown}");
+      expect(shown()).toEqual(["c"]);
+      expect(calls.some((c) => c.cmd === "set_dashboard_layout")).toBe(false);
+    });
+
+    it("turns one page for a sideways swipe, however far it goes", async () => {
+      await start([half("a", 0), half("b", 1), half("c", 2)], ["a"]);
+      const main = document.querySelector("main")!;
+      await fireEvent.wheel(main, { deltaX: 5, deltaY: 200 });
+      expect(shown()).toEqual(["a"]);
+      for (let i = 0; i < 5; i++) await fireEvent.wheel(main, { deltaX: 50 });
+      expect(shown()).toEqual(["b"]);
+    });
+
+    it("moves a widget to the next page with the arrow keys, and follows it", async () => {
+      await start([half("a", 0), half("b", 0), half("c", 1)], ["a", "b"]);
+      await userEvent.click(dot("Edit layout"));
+      dot("Move B").focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(shown()).toEqual(["b", "c"]);
+      await waitFor(() => expect(saved.map((t) => t.page)).toEqual([0, 1, 1]));
+    });
+
+    it("goes to the next page, or says why not, when the rest of the page doesn't fit", async () => {
+      const wide = (id: string, cols: number, page = 0) => ({ id, cols, rows: 4, page });
+      const four = [wide("a", 7), wide("b", 5), wide("c", 5), wide("d", 7)];
+      await start([...four, wide("e", 4, 1)], ["a", "b", "c", "d"]);
+      await userEvent.click(dot("Edit layout"));
+      dot("Move A").focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(shown()).toEqual(["b", "a", "c", "d"]);
+      await userEvent.keyboard("{ArrowRight}");
+      expect(shown()).toEqual(["a", "e"]);
+      cleanup();
+
+      await start(four, ["a", "b", "c", "d"]);
+      await userEvent.click(dot("Edit layout"));
+      dot("Move A").focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(screen.queryByText(/doesn't fit further/)).toBeNull();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(screen.getByText(/A doesn't fit further that way/)).toBeTruthy();
+    });
+
+    it("leaves Page Up and Page Down to lists, the side panel, and a single page", async () => {
+      const press = (el: Element) => fireEvent.keyDown(el, { key: "PageDown" });
+      await start([half("a", 0), half("b", 1)], ["a"]);
+      const main = document.querySelector("main")!;
+      const list = main.appendChild(document.createElement("div"));
+      list.style.overflowY = "auto";
+      const row = list.appendChild(document.createElement("button"));
+      const panel = document.body.appendChild(document.createElement("button"));
+      Object.defineProperty(list, "scrollHeight", { value: 500, configurable: true });
+      // fireEvent gives false when the key was taken.
+      expect(await press(row)).toBe(true);
+      expect(await press(panel)).toBe(true);
+      expect(shown()).toEqual(["a"]);
+      // A list that all fits has nothing to scroll.
+      Object.defineProperty(list, "scrollHeight", { value: 0, configurable: true });
+      expect(await press(row)).toBe(false);
+      expect(shown()).toEqual(["b"]);
+      panel.remove();
+      cleanup();
+
+      await start([half("a", 0)], ["a"]);
+      expect(await press(document.body)).toBe(true);
+    });
+
+    it("adds a page while arranging, and drops it again if it stays empty", async () => {
+      await start([half("a")], ["a"]);
+      await userEvent.click(dot("Edit layout"));
+      await userEvent.click(dot("New page"));
+      expect(shown()).toEqual([]);
+      expect(screen.getByText(/This page is empty/)).toBeTruthy();
+      await userEvent.click(dot("Done"));
+      expect(shown()).toEqual(["a"]);
+      expect(screen.queryByRole("button", { name: "Page 2" })).toBeNull();
+    });
+
+    it("sends a widget to a page when dragged onto its dot, unless it is full", async () => {
+      await start([half("a", 0), half("b", 1), half("c", 1)], ["a"]);
+      await userEvent.click(dot("Edit layout"));
+      const at = (el: Element, left: number) => {
+        el.getBoundingClientRect = () => new DOMRect(left, 500, 20, 20);
+      };
+      at(dot("Page 1"), 300);
+      at(dot("Page 2"), 330);
+      at(dot("New page"), 360);
+      const grip = dot("Move A");
+      grip.setPointerCapture = () => {};
+      await fireEvent.pointerDown(grip, { pointerId: 1 });
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 340, clientY: 510 });
+      expect(shown()).toEqual(["a"]);
+      expect(screen.getByText(/Page 2 has no room for A/)).toBeTruthy();
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 340, clientY: 300 });
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: 370, clientY: 510 });
+      expect(shown()).toEqual(["a"]);
+      expect(dot("Page 3").getAttribute("aria-current")).toBe("page");
+      await fireEvent.pointerUp(grip, { pointerId: 1 });
+      // Page 1 is empty now, so the others move up when you are done.
+      await userEvent.click(dot("Done"));
+      expect(shown()).toEqual(["a"]);
+      await waitFor(() =>
+        expect(saved.map((t) => [t.id, t.page])).toEqual([
+          ["b", 0],
+          ["c", 0],
+          ["a", 1],
+        ]),
+      );
+    });
+
+    it("adds a widget to a new page when none has room, and shows it", async () => {
+      await start([half("a", 0), half("b", 0)], ["a", "b"]);
+      await userEvent.click(dot("Edit layout"));
+      await userEvent.click(dot("Add widget"));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Needs you" }));
+      await waitFor(() => expect(shown()).toEqual(["builtin-needs"]));
+      expect(dot("Page 2").getAttribute("aria-current")).toBe("page");
+    });
   });
 });

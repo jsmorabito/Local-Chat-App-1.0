@@ -721,6 +721,41 @@ fn check_size(text: &str) -> Result<(), String> {
 
 /// The changed lines with a little context: `-` removed, `+` added, two spaces unchanged.
 pub fn line_diff(old: &str, new: &str) -> String {
+    let mut out = changed_lines(old, new);
+    // Comparing by lines misses these, and they can change every line of a file.
+    let crlf = |s: &str| s.contains("\r\n");
+    let mut notes = Vec::new();
+    if !old.is_empty() && crlf(old) != crlf(new) {
+        notes.push(if crlf(old) {
+            "(line endings change from CRLF to LF)"
+        } else {
+            "(line endings change from LF to CRLF)"
+        });
+    } else if old != new
+        && old.lines().eq(new.lines())
+        && old.ends_with('\n') == new.ends_with('\n')
+    {
+        notes.push("(only line endings change)");
+    }
+    if !old.is_empty() && old.ends_with('\n') != new.ends_with('\n') {
+        notes.push(if old.ends_with('\n') {
+            "(the newline at the end of the file is removed)"
+        } else {
+            "(a newline is added at the end of the file)"
+        });
+    }
+    if !notes.is_empty() {
+        if out == "(no change)" {
+            out.clear();
+        } else {
+            out.push('\n');
+        }
+        out.push_str(&notes.join("\n"));
+    }
+    out
+}
+
+fn changed_lines(old: &str, new: &str) -> String {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
@@ -1774,6 +1809,17 @@ mod write_tests {
     fn diffs_show_only_the_change() {
         assert_eq!(line_diff("a\nb\nc", "a\nB\nc"), "  a\n- b\n+ B\n  c");
         assert_eq!(line_diff("x", "x"), "(no change)");
+        assert_eq!(
+            line_diff("a\r\nb\r\n", "a\nb\n"),
+            "(line endings change from CRLF to LF)"
+        );
+        assert_eq!(
+            line_diff("a\n", "a"),
+            "(the newline at the end of the file is removed)"
+        );
+        assert!(line_diff("a\r\nb\r\n", "a\nB\n").ends_with("CRLF to LF)"));
+        // A new note's text is not a change of endings.
+        assert_eq!(line_diff("", "a\n"), "+ a");
         let long = (1..=10)
             .map(|n| n.to_string())
             .collect::<Vec<_>>()

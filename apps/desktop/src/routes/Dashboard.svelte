@@ -1,8 +1,10 @@
 <script lang="ts">
-  // The Dashboard: a hub where your widgets sit on a grid. In Edit layout you drag a widget by its
-  // grip to move it, and drag its corner to resize it (or use the arrow keys on either). You can
-  // also remove a widget there, and add it back from "Add widget". The
-  // layout is kept between launches (docs/decisions.md D18, lib/dashboardLayout.ts).
+  // The Dashboard: a hub where your widgets sit on pages. A page fills the window and never scrolls:
+  // the grid's rows share the height there is, and widgets stretch over any space left. In Edit
+  // layout you see their own sizes. There you drag a widget by its grip to move it, onto a page's
+  // dot to send it to that page, and by its corner to resize it (or use the arrow keys on either).
+  // You can also remove a widget there, and add it back from "Add widget". The layout is kept
+  // between launches (docs/decisions.md D18 and D36, lib/dashboardLayout.ts).
   import Icon from "../components/Icon.svelte";
   import Button from "../components/ui/Button.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
@@ -29,15 +31,24 @@
     type WidgetInfo,
   } from "../lib/backend";
   import {
+    dropEmptyPages,
     fillLeft,
     GRID_COLS,
+    grow,
     indexUnder,
-    MAX_ROWS,
-    move,
     normalize,
-    resize,
+    onPage,
+    pack,
+    PAGE_ROWS,
+    pageCount,
+    paginate,
+    reorder,
+    resizeOnPage,
+    step,
     sizeAt,
+    toPage,
     type Box,
+    type Place,
     type Tile,
   } from "../lib/dashboardLayout";
 
@@ -53,11 +64,103 @@
     day: "numeric",
   });
 
-  function escape(event: KeyboardEvent) {
-    // A dialog on Home takes Escape for itself. This listens first, so it has to look.
+  function keys(event: KeyboardEvent) {
+    // A dialog on Home takes its keys for itself. This listens first, so it has to look.
     if (document.querySelector('[role="dialog"]')) return;
-    if (home && event.key === "Escape" && !event.defaultPrevented) void closeHome();
+    if (event.defaultPrevented) return;
+    if (home && event.key === "Escape") void closeHome();
+    if (event.key !== "PageDown" && event.key !== "PageUp") return;
+    // In a box with text in it, the keys move through the text.
+    const at = event.target;
+    if (at instanceof HTMLElement && at.isContentEditable) return;
+    if ((at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement) && at.value) return;
+    if (pages < 2 || !turnsPages(event.target)) return;
+    event.preventDefault();
+    show(page + (event.key === "PageDown" ? 1 : -1));
   }
+
+  /** Whether Page Up and Page Down pressed here turn the page, and don't belong to something else. */
+  function turnsPages(at: EventTarget | null): boolean {
+    // Nothing has focus.
+    if (!(at instanceof Element) || at === document.body || at === document.documentElement)
+      return true;
+    // The side panel beside the Dashboard scrolls with these keys.
+    if (!main?.contains(at)) return false;
+    // So does a long list in a widget.
+    for (let el: Element | null = at; el && el !== main; el = el.parentElement) {
+      const scrolls = ["auto", "scroll"].includes(getComputedStyle(el).overflowY);
+      if (scrolls && el.scrollHeight > el.clientHeight) return false;
+    }
+    return true;
+  }
+
+  // ── Pages ────────────────────────────────────────────────────────────────────────────────
+  let main = $state<HTMLElement>();
+  let page = $state(0);
+  /** While arranging, pages stay until you are done, even empty ones. This is how many there are. */
+  let kept = $state(1);
+  /** Why something you tried in Edit layout didn't happen. */
+  let notice = $state<string | null>(null);
+
+  function show(to: number) {
+    page = Math.min(pages - 1, Math.max(0, to));
+    notice = null;
+  }
+
+  const hint = $derived.by(() => {
+    if (notice) return notice;
+    if (onPage(tiles, page).length === 0)
+      return "This page is empty. Add a widget, or drag one from another page onto this page's dot.";
+    const stretch = "Widgets stretch over empty space when you press Done.";
+    return pages > 1 ? `${stretch} Drag one onto a dot to move it to that page.` : stretch;
+  });
+
+  /** Changes the layout while arranging. */
+  function arrange(next: Tile[]) {
+    kept = Math.max(kept, pageCount(tiles), pageCount(next));
+    tiles = next;
+  }
+
+  function toggleEditing() {
+    editing = !editing;
+    notice = null;
+    if (editing) {
+      kept = pageCount(tiles);
+      return;
+    }
+    const before = $state.snapshot(tiles);
+    // Pages before this one that turn out empty go away, so this one moves up.
+    const used = new Set(before.map((t) => t.page));
+    const emptyBefore = Array.from({ length: page }, (_, i) => i).filter((i) => !used.has(i));
+    tiles = dropEmptyPages(before);
+    show(page - emptyBefore.length);
+    if (tiles.some((t, i) => t.page !== before[i]!.page)) void save();
+  }
+
+  /** How far a sideways swipe has to go to turn the page, and the pause that ends a swipe. */
+  const SWIPE = 60;
+  const SWIPE_PAUSE = 150;
+  let swiped = 0;
+  let turned = false;
+  let swipeEnd: ReturnType<typeof setTimeout> | undefined;
+  function swipe(event: WheelEvent) {
+    if (pages < 2 || drag || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    // Something inside a widget that scrolls sideways keeps the swipe.
+    for (let el = event.target as Element | null; el && el !== grid; el = el.parentElement)
+      if (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX))
+        return;
+    clearTimeout(swipeEnd);
+    swipeEnd = setTimeout(() => {
+      swiped = 0;
+      turned = false;
+    }, SWIPE_PAUSE);
+    swiped += event.deltaX;
+    // One page for each swipe, however long it coasts.
+    if (turned || Math.abs(swiped) < SWIPE) return;
+    turned = true;
+    show(page + Math.sign(swiped));
+  }
+  $effect(() => () => clearTimeout(swipeEnd));
 
   let widgets = $state<WidgetInfo[]>([]);
   let problems = $state<string[]>([]);
@@ -76,6 +179,9 @@
   /** The layout as it was when a drag began, to go back to if it leaves the left edge. */
   let before: Tile[] = [];
   let filling = false;
+  /** The pointer is still on the page dot it last dropped a widget on. */
+  let overDot = false;
+  let pager = $state<HTMLElement>();
   /**
    * Saved places for widgets that aren't there right now (a widget.json with a typo, a folder
    * moved for a moment). They are saved back with the rest, so fixing the widget finds its tile
@@ -96,12 +202,21 @@
   const byId = $derived(new Map(widgets.map((w) => [w.id, w])));
   const nameOf = (id: string) => byId.get(id)?.name ?? BUILT_IN.find((b) => b.id === id)?.name;
   /**
-   * The tiles' elements stay in this order in the page, and CSS `order` puts them where the layout
-   * says. Moving the elements themselves would drop the keyboard focus and end a drag in progress.
+   * The tiles' elements stay in this order in the document, and their grid lines put them where the
+   * layout says. Moving the elements themselves would drop the keyboard focus and end a drag in progress.
    */
   let domOrder = $state<string[]>([]);
   const tileById = $derived(new Map(tiles.map((t) => [t.id, t])));
-  const place = $derived(new Map(tiles.map((t, i) => [t.id, i])));
+  const pages = $derived(editing ? Math.max(kept, pageCount(tiles)) : pageCount(tiles));
+  /** Where each tile goes on its page. Not stretched while arranging, so you see the room left. */
+  const places = $derived.by(() => {
+    const out = new Map<string, Place>();
+    for (let p = 0; p < pages; p++) {
+      const packed = pack(onPage(tiles, p)) ?? [];
+      for (const place of editing ? packed : grow(packed)) out.set(place.id, place);
+    }
+    return out;
+  });
 
   /** The layout worked out from what was saved and the widgets there are now. */
   function fit(saved: unknown, list: Pick<WidgetInfo, "id" | "size">[]): Tile[] {
@@ -121,7 +236,10 @@
           .filter((id): id is string => typeof id === "string")
       : [];
     const all = fit(saved, [...list, ...BUILT_IN.filter((b) => savedIds.includes(b.id))]);
-    tiles = all.filter((t) => !t.hidden);
+    const shown = paginate(all.filter((t) => !t.hidden));
+    // While arranging, an empty page stays, so you can still put something on it.
+    tiles = editing ? shown : dropEmptyPages(shown);
+    page = Math.min(page, pages - 1);
     removed = all.filter((t) => t.hidden);
     const here = new Set(all.map((t) => t.id));
     unseen = normalize(saved, savedIds).filter((t) => !here.has(t.id));
@@ -206,13 +324,18 @@
   function remove(id: string) {
     const tile = tiles.find((t) => t.id === id);
     if (!tile) return;
-    removed = [...removed, { ...tile, hidden: true }];
-    tiles = tiles.filter((t) => t.id !== id);
+    const { page: _, ...rest } = tile;
+    removed = [...removed, { ...rest, hidden: true }];
+    arrange(paginate(tiles.filter((t) => t.id !== id)));
+    notice = null;
     syncDomOrder();
     void save();
   }
 
-  /** Puts a widget at the end of the grid, installing it first if it is one the app has. */
+  /**
+   * Puts a widget on this page, or on another when this one has no room, installing it first if it is
+   * one the app has.
+   */
   async function add(id: string) {
     adding = true;
     try {
@@ -224,8 +347,11 @@
       const all = layout();
       const found = all.find((t) => t.id === id) ?? (builtIn && { id, ...builtIn.size });
       if (!found) return;
-      const { hidden: _, ...tile } = found;
-      lay([...all.filter((t) => t.id !== id), tile], widgets);
+      const { hidden: _, page: __, ...tile } = found;
+      const here = [...onPage(tiles, page), tile];
+      lay([...all.filter((t) => t.id !== id), pack(here) ? { ...tile, page } : tile], widgets);
+      kept = Math.max(kept, pageCount(tiles));
+      show(tileById.get(id)?.page ?? page);
       syncDomOrder();
       await save();
     } catch (e) {
@@ -256,10 +382,12 @@
   // ── Moving and resizing with the pointer ─────────────────────────────────────────────────
   function boxes(): Box[] {
     if (!grid) return [];
-    return Array.from(grid.querySelectorAll<HTMLElement>("[data-tile]")).map((el) => {
-      const r = el.getBoundingClientRect();
-      return { id: el.dataset.tile!, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    });
+    return Array.from(grid.querySelectorAll<HTMLElement>("[data-tile]"))
+      .filter((el) => tileById.get(el.dataset.tile!)?.page === page)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.dataset.tile!, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
   }
 
   function begin(event: PointerEvent, id: string, mode: "move" | "resize") {
@@ -268,33 +396,76 @@
     drag = { id, mode };
     before = $state.snapshot(tiles);
     filling = false;
+    overDot = false;
+    notice = null;
   }
 
-  /** How many rows reach the bottom of the window from the top of the grid. */
-  function rowsToBottom(): number {
-    const page = grid?.parentElement;
-    if (!grid || !page) return MAX_ROWS;
-    const style = getComputedStyle(grid);
-    const gap = parseFloat(style.rowGap) || 0;
-    const height = parseFloat(style.gridAutoRows) || 80;
-    const above = grid.getBoundingClientRect().top - page.getBoundingClientRect().top;
-    const below = parseFloat(getComputedStyle(page).paddingBottom) || 0;
-    const room = page.clientHeight - above - page.scrollTop - below;
-    return Math.floor((room + gap) / (height + gap));
+  /** The page dot under the pointer (the New page button is the one after the last), or null. */
+  function dotUnder(x: number, y: number): number | null {
+    for (const el of pager?.querySelectorAll<HTMLElement>("[data-dot]") ?? []) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+        return Number(el.dataset.dot);
+    }
+    return null;
+  }
+
+  /** Moves a widget to a page and shows it there. False when that page has no room. */
+  function sendTo(id: string, to: number): boolean {
+    const next = toPage(tiles, id, to);
+    if (!next) {
+      notice = `Page ${to + 1} has no room for ${nameOf(id)}. Make a widget smaller first.`;
+      return false;
+    }
+    arrange(next);
+    show(to);
+    return true;
+  }
+
+  /** Moves a widget past the first or last place on its page, to the next page with room that way. */
+  function turnWith(id: string, by: number) {
+    for (let to = page + by; to >= 0 && to < pages; to += by) {
+      const next = toPage(tiles, id, to, by > 0 ? "first" : "last");
+      if (!next) continue;
+      arrange(next);
+      show(to);
+      return;
+    }
+    // At the very start or end there is nowhere to go, and nothing to explain.
+    const more = tiles[tiles.findIndex((t) => t.id === id) + by]?.page === page;
+    if (page + by < 0 || page + by >= pages) {
+      if (more) notice = `${nameOf(id)} doesn't fit further that way. Make a widget smaller first.`;
+    } else notice = `No page that way has room for ${nameOf(id)}. Make a widget smaller first.`;
+  }
+
+  function newPage() {
+    kept = pages + 1;
+    show(kept - 1);
   }
 
   function track(event: PointerEvent, id: string) {
     if (!grid || drag?.id !== id) return;
     if (drag.mode === "move") {
+      const dot = dotUnder(event.clientX, event.clientY);
+      if (dot !== null) {
+        // The dots shift when a page is added, so the pointer has to leave them before the next.
+        if (!overDot && sendTo(id, dot)) {
+          before = $state.snapshot(tiles);
+          filling = false;
+        }
+        overDot = true;
+        return;
+      }
+      overDot = false;
       if (event.clientX <= grid.getBoundingClientRect().left + EDGE) {
-        if (!filling) tiles = fillLeft(before, id, rowsToBottom());
+        if (!filling) arrange(fillLeft(before, id));
         filling = true;
         return;
       }
       if (filling) tiles = before;
       filling = false;
       const to = indexUnder(tiles, boxes(), id, event.clientX, event.clientY);
-      if (to !== null) tiles = move(tiles, id, to);
+      if (to !== null) tiles = reorder(tiles, id, to);
       return;
     }
     const el = grid.querySelector<HTMLElement>(`[data-tile="${CSS.escape(id)}"]`);
@@ -302,7 +473,7 @@
     const r = el.getBoundingClientRect();
     const style = getComputedStyle(grid);
     const gap = parseFloat(style.columnGap) || 0;
-    const height = parseFloat(style.gridAutoRows) || 80;
+    const height = (grid.clientHeight - gap * (PAGE_ROWS - 1)) / PAGE_ROWS;
     const width = (grid.clientWidth - gap * (GRID_COLS - 1)) / GRID_COLS;
     const size = sizeAt(
       { left: r.left, top: r.top },
@@ -311,7 +482,7 @@
       event.clientX,
       event.clientY,
     );
-    tiles = resize(tiles, id, size.cols, size.rows);
+    tiles = resizeOnPage(tiles, id, size.cols, size.rows);
   }
 
   function finish() {
@@ -329,19 +500,23 @@
     const tile = tiles.find((t) => t.id === id);
     if (!tile) return;
     if (mode === "move" && event.shiftKey && event.key === "ArrowLeft") {
-      tiles = fillLeft(tiles, id, rowsToBottom());
+      arrange(fillLeft(tiles, id));
     } else if (mode === "move") {
-      tiles = move(tiles, id, tiles.indexOf(tile) + (dx || dy));
+      const by = dx || dy;
+      notice = null;
+      const next = step(tiles, id, by);
+      if (next) tiles = next;
+      else turnWith(id, by);
     } else {
-      tiles = resize(tiles, id, tile.cols + dx, tile.rows + dy);
+      tiles = resizeOnPage(tiles, id, tile.cols + dx, tile.rows + dy);
     }
     void save();
   }
 </script>
 
-<svelte:window onkeydown={escape} />
+<svelte:window onkeydown={keys} />
 
-<main class="dashboard" class:home>
+<main class="dashboard" class:home bind:this={main} onwheel={swipe}>
   <header>
     <h1 class="text-large-title">{home ? today : "Dashboard"}</h1>
     <div class="actions">
@@ -353,11 +528,8 @@
         </span>
       {/if}
       {#if loaded && !off}
-        <button
-          type="button"
-          class:active={editing}
-          aria-pressed={editing}
-          onclick={() => (editing = !editing)}>{editing ? "Done" : "Edit layout"}</button
+        <button type="button" class:active={editing} aria-pressed={editing} onclick={toggleEditing}
+          >{editing ? "Done" : "Edit layout"}</button
         >
       {/if}
       {#if home}
@@ -386,21 +558,27 @@
   {/each}
 
   <!-- Changing which calendars are shown reads every widget again. -->
-  <div class="grid" bind:this={grid} class:editing>
+  <div class="grid" class:empty={tiles.length === 0} bind:this={grid}>
     {#key calendarChoice}
       {#each domOrder as id (id)}
         {@const tile = tileById.get(id)}
         {@const widget = byId.get(id)}
         {@const name = nameOf(id)}
-        {#if tile && name}
+        {@const at = places.get(id)}
+        {#if tile && name && at}
+          <!-- Widgets on other pages stay loaded, so turning a page shows them at once. -->
           <div
             class="tile"
             class:editing
             class:dragging={drag?.id === tile.id}
+            class:off={tile.page !== page}
+            inert={tile.page !== page}
             data-tile={tile.id}
-            style:--cols={tile.cols}
-            style:--rows={tile.rows}
-            style:order={place.get(tile.id)}
+            data-page={tile.page}
+            style:--col={at.col + 1}
+            style:--row={at.row + 1}
+            style:--cols={at.cols}
+            style:--rows={at.rows}
           >
             {#if widget}
               <WidgetHost {widget} fill onChange={() => void refresh()} />
@@ -447,6 +625,39 @@
       {/each}
     {/key}
   </div>
+
+  {#if tiles.length > 0 && (pages > 1 || editing)}
+    <div class="pager" bind:this={pager}>
+      {#if editing}
+        <p class="hint" role="status">
+          {hint}
+        </p>
+      {/if}
+      <nav aria-label="Pages">
+        {#each { length: pages }, i (i)}
+          <button
+            type="button"
+            class="dot"
+            data-dot={i}
+            aria-label={`Page ${i + 1}`}
+            aria-current={i === page ? "page" : undefined}
+            onclick={() => show(i)}><span></span></button
+          >
+        {/each}
+        {#if editing}
+          <button
+            type="button"
+            class="dot"
+            data-dot={pages}
+            aria-label="New page"
+            title="New page"
+            disabled={onPage(tiles, pages - 1).length === 0}
+            onclick={newPage}><Icon name="plus" /></button
+          >
+        {/if}
+      </nav>
+    </div>
+  {/if}
 
   {#if loaded && !off && removed.length > 0 && tiles.length === 0}
     <p class="hint">You removed every widget. Press Edit layout, then Add widget.</p>
@@ -554,27 +765,68 @@
     color: var(--color-danger);
     font-size: var(--font-size-sm);
   }
-  /* Twelve columns of equal width; a widget is some number of them wide and of rows tall, and the
-     grid packs the rest around it. */
+  /* One page: twelve columns and eight rows (PAGE_ROWS) that share the space there is, so every
+     widget on it is in view. The pages lie on top of each other, and one is shown. */
   .grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-rows: var(--size-dashboard-row);
-    grid-auto-flow: dense;
+    flex: 1;
+    grid-template-rows: repeat(8, minmax(0, 1fr));
     gap: var(--space-3);
+    min-height: var(--space-0);
   }
   .tile {
     position: relative;
-    grid-column: span var(--cols);
-    grid-row: span var(--rows);
+    grid-column: var(--col) / span var(--cols);
+    grid-row: var(--row) / span var(--rows);
     min-width: var(--space-0);
     min-height: var(--space-0);
   }
-  /* On a narrow window every widget takes the full width. */
-  @media (max-width: 720px) {
-    .tile {
-      grid-column: 1 / -1;
-    }
+  .tile.off {
+    visibility: hidden;
+  }
+  .grid.empty {
+    display: none;
+  }
+  .pager {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .pager nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .dot {
+    display: grid;
+    place-items: center;
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
+    padding: var(--space-0);
+    color: var(--color-text-muted);
+    background: none;
+    border: none;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+  }
+  .dot span {
+    width: var(--size-status-dot);
+    height: var(--size-status-dot);
+    background: var(--color-border-strong);
+    border-radius: var(--radius-full);
+  }
+  .dot:hover span {
+    background: var(--color-text-muted);
+  }
+  .dot[aria-current] span {
+    background: var(--color-accent);
+  }
+  .dot:disabled {
+    opacity: var(--opacity-disabled);
+    cursor: default;
   }
   .built-in {
     height: 100%;

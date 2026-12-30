@@ -19,6 +19,8 @@ pub struct ProcessJob {
     pub timeout: Duration,
     /// Output kept, stdout and stderr together; the rest is counted but dropped.
     pub max_output: usize,
+    /// `PATH` for the command in place of the app's own (a coding chat's login shell).
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +90,9 @@ pub fn build_command(
 
 pub async fn run(job: &ProcessJob, cancel: Arc<Notify>) -> Result<ProcessResult, String> {
     let mut cmd = build_command(&job.program, &job.args, &job.cwd);
+    if let Some(path) = &job.path {
+        cmd.env("PATH", path);
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Couldn't start the command: {e}"))?;

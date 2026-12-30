@@ -151,6 +151,7 @@ impl Tool for RunCommand {
                 cwd: dir.absolute,
                 timeout: r.timeout,
                 max_output: MAX_OUTPUT_BYTES,
+                path: ctx.env.code.as_ref().and_then(|c| c.command_path.clone()),
             })
         })())
     }

@@ -75,6 +75,13 @@ export const EXPERIMENTS: ExperimentSwitch[] = [
       "Lists your Claude Code sessions in the sidebar. You can read one and continue it in the Claude app or a terminal. It reads the files Claude Code keeps and never changes them.",
   },
   {
+    key: "codingAgent",
+    id: "experiment-coding-agent",
+    title: "Coding chats",
+    description:
+      "A New coding chat button. You pick a folder, and the model can read and change its files and run commands there, in the chat's permission mode. A command can reach any file your account can. Commands need “Let the assistant run commands” in Integrations.",
+  },
+  {
     key: "channels",
     id: "experiment-channels",
     title: "Channels",

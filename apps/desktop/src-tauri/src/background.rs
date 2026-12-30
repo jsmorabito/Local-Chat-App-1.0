@@ -104,6 +104,8 @@ pub struct StartJob {
     pub program: String,
     pub args: Vec<String>,
     pub cwd: std::path::PathBuf,
+    /// `PATH` in place of the app's own (a coding chat's login shell).
+    pub path: Option<String>,
     pub lifetime: Duration,
 }
 
@@ -207,14 +209,17 @@ impl Procs {
             });
             id
         };
-        let mut child =
-            match crate::process::build_command(&job.program, &job.args, &job.cwd).spawn() {
-                Ok(c) => c,
-                Err(e) => {
-                    self.remove(&id);
-                    return Err(format!("Couldn't start the command: {e}"));
-                }
-            };
+        let mut command = crate::process::build_command(&job.program, &job.args, &job.cwd);
+        if let Some(path) = &job.path {
+            command.env("PATH", path);
+        }
+        let mut child = match command.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                self.remove(&id);
+                return Err(format!("Couldn't start the command: {e}"));
+            }
+        };
         let pid = child.id();
         if let Ok(mut t) = self.0.table.lock() {
             if let Some(e) = t.entries.iter_mut().find(|e| e.id == id) {
@@ -682,6 +687,7 @@ impl Tool for ProcessStart {
                 program: "/bin/sh".into(),
                 args: vec!["-c".into(), r.command],
                 cwd: dir.absolute,
+                path: ctx.env.code.as_ref().and_then(|c| c.command_path.clone()),
                 lifetime: r.lifetime,
             };
             let future: AsyncJob = Box::pin(async move {
@@ -836,6 +842,7 @@ mod tests {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), command.into()],
             cwd: cwd.to_path_buf(),
+            path: None,
             lifetime: Duration::from_secs(secs),
         }
     }

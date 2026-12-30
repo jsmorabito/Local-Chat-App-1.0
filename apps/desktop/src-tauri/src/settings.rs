@@ -142,6 +142,8 @@ pub struct Experimental {
     pub home: bool,
     /// The Code page: your Claude Code sessions, read-only, and its link in the sidebar.
     pub code_chats: bool,
+    /// Coding chats: a chat that works in a code folder (docs/coding-agent.md).
+    pub coding_agent: bool,
 }
 
 /// The key held to talk. Only keys that aren't typed on their own, so holding one is never mistaken
@@ -407,6 +409,9 @@ pub struct Settings {
     pub default_permission_mode: DefaultPermissionMode,
     pub default_system_prompt: Option<String>,
     pub libraries: Vec<Library>,
+    /// Folders coding chats work in. Kept apart from libraries so nothing else can reach them.
+    #[serde(default)]
+    pub code_folders: Vec<crate::code_folders::CodeFolder>,
     pub providers: Vec<ProviderConfig>,
     pub redaction: Redaction,
     #[serde(default)]
@@ -457,6 +462,7 @@ impl Default for Settings {
             default_permission_mode: DefaultPermissionMode::default(),
             default_system_prompt: None,
             libraries: Vec::new(),
+            code_folders: Vec::new(),
             providers: Vec::new(),
             redaction: Redaction::default(),
             rendering: Rendering::default(),
@@ -538,6 +544,9 @@ pub fn from_value_lenient(value: Value) -> (Settings, Vec<String>) {
     }
     if let Some(v) = take(&mut map, "libraries", &mut warnings) {
         settings.libraries = v;
+    }
+    if let Some(v) = take(&mut map, "codeFolders", &mut warnings) {
+        settings.code_folders = v;
     }
     if let Some(v) = take(&mut map, "providers", &mut warnings) {
         settings.providers = v;
@@ -642,6 +651,8 @@ pub const VIEW_KEYS: [&str; 4] = [
 /// change through the library commands (native folder picker), never through a plain update.
 pub fn merge_ui_update(stored: &Settings, mut incoming: Settings) -> Settings {
     incoming.libraries = stored.libraries.clone();
+    // A code folder is one a coding chat can change: only the folder picker adds one.
+    incoming.code_folders = stored.code_folders.clone();
     // Providers decide where API keys are sent, so they also change only through their own
     // commands (task 3.6), never through a plain settings update.
     incoming.providers = stored.providers.clone();
@@ -1221,5 +1232,26 @@ mod tests {
             })
             .count();
         assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn a_window_update_keeps_the_code_folders() {
+        let folder = |id: &str| crate::code_folders::CodeFolder {
+            id: id.into(),
+            label: id.into(),
+            path: format!("/{id}"),
+        };
+        let mut stored = Settings::default();
+        stored.code_folders.push(folder("code-1"));
+        // Loaded before the folder was chosen.
+        let stale = merge_ui_update(&stored, Settings::default());
+        assert_eq!(stale.code_folders, stored.code_folders);
+        // A folder the window made up isn't saved.
+        let mut forged = Settings::default();
+        forged.code_folders.push(folder("code-home"));
+        assert_eq!(
+            merge_ui_update(&stored, forged).code_folders,
+            stored.code_folders
+        );
     }
 }
