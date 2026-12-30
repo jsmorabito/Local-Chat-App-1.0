@@ -5,8 +5,9 @@ import { parseChat } from "@local-chat/chat-format";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpEvent } from "../lib/rustFetch";
+import { REDIRECT_CHECK_MS } from "../lib/streamReply";
 import { fakeFs, type FakeFs } from "../test-support/fake-fs";
 import { getDraft } from "../lib/drafts";
 import ChatView from "./ChatView.svelte";
@@ -40,6 +41,7 @@ describe("sending while a reply runs", () => {
   afterEach(() => {
     cleanup();
     clearMocks();
+    vi.restoreAllMocks();
   });
 
   /** A fake backend whose provider_request the test drives by hand. */
@@ -48,12 +50,14 @@ describe("sending while a reply runs", () => {
     let finish = () => {};
     const cancelled: string[] = [];
     const ended: string[] = [];
+    let requests = 0;
     fs = fakeFs(undefined, {
       settings: { providers: [PROVIDER] },
       extra: (cmd, args) => {
         if (cmd === "provider_request") {
           const channel = args.onEvent as { onmessage: (e: HttpEvent) => void };
           send = (e) => channel.onmessage(e);
+          requests += 1;
           return new Promise<void>((r) => (finish = r));
         }
         if (cmd === "list_processes") return [];
@@ -79,6 +83,29 @@ describe("sending while a reply runs", () => {
         send!(e);
       },
       finish: () => finish(),
+      requests: () => requests,
+    };
+  }
+
+  /**
+   * Hold the reply's timed check for a new message, so it can't end the reply before the test has
+   * looked at the waiting line. Returns a function that runs the check. Call before sending.
+   */
+  function holdRedirectCheck() {
+    const real = globalThis.setInterval;
+    const held: TimerHandler[] = [];
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((
+      run: TimerHandler,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms !== REDIRECT_CHECK_MS) return real(run, ms, ...args);
+      held.push(run);
+      return 0;
+    }) as typeof setInterval);
+    return () => {
+      expect(held).toHaveLength(1);
+      (held[0] as () => void)();
     };
   }
 
@@ -87,6 +114,7 @@ describe("sending while a reply runs", () => {
 
   it("Enter wraps the reply up and sends the new message next", async () => {
     const backend = withProvider();
+    const checkForNewMessage = holdRedirectCheck();
     render(ChatView, { chatId: "lib-1/stream.md" });
     await waitFor(() => expect(screen.getByRole("log").textContent).toContain("Hello"));
     await userEvent.type(screen.getByLabelText("Message"), "Tell me a story{Enter}");
@@ -96,6 +124,7 @@ describe("sending while a reply runs", () => {
 
     await userEvent.type(screen.getByLabelText("Message"), "Make it short{Enter}");
     expect(await screen.findByText("Sending after the current step")).toBeTruthy();
+    checkForNewMessage();
     // The model's stream is ended, the reply kept as complete, and the new message goes next.
     await waitFor(() => expect(backend.cancelled).toHaveLength(1));
     await waitFor(() =>
@@ -111,6 +140,13 @@ describe("sending while a reply runs", () => {
       "complete",
     );
     expect(screen.queryByText("Sending after the current step")).toBeNull();
+    // Finish the new message's reply, so it isn't still running in the next test.
+    await waitFor(() => expect(backend.requests()).toBe(2));
+    await backend.emit({ type: "head", status: 200, headers: [] });
+    await backend.emit({ type: "chunk", data: sse("Short.") + "data: [DONE]\n\n" });
+    await backend.emit({ type: "end" });
+    backend.finish();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
   });
 
   it("Ctrl+Enter holds the message until the reply is done", async () => {
@@ -179,6 +215,7 @@ describe("sending while a reply runs", () => {
 
   it("keeps a waiting message as a draft when you leave the chat", async () => {
     const backend = withProvider();
+    holdRedirectCheck();
     const view = render(ChatView, { chatId: "lib-1/stream.md" });
     await waitFor(() => expect(screen.getByRole("log").textContent).toContain("Hello"));
     await userEvent.type(screen.getByLabelText("Message"), "Tell me a story{Enter}");
