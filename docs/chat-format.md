@@ -71,6 +71,8 @@ These come after the version 0 keys, in this order:
 | `permission-mode` | `manual` \| `accept-edits` \| `plan` \| `bypass` \| `auto` | `manual`             | tool permission mode for this chat (see 2.5)                                |
 | `project-id`      | string (UUID)                                              | none                 | `id` of the chat's project (section 7)                                      |
 | `folders`         | list of strings                                            | none                 | the folders this chat's note tools may use (see 2.6)                        |
+| `code-folder`     | string                                                     | none                 | makes this a coding chat, working in that folder (see 2.8)                  |
+| `code-agent`      | string                                                     | `interfacer`         | which agent a coding chat uses (see 2.8)                                    |
 | `system-prompt`   | string (YAML block scalar `\|`)                            | none                 | system prompt override for this chat; when missing, the app default is used |
 | `summary`         | string (YAML block scalar `\|`)                            | none                 | rolling summary of a long chat's oldest messages (see 2.7)                  |
 | `summary-through` | string                                                     | none                 | `id` of the last message `summary` covers (see 2.7)                         |
@@ -155,6 +157,16 @@ summary-through: "m_00000042"
   save (plugin change 1), saving a chat in the plugin drops them, and the app starts a new summary.
 - Anything that can write to the chat file, including the model through vault tools, can change
   `summary`. That is why the app treats it as data to read, not as instructions.
+
+### 2.8 Coding chats
+
+A chat with `code-folder` works in one folder of code (`docs/coding-agent.md`). The value is an id
+the app gave the folder when you picked it, kept in the app's own settings, so a file can't point
+the app at a folder you didn't choose, and on another computer the folder has to be chosen again.
+
+- Its tools reach that folder only. `folders` (2.6) doesn't apply.
+- `code-agent` names the agent. Absent means `interfacer`, the app's own. A reader that doesn't
+  have the named agent can show the chat but doesn't reply in it.
 
 ## 3. Body
 

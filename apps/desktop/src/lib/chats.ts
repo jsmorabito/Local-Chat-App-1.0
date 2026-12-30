@@ -90,6 +90,8 @@ export async function createChatFile(
     tags?: string[];
     /** The app's folders this chat's tools may use; absent means every folder. */
     folders?: string[];
+    /** Makes it a coding chat that works in this code folder. */
+    codeFolder?: string;
     /** The project it belongs to (chat-format.md §7): its id, and its name for the plugin. */
     project?: { id: string; name: string };
     /** The provider (its id) and model the chat starts with, so the file says so from the start. */
@@ -116,6 +118,9 @@ export async function createChatFile(
   });
   if (options.systemPrompt) chat.frontmatter.fields.systemPrompt = options.systemPrompt;
   if (options.folders) chat.frontmatter.fields.folders = [...options.folders];
+  // An empty id still makes it a coding chat, one with no folder. Leaving it out would give the
+  // chat your note folders.
+  if (options.codeFolder !== undefined) chat.frontmatter.fields.codeFolder = options.codeFolder;
   if (options.project) {
     chat.frontmatter.fields.projectId = options.project.id;
     chat.frontmatter.fields.project = options.project.name;

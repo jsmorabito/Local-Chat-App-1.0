@@ -1,4 +1,4 @@
-//! The Dashboard's layout: which widgets are on it, in what order, and how big. Kept in
+//! The Dashboard's layout: which widgets are on it, on which page, in what order, and how big. Kept in
 //! `dashboard.json` in the app's config folder. The page works the layout out and sends it
 //! here; this keeps what it sends within bounds, so a bad file or a bad call can't break the grid.
 
@@ -13,8 +13,10 @@ const FILE: &str = "dashboard.json";
 const MIN_COLS: u32 = 2;
 const MAX_COLS: u32 = 12;
 const MIN_ROWS: u32 = 2;
-const MAX_ROWS: u32 = 16;
+const MAX_ROWS: u32 = 8;
 const MAX_TILES: usize = 100;
+/// A page for every tile is the most there can be.
+const MAX_PAGE: u32 = MAX_TILES as u32 - 1;
 
 /// Saved and read as a whole, so changes are applied one at a time.
 pub static LOCK: Mutex<()> = Mutex::new(());
@@ -27,6 +29,9 @@ pub struct Tile {
     /// Removed from the grid. Its size is kept for when you add it back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// The page it is on, 0 first. Layouts saved before there were pages don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
 }
 
 /// The tiles with sizes in range, a widget only once (its first place), only ids a widget can
@@ -40,6 +45,7 @@ pub fn clean(tiles: Vec<Tile>) -> Vec<Tile> {
         .map(|t| Tile {
             cols: t.cols.clamp(MIN_COLS, MAX_COLS),
             rows: t.rows.clamp(MIN_ROWS, MAX_ROWS),
+            page: t.page.map(|p| p.min(MAX_PAGE)),
             ..t
         })
         .collect()
@@ -73,6 +79,7 @@ mod tests {
             cols,
             rows,
             hidden: false,
+            page: None,
         }
     }
 
@@ -83,7 +90,7 @@ mod tests {
             tile("calendar", 3, 3),
             tile("projects", 1, 99),
         ]);
-        assert_eq!(out, vec![tile("calendar", 12, 2), tile("projects", 2, 16)]);
+        assert_eq!(out, vec![tile("calendar", 12, 2), tile("projects", 2, 8)]);
     }
 
     #[test]
@@ -131,6 +138,21 @@ mod tests {
         };
         save(tmp.path(), vec![removed.clone()]).unwrap();
         assert_eq!(load(tmp.path()), vec![removed]);
+    }
+
+    #[test]
+    fn a_widget_keeps_its_page_and_an_old_layout_has_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let on = |page| Tile {
+            page: Some(page),
+            ..tile("a", 6, 4)
+        };
+        save(tmp.path(), vec![on(2)]).unwrap();
+        assert_eq!(load(tmp.path()), vec![on(2)]);
+        assert_eq!(clean(vec![on(5000)]), vec![on(MAX_PAGE)]);
+
+        fs::write(tmp.path().join(FILE), r#"[{"id":"a","cols":6,"rows":4}]"#).unwrap();
+        assert_eq!(load(tmp.path()), vec![tile("a", 6, 4)]);
     }
 
     #[test]

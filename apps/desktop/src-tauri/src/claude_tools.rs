@@ -475,6 +475,9 @@ mod tests {
             gate.register(tool);
         }
         gate.register(Box::new(crate::chat_search::SearchChats(search.clone())));
+        for tool in crate::code_tools::tools() {
+            gate.register(tool);
+        }
         let app = mock_app();
         app.manage(AppState {
             settings: Mutex::new(store),
@@ -846,5 +849,77 @@ mod tests {
         first.cancel_all();
         let _ = waiting.await;
         assert_eq!(*seen.lock().unwrap(), vec!["cc-req-0".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_coding_chat_reaches_its_code_folder_and_nothing_else() {
+        let w = world();
+        window_redacts(&w, "never-present");
+        let names = |tools: Vec<String>| tools.join(" ");
+        let listed = |w: &World| {
+            let b = backend(w, "manual");
+            async move { b.list().await.into_iter().map(|t| t.name).collect() }
+        };
+        // An ordinary chat is never offered the code tools.
+        assert!(!names(listed(&w).await).contains("code_"));
+
+        let project = w.tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("main.rs"), "fn main() {}\n").unwrap();
+        {
+            let state = w.app.state::<AppState>();
+            let store = state.settings.lock().unwrap();
+            let mut settings = store.load().unwrap().settings;
+            settings.code_folders.push(crate::code_folders::CodeFolder {
+                id: "code-1".into(),
+                label: "project".into(),
+                path: project.to_string_lossy().into_owned(),
+            });
+            store.save(&settings).unwrap();
+        }
+        std::fs::write(
+            w.library.join("chat.md"),
+            "---\ntype: Chat\ncode-folder: \"code-1\"\n---\n",
+        )
+        .unwrap();
+
+        let offered = names(listed(&w).await);
+        assert!(offered.contains("code_read"), "{offered}");
+        assert!(!offered.contains("read_note"), "{offered}");
+        let read = backend(&w, "manual")
+            .call("code_read", json!({"path": "main.rs"}))
+            .await;
+        assert!(read.text.contains("fn main"), "{}", read.text);
+        let outside = w.library.join("Launch.md");
+        for (name, input) in [
+            ("read_note", json!({"path": "Launch"})),
+            ("code_read", json!({"path": outside.to_string_lossy()})),
+            ("code_read", json!({"path": "../Vault/Launch.md"})),
+        ] {
+            let reply = backend(&w, "manual").call(name, input).await;
+            assert!(reply.is_error, "{name}: {}", reply.text);
+            assert!(!reply.text.contains("ALPHA-9"), "{}", reply.text);
+        }
+
+        // Renamed or moved during a reply: still a coding chat, never your libraries.
+        std::fs::rename(w.library.join("chat.md"), w.library.join("moved.md")).unwrap();
+        let reply = backend(&w, "manual")
+            .call("read_note", json!({"path": "Launch"}))
+            .await;
+        assert!(reply.is_error, "{}", reply.text);
+        assert!(!reply.text.contains("ALPHA-9"), "{}", reply.text);
+        assert!(!names(listed(&w).await).contains("read_note"));
+        std::fs::rename(w.library.join("moved.md"), w.library.join("chat.md")).unwrap();
+
+        // A folder this computer doesn't know gives no files at all.
+        std::fs::write(
+            w.library.join("chat.md"),
+            "---\ntype: Chat\ncode-folder: \"code-gone\"\n---\n",
+        )
+        .unwrap();
+        let reply = backend(&w, "manual")
+            .call("code_read", json!({"path": "main.rs"}))
+            .await;
+        assert!(reply.text.contains("no code folder"), "{}", reply.text);
     }
 }

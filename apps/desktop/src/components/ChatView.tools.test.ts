@@ -224,6 +224,57 @@ describe("sending tools", () => {
     expect(names).toEqual(["read_note"]);
   });
 
+  it("sends the code tools in a coding chat, whatever was chosen for the provider", async () => {
+    bodies = [];
+    const tool = (name: string) => ({
+      name,
+      description: name,
+      inputSchema: { type: "object" },
+      kind: "read",
+    });
+    const fs = fakeFs(undefined, {
+      settings: {
+        providers: [
+          {
+            id: "p-7",
+            label: "Picked",
+            preset: "openai",
+            defaultModel: "gpt-4.1",
+            useTools: true,
+            allowedTools: ["run_command"],
+          },
+        ],
+      },
+      tools: [tool("code_read"), tool("code_edit"), tool("run_command"), tool("web_search")],
+      extra: (cmd, args) => {
+        if (cmd === "code_folder_info") return null;
+        if (cmd !== "provider_request") throw new Error(`unexpected ${cmd}`);
+        bodies.push(JSON.parse(args.body as string));
+        const channel = args.onEvent as { onmessage: (e: HttpEvent) => void };
+        setTimeout(() => {
+          channel.onmessage({ type: "head", status: 200, headers: [] });
+          channel.onmessage({ type: "chunk", data: sse });
+          channel.onmessage({ type: "end" });
+        }, 0);
+        return Promise.resolve(null);
+      },
+    });
+    fs.files.set(
+      "lib-1/code.md",
+      chat("p-7", "gpt-4.1").replace("chat-format: 1\n", 'code-folder: "code-1"\nchat-format: 1\n'),
+    );
+    const user = userEvent.setup();
+    render(ChatView, { chatId: "lib-1/code.md" });
+    const box = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.disabled).toBe(false));
+    await user.type(box, "Hi{Enter}");
+    await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+    const names = ((bodies[0]!.tools ?? []) as { function: { name: string } }[]).map(
+      (t) => t.function.name,
+    );
+    expect(names).toEqual(["code_read", "code_edit", "run_command"]);
+  });
+
   it("sends none when a cloud provider is set to off", async () => {
     setup({ preset: "openai", useTools: false }, "gpt-4.1");
     expect((await send()).tools).toBeUndefined();

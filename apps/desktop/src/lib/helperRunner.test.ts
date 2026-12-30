@@ -19,13 +19,14 @@ const provider = {
   useTools: true,
 };
 
-async function setup(limited = false) {
+async function setup(limited = false, codeFolder?: string) {
   const toolCalls: { mode: string; chatKey: string }[] = [];
   const shared: Record<string, unknown>[] = [];
   const fs = fakeFs([{ id: "c", label: "Chats", path: "/c" }], {
     settings: { providers: [provider] } as never,
     extra: (cmd, args) => {
       if (cmd === "list_skills") return [];
+      if (cmd === "code_folder_info") return null;
       if (cmd === "share_approvals") {
         shared.push(args);
         return null;
@@ -43,6 +44,7 @@ async function setup(limited = false) {
     title: "Main",
     folder: "Notes/Project",
     ...(limited ? { folders: ["c"] } : {}),
+    ...(codeFolder !== undefined ? { codeFolder } : {}),
   });
   return { fs, toolCalls, shared, settings, config: settings.providers[0]!, parent: made.ref };
 }
@@ -150,6 +152,31 @@ describe("running a helper", () => {
       free.deps,
     )("task");
     expect(free.seen[0]!.open.chat.frontmatter.fields.folders).toBeUndefined();
+  });
+
+  it("keeps a helper of a coding chat with no folder away from your notes", async () => {
+    const { settings, config, parent } = await setup(false, "");
+    const { seen, deps } = streamOf("complete");
+    const ctx = { parent, mode: "accept-edits" as const, config, model: "small", settings };
+    await helperRunnerFor(ctx, deps)("task");
+    expect(seen[0]!.open.chat.frontmatter.fields.codeFolder).toBe("");
+    expect(seen[0]!.open.baseText).toContain('code-folder: ""');
+    expect((await seen[0]!.options.projectContext!()).text).toContain("code folder can't be found");
+  });
+
+  it("does not start a helper when the chat's code folder can't be read", async () => {
+    const { fs, settings, config, parent } = await setup(false, "code-1");
+    const key = [...fs.files.keys()].find((k) => k.endsWith(parent.path))!;
+    fs.files.set(key, fs.files.get(key)!.replace('code-folder: "code-1"', "code-folder: [1]"));
+    expect(fs.files.get(key)).toContain("code-folder: [1]");
+    const before = fs.files.size;
+    const { seen, deps } = streamOf("complete");
+    const ctx = { parent, mode: "manual" as const, config, model: "small", settings };
+    const result = await helperRunnerFor(ctx, deps)("task");
+    expect(result).toMatchObject({ ok: false, chat: null });
+    expect(result.text).toContain("code-folder");
+    expect(seen).toHaveLength(0);
+    expect(fs.files.size).toBe(before);
   });
 
   it("does not start when the reply was stopped while it was being set up", async () => {

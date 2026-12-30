@@ -118,6 +118,8 @@ export interface Experimental {
   home: boolean;
   /** The Code page: your Claude Code sessions, and its link in the sidebar. */
   codeChats: boolean;
+  /** Coding chats: a chat that works in a code folder. */
+  codingAgent: boolean;
 }
 
 /** Every switch at its starting value: off. */
@@ -131,6 +133,7 @@ export const NO_EXPERIMENTS: Experimental = {
   dashboard: false,
   channels: false,
   codeChats: false,
+  codingAgent: false,
   home: false,
 };
 
@@ -539,6 +542,30 @@ export async function chooseLibraryFolder(role: LibraryRole = "chats"): Promise<
   const settings = await invoke<Settings | null>("choose_library_folder", { role });
   if (settings) librariesChanged();
   return settings;
+}
+
+export interface CodeFolder {
+  id: string;
+  label: string;
+  path: string;
+}
+
+export interface CodeFolderInfo {
+  label: string;
+  path: string;
+  instructionsName: string | null;
+  instructions: string | null;
+}
+
+/** Opens the native folder picker for a coding chat. Null if cancelled. */
+export async function chooseCodeFolder(): Promise<CodeFolder | null> {
+  if (!inTauri()) throw new Error("Coding chats only work in the desktop app");
+  return invoke("choose_code_folder");
+}
+
+/** A coding chat's folder, or null when this computer doesn't know it or it's gone. */
+export async function codeFolderInfo(id: string): Promise<CodeFolderInfo | null> {
+  return inTauri() ? invoke("code_folder_info", { id }) : null;
 }
 
 /** Where chats are kept unless the user picks another folder. */
@@ -2608,6 +2635,8 @@ export interface DashboardTile {
   rows: number;
   /** Removed from the grid with the button in Edit layout. */
   hidden?: boolean;
+  /** The page it is on, 0 first. Layouts saved before there were pages don't have it. */
+  page?: number;
 }
 
 /** The Dashboard's saved layout, in order. Empty until the user has changed it. */

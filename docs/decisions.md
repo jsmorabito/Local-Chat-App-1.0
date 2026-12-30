@@ -1327,6 +1327,15 @@ widget is part of the app (`TasksTile.svelte`, the floating window's `TasksPad`)
 widget, because it shows and changes the checklist file, which a widget can't reach (D18). It is on
 the grid only once you add it, as the tile `builtin-tasks`.
 
+**Pages (2026-12-29).** The grid used to scroll. Now it is split into pages of 12 columns and 8 rows
+that share the height of the window, so everything on a page is in view on any screen; a long list
+still scrolls inside its own widget. The number of rows is fixed, not worked out from the window, so
+a widget stays on its page when the window changes size. `dashboard.json` keeps each tile's `page`
+and the size you gave it. Tiles without a page (older layouts) go to the first page with room.
+Stretching over empty space is only drawn, never saved, and is off in Edit layout, so you can see the
+room that is left and shrinking a widget has an effect. A widget can't be made bigger than the room
+on its page. Widgets on other pages stay loaded, so turning a page doesn't reload them.
+
 Not yet: widgets that read Obsidian notes, and other systems than macOS.
 
 ## D37 — Code chats are read where Claude Code keeps them (2026-12-28)

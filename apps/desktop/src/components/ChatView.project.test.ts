@@ -36,7 +36,7 @@ describe("project context in the chat view", () => {
     clearMocks();
   });
 
-  const run = async (frontmatter: string, path = "LLM Chats/p.md") => {
+  const run = async (frontmatter: string, path = "LLM Chats/p.md", context?: () => string) => {
     const bodies: string[] = [];
     const reads: string[] = [];
     const fs = fakeFs(undefined, {
@@ -61,6 +61,13 @@ describe("project context in the chat view", () => {
       },
       extra: (cmd, a) => {
         switch (cmd) {
+          case "code_folder_info":
+            return {
+              label: "app",
+              path: "/x/app",
+              instructionsName: "CLAUDE.md",
+              instructions: "Run the tests.",
+            };
           case "read_reference_file":
             reads.push(`${a.library as string}:${a.path as string}`);
             return { text: "Apollo 11 landed in 1969.", truncated: false };
@@ -84,7 +91,7 @@ describe("project context in the chat view", () => {
     });
     fs.files.set(`lib-1/${path}`, chat(frontmatter));
     const user = userEvent.setup();
-    render(ChatView, { chatId: `lib-1/${path}` });
+    render(ChatView, { props: { chatId: `lib-1/${path}`, ...(context ? { context } : {}) } });
     const box = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
     await waitFor(() => expect(box.disabled).toBe(false));
     await screen.findByLabelText("Provider");
@@ -107,6 +114,19 @@ describe("project context in the chat view", () => {
       ].join("\n\n---\n\n"),
     );
     expect(reads).toEqual(["lib-1:Notes/Apollo Program.md"]);
+  });
+
+  it("keeps the side panel's context in a coding chat, without the artifact note", async () => {
+    const { system } = await run(
+      'project-id: "8b0f3c52-6d1e-4c8e-9a51-2f7d0c1e9b44"\ncode-folder: "code-1"\n',
+      "LLM Chats/p.md",
+      () => "You are looking at the Projects page.",
+    );
+    expect(system.content).toContain("The code folder is /x/app.");
+    expect(system.content).toContain("Run the tests.");
+    expect(system.content).toContain("# Project Instructions: Apollo research");
+    expect(system.content).toContain("You are looking at the Projects page.");
+    expect(system.content).not.toContain("create_artifact");
   });
 
   it("finds a version 0 member by its folder", async () => {

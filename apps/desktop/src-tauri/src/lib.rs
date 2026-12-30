@@ -17,6 +17,8 @@ pub mod child_env;
 pub mod claude_code;
 pub mod claude_tools;
 pub mod code_chats;
+pub mod code_folders;
+pub mod code_tools;
 pub mod connections;
 pub mod dashboard;
 pub mod device_auth;
@@ -1281,6 +1283,20 @@ pub(crate) fn visible_tools<R: tauri::Runtime>(
         .filter(|t| tools_on.web_search || t.name != "web_search")
         .filter(|t| browser_ready(&tools_on) || !t.name.starts_with("browser_"))
         .collect();
+    // A coding chat gets the code tools and no note tools; other chats never get code tools.
+    let coding = match chat_key {
+        // An unreadable coding chat stays one, so it isn't offered your note tools.
+        Some(key) => !matches!(
+            state.gate.code_folder_of(&*lock(&state.guard)?, key),
+            Ok(None)
+        ),
+        None => false,
+    };
+    if coding {
+        tools.retain(|t| code_folders::tool_allowed(&t.name, state.gate.is_connector(&t.name)));
+    } else {
+        tools.retain(|t| !code_tools::NAMES.contains(&t.name.as_str()));
+    }
     // While opening apps is off, the tool is still listed so the assistant can say where to turn
     // it on, instead of telling the user it can't do such things at all.
     if !tools_on.open_apps_on {
@@ -1436,6 +1452,7 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
             mac_trusted: settings.tools.mac_group_ids(|a| a.on && a.trusted),
             always_allow_commands: settings.experimental.always_allow_commands,
             background_enabled: settings.experimental.background_commands,
+            code: None,
             chat_key: String::new(),
             // Chosen in Settings › Libraries; kept with the settings keys this side doesn't model.
             agent_library: settings
@@ -1448,6 +1465,19 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     };
     let mut env = env;
     env.chat_key = request.chat_key.clone();
+    // A coding chat's calls get a guard that holds only its code folder, so nothing else is
+    // within reach. Which folder is read from the chat's own file, never from the webview.
+    let code_guard = match code_folders::for_call(app, &request, &mut env).await {
+        Ok(guard) => guard,
+        Err(why) => {
+            return Ok(gate::Outcome::of(
+                gate::OutcomeStatus::Error,
+                Some(why),
+                None,
+            ))
+        }
+    };
+    let guard = code_guard.as_ref().unwrap_or(&state.guard);
     let approval_app = app.clone();
     let review_app = app.clone();
     let chat_key = env.chat_key.clone();
@@ -1458,7 +1488,7 @@ pub(crate) async fn run_tool_call<R: tauri::Runtime>(
     let outcome = state
         .gate
         .call_reviewed(
-            &state.guard,
+            guard,
             &env,
             request,
             move |approval| {
@@ -3556,6 +3586,9 @@ pub fn run() {
                     }
                     gate.register(Box::new(chat_search::SearchChats(search_index.clone())));
                     gate.register(Box::new(shell_tool::RunCommand));
+                    for tool in code_tools::tools() {
+                        gate.register(tool);
+                    }
                     gate.register(Box::new(todo::TodoTool));
                     gate.register(Box::new(open_app::OpenApp));
                     for tool in mac_actions::tools() {
@@ -3676,6 +3709,8 @@ pub fn run() {
             has_api_key,
             delete_api_key,
             choose_library_folder,
+            code_folders::choose_code_folder,
+            code_folders::code_folder_info,
             default_chat_folder,
             use_default_chat_folder,
             remove_library,

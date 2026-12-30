@@ -106,6 +106,8 @@ pub struct ToolEnv {
     pub always_allow_commands: bool,
     /// Settings › General › Experimental › Background commands (needs the shell switch too).
     pub background_enabled: bool,
+    /// Set for a chat with a code folder, which is then `libraries` (`code_tools.rs`).
+    pub code: Option<crate::code_tools::CodeEnv>,
     /// The chat the call is for, so background commands belong to one chat (`background.rs`).
     pub chat_key: String,
     /// The projects in `libraries`. Filled only for `create_artifact`, which puts a page in its
@@ -493,6 +495,36 @@ fn touches_memory_note(action: &Action) -> bool {
     action.kind != ToolKind::Read && action.targets.iter().any(|t| is_memory_note(&t.path))
 }
 
+/// Whether a call writes to a code folder's project instructions, which are sent with every message.
+/// `code_folders::instructions` follows a link inside the folder, so the file one leads to counts too.
+fn touches_instructions(action: &Action, guard: &PathGuard) -> bool {
+    action.kind == ToolKind::Write
+        && action.targets.iter().any(|t| {
+            t.library_id
+                .as_deref()
+                .filter(|id| crate::code_folders::is_code_folder_id(id))
+                .is_some_and(|id| {
+                    crate::code_tools::is_instruction_file(&t.path)
+                        || is_linked_instructions(id, &t.path, guard)
+                })
+        })
+}
+
+fn is_linked_instructions(folder: &str, path: &str, guard: &PathGuard) -> bool {
+    let Ok(target) = guard.resolve(Some(folder), path) else {
+        return false;
+    };
+    crate::code_folders::INSTRUCTION_FILES.iter().any(|name| {
+        // A link out of the folder isn't followed, so it brings in no instructions.
+        let Ok(file) = guard.resolve(Some(folder), name) else {
+            return false;
+        };
+        let leads_nowhere = file.absolute.is_symlink() && !file.absolute.exists();
+        // A new file could be the one such a link is waiting for.
+        leads_nowhere || same_file(&target.absolute, &file.absolute)
+    })
+}
+
 fn is_memory_note(path: &str) -> bool {
     let mut parts = path.rsplit('/');
     let name = parts.next().unwrap_or("");
@@ -547,6 +579,21 @@ pub fn decide_call(
         && matches!(mode, Mode::AcceptEdits | Mode::Auto)
         && action.targets.iter().any(|t| is_memory_note(&t.path))
     {
+        return Decision::Ask;
+    }
+    // A file that usually holds keys would reach the model, so reading one asks.
+    if action.kind == ToolKind::Read
+        && !from_mcp
+        && mode != Mode::Bypass
+        && action
+            .targets
+            .iter()
+            .any(|t| crate::code_tools::is_secret_file(&t.path))
+    {
+        return Decision::Ask;
+    }
+    // Project instructions are sent with every message, so changing them always asks too.
+    if matches!(mode, Mode::AcceptEdits | Mode::Auto) && touches_instructions(action, guard) {
         return Decision::Ask;
     }
     if mode == Mode::Auto {
@@ -616,7 +663,11 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn of(status: OutcomeStatus, result: Option<String>, reason: Option<String>) -> Self {
+    pub(crate) fn of(
+        status: OutcomeStatus,
+        result: Option<String>,
+        reason: Option<String>,
+    ) -> Self {
         Self {
             status,
             result,
@@ -775,6 +826,8 @@ pub trait ToolSource: Send + Sync {
 
 #[derive(Default)]
 pub struct Gate {
+    /// Chats seen to be coding chats, by key (`code_folder_of`).
+    coding_chats: Mutex<std::collections::HashSet<String>>,
     tools: HashMap<String, std::sync::Arc<dyn Tool>>,
     dynamic: Option<std::sync::Arc<dyn ToolSource>>,
     /// Calls waiting for the user: the answer channel and the tool's name.
@@ -864,9 +917,6 @@ impl Gate {
         unattended: bool,
         mode: Mode,
     ) -> bool {
-        if touches_memory_note(action) {
-            return false;
-        }
         // A Mac action group the user chose "without asking" for runs unasked where edits do.
         if !unattended
             && matches!(mode, Mode::AcceptEdits | Mode::Auto)
@@ -1021,6 +1071,41 @@ impl Gate {
             .get(name)
             .cloned()
             .or_else(|| self.dynamic.as_ref().and_then(|d| d.tool(name)))
+    }
+
+    /// The code folder of a chat, remembering which chats are coding chats. A coding chat whose
+    /// file can no longer be read (renamed or moved during a reply) is an error, not an ordinary
+    /// chat with your libraries.
+    pub fn code_folder_of(
+        &self,
+        guard: &PathGuard,
+        chat_key: &str,
+    ) -> Result<Option<String>, String> {
+        let read = crate::libraries::chat_code_folder_of(guard, chat_key);
+        let mut coding = self
+            .coding_chats
+            .lock()
+            .map_err(|_| "internal lock poisoned".to_string())?;
+        match read {
+            Ok(Some(folder)) => {
+                coding.insert(chat_key.to_string());
+                Ok(Some(folder))
+            }
+            Ok(None) => {
+                coding.remove(chat_key);
+                Ok(None)
+            }
+            Err(_) if coding.contains(chat_key) => Err(
+                "This coding chat's file couldn't be read, so nothing was run. It may have been renamed or moved; send your message again."
+                    .into(),
+            ),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Whether a tool comes from a connector (an MCP server).
+    pub fn is_connector(&self, name: &str) -> bool {
+        self.find(name).is_some_and(|t| t.server_id().is_some())
     }
 
     pub fn list(&self) -> Vec<ToolInfo> {
@@ -1179,8 +1264,11 @@ impl Gate {
             },
             Err(e) => return Outcome::of(OutcomeStatus::Error, Some(e), None),
         };
+        // Files the assistant takes instructions from ask every time, whatever you allowed before.
+        let mut always_asks = touches_memory_note(&action);
         let decision = match guard.lock() {
             Ok(g) => {
+                always_asks |= touches_instructions(&action, &g);
                 // A chat limited to some folders can't reach past them, in any mode.
                 let d = match outside_chat_folders(&action, env) {
                     Some(reason) => Decision::Block(reason),
@@ -1224,6 +1312,7 @@ impl Gate {
         // chat", and an "Always allow" command pattern (never in a scheduled run). Notes the
         // assistant learns from always ask, and a block or refusal is never overridden.
         let decision = if matches!(decision, Decision::Ask | Decision::Review(_))
+            && !always_asks
             && self.is_remembered(
                 &req,
                 &action,
@@ -1332,7 +1421,7 @@ impl Gate {
                 let eff_mode = self.effective_mode(&req.chat_key, &req.mode);
                 let from_mcp = tool.server_id().is_some();
                 let offers = Offers {
-                    chat: first_use.is_none() && !touches_memory_note(&action),
+                    chat: first_use.is_none() && !always_asks,
                     pattern: if req.name == SHELL_TOOL && env.always_allow_commands {
                         command_text(&req.input).and_then(|c| command_pattern_for(&c))
                     } else {

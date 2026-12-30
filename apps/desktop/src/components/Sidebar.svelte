@@ -7,6 +7,8 @@
   import { codeChats, setCodeChatMark, watchCodeChats } from "../lib/codeChats.svelte";
   import { projectMenu } from "../lib/projectMenu";
   import {
+    chooseCodeFolder,
+    chatsChanged,
     CHATS_CHANGED,
     EXPERIMENTS_CHANGED,
     LIBRARIES_CHANGED,
@@ -52,6 +54,7 @@
   let showSchedules = $state(false);
   let showDashboard = $state(false);
   let showCode = $state(false);
+  let showCoding = $state(false);
   let showChannels = $state(false);
 
   // Code chats sit in the chat list with your own. There can be hundreds, so only the latest
@@ -62,6 +65,25 @@
     if (showCode) return watchCodeChats();
   });
   const activeCode = $derived(route.name === "code" ? route.session : undefined);
+
+  /** Pick a folder and open a new chat that works in it. */
+  async function newCodingChat() {
+    try {
+      const library = allLibraries[0];
+      if (!library) throw new Error("Add a chat folder in Settings › Libraries first");
+      const folder = await chooseCodeFolder();
+      if (!folder) return;
+      const created = await createChatFile(library.id, {
+        title: `Coding in ${folder.label}`,
+        codeFolder: folder.id,
+        permissionMode: "manual",
+      });
+      chatsChanged();
+      location.hash = href({ name: "chat", chatId: keyOf(created.ref) });
+    } catch (e) {
+      error = `Couldn't start the coding chat: ${String(e)}`;
+    }
+  }
 
   async function refresh() {
     // Projects are only for grouping: without them, the list still works.
@@ -78,6 +100,7 @@
         showDashboard = r.settings.experimental?.dashboard === true;
         showChannels = r.settings.experimental?.channels === true;
         showCode = r.settings.experimental?.codeChats === true;
+        showCoding = r.settings.experimental?.codingAgent === true;
       })
       .catch(() => {});
     try {
@@ -291,6 +314,12 @@
         <Icon name="plus" />
         New chat
       </button>
+      {#if showCoding}
+        <button type="button" class="nav-item" onclick={newCodingChat}>
+          <Icon name="square-terminal" />
+          New coding chat
+        </button>
+      {/if}
       <button
         type="button"
         class="nav-item"

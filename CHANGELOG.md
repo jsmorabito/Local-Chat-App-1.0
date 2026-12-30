@@ -5,6 +5,9 @@ Changelog.
 
 ## Unreleased
 
+- Home and the Dashboard have pages, and never scroll. The widgets on a page share the window and stretch over any empty space, so you see all of them at once. Change page with the dots at the bottom, Page Up and Page Down, or a sideways swipe. In Edit layout, press + for a new page, and drag a widget onto a dot to move it there. If your widgets don't all fit on one page, the rest are now on the next ones.
+- **Coding chats (experimental).** Turn them on in Settings › General › Experimental, then use **New coding chat** and pick a folder. The model you choose can read, search and change the files there and run commands, asking you as the chat's permission mode says. The folder's `CLAUDE.md` or `AGENTS.md` is sent with each message. Reading a file that usually holds keys, such as `.env`, asks first.
+- A chat's folder limit now holds when you edit its file by hand and leave a space before the colon (`folders :`). Before, the chat could use all your folders.
 - In Settings, an error message at the top of a page no longer covers the page title.
 - Page titles and headings are more even. The Voice, Launcher, Floating window and Skills settings pages had much larger titles than other pages, and the two smallest headings in a chat reply were smaller than the text under them. Most small group headings now look the same, and the Tasks panel no longer writes them in capitals.
 - A code chat whose last reply ends with a question now has the orange dot, in the sidebar and in **Needs you**, instead of the finished one. It stays until you answer or dismiss it.
